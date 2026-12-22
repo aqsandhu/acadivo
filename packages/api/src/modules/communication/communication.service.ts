@@ -21,6 +21,7 @@ import {
 } from "./access";
 import { notifyUsers } from "./notify.adapter";
 import { emitMessagesRead, emitToUser, emitToUsers, SOCKET_EVENTS } from "./realtime.adapter";
+import * as noticeboard from "../school-admin/noticeboard.service";
 
 const STAFF: UserRole[] = ["PRINCIPAL", "ADMIN"];
 
@@ -481,136 +482,39 @@ export async function unreadCounts(actor: Actor) {
 }
 
 // ═══════════════════════════════════════════════
-// Announcements (noticeboard)
+// Announcements (noticeboard) — thin layer over the ONE noticeboard service
+// (school-admin/noticeboard.service), so notices posted here, by the administration or by the
+// principal share the same fields (category, pin, archive, audience) and visibility rules.
+// This layer adds the teacher rules: teachers post class notices to their own classes only,
+// may not pin, and may change only their own notices.
 // ═══════════════════════════════════════════════
 
-const announcementInclude = {
-  postedByUser: { select: userBrief },
-  targetClass: { select: { id: true, name: true, grade: true } },
-  targetSection: { select: { id: true, name: true } },
-} satisfies Prisma.AnnouncementInclude;
-
-async function announcementVisibility(actor: Actor, studentId?: string): Promise<Prisma.AnnouncementWhereInput> {
-  const { role, userId, tenantId } = actor;
-  if (STAFF.includes(role)) return {};
-
-  const classTargets = (pairs: { classId: string; sectionId: string | null }[]): Prisma.AnnouncementWhereInput[] =>
-    pairs.map((p) => ({
-      targetAudience: "CLASS",
-      targetClassId: p.classId,
-      ...(p.sectionId ? { OR: [{ targetSectionId: null }, { targetSectionId: p.sectionId }] } : {}),
-    }));
-
-  if (role === "TEACHER") {
-    const scopes = await getTeacherScopes(userId, tenantId);
-    return {
-      OR: [
-        { targetAudience: { in: ["ALL", "TEACHERS"] } },
-        { postedBy: userId },
-        ...scopes.map((s) => ({ targetAudience: "CLASS" as const, targetClassId: s.classId })),
-      ],
-    };
-  }
-  if (role === "STUDENT") {
-    const s = await prisma.student.findFirst({ where: { userId, tenantId, isDeleted: false }, select: { classId: true, sectionId: true } });
-    return {
-      OR: [{ targetAudience: { in: ["ALL", "STUDENTS"] } }, ...(s ? classTargets([s]) : [])],
-    };
-  }
-  if (role === "PARENT") {
-    let children = await getParentChildIds(userId, tenantId);
-    if (studentId) {
-      if (!children.includes(studentId)) throw ApiError.forbidden("You can only access your own children", "NOT_YOUR_CHILD");
-      children = [studentId];
-    }
-    const kids = await prisma.student.findMany({
-      where: { userId: { in: children }, tenantId, isDeleted: false },
-      select: { classId: true, sectionId: true },
-    });
-    return { OR: [{ targetAudience: { in: ["ALL", "PARENTS"] } }, ...classTargets(kids)] };
-  }
-  return { id: { in: [] } };
-}
+const asBoardActor = (actor: Actor): noticeboard.BoardActor => ({ id: actor.userId, tenantId: actor.tenantId, role: actor.role });
+const asBoardUser = (actor: Actor) => ({ id: actor.userId, role: actor.role, tenantId: actor.tenantId });
 
 export async function listAnnouncements(
   actor: Actor,
-  opts: { archived?: boolean; pinned?: boolean; search?: string; studentId?: string; priority?: string },
+  opts: { archived?: boolean; pinned?: boolean; search?: string; studentId?: string; priority?: string; category?: string },
   page: PageQuery
 ) {
-  const now = new Date();
-  const visibility = await announcementVisibility(actor, opts.studentId);
-  const where: Prisma.AnnouncementWhereInput = {
-    tenantId: actor.tenantId,
-    isDeleted: false,
-    AND: [
-      visibility,
-      opts.archived ? { expiresAt: { lte: now } } : { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
-      opts.pinned !== undefined ? { isPinned: opts.pinned } : {},
-      opts.priority ? { priority: opts.priority as any } : {},
-      opts.search
-        ? { OR: [{ title: { contains: opts.search, mode: "insensitive" } }, { content: { contains: opts.search, mode: "insensitive" } }] }
-        : {},
-    ],
-  };
-  const [items, total] = await Promise.all([
-    prisma.announcement.findMany({
-      where,
-      include: announcementInclude,
-      orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],
-      skip: page.skip,
-      take: page.limit,
-    }),
-    prisma.announcement.count({ where }),
-  ]);
-  return { items, total };
+  const { items, meta } = await noticeboard.listVisibleAnnouncements(
+    asBoardUser(actor),
+    {
+      page: Math.floor(page.skip / page.limit) + 1,
+      limit: page.limit,
+      status: opts.archived ? "archived" : "active",
+      pinned: opts.pinned === undefined ? undefined : opts.pinned ? "true" : "false",
+      priority: opts.priority as noticeboard.AnnouncementListQuery["priority"],
+      category: opts.category as noticeboard.AnnouncementListQuery["category"],
+      search: opts.search,
+    },
+    { studentId: opts.studentId }
+  );
+  return { items, total: meta.total };
 }
 
 export async function getAnnouncement(actor: Actor, id: string) {
-  const visibility = await announcementVisibility(actor);
-  const a = await prisma.announcement.findFirst({
-    where: { id, tenantId: actor.tenantId, isDeleted: false, AND: [visibility] },
-    include: announcementInclude,
-  });
-  if (!a) throw ApiError.notFound("Announcement not found", "ANNOUNCEMENT_NOT_FOUND");
-  return a;
-}
-
-async function audienceUserIds(
-  tenantId: string,
-  audience: string,
-  targetClassId?: string | null,
-  targetSectionId?: string | null
-): Promise<string[]> {
-  const usersByRole = async (roles: UserRole[]) =>
-    (
-      await prisma.user.findMany({
-        where: { tenantId, isActive: true, isDeleted: false, role: { in: roles } },
-        select: { id: true },
-      })
-    ).map((u) => u.id);
-  switch (audience) {
-    case "ALL":
-      return usersByRole(["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"]);
-    case "TEACHERS":
-      return usersByRole(["TEACHER"]);
-    case "STUDENTS":
-      return usersByRole(["STUDENT"]);
-    case "PARENTS":
-      return usersByRole(["PARENT"]);
-    case "ADMIN":
-      return usersByRole(["ADMIN", "PRINCIPAL"]);
-    case "CLASS": {
-      if (!targetClassId) return [];
-      const students = await prisma.student.findMany({
-        where: { tenantId, classId: targetClassId, isDeleted: false, status: "ACTIVE", ...(targetSectionId ? { sectionId: targetSectionId } : {}) },
-        select: { userId: true },
-      });
-      const ids = students.map((s) => s.userId);
-      return [...ids, ...(await getParentIdsOfStudents(ids, tenantId))];
-    }
-    default:
-      return [];
-  }
+  return noticeboard.getVisibleAnnouncement(asBoardUser(actor), id);
 }
 
 async function assertClassTarget(actor: Actor, classId?: string | null, sectionId?: string | null) {
@@ -633,6 +537,7 @@ export async function createAnnouncement(
   input: {
     title: string;
     content: string;
+    category?: "GENERAL" | "EXAM" | "HOLIDAY" | "EVENT";
     priority?: "LOW" | "NORMAL" | "HIGH" | "URGENT";
     targetAudience?: "ALL" | "TEACHERS" | "STUDENTS" | "PARENTS" | "ADMIN" | "CLASS";
     targetClassId?: string | null;
@@ -652,40 +557,19 @@ export async function createAnnouncement(
   const sectionId = audience === "CLASS" ? input.targetSectionId ?? null : null;
   await assertClassTarget(actor, classId, sectionId);
 
-  const created = await prisma.announcement.create({
-    data: {
-      tenantId: actor.tenantId,
-      postedBy: actor.userId,
-      createdBy: actor.userId,
-      title: input.title,
-      content: input.content,
-      priority: input.priority ?? "NORMAL",
-      targetAudience: audience,
-      targetClassId: classId,
-      targetSectionId: sectionId,
-      isPinned: input.isPinned ?? false,
-      expiresAt: input.expiresAt ?? null,
-      attachments: input.attachments?.length ? (input.attachments as unknown as Prisma.InputJsonValue) : undefined,
-    },
-    include: announcementInclude,
+  return noticeboard.createAnnouncement(asBoardActor(actor), {
+    title: input.title,
+    content: input.content,
+    category: input.category,
+    priority: input.priority,
+    audience: noticeboard.audienceFromLegacy(audience),
+    classId: classId ?? undefined,
+    sectionId: sectionId ?? undefined,
+    isPinned: input.isPinned,
+    expiresAt: input.expiresAt ?? null,
+    attachments: input.attachments as noticeboard.AnnouncementInput["attachments"],
+    notify: input.notify,
   });
-
-  let notified = 0;
-  if (input.notify !== false) {
-    const ids = (await audienceUserIds(actor.tenantId, audience, classId, sectionId)).filter((id) => id !== actor.userId);
-    notified = await notifyUsers({
-      tenantId: actor.tenantId,
-      userIds: ids,
-      title: input.title,
-      body: input.content.length > 200 ? `${input.content.slice(0, 197)}...` : input.content,
-      type: "ANNOUNCEMENT",
-      priority: input.priority ?? "NORMAL",
-      senderId: actor.userId,
-      data: { kind: "ANNOUNCEMENT", announcementId: created.id },
-    });
-    emitToUsers(ids, SOCKET_EVENTS.ANNOUNCEMENT_NEW, { id: created.id, title: created.title, priority: created.priority, isPinned: created.isPinned });
-  }
-  return { ...created, notifiedCount: notified };
 }
 
 async function loadEditable(actor: Actor, id: string) {
@@ -703,6 +587,7 @@ export async function updateAnnouncement(
   input: {
     title?: string;
     content?: string;
+    category?: "GENERAL" | "EXAM" | "HOLIDAY" | "EVENT";
     priority?: "LOW" | "NORMAL" | "HIGH" | "URGENT";
     isPinned?: boolean;
     expiresAt?: Date | null;
@@ -713,29 +598,22 @@ export async function updateAnnouncement(
   if (input.isPinned !== undefined && !STAFF.includes(actor.role)) {
     throw ApiError.forbidden("Only the principal or administration can pin notices", "PIN_FORBIDDEN");
   }
-  return prisma.announcement.update({
-    where: { id },
-    data: {
-      ...(input.title !== undefined ? { title: input.title } : {}),
-      ...(input.content !== undefined ? { content: input.content } : {}),
-      ...(input.priority !== undefined ? { priority: input.priority } : {}),
-      ...(input.isPinned !== undefined ? { isPinned: input.isPinned } : {}),
-      ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
-      ...(input.attachments !== undefined ? { attachments: input.attachments as unknown as Prisma.InputJsonValue } : {}),
-      updatedBy: actor.userId,
-    },
-    include: announcementInclude,
+  const { attachments, ...rest } = input;
+  return noticeboard.updateAnnouncement(asBoardActor(actor), id, {
+    ...rest,
+    ...(attachments !== undefined ? { attachments: attachments as noticeboard.AnnouncementInput["attachments"] } : {}),
   });
 }
 
 export async function pinAnnouncement(actor: Actor, id: string, isPinned: boolean) {
   await loadEditable(actor, id);
-  return prisma.announcement.update({ where: { id }, data: { isPinned, updatedBy: actor.userId }, include: announcementInclude });
+  if (!STAFF.includes(actor.role)) throw ApiError.forbidden("Only the principal or administration can pin notices", "PIN_FORBIDDEN");
+  return noticeboard.setPinned(asBoardActor(actor), id, isPinned);
 }
 
 export async function deleteAnnouncement(actor: Actor, id: string) {
   await loadEditable(actor, id);
-  await prisma.announcement.update({ where: { id }, data: { isDeleted: true, deletedAt: new Date(), updatedBy: actor.userId } });
+  await noticeboard.deleteAnnouncement(asBoardActor(actor), id);
   return { id, deleted: true };
 }
 

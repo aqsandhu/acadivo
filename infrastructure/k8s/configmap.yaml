@@ -11,5 +11,18 @@ data:
   PORT: "5000"
   WEB_URL: "https://app.acadivo.com"
   API_URL: "https://api.acadivo.com"
+  # Realtime (Socket.io) is served by the API itself at https://api.acadivo.com/socket.io/
   SOCKET_URL: "wss://api.acadivo.com"
+  SCHOOL_TIMEZONE: "Asia/Karachi"
+  # One proxy hop (the ingress controller) in front of the API.
+  TRUST_PROXY: "1"
+  STORAGE_DRIVER: "s3"
+  S3_BUCKET: "acadivo-files"
+  S3_REGION: "sgp1"
+  S3_ENDPOINT: "https://sgp1.digitaloceanspaces.com"
+  S3_PREFIX: "acadivo"
+  S3_UPLOAD_ACL: "public-read"
+  SMS_PROVIDER: "mock"
+  EMAIL_PROVIDER: "mock"
+  PUSH_PROVIDER: "auto"
   SMTP_PORT: "587"

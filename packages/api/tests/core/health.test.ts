@@ -23,6 +23,22 @@ describe("health", () => {
     expect(redis.body.data.service).toBe("redis");
   });
 
+  it("GET /api/v1/health/deep (and ?deep=true) adds migrations, storage and providers", async () => {
+    const res = await request(app).get("/api/v1/health/deep");
+    expect(res.status).toBe(200);
+    expect(res.body.data.checks.database.status).toBe("up");
+    expect(["up", "unknown"]).toContain(res.body.data.checks.migrations.status);
+    expect(res.body.data.checks.storage).toMatchObject({ driver: "local", uploads: "up", reports: "up" });
+    expect(res.body.data.providers).toMatchObject({ sms: expect.any(String), email: expect.any(String), push: expect.any(String), storage: "local" });
+    expect(res.body.data.jobs.timezone).toBe("Asia/Karachi");
+    const alias = await request(app).get("/api/v1/health?deep=true");
+    expect(alias.body.data.checks.storage).toBeDefined();
+    // The shallow readiness check stays small
+    const shallow = await request(app).get("/api/v1/health");
+    expect(shallow.body.data.checks.storage).toBeUndefined();
+    expect(shallow.body.data.providers).toBeUndefined();
+  });
+
   it("GET /health (legacy liveness) and / respond without auth", async () => {
     expect((await request(app).get("/health")).body.status).toBe("ok");
     expect((await request(app).get("/")).body.success).toBe(true);

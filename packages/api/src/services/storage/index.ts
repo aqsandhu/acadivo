@@ -1,0 +1,245 @@
+/**
+ * @file src/services/storage/index.ts
+ * @description Object storage behind one small interface, chosen by STORAGE_DRIVER:
+ *
+ *   local (default)  files on disk — uploads under UPLOAD_DIR (served at /uploads), private
+ *                    files (report PDFs) under REPORT_STORAGE_DIR. No account needed.
+ *   s3               any S3-compatible service (AWS S3, DigitalOcean Spaces, Cloudflare R2,
+ *                    MinIO, Wasabi) through AWS SDK v3. One bucket; areas are key prefixes:
+ *                    `<S3_PREFIX>uploads/…` (public through S3_PUBLIC_URL / CDN or the bucket
+ *                    URL) and `<S3_PREFIX>reports/…` (private — only ever read by the API,
+ *                    which checks ownership before streaming a file).
+ *
+ * Areas:
+ *   uploads  user attachments, avatars, ad images (public URLs)
+ *   reports  generated progress-report PDFs (private)
+ */
+
+import fs from "fs/promises";
+import { constants as fsConstants } from "fs";
+import path from "path";
+import { DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client, type S3ClientConfig } from "@aws-sdk/client-s3";
+import { env } from "../../config/env";
+
+export type StorageArea = "uploads" | "reports";
+export type StorageDriverName = "local" | "s3";
+
+export interface PutOptions {
+  contentType?: string;
+  cacheControl?: string;
+  contentDisposition?: string;
+}
+
+export interface ObjectStorage {
+  readonly driver: StorageDriverName;
+  readonly area: StorageArea;
+  put(key: string, data: Buffer, opts?: PutOptions): Promise<void>;
+  /** File contents, or null when there is no such file. */
+  get(key: string): Promise<Buffer | null>;
+  delete(key: string): Promise<void>;
+  /** Public URL of a file (uploads), or null for private areas. */
+  url(key: string): string | null;
+  /** Cheap connectivity / permission check for the deep health endpoint. */
+  check(): Promise<{ ok: boolean; detail?: string }>;
+}
+
+/** Keys are relative, slash separated, and never climb out of their area. */
+const SAFE_KEY = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*(\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$/;
+export function assertSafeKey(key: string): void {
+  if (!SAFE_KEY.test(key) || key.includes("..") || key.length > 512) throw new Error(`Invalid storage key: ${key}`);
+}
+
+// ── Local disk ───────────────────────────────────
+
+export class LocalStorage implements ObjectStorage {
+  readonly driver = "local" as const;
+  constructor(readonly area: StorageArea, private readonly root: string, private readonly publicBase: string | null) {}
+
+  private file(key: string) {
+    assertSafeKey(key);
+    return path.join(this.root, key);
+  }
+
+  async put(key: string, data: Buffer) {
+    const file = this.file(key);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, data);
+  }
+
+  async get(key: string) {
+    try {
+      return await fs.readFile(this.file(key));
+    } catch (err: any) {
+      if (err?.code === "ENOENT") return null;
+      throw err;
+    }
+  }
+
+  async delete(key: string) {
+    await fs.rm(this.file(key), { force: true });
+  }
+
+  url(key: string) {
+    assertSafeKey(key);
+    return this.publicBase ? `${this.publicBase.replace(/\/$/, "")}/${key}` : null;
+  }
+
+  async check() {
+    try {
+      await fs.mkdir(this.root, { recursive: true });
+      await fs.access(this.root, fsConstants.W_OK);
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, detail: `not writable: ${err?.code ?? err?.message}` };
+    }
+  }
+}
+
+// ── S3-compatible ────────────────────────────────
+
+/** The part of S3Client the driver uses (lets tests pass a fake). */
+export interface S3Like {
+  send(command: unknown): Promise<any>;
+}
+
+export interface S3Settings {
+  bucket: string;
+  prefix?: string;
+  /** Base URL for public objects (CDN / custom domain). Falls back to the bucket URL. */
+  publicUrl?: string;
+  endpoint?: string;
+  region: string;
+  forcePathStyle?: boolean;
+  /** ACL for public uploads ("public-read" on Spaces / buckets that allow ACLs). */
+  uploadAcl?: "private" | "public-read";
+}
+
+export class S3Storage implements ObjectStorage {
+  readonly driver = "s3" as const;
+  constructor(readonly area: StorageArea, private readonly client: S3Like, private readonly s: S3Settings) {}
+
+  objectKey(key: string) {
+    assertSafeKey(key);
+    const prefix = (this.s.prefix ?? "").replace(/^\/+|\/+$/g, "");
+    return `${prefix ? `${prefix}/` : ""}${this.area}/${key}`;
+  }
+
+  async put(key: string, data: Buffer, opts: PutOptions = {}) {
+    const isPublic = this.area === "uploads";
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.s.bucket,
+        Key: this.objectKey(key),
+        Body: data,
+        ContentType: opts.contentType ?? "application/octet-stream",
+        CacheControl: opts.cacheControl ?? (isPublic ? "public, max-age=604800" : "private, no-store"),
+        ContentDisposition: opts.contentDisposition,
+        ...(isPublic && this.s.uploadAcl === "public-read" ? { ACL: "public-read" as const } : {}),
+      })
+    );
+  }
+
+  async get(key: string) {
+    try {
+      const out = await this.client.send(new GetObjectCommand({ Bucket: this.s.bucket, Key: this.objectKey(key) }));
+      const body = out?.Body;
+      if (!body) return null;
+      if (typeof body.transformToByteArray === "function") return Buffer.from(await body.transformToByteArray());
+      if (Buffer.isBuffer(body)) return body;
+      const chunks: Buffer[] = [];
+      for await (const c of body as AsyncIterable<Uint8Array>) chunks.push(Buffer.from(c));
+      return Buffer.concat(chunks);
+    } catch (err: any) {
+      if (err?.name === "NoSuchKey" || err?.Code === "NoSuchKey" || err?.$metadata?.httpStatusCode === 404) return null;
+      throw err;
+    }
+  }
+
+  async delete(key: string) {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.s.bucket, Key: this.objectKey(key) }));
+  }
+
+  url(key: string) {
+    if (this.area !== "uploads") return null;
+    const objectKey = this.objectKey(key);
+    if (this.s.publicUrl) return `${this.s.publicUrl.replace(/\/$/, "")}/${objectKey}`;
+    if (this.s.endpoint) {
+      const ep = new URL(this.s.endpoint);
+      return this.s.forcePathStyle
+        ? `${ep.origin}/${this.s.bucket}/${objectKey}`
+        : `${ep.protocol}//${this.s.bucket}.${ep.host}/${objectKey}`;
+    }
+    return `https://${this.s.bucket}.s3.${this.s.region}.amazonaws.com/${objectKey}`;
+  }
+
+  async check() {
+    try {
+      await this.client.send(new HeadBucketCommand({ Bucket: this.s.bucket }));
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, detail: err?.name ?? "unreachable" };
+    }
+  }
+}
+
+// ── Factory (from env) ───────────────────────────
+
+export function s3SettingsFromEnv(): S3Settings {
+  return {
+    bucket: env.S3_BUCKET ?? "",
+    prefix: env.S3_PREFIX,
+    publicUrl: env.S3_PUBLIC_URL,
+    endpoint: env.S3_ENDPOINT,
+    region: env.S3_REGION,
+    forcePathStyle: env.S3_FORCE_PATH_STYLE,
+    uploadAcl: env.S3_UPLOAD_ACL,
+  };
+}
+
+let sharedClient: S3Client | null = null;
+function s3Client(): S3Client {
+  if (!sharedClient) {
+    const cfg: S3ClientConfig = {
+      region: env.S3_REGION,
+      ...(env.S3_ENDPOINT ? { endpoint: env.S3_ENDPOINT } : {}),
+      forcePathStyle: env.S3_FORCE_PATH_STYLE,
+    };
+    // Explicit keys when given; otherwise the SDK's default chain (IAM role, AWS_* env, profile).
+    if (env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY) {
+      cfg.credentials = { accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: env.S3_SECRET_ACCESS_KEY };
+    }
+    sharedClient = new S3Client(cfg);
+  }
+  return sharedClient;
+}
+
+export function localRoot(area: StorageArea): string {
+  return area === "uploads"
+    ? path.resolve(process.cwd(), env.UPLOAD_DIR)
+    : path.resolve(process.env.REPORT_STORAGE_DIR || path.join(process.cwd(), "storage", "reports"));
+}
+
+const instances = new Map<StorageArea, ObjectStorage>();
+
+/** The configured storage for an area (cached). */
+export function getStorage(area: StorageArea): ObjectStorage {
+  let s = instances.get(area);
+  if (!s) {
+    s =
+      env.STORAGE_DRIVER === "s3"
+        ? new S3Storage(area, s3Client(), s3SettingsFromEnv())
+        : new LocalStorage(area, localRoot(area), area === "uploads" ? `${env.API_URL.replace(/\/$/, "")}/uploads` : null);
+    instances.set(area, s);
+  }
+  return s;
+}
+
+export function storageDriver(): StorageDriverName {
+  return env.STORAGE_DRIVER;
+}
+
+/** Tests: replace or forget the cached storage of an area. */
+export function __setStorage(area: StorageArea, storage: ObjectStorage | null): void {
+  if (storage) instances.set(area, storage);
+  else instances.delete(area);
+}

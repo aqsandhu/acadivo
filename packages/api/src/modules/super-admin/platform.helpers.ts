@@ -13,6 +13,7 @@ import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { logger } from "../../utils/logger";
 import { DEFAULT_PLANS, PK_CITY_CODES, PLATFORM_TENANT_CODE } from "./platform.constants";
+import { maskCnic, revealCnic } from "../auth/identity.utils";
 
 // ─────────────────────────────────────────────
 // Tenant status
@@ -33,9 +34,19 @@ export async function getTenantActiveState(tenantId: string | null | undefined):
     where: { id: tenantId, ...INCLUDING_DELETED },
     select: { status: true, isDeleted: true, statusReason: true },
   });
+  return tenantStateOf(t);
+}
+
+/**
+ * Pure version of getTenantActiveState for callers that already loaded the tenant row
+ * (login, authMiddleware). Any status other than ACTIVE, or a deleted / missing tenant, is blocked.
+ */
+export function tenantStateOf(
+  t: { status: string; isDeleted: boolean; statusReason?: string | null } | null | undefined
+): TenantActiveState {
   if (!t) return { active: false, reason: "NOT_FOUND" };
-  if (t.isDeleted) return { active: false, reason: "DELETED", statusReason: t.statusReason };
-  if (t.status !== "ACTIVE") return { active: false, reason: t.status as TenantBlockReason, statusReason: t.statusReason };
+  if (t.isDeleted) return { active: false, reason: "DELETED", statusReason: t.statusReason ?? null };
+  if (t.status !== "ACTIVE") return { active: false, reason: t.status as TenantBlockReason, statusReason: t.statusReason ?? null };
   return { active: true };
 }
 
@@ -59,9 +70,13 @@ const BLOCK_MESSAGES: Record<TenantBlockReason, string> = {
 /** Throws 403 TENANT_<REASON> if the tenant cannot be used. */
 export async function assertTenantActive(tenantId: string | null | undefined): Promise<void> {
   const state = await getTenantActiveState(tenantId);
-  if (!state.active) {
-    throw ApiError.forbidden(BLOCK_MESSAGES[state.reason ?? "NOT_FOUND"], `TENANT_${state.reason ?? "NOT_FOUND"}`);
-  }
+  if (!state.active) throw tenantBlockedError(state);
+}
+
+/** 403 error with code TENANT_<REASON> (TENANT_SUSPENDED, TENANT_INACTIVE, TENANT_PENDING, TENANT_DELETED, TENANT_NOT_FOUND). */
+export function tenantBlockedError(state: TenantActiveState): ApiError {
+  const reason = state.reason ?? "NOT_FOUND";
+  return ApiError.forbidden(BLOCK_MESSAGES[reason], `TENANT_${reason}`);
 }
 
 /** Express middleware: blocks school users whose tenant is not active. Super admins pass. */
@@ -277,8 +292,21 @@ export async function writeAudit(a: AuditInput): Promise<void> {
 }
 
 /** Strip secrets before returning a user row. */
-export function safeUser<T extends Record<string, any>>(u: T): Omit<T, "passwordHash" | "twoFactorSecret"> {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { passwordHash, twoFactorSecret, ...rest } = u;
-  return rest;
+/** Fields of a User row that must never be serialised, whoever is asking. */
+const USER_SECRET_FIELDS = ["passwordHash", "twoFactorSecret", "twoFactorTempSecret", "twoFactorBackupCodes", "cnicHash", "loginAttempts"] as const;
+
+/**
+ * Strip secrets from a User row before it leaves the API. The CNIC column holds ciphertext, so
+ * it is replaced by the masked number (`cnicMasked`); `cnic` itself is only filled (decrypted)
+ * when `revealCnic` is asked for on a single-record view.
+ */
+export function safeUser<T extends Record<string, any>>(u: T, opts: { revealCnic?: boolean } = {}): Omit<T, (typeof USER_SECRET_FIELDS)[number]> & { cnicMasked?: string | null } {
+  const rest: Record<string, any> = { ...u };
+  for (const k of USER_SECRET_FIELDS) delete rest[k];
+  if ("cnic" in rest) {
+    const stored = rest.cnic as string | null | undefined;
+    rest.cnicMasked = maskCnic(stored);
+    rest.cnic = opts.revealCnic ? revealCnic(stored) : null;
+  }
+  return rest as Omit<T, (typeof USER_SECRET_FIELDS)[number]> & { cnicMasked?: string | null };
 }

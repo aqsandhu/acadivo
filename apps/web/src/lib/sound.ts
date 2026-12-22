@@ -17,10 +17,61 @@ export function setSoundEnabled(on: boolean) {
   }
 }
 
+/** Notification categories that can be muted one by one (match the API's NotificationCategory). */
+export const SOUND_CATEGORIES = ["ATTENDANCE", "HOMEWORK", "RESULT", "FEE", "MESSAGE", "ANNOUNCEMENT", "EVENT", "SYSTEM"] as const;
+export type SoundCategory = (typeof SOUND_CATEGORIES)[number];
+const CATEGORY_KEY = "acadivo.sound.categories";
+
+/** Same mapping as the API (notification.service TYPE_TO_CATEGORY). */
+export function categoryForType(type: unknown): SoundCategory {
+  switch (String(type ?? "")) {
+    case "ATTENDANCE_ALERT":
+      return "ATTENDANCE";
+    case "HOMEWORK":
+      return "HOMEWORK";
+    case "RESULT":
+    case "REPORT_READY":
+      return "RESULT";
+    case "FEE_DUE":
+      return "FEE";
+    case "MESSAGE":
+      return "MESSAGE";
+    case "ANNOUNCEMENT":
+      return "ANNOUNCEMENT";
+    case "TIMETABLE_CHANGE":
+      return "EVENT";
+    default:
+      return "SYSTEM";
+  }
+}
+
+/** Categories the user muted on this device (synced from the server on login). */
+export function mutedCategories(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(CATEGORY_KEY);
+    const obj = raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    return new Set(Object.entries(obj).filter(([, on]) => on === false).map(([k]) => k));
+  } catch {
+    return new Set();
+  }
+}
+
+export function setCategorySounds(map: Record<string, boolean>) {
+  try {
+    const raw = window.localStorage.getItem(CATEGORY_KEY);
+    const prev = raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    window.localStorage.setItem(CATEGORY_KEY, JSON.stringify({ ...prev, ...map }));
+  } catch {
+    /* ignore */
+  }
+}
+
 let ctx: AudioContext | null = null;
 
-export function playChime() {
+/** Play the chime unless sound is off, or off for this notification's type. */
+export function playChime(type?: unknown) {
   if (typeof window === "undefined" || !soundEnabled()) return;
+  if (type !== undefined && mutedCategories().has(categoryForType(type))) return;
   try {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;

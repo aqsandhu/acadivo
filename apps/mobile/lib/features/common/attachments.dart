@@ -21,18 +21,89 @@ import 'widgets.dart';
 const maxUploadBytes = 10 * 1024 * 1024;
 
 /// Makes a server file URL absolute (local storage returns `/uploads/...`).
-String absoluteUrl(String url) {
-  if (url.isEmpty || url.startsWith('http')) return url;
-  return '${ApiConstants.socketUrl}${url.startsWith('/') ? '' : '/'}$url';
+String absoluteUrl(String url, {String? origin}) {
+  final base = origin ?? ApiConstants.socketUrl;
+  if (url.isEmpty) return url;
+  if (url.startsWith('http')) {
+    // A development server names itself "localhost", which a phone or an
+    // emulator cannot reach: use the API origin the app was built with.
+    final u = Uri.tryParse(url);
+    final b = Uri.tryParse(base);
+    const local = {'localhost', '127.0.0.1'};
+    if (u != null && b != null && local.contains(u.host) && (u.host != b.host || u.port != b.port)) {
+      return '${b.scheme}://${b.authority}${u.path}${u.hasQuery ? '?${u.query}' : ''}';
+    }
+    return url;
+  }
+  return '$base${url.startsWith('/') ? '' : '/'}$url';
 }
+
+/// Lets the user take a photo, choose a picture or choose a file. Photos are
+/// resized + compressed on the phone (saves data on slow connections).
+/// Returns `(path, name)` or null when cancelled.
+Future<({String path, String name})?> pickAttachment(BuildContext context, {bool imagesOnly = false}) async {
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (c) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(
+          key: const Key('pick-camera'),
+          leading: const Icon(Icons.photo_camera_outlined),
+          title: Text(c.tr('Camera')),
+          onTap: () => Navigator.pop(c, 'camera'),
+        ),
+        ListTile(
+          key: const Key('pick-photo'),
+          leading: const Icon(Icons.image_outlined),
+          title: Text(c.tr('Photo')),
+          onTap: () => Navigator.pop(c, 'gallery'),
+        ),
+        if (!imagesOnly)
+          ListTile(
+            key: const Key('pick-file'),
+            leading: const Icon(Icons.attach_file_rounded),
+            title: Text(c.tr('File')),
+            onTap: () => Navigator.pop(c, 'file'),
+          ),
+        const SizedBox(height: 8),
+      ]),
+    ),
+  );
+  if (choice == null) return null;
+  try {
+    if (choice == 'file') {
+      final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: allowedFileExtensions);
+      final f = r?.files.single;
+      return f?.path == null ? null : (path: f!.path!, name: f.name);
+    }
+    final x = await ImagePicker().pickImage(
+        source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 70);
+    return x == null ? null : (path: x.path, name: x.name);
+  } catch (_) {
+    if (context.mounted) {
+      showToast(context, context.tr(choice == 'file' ? 'Could not open the file' : 'Could not open the camera or gallery'),
+          error: true);
+    }
+    return null;
+  }
+}
+
+const allowedFileExtensions = ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt', 'jpg', 'jpeg', 'png'];
 
 /// Uploads one local file and returns the attachment object the API expects:
 /// `{url, name, mimeType?, size?}`.
-Future<Json> uploadAttachment(ApiClient api, String path, String name) async {
+Future<Json> uploadAttachment(ApiClient api, String path, String name, {String endpoint = ApiConstants.uploadFile}) async {
   final size = await File(path).length();
   if (size > maxUploadBytes) throw ApiException('This file is too big. The limit is 10 MB.');
-  final r = await api.upload(ApiConstants.uploadFile, path, filename: name);
-  final url = absoluteUrl(jStr(r, ['url']));
+  final r = await api.upload(endpoint, path, filename: name);
+  // Keep the URL exactly as the server gave it (local storage answers
+  // `/uploads/...`): the API only accepts https or relative attachment URLs.
+  // [absoluteUrl] is applied when the file is opened or shown.
+  final url = jStr(r, ['url']);
   if (url.isEmpty) throw ApiException('Upload failed. Please try again.');
   final mime = jStr(r, ['mimetype', 'mimeType']);
   return {
@@ -134,7 +205,7 @@ class _AttachmentPickerState extends ConsumerState<AttachmentPicker> {
     try {
       final r = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: const ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt', 'jpg', 'jpeg', 'png'],
+        allowedExtensions: allowedFileExtensions,
       );
       final f = r?.files.single;
       if (f?.path != null) await _upload(f!.path!, f.name);

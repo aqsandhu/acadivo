@@ -121,7 +121,7 @@ router.post(
   "/device-token",
   validate(deviceTokenBody),
   asyncHandler(async (req: Request, res: Response) => {
-    const device = await Push.registerDeviceToken({ userId: req.user!.id, tenantId: req.user!.tenantId, ...req.body });
+    const device = await Push.registerDeviceToken({ ...req.body, userId: req.user!.id, tenantId: req.user!.tenantId });
     return ApiResponse.success(res, { id: device.id, platform: device.platform, lastSeenAt: device.lastSeenAt }, "Device registered for push notifications", 201);
   })
 );

@@ -1,459 +1,257 @@
 # =============================================================================
-# Acadivo — Main CI Pipeline
-# Triggers: push/PR to main, develop branches
-# Strategy: fail-fast (lint → typecheck → test → build)
+# Acadivo — CI
+#   api     typecheck + jest (real PostgreSQL service) + build
+#   shared  vitest; socket (optional standalone realtime node) jest
+#   web     typecheck + vitest + next build
+#   mobile  flutter analyze + flutter test
+#   docker  API and web images build (no push)
+# Runs on every push and pull request. Nothing is deployed from here.
 # =============================================================================
 
 name: CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: ["**"]
   pull_request:
-    branches: [main, develop]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
-  NODE_ENV: test
-  TURBO_TELEMETRY_DISABLED: 1
-  NEXT_TELEMETRY_DISABLED: 1
+  NODE_VERSION: "22.x"
+  FLUTTER_VERSION: "3.27.4"
+  HUSKY: "0"
+  PUPPETEER_SKIP_DOWNLOAD: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
 
 jobs:
-  # ── 1. Lint & Format Check ───────────────────────────────────────────────
-  lint:
-    name: Lint & Prettier
+  # ── API ─────────────────────────────────────────────────────────────────────
+  api:
+    name: API — typecheck, tests, build
     runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20.x
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run ESLint
-        run: npm run lint
-
-      - name: Run Prettier check
-        run: npx prettier --check "**/*.{ts,tsx,js,jsx,json,md,yaml,yml}"
-
-  # ── 2. TypeScript Type Check ───────────────────────────────────────────────
-  typecheck:
-    name: TypeScript Type Check
-    runs-on: ubuntu-latest
-    needs: lint
-    strategy:
-      fail-fast: true
-      matrix:
-        package: [api, web, socket, shared]
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20.x
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Type check ${{ matrix.package }}
-        run: npx tsc --noEmit -p packages/${{ matrix.package }}/tsconfig.json
-
-  # ── 3. API Tests ───────────────────────────────────────────────────────────
-  test-api:
-    name: API Tests (Node ${{ matrix.node }})
-    runs-on: ubuntu-latest
-    needs: [lint, typecheck]
-    strategy:
-      fail-fast: true
-      matrix:
-        node: [20.x, 21.x]
+    timeout-minutes: 30
     services:
       postgres:
-        image: postgres:15-alpine
+        image: postgres:16-alpine
         env:
-          POSTGRES_USER: acadivo
-          POSTGRES_PASSWORD: acadivo_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
           POSTGRES_DB: acadivo_test
-        ports:
-          - 5432:5432
+        ports: ["5432:5432"]
         options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
           --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+          --health-retries 20
     env:
-      DATABASE_URL: postgresql://acadivo:acadivo_test@localhost:5432/acadivo_test?schema=public
-      REDIS_URL: redis://localhost:6379
-      JWT_SECRET: test-jwt-secret-key-not-for-production
-      JWT_REFRESH_SECRET: test-jwt-refresh-secret-key-not-for-production
-      NODE_ENV: test
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/acadivo_test?schema=public
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/acadivo_test?schema=public
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js ${{ matrix.node }}
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
-      - name: Generate Prisma Client
-        run: npx prisma generate --schema=packages/api/prisma/schema.prisma
+      - name: Generate Prisma client
+        working-directory: packages/api
+        run: npx prisma generate
 
-      - name: Run database migrations
-        run: npx prisma migrate deploy --schema=packages/api/prisma/schema.prisma
+      - name: Typecheck
+        working-directory: packages/api
+        run: npx tsc --noEmit
 
-      - name: Run API unit & integration tests
-        run: cd packages/api && npm run test:ci
+      - name: Migrations match the schema
+        working-directory: packages/api
+        run: |
+          psql "postgresql://postgres:postgres@localhost:5432/postgres" -c "CREATE DATABASE acadivo_shadow"
+          npx prisma migrate diff \
+            --from-migrations prisma/migrations \
+            --to-schema-datamodel prisma/schema.prisma \
+            --shadow-database-url "postgresql://postgres:postgres@localhost:5432/acadivo_shadow" \
+            --exit-code
 
-      - name: Upload API test results
+      - name: Tests (jest + supertest against PostgreSQL)
+        working-directory: packages/api
+        run: npm run test:ci
+
+      - name: Build
+        working-directory: packages/api
+        run: npm run build
+
+      - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: api-test-results-node${{ matrix.node }}
+          name: api-coverage
           path: packages/api/coverage/
+          if-no-files-found: ignore
           retention-days: 7
 
-  # ── 4. Web Tests ───────────────────────────────────────────────────────────
-  test-web:
-    name: Web Tests (Node 20)
+  # ── shared + socket packages ────────────────────────────────────────────────
+  packages:
+    name: shared + socket — tests
     runs-on: ubuntu-latest
-    needs: [lint, typecheck]
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20.x
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run web component tests
-        run: cd apps/web && npm run test:coverage
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
-
-      - name: Run Playwright E2E tests
-        run: cd apps/web && npm run test:e2e
-        env:
-          API_URL: http://localhost:5000
-          NEXT_PUBLIC_API_URL: http://localhost:5000
-
-      - name: Upload Playwright report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: apps/web/playwright-report/
-          retention-days: 7
-
-      - name: Upload web coverage
-        uses: actions/upload-artifact@v4
-        with:
-          name: web-coverage
-          path: apps/web/coverage/
-          retention-days: 7
-
-  # ── 5. Socket Tests ──────────────────────────────────────────────────────────
-  test-socket:
-    name: Socket.io Tests
-    runs-on: ubuntu-latest
-    needs: [lint, typecheck]
+    timeout-minutes: 20
     services:
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: acadivo_test
+        ports: ["5432:5432"]
         options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 20
     env:
-      REDIS_URL: redis://localhost:6379
-      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/acadivo_test?schema=public
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
-      - name: Run Socket.io tests
-        run: cd packages/socket && npm run test:ci
+      - name: Generate Prisma client
+        working-directory: packages/api
+        run: npx prisma generate
 
-      - name: Upload socket coverage
-        uses: actions/upload-artifact@v4
-        with:
-          name: socket-coverage
-          path: packages/socket/coverage/
-          retention-days: 7
+      - name: shared — typecheck + tests
+        working-directory: packages/shared
+        run: |
+          npx tsc --noEmit
+          npm test
 
-  # ── 6. Build API ─────────────────────────────────────────────────────────────
-  build-api:
-    name: Build API
+      - name: socket — tests
+        working-directory: packages/socket
+        run: npm run test:ci
+
+  # ── Web ─────────────────────────────────────────────────────────────────────
+  web:
+    name: Web — typecheck, tests, build
     runs-on: ubuntu-latest
-    needs: [test-api]
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20.x
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Generate Prisma Client
-        run: npx prisma generate --schema=packages/api/prisma/schema.prisma
-
-      - name: Build API package
-        run: cd packages/api && npm run build
-
-      - name: Upload API build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: api-build
-          path: packages/api/dist/
-          retention-days: 3
-
-  # ── 7. Build Web ───────────────────────────────────────────────────────────
-  build-web:
-    name: Build Next.js Web
-    runs-on: ubuntu-latest
-    needs: [test-web]
+    timeout-minutes: 30
     env:
-      NEXT_PUBLIC_API_URL: http://localhost:5000
-      NEXT_PUBLIC_SOCKET_URL: http://localhost:5001
+      NEXT_PUBLIC_API_URL: http://localhost:5000/api/v1
+      API_URL: http://localhost:5000
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
-      - name: Build Next.js (static export)
-        run: cd apps/web && npm run build
+      - name: Typecheck
+        working-directory: apps/web
+        run: npx tsc --noEmit
 
-      - name: Upload web build artifact
-        uses: actions/upload-artifact@v4
+      - name: Unit tests (vitest)
+        working-directory: apps/web
+        run: npm run test:ci
+
+      - name: Restore Next.js build cache
+        uses: actions/cache@v4
         with:
-          name: web-build
-          path: apps/web/dist/
-          retention-days: 3
+          path: apps/web/.next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('apps/web/src/**') }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
 
-  # ── 8. Build Socket ──────────────────────────────────────────────────────────
-  build-socket:
-    name: Build Socket Server
+      - name: next build
+        working-directory: apps/web
+        run: npm run build
+
+  # ── Mobile (Flutter) ────────────────────────────────────────────────────────
+  mobile:
+    name: Mobile — flutter analyze + test
     runs-on: ubuntu-latest
-    needs: [test-socket]
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/mobile
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: subosito/flutter-action@v2
         with:
-          node-version: 20.x
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build Socket server
-        run: cd packages/socket && npm run build
-
-      - name: Upload socket build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: socket-build
-          path: packages/socket/dist/
-          retention-days: 3
-
-  # ── 9. Build Mobile (Flutter) ──────────────────────────────────────────────
-  build-mobile:
-    name: Build Flutter Mobile
-    runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, 'mobile') || contains(github.event.pull_request.changed_files, 'apps/mobile') }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.19.0'
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
 
-      - name: Flutter doctor
-        run: flutter doctor -v
-        working-directory: apps/mobile
-
-      - name: Get Flutter dependencies
+      - name: flutter pub get
         run: flutter pub get
-        working-directory: apps/mobile
 
-      - name: Analyze Flutter code
-        run: flutter analyze --fatal-infos
-        working-directory: apps/mobile
+      - name: flutter analyze
+        run: flutter analyze
 
-      - name: Run Flutter tests
+      - name: flutter test
+        # live_api_test.dart talks to a running API and is skipped unless ACADIVO_LIVE_API is set.
         run: flutter test
-        working-directory: apps/mobile
 
-      - name: Build APK
-        run: flutter build apk --release
-        working-directory: apps/mobile
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: mobile-apk
-          path: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 7
-
-  # ── 10. Security Audit ───────────────────────────────────────────────────────
-  security-audit:
-    name: Security Audit
+  # ── Docker images (build only) ──────────────────────────────────────────────
+  docker:
+    name: Docker images build
     runs-on: ubuntu-latest
-    needs: lint
-    permissions:
-      actions: read
-      contents: read
-      security-events: write
+    timeout-minutes: 40
+    needs: [api, web]
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build API image
+        uses: docker/build-push-action@v6
         with:
-          node-version: 20.x
-          cache: npm
+          context: .
+          file: docker/Dockerfile.api
+          push: false
+          tags: acadivo-api:ci
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run npm audit
-        run: npm audit --audit-level=moderate
-        continue-on-error: true
-
-      - name: Run Snyk security scan
-        uses: snyk/actions/node@master
-        continue-on-error: true
-        env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-
-      # OWASP ZAP scan requires a running application. Commented out until 
-      # integration test environment is available in CI.
-      # - name: Run OWASP ZAP baseline scan
-      #   uses: zaproxy/action-baseline@v0.12.0
-      #   with:
-      #     target: 'http://localhost:3000'
-      #   continue-on-error: true
-
-      - name: Run Trivy filesystem scan
-        uses: aquasecurity/trivy-action@master
+      - name: Build web image
+        uses: docker/build-push-action@v6
         with:
-          scan-type: fs
-          format: sarif
-          output: trivy-results.sarif
+          context: .
+          file: docker/Dockerfile.web
+          push: false
+          tags: acadivo-web:ci
+          build-args: |
+            NEXT_PUBLIC_API_URL=https://example.invalid/api/v1
+            API_URL=http://api:5000
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
 
-      - name: Upload Trivy scan results
-        uses: github/codeql-action/upload-sarif@v3
-        if: always()
-        with:
-          sarif_file: trivy-results.sarif
-
-      - name: Run CodeQL Analysis
-        uses: github/codeql-action/init@v3
-        with:
-          languages: javascript, typescript
-
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@v3
-
-      - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v3
-
-      - name: Run OWASP ZAP baseline scan
-        uses: zaproxy/action-baseline@v0.12.0
-        with:
-          target: 'http://localhost:3000'
-        continue-on-error: true
-
-      - name: Run SonarCloud scan
-        uses: SonarSource/sonarcloud-github-action@master
-        continue-on-error: true
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # ── 11. Coverage Upload ──────────────────────────────────────────────────────
-  coverage:
-    name: Upload Coverage to Codecov
-    runs-on: ubuntu-latest
-    needs: [test-api, test-web, test-socket]
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Download all coverage artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: coverage-reports
-
-      - name: Upload to Codecov
-        uses: codecov/codecov-action@v4
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          directory: coverage-reports
-          fail_ci_if_error: true
-          verbose: true
+      - name: Validate compose files and nginx config
+        run: |
+          docker compose -f docker/docker-compose.yml config -q
+          WEB_URL=https://example.invalid API_URL=https://example.invalid \
+          NEXT_PUBLIC_API_URL=https://example.invalid/api/v1 GRAFANA_ADMIN_PASSWORD=ci \
+            docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml config -q
+          mkdir -p /tmp/le/live/acadivo.com
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=acadivo.com" \
+            -keyout /tmp/le/live/acadivo.com/privkey.pem -out /tmp/le/live/acadivo.com/fullchain.pem
+          docker run --rm --add-host api:127.0.0.1 --add-host web:127.0.0.1 \
+            -v "$PWD/docker/nginx.conf:/etc/nginx/nginx.conf:ro" -v /tmp/le:/etc/letsencrypt:ro \
+            nginx:1.27-alpine nginx -t

@@ -4,9 +4,15 @@
     <!-- Android 13+: asked at runtime after sign-in. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
+    <!-- No CAMERA or storage permission on purpose: photos and files are picked through the
+         system camera / photo picker / file chooser, which need none. -->
     <application
         android:label="Acadivo"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

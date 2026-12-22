@@ -13,7 +13,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../constants/api_constants.dart';
+import '../services/app_actions.dart';
 import 'api_client.dart';
 import 'json.dart';
 
@@ -126,7 +126,7 @@ class PushService {
   Future<void> _send(ApiClient api, String token) async {
     _token = token;
     try {
-      await api.post(ApiConstants.deviceToken, body: {'token': token, 'platform': Platform.isIOS ? 'ios' : 'android'});
+      await AppActions(api: api).registerDeviceToken(token, Platform.isIOS ? 'ios' : 'android');
     } catch (e) {
       debugPrint('[push] device-token not saved: $e');
     }
@@ -138,7 +138,7 @@ class PushService {
     if (t == null) return;
     _token = null;
     try {
-      await api.delete(ApiConstants.deviceToken, body: {'token': t});
+      await AppActions(api: api).removeDeviceToken(t);
     } catch (_) {}
   }
 

@@ -78,10 +78,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshUser = useCallback(async () => {
     try {
       const { data } = await api.get<Rec>(E.auth.me);
-      const u = toSessionUser(data);
-      if (u) {
-        tokenStore.setUser(u);
-        setUser(u);
+      const fresh = toSessionUser(data);
+      if (fresh) {
+        // /auth/me carries no super-admin permission list: keep the one loaded separately.
+        setUser((prev) => {
+          const u = fresh.permissions == null && prev?.id === fresh.id ? ({ ...fresh, permissions: prev.permissions, isOwner: prev.isOwner } as SessionUser) : fresh;
+          tokenStore.setUser(u);
+          return u;
+        });
       }
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {

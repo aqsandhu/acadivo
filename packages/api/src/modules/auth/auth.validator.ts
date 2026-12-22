@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { isHttpUrl, HTTP_URL_MESSAGE } from "../../utils/safeUrl";
 
 /** 8–128 chars, at least one letter and one digit. Urdu letters count as letters. */
 export const passwordSchema = z
@@ -116,7 +117,7 @@ export const updateProfileSchema = z
     firstName: z.string().trim().min(1).max(100).optional(),
     lastName: z.string().trim().max(100).optional(),
     email: z.string().trim().email().max(254).nullable().optional(),
-    avatar: z.string().url().max(1000).nullable().optional(),
+    avatar: z.string().url().max(1000).refine(isHttpUrl, HTTP_URL_MESSAGE).nullable().optional(),
     language: z.enum(["en", "ur"]).optional(),
     darkMode: z.boolean().optional(),
     soundEnabled: z.boolean().optional(),

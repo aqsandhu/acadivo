@@ -86,6 +86,7 @@ export async function announcements(req: Request, res: Response) {
       search: q.search,
       studentId: q.studentId,
       priority: q.priority,
+      category: q.category,
     },
     page
   );

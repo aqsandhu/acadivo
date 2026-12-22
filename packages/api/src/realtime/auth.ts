@@ -13,7 +13,6 @@ import { SOCKET_ERROR_CODES, SocketErrorCode } from "./events";
 import { RealtimeDirectory, RealtimeRole, RealtimeUser } from "./types";
 
 const ROLES = new Set<RealtimeRole>(["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"]);
-const BLOCKED_TENANT_STATUSES = new Set(["SUSPENDED", "INACTIVE"]);
 
 export class RealtimeAuthError extends Error {
   data: { code: SocketErrorCode };
@@ -68,7 +67,7 @@ export async function verifySession(token: string, directory: RealtimeDirectory)
       throw new RealtimeAuthError(SOCKET_ERROR_CODES.AUTH_INVALID_TOKEN, "Token issued before password change");
     }
   }
-  if (record.role !== "SUPER_ADMIN" && record.tenantStatus && BLOCKED_TENANT_STATUSES.has(record.tenantStatus)) {
+  if (record.role !== "SUPER_ADMIN" && record.tenantStatus && record.tenantStatus !== "ACTIVE") {
     throw new RealtimeAuthError(SOCKET_ERROR_CODES.AUTH_TENANT_INACTIVE, "School account is not active");
   }
 

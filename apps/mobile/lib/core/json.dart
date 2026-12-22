@@ -132,3 +132,15 @@ String fmtAgo(DateTime? d, [String locale = 'en']) {
   if (diff.inDays < 7) return ur ? '${diff.inDays} دن' : '${diff.inDays} d';
   return fmtDate(d, locale);
 }
+
+/// True when [text] starts with right-to-left letters (Urdu / Arabic),
+/// false for Latin, null when it has no letters. Used to show what people
+/// typed (messages, notices, names) in its own direction whatever the app
+/// language is, so punctuation never jumps to the wrong side.
+bool? startsRtl(String text) {
+  for (final r in text.runes) {
+    if ((r >= 0x0590 && r <= 0x08FF) || (r >= 0xFB1D && r <= 0xFDFF) || (r >= 0xFE70 && r <= 0xFEFF)) return true;
+    if ((r >= 0x41 && r <= 0x5A) || (r >= 0x61 && r <= 0x7A) || (r >= 0xC0 && r <= 0x24F)) return false;
+  }
+  return null;
+}

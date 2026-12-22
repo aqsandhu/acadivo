@@ -3,9 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_constants.dart';
 import '../../core/json.dart';
-import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
+import '../../services/app_actions.dart';
 import '../../models/user.dart';
 import '../auth/auth_controller.dart';
 import '../common/attachments.dart';
@@ -108,9 +108,7 @@ class _NoticeboardScreenState extends ConsumerState<NoticeboardScreen> {
                     final pinned = jBool(n, ['isPinned']);
                     final ok = await guard(
                         context,
-                        () => ref
-                            .read(apiProvider)
-                            .put(ApiConstants.announcementPin(jId(n)), body: {'isPinned': !pinned}),
+                        () => ref.read(actionsProvider).pinAnnouncement(jId(n), !pinned),
                         success: context.tr(pinned ? 'Unpinned' : 'Pinned to the top'));
                     if (ok) _reload();
                   },
@@ -126,7 +124,7 @@ class _NoticeboardScreenState extends ConsumerState<NoticeboardScreen> {
                     Navigator.pop(c);
                     if (!await confirm(context, context.tr('Delete this notice?'), danger: true, yes: context.tr('Delete'))) return;
                     if (!mounted) return;
-                    final ok = await guard(context, () => ref.read(apiProvider).delete(ApiConstants.announcement(jId(n))),
+                    final ok = await guard(context, () => ref.read(actionsProvider).deleteAnnouncement(jId(n)),
                         success: context.tr('Notice deleted'));
                     if (ok) _reload();
                   },
@@ -204,6 +202,6 @@ class CreateNoticeScreen extends ConsumerWidget {
           FieldSpec('isPinned', 'Pin to the top', type: FieldType.toggle),
           FieldSpec('notify', 'Also send as a notification', type: FieldType.toggle, initial: true),
         ],
-        onSubmit: (v, _) => ref.read(apiProvider).post(ApiConstants.announcements, body: v),
+        onSubmit: (v, _) => ref.read(actionsProvider).createAnnouncement(v),
       );
 }

@@ -7,6 +7,9 @@ import jwt, { SignOptions, VerifyOptions, JwtPayload } from "jsonwebtoken";
 import { env } from "../config/env";
 import { ApiError } from "./ApiError";
 
+/** The only signature algorithm accepted anywhere (pinned: no "none", no algorithm confusion). */
+export const JWT_ALGORITHM = "HS256" as const;
+
 export interface TokenPayload {
   userId: string;
   role: string;
@@ -47,7 +50,7 @@ export function signToken(
       : "1h");
 
   const { iat: _iat, exp: _exp, ...claims } = payload as TokenPayload;
-  return jwt.sign(claims, secret, { ...options, expiresIn: expiresIn as SignOptions["expiresIn"] });
+  return jwt.sign(claims, secret, { ...options, algorithm: JWT_ALGORITHM, expiresIn: expiresIn as SignOptions["expiresIn"] });
 }
 
 /**
@@ -67,7 +70,7 @@ export function verifyToken(
       : env.JWT_ACCESS_SECRET;
 
   try {
-    const decoded = jwt.verify(token, secret) as TokenPayload & JwtPayload;
+    const decoded = jwt.verify(token, secret, { algorithms: [JWT_ALGORITHM] }) as TokenPayload & JwtPayload;
     return decoded;
   } catch (err: any) {
     if (err.name === "TokenExpiredError") {

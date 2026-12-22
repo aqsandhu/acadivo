@@ -17,6 +17,7 @@ import {
 } from "../../middleware/superAdminPermissions";
 import { safeUser, writeAudit } from "./platform.helpers";
 import type { AuditQuery, CreateSuperAdminInput, SearchUsersQuery } from "./super-admin.validator";
+import { cnicLookupHash } from "../auth/identity.utils";
 
 const USER_LIST_SELECT = {
   id: true,
@@ -55,7 +56,8 @@ export async function searchUsers(q: SearchUsersQuery) {
           { email: { contains: word, mode: "insensitive" } },
           { uniqueId: { contains: word, mode: "insensitive" } },
           { phone: { contains: word } },
-          { cnic: { contains: word } },
+          // CNIC is encrypted at rest: match the whole number through its keyed lookup hash.
+          ...(cnicLookupHash(word) ? [{ cnicHash: cnicLookupHash(word) as string }] : []),
         ],
       });
     }
@@ -140,7 +142,7 @@ export async function getUserProfile(id: string, req?: Request) {
   // Viewing another person's profile is logged (privacy).
   await writeAudit({ req, tenantId: user.tenantId, action: "READ", entityType: "User", entityId: id, severity: "LOW" });
 
-  return { ...safeUser(user), stats: { notifications, messagesSent }, recentLogins: lastLogins };
+  return { ...safeUser(user, { revealCnic: true }), stats: { notifications, messagesSent }, recentLogins: lastLogins };
 }
 
 // ── Super admins ──

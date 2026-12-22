@@ -3,10 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_constants.dart';
 import '../../core/json.dart';
-import '../../core/providers.dart';
 import '../../core/repo.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
+import '../../services/app_actions.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
 
@@ -198,14 +198,9 @@ class _AskQuestionScreenState extends ConsumerState<AskQuestionScreen> {
     setState(() => _busy = true);
     var queued = false;
     final ok = await guard(context, () async {
-      final sent = await ref.read(repoProvider).write('POST', ApiConstants.qaQuestions,
-          body: {
-            'teacherId': _teacherId,
-            if (_subjectId != null) 'subjectId': _subjectId,
-            'content': _text.text.trim(),
-          },
-          queueable: true,
-          label: 'question');
+      final sent = await ref
+          .read(actionsProvider)
+          .askQuestion(teacherId: _teacherId!, subjectId: _subjectId, content: _text.text);
       queued = !sent;
     });
     if (!mounted) return;
@@ -227,7 +222,7 @@ class _AskQuestionScreenState extends ConsumerState<AskQuestionScreen> {
       body: teachers == null
           ? (_error != null ? ErrorState(error: _error!, onRetry: _load) : const SkeletonList(rows: 3))
           : ListView(padding: kPagePadding, children: [
-              DropdownButtonFormField<String>(
+              AppDropdown<String>(
                 key: const Key('qa-teacher'),
                 value: _teacherId,
                 isExpanded: true,
@@ -252,7 +247,7 @@ class _AskQuestionScreenState extends ConsumerState<AskQuestionScreen> {
               ),
               if (_subjects.length > 1) ...[
                 const SizedBox(height: 14),
-                DropdownButtonFormField<String>(
+                AppDropdown<String>(
                   value: _subjectId,
                   isExpanded: true,
                   decoration: InputDecoration(labelText: '${context.tr('Subject')} (${context.tr('optional')})'),
@@ -343,8 +338,7 @@ class _TeacherQaScreenState extends ConsumerState<TeacherQaScreen> {
                   }
                   final ok = await guard(
                     c,
-                    () => ref.read(apiProvider).post(ApiConstants.qaAnswer(jId(q)),
-                        body: {'answer': ctrl.text.trim(), 'shareWithClass': share}),
+                    () => ref.read(actionsProvider).answerQuestion(jId(q), ctrl.text, shareWithClass: share),
                   );
                   if (ok && c.mounted) Navigator.pop(c, true);
                 },
@@ -364,7 +358,7 @@ class _TeacherQaScreenState extends ConsumerState<TeacherQaScreen> {
     final shared = jBool(q, ['isSharedWithClass']);
     final ok = await guard(
       context,
-      () => ref.read(apiProvider).put(ApiConstants.qaShare(jId(q)), body: {'shared': !shared}),
+      () => ref.read(actionsProvider).shareQuestion(jId(q), !shared),
       success: context.tr(shared ? 'No longer shared with the class' : 'Shared with the class'),
     );
     if (ok) _reload();

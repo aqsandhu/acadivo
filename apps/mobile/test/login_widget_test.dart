@@ -68,6 +68,36 @@ void main() {
     expect(find.text('Security code'), findsOneWidget);
   });
 
+  testWidgets('2FA: a backup code can be used instead of the authenticator app', (tester) async {
+    final adapter = FakeAdapter((r) {
+      if (r.path == ApiConstants.twoFactorLogin) {
+        return (200, ok({'user': {'id': 'u1', 'uniqueId': 'PRN-LHR001-0001', 'role': 'PRINCIPAL', 'tenantId': 't1', 'firstName': 'Farah'}, 'tokens': {'accessToken': 'a', 'refreshToken': 'r'}}));
+      }
+      return (200, ok({'requires2FA': true, 'tempToken': 'tmp-token-1234'}));
+    });
+    await tester.pumpWidget(testApp(const LoginScreen(), adapter: adapter));
+    await signIn(tester, 'PRN-LHR001-0001', 'Secret123');
+    expect(find.byKey(const Key('backup-code-field')), findsNothing);
+    await tester.tap(find.byKey(const Key('toggle-backup-code')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('otp-field')), findsNothing);
+
+    // Too short → friendly message, nothing sent.
+    await tester.enterText(find.byKey(const Key('backup-code-field')), 'a1b2');
+    await tester.tap(find.text('Verify'));
+    await tester.pump();
+    expect(find.text('Enter the 10-character backup code'), findsOneWidget);
+    expect(adapter.to(ApiConstants.twoFactorLogin), isEmpty);
+
+    await tester.enterText(find.byKey(const Key('backup-code-field')), 'a1b2c-3d4e5');
+    await tester.tap(find.text('Verify'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final sent = adapter.to(ApiConstants.twoFactorLogin).single.data as Map;
+    expect(sent['code'], 'A1B2C-3D4E5');
+    expect(sent['twoFactorToken'], 'tmp-token-1234');
+  });
+
   testWidgets('parent first login: ID → OTP sent to stored phone → set password', (tester) async {
     final adapter = FakeAdapter((r) => (200, ok({'maskedPhone': '0300*****67'})));
     await tester.pumpWidget(testApp(const LoginScreen(), adapter: adapter));
@@ -85,6 +115,8 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('otp-field')), '123456');
     await tester.enterText(find.byKey(const Key('otp-password')), 'weak');
+    // The list builds lazily: scroll until the button exists, then bring it fully into view.
+    await tester.scrollUntilVisible(find.byKey(const Key('otp-save')), 120, scrollable: find.byType(Scrollable).first);
     await tester.ensureVisible(find.byKey(const Key('otp-save')));
     await tester.tap(find.byKey(const Key('otp-save')));
     await tester.pump();
@@ -113,7 +145,9 @@ void main() {
     expect(find.text('پاس ورڈ'), findsOneWidget);
     expect(Directionality.of(tester.element(find.byKey(const Key('login-submit')))), TextDirection.rtl);
     final style = Theme.of(tester.element(find.byKey(const Key('login-submit')))).textTheme.bodyMedium!;
-    expect(style.fontFamily, 'NotoNastaliqUrdu');
+    // Latin text keeps the system font; Urdu words fall back to Nastaliq with a tall line.
+    expect(style.fontFamilyFallback, contains('NotoNastaliqUrdu'));
+    expect(style.height, greaterThan(1.6));
   });
 
   testWidgets('dark theme renders', (tester) async {

@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
+import '../../core/json.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 
@@ -275,11 +276,15 @@ class StatTile extends StatelessWidget {
           child: Icon(icon, color: c, size: 20),
         ),
         const SizedBox(height: 10),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: AlignmentDirectional.centerStart,
-          child: Text(value,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(height: 1.15)),
+        // Fixed height: a long value ("Rs 1,250,000") shrinks to fit instead of
+        // wrapping, and the row of tiles can measure itself reliably.
+        SizedBox(
+          height: 30,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(value, textDirection: TextDirection.ltr, style: Theme.of(context).textTheme.titleLarge?.copyWith(height: 1.15)),
+          ),
         ),
         Text(label,
             maxLines: 1,
@@ -407,4 +412,49 @@ class BusyButton extends StatelessWidget {
                 Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
               ]),
       );
+}
+
+/// Direction of user-written [text]: its own script decides, not the app language.
+TextDirection? textDirectionOf(String text) => switch (startsRtl(text)) {
+      true => TextDirection.rtl,
+      false => TextDirection.ltr,
+      null => null,
+    };
+
+/// `DropdownButtonFormField` that also fits Urdu: the default "dense" button
+/// is only as tall as one Latin line and cuts tall Nastaliq letters.
+class AppDropdown<T> extends StatelessWidget {
+  const AppDropdown({
+    super.key,
+    required this.items,
+    required this.onChanged,
+    this.value,
+    this.decoration = const InputDecoration(),
+    this.validator,
+    this.isExpanded = true,
+  });
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?>? onChanged;
+  final T? value;
+  final InputDecoration decoration;
+  final FormFieldValidator<T>? validator;
+  final bool isExpanded;
+  @override
+  Widget build(BuildContext context) {
+    final urdu = context.isUrdu;
+    return DropdownButtonFormField<T>(
+      value: value,
+      items: items,
+      onChanged: onChanged,
+      // The non-dense button is already 48 px tall: less padding keeps the
+      // field the same height as the text fields around it.
+      decoration: urdu
+          ? decoration.copyWith(contentPadding: const EdgeInsetsDirectional.fromSTEB(16, 6, 12, 2))
+          : decoration,
+      validator: validator,
+      isExpanded: isExpanded,
+      isDense: !urdu,
+      borderRadius: BorderRadius.circular(14),
+    );
+  }
 }

@@ -3,9 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_constants.dart';
 import '../../core/json.dart';
-import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
+import '../../services/app_actions.dart';
 import '../common/attachments.dart';
 import '../common/form_page.dart';
 import '../common/resource.dart';
@@ -147,7 +147,8 @@ class RequestReportScreen extends ConsumerWidget {
         const FieldSpec('reportType', 'Type of report', type: FieldType.choice, options: reportTypes, initial: 'PROGRESS'),
         const FieldSpec('note', 'Message for the teacher', type: FieldType.multiline, required: false),
       ],
-      onSubmit: (v, _) => ref.read(apiProvider).post(ApiConstants.parentChildReportRequest(studentId), body: v),
+      onSubmit: (v, _) => ref.read(actionsProvider).requestReport(studentId,
+          teacherId: '${v['teacherId']}', reportType: '${v['reportType'] ?? 'PROGRESS'}', note: v['note'] as String?),
     );
   }
 }
@@ -248,7 +249,7 @@ class _FillReportScreenState extends ConsumerState<FillReportScreen> {
   int _rating = 4;
   bool _busy = false;
 
-  static const _labels = ['Needs improvement', 'Satisfactory', 'Good', 'Very good', 'Excellent'];
+  static const _labels = AppActions.behaviourLabels;
 
   String get _requestId => jId(widget.request);
   String get _studentId => widget.studentId ?? jStr(widget.request, ['studentId', 'student.userId']);
@@ -264,19 +265,14 @@ class _FillReportScreenState extends ConsumerState<FillReportScreen> {
   Future<void> _send() async {
     if (!(_form.currentState?.validate() ?? false)) return;
     setState(() => _busy = true);
-    final body = {
-      'behaviourRating': _rating,
-      'behaviourLabel': _labels[_rating - 1],
-      'remarks': _remarks.text.trim(),
-      if (_strengths.text.trim().isNotEmpty) 'strengths': _strengths.text.trim(),
-      if (_improve.text.trim().isNotEmpty) 'improvements': _improve.text.trim(),
-    };
-    final api = ref.read(apiProvider);
+    final actions = ref.read(actionsProvider);
     final ok = await guard(
       context,
       () => widget.request != null
-          ? api.post(ApiConstants.reportComplete(_requestId), body: body)
-          : api.post(ApiConstants.reportProgress, body: {'studentId': _studentId, 'reportType': 'PROGRESS', ...body}),
+          ? actions.completeReport(_requestId,
+              rating: _rating, remarks: _remarks.text, strengths: _strengths.text, improvements: _improve.text)
+          : actions.createProgressReport(_studentId,
+              rating: _rating, remarks: _remarks.text, strengths: _strengths.text, improvements: _improve.text),
       success: context.tr('Report sent to the parent'),
     );
     if (!mounted) return;
@@ -308,7 +304,7 @@ class _FillReportScreenState extends ConsumerState<FillReportScreen> {
     );
     if (go != true || !mounted) return;
     final ok = await guard(context,
-        () => ref.read(apiProvider).post(ApiConstants.reportReject(_requestId), body: {'reason': reason.text.trim()}));
+        () => ref.read(actionsProvider).rejectReport(_requestId, reason.text));
     if (ok && mounted) Navigator.of(context).pop(true);
   }
 

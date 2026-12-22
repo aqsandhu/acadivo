@@ -8,6 +8,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database";
 import type { Actor } from "./people.service";
+import { getActiveScheme } from "../academic-common/grading";
+import { todayDateOnly } from "../academic-common/dates";
 
 export interface RangeQuery {
   from?: Date;
@@ -30,10 +32,9 @@ function pct(num: number, den: number): number | null {
   return den > 0 ? Math.round((num / den) * 1000) / 10 : null;
 }
 
+/** Today (school time zone) as a stored date-only value. */
 function startOfToday() {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
+  return todayDateOnly();
 }
 
 // ────────────────────────────────────────────────
@@ -170,8 +171,10 @@ export async function performanceReport(actor: Actor, q: RangeQuery) {
     averagePercentage: Math.round((s._avg.percentage ?? 0) * 10) / 10,
   });
   const round = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10);
+  // Pass mark comes from the administration's grading formula, never a hard-coded 33%.
+  const scheme = await getActiveScheme(actor.tenantId, q.academicYear);
   return {
-    overall: { marksEntered: overall._count._all, averagePercentage: round(overall._avg.percentage), passRate: pct(ranked.filter((s) => (s._avg.percentage ?? 0) >= 33).length, ranked.length) },
+    overall: { marksEntered: overall._count._all, averagePercentage: round(overall._avg.percentage), passRate: pct(ranked.filter((s) => (s._avg.percentage ?? 0) >= scheme.passPercentage).length, ranked.length) },
     byClass: byClass.map((c) => ({ classId: c.classId, className: classes.find((x) => x.id === c.classId)?.name ?? null, averagePercentage: round(c._avg.percentage), marksEntered: c._count._all })),
     bySubject: bySubject.map((s) => ({ subjectId: s.subjectId, subject: subjects.find((x) => x.id === s.subjectId) ?? null, averagePercentage: round(s._avg.percentage), marksEntered: s._count._all })),
     gradeDistribution: byGrade.map((g) => ({ grade: g.grade, count: g._count._all })),

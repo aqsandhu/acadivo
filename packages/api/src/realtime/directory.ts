@@ -26,7 +26,7 @@ async function loadAuthUser(userId: string): Promise<AuthUserRecord | null> {
       isActive: true,
       isDeleted: true,
       passwordChangedAt: true,
-      tenant: { select: { status: true } },
+      tenant: { select: { status: true, isDeleted: true } },
     },
   });
   if (!u) return null;
@@ -40,7 +40,8 @@ async function loadAuthUser(userId: string): Promise<AuthUserRecord | null> {
     isActive: u.isActive,
     isDeleted: u.isDeleted,
     passwordChangedAt: u.passwordChangedAt,
-    tenantStatus: u.tenant?.status ?? null,
+    // A deleted school reads as "DELETED" so the handshake blocks it like any non-ACTIVE status.
+    tenantStatus: u.tenant ? (u.tenant.isDeleted ? "DELETED" : u.tenant.status) : null,
   };
 }
 

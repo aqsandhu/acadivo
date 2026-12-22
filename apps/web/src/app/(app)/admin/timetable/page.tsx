@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
+import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toaster";
 
 export default function TimetableBuilder() {
@@ -119,8 +120,9 @@ function EntryForm({ entry, classId, sectionId, onClose }: { entry: Rec; classId
     },
   });
   const del = useMutation(() => api.delete(E.timetable.entry(String(entry.id))), { onSuccess: () => done(t("common.deletedOk")) });
+  const { confirm, dialog } = useConfirm();
   const fe = save.fieldErrors;
-  const clashes = asList<Rec>((save.error?.details as Rec | undefined)?.clashes);
+  const clashes = clashMessages(save.error?.details);
   return (
     <Modal
       open
@@ -129,7 +131,7 @@ function EntryForm({ entry, classId, sectionId, onClose }: { entry: Rec; classId
       footer={
         <>
           {!isNew && (
-            <Button variant="ghost" className="text-destructive sm:me-auto" loading={del.pending} onClick={() => void del.run()}>
+            <Button variant="ghost" className="text-destructive sm:me-auto" loading={del.pending} onClick={async () => { if (await confirm({ title: t("common.confirmDelete"), danger: true, confirmLabel: t("common.delete") })) void del.run(); }}>
               <Trash2 /> {t("common.delete")}
             </Button>
           )}
@@ -144,10 +146,14 @@ function EntryForm({ entry, classId, sectionId, onClose }: { entry: Rec; classId
     >
       <div className="space-y-4">
         <FormError message={save.error?.message ?? del.error?.message} />
+        {dialog}
         {clashes.length > 0 && (
-          <ul className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+          <ul className="space-y-1.5 rounded-lg bg-destructive/10 p-3 text-sm text-destructive" role="alert">
             {clashes.map((c, i) => (
-              <li key={i}>{String(c.message ?? c.type ?? "")}</li>
+              <li key={i} className="flex gap-2">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                <span>{c}</span>
+              </li>
             ))}
           </ul>
         )}
@@ -177,4 +183,18 @@ function EntryForm({ entry, classId, sectionId, onClose }: { entry: Rec; classId
       </div>
     </Modal>
   );
+}
+
+/**
+ * Clash details from the API: { clashes: [{ message }] } or { "entries.0": ["TEACHER_BUSY: …", …] }.
+ * Returns readable lines without the internal code prefix.
+ */
+function clashMessages(details: unknown): string[] {
+  if (!details || typeof details !== "object") return [];
+  const d = details as Rec;
+  const raw: unknown[] = Array.isArray(d.clashes) ? (d.clashes as unknown[]) : Object.values(d).flatMap((v) => (Array.isArray(v) ? v : []));
+  return raw
+    .map((c) => (typeof c === "string" ? c : String((c as Rec)?.message ?? (c as Rec)?.type ?? "")))
+    .map((m) => m.replace(/^[A-Z_]+:\s*/, ""))
+    .filter(Boolean);
 }

@@ -11,9 +11,11 @@ import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { getParentIdsOfStudents, getTeacherIdsOfClass } from "../../services/notification.service";
 import * as comms from "../communication/communication.service";
+import * as noticeboard from "../school-admin/noticeboard.service";
 import { todayInSchoolTz } from "../communication/access";
 import { deliverNotifications, DeliveryChannel, Recipient } from "../super-admin/platform.delivery";
 import type { Audience } from "./principal.validator";
+import { schoolYearMonth, todayDateOnly } from "../academic-common/dates";
 
 export interface Actor {
   userId: string;
@@ -344,35 +346,23 @@ export async function listConversations(actor: Actor, q: { page: number; limit: 
 // Notices (shared noticeboard service)
 // ═══════════════════════════════════════════════
 
+// Principal notices are the school noticeboard (school-admin/noticeboard.service): one service and
+// one set of fields (category, pin, archive, audience) for every entry point.
+const boardActor = (actor: Actor): noticeboard.BoardActor => ({ id: actor.userId, tenantId: actor.tenantId, role: actor.role });
+
 export async function listNotices(
   actor: Actor,
   q: { page: number; limit: number; search?: string; category?: string; pinned?: boolean; archived?: boolean }
 ) {
-  const now = new Date();
-  const where: Prisma.AnnouncementWhereInput = {
-    tenantId: actor.tenantId,
-    AND: [
-      q.archived ? { OR: [{ isArchived: true }, { expiresAt: { lte: now } }] } : { isArchived: false, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
-      q.category ? { category: q.category as any } : {},
-      q.pinned !== undefined ? { isPinned: q.pinned } : {},
-      q.search ? { OR: [{ title: { contains: q.search, mode: "insensitive" } }, { content: { contains: q.search, mode: "insensitive" } }] } : {},
-    ],
-  };
-  const [total, items] = await Promise.all([
-    prisma.announcement.count({ where }),
-    prisma.announcement.findMany({
-      where,
-      orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],
-      skip: (q.page - 1) * q.limit,
-      take: q.limit,
-      include: {
-        postedByUser: { select: { id: true, firstName: true, lastName: true, role: true } },
-        targetClass: { select: { id: true, name: true } },
-        targetSection: { select: { id: true, name: true } },
-      },
-    }),
-  ]);
-  return { items, total };
+  const { items, meta } = await noticeboard.listAnnouncements(boardActor(actor), {
+    page: q.page,
+    limit: q.limit,
+    status: q.archived ? "archived" : "active",
+    category: q.category as noticeboard.AnnouncementListQuery["category"],
+    pinned: q.pinned === undefined ? undefined : q.pinned ? "true" : "false",
+    search: q.search,
+  });
+  return { items, total: meta.total };
 }
 
 export async function createNotice(
@@ -391,19 +381,20 @@ export async function createNotice(
     notify: boolean;
   }
 ) {
-  const { category, ...rest } = input;
-  const created = await comms.createAnnouncement(actor, rest);
-  const extra: Prisma.AnnouncementUpdateInput = {};
-  if (category !== "GENERAL") extra.category = category;
-  if (input.isPinned) extra.pinnedAt = new Date();
-  if (Object.keys(extra).length) await prisma.announcement.update({ where: { id: created.id }, data: extra });
-  return { ...created, category, pinnedAt: input.isPinned ? extra.pinnedAt : null };
-}
-
-async function loadNotice(actor: Actor, id: string) {
-  const n = await prisma.announcement.findFirst({ where: { id, tenantId: actor.tenantId } });
-  if (!n) throw ApiError.notFound("Notice not found", "NOTICE_NOT_FOUND");
-  return n;
+  const isClass = input.targetAudience === "CLASS";
+  return noticeboard.createAnnouncement(boardActor(actor), {
+    title: input.title,
+    content: input.content,
+    category: input.category,
+    priority: input.priority,
+    audience: noticeboard.audienceFromLegacy(input.targetAudience),
+    classId: isClass ? input.targetClassId ?? undefined : undefined,
+    sectionId: isClass ? input.targetSectionId ?? undefined : undefined,
+    isPinned: input.isPinned,
+    expiresAt: input.expiresAt ?? null,
+    attachments: input.attachments as noticeboard.AnnouncementInput["attachments"],
+    notify: input.notify,
+  });
 }
 
 export async function updateNotice(
@@ -411,34 +402,24 @@ export async function updateNotice(
   id: string,
   input: Partial<{ title: string; content: string; category: "GENERAL" | "EXAM" | "HOLIDAY" | "EVENT"; priority: "LOW" | "NORMAL" | "HIGH" | "URGENT"; isPinned: boolean; expiresAt: Date | null; attachments: comms.Attachment[] }>
 ) {
-  const notice = await loadNotice(actor, id);
-  const { category, ...rest } = input;
-  if (Object.keys(rest).length) await comms.updateAnnouncement(actor, id, rest);
-  const extra: Prisma.AnnouncementUpdateInput = {};
-  if (category) extra.category = category;
-  if (input.isPinned !== undefined && input.isPinned !== notice.isPinned) extra.pinnedAt = input.isPinned ? new Date() : null;
-  if (Object.keys(extra).length) await prisma.announcement.update({ where: { id }, data: extra });
-  return loadNotice(actor, id);
+  const { attachments, ...rest } = input;
+  return noticeboard.updateAnnouncement(boardActor(actor), id, {
+    ...rest,
+    ...(attachments !== undefined ? { attachments: attachments as noticeboard.AnnouncementInput["attachments"] } : {}),
+  });
 }
 
 export async function pinNotice(actor: Actor, id: string, isPinned: boolean) {
-  await loadNotice(actor, id);
-  await comms.pinAnnouncement(actor, id, isPinned);
-  return prisma.announcement.update({ where: { id }, data: { pinnedAt: isPinned ? new Date() : null } });
+  return noticeboard.setPinned(boardActor(actor), id, isPinned);
 }
 
 /** Archive (kept in the archive list), not erased. */
 export async function archiveNotice(actor: Actor, id: string) {
-  await loadNotice(actor, id);
-  return prisma.announcement.update({
-    where: { id },
-    data: { isArchived: true, archivedAt: new Date(), isPinned: false, pinnedAt: null, updatedBy: actor.userId },
-  });
+  return noticeboard.setArchived(boardActor(actor), id, true);
 }
 
 export async function deleteNotice(actor: Actor, id: string) {
-  await loadNotice(actor, id);
-  return comms.deleteAnnouncement(actor, id);
+  return noticeboard.deleteAnnouncement(boardActor(actor), id);
 }
 
 // ═══════════════════════════════════════════════
@@ -557,8 +538,8 @@ async function latestAcademicYear(tenantId: string): Promise<string> {
   if (r) return r.academicYear;
   const m = await prisma.mark.findFirst({ where: { tenantId }, orderBy: { createdAt: "desc" }, select: { academicYear: true } });
   if (m) return m.academicYear;
-  const y = new Date().getFullYear();
-  return new Date().getMonth() >= 3 ? `${y}-${y + 1}` : `${y - 1}-${y}`; // Pakistani session starts in April
+  const { year: y, month } = schoolYearMonth();
+  return month >= 4 ? `${y}-${y + 1}` : `${y - 1}-${y}`; // Pakistani session starts in April
 }
 
 export async function academicReport(actor: Actor, q: { academicYear?: string; term?: string; classId?: string }) {
@@ -658,7 +639,7 @@ function defaulterWhere(tenantId: string, q: { classId?: string; sectionId?: str
     tenantId,
     status: { in: [...DUE_STATUSES] },
     balance: { gt: 0 },
-    dueDate: { lt: new Date() },
+    dueDate: { lt: todayDateOnly() }, // fee due dates are date-only: due today is not yet overdue
     ...(q.studentIds ? { studentId: { in: q.studentIds } } : {}),
     ...(q.classId || q.sectionId || q.search
       ? {
@@ -922,7 +903,7 @@ export async function getDashboard(actor: Actor) {
     prisma.reportRequest.count({ where: { tenantId, status: "PENDING" } }),
     prisma.announcement.findMany({
       where: { tenantId, isArchived: false, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
-      orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ isPinned: "desc" }, { pinnedAt: "desc" }, { createdAt: "desc" }], // same order as the noticeboard
       take: 5,
       select: { id: true, title: true, category: true, priority: true, isPinned: true, createdAt: true, targetAudience: true },
     }),

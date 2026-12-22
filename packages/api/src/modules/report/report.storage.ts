@@ -1,12 +1,11 @@
 // ─────────────────────────────────────────────
-// Report file storage abstraction.
-// Current driver: local disk under REPORT_STORAGE_DIR (default
-// ./storage/reports, gitignored). A cloud driver (S3/Cloudinary) can implement
-// the same interface; reports are also regenerated from stored data if lost.
+// Report file storage: the shared object storage (src/services/storage), "reports" area —
+// local disk under REPORT_STORAGE_DIR by default, or a private S3-compatible bucket prefix when
+// STORAGE_DRIVER=s3. Reports are private: the API streams them after its ownership check.
+// Reports are also regenerated from stored data if a file is lost.
 // ─────────────────────────────────────────────
 
-import fs from "fs/promises";
-import path from "path";
+import { getStorage } from "../../services/storage";
 
 export interface ReportStorage {
   save(key: string, data: Buffer): Promise<void>;
@@ -19,35 +18,18 @@ function assertKey(key: string) {
   if (!SAFE_KEY.test(key)) throw new Error(`Invalid storage key: ${key}`);
 }
 
-class LocalReportStorage implements ReportStorage {
-  constructor(private readonly root: string) {}
-
-  async save(key: string, data: Buffer) {
-    assertKey(key);
-    const file = path.join(this.root, key);
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, data);
-  }
-
-  async read(key: string) {
-    assertKey(key);
-    try {
-      return await fs.readFile(path.join(this.root, key));
-    } catch (err: any) {
-      if (err?.code === "ENOENT") return null;
-      throw err;
-    }
-  }
-}
-
-let instance: ReportStorage | null = null;
-
 export function reportStorage(): ReportStorage {
-  if (!instance) {
-    const root = path.resolve(process.env.REPORT_STORAGE_DIR || path.join(process.cwd(), "storage", "reports"));
-    instance = new LocalReportStorage(root);
-  }
-  return instance;
+  const store = getStorage("reports");
+  return {
+    async save(key, data) {
+      assertKey(key);
+      await store.put(key, data, { contentType: "application/pdf" });
+    },
+    async read(key) {
+      assertKey(key);
+      return store.get(key);
+    },
+  };
 }
 
 export function reportKey(tenantId: string, requestId: string) {

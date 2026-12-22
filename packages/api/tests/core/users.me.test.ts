@@ -103,6 +103,25 @@ describe("GET/PATCH /api/v1/users/me", () => {
     const suspended = await request(app).get(ME).set(t.auth);
     expect(suspended.status).toBe(403);
     expect(suspended.body.error.code).toBe("TENANT_SUSPENDED");
+
+    // Any status other than ACTIVE blocks existing tokens too, with a clear code.
+    for (const status of ["INACTIVE", "PENDING"] as const) {
+      const x = await loginAs("STUDENT");
+      await prisma.tenant.update({ where: { id: x.tenant.id }, data: { status } });
+      const r = await request(app).get(ME).set(x.auth);
+      expect(r.status).toBe(403);
+      expect(r.body.error.code).toBe(`TENANT_${status}`);
+    }
+    const d = await loginAs("PARENT");
+    await prisma.tenant.update({ where: { id: d.tenant.id }, data: { isDeleted: true } });
+    const removed = await request(app).get(ME).set(d.auth);
+    expect(removed.status).toBe(403);
+    expect(removed.body.error.code).toBe("TENANT_DELETED");
+
+    // Super admins are exempt even if their tenant row is not ACTIVE.
+    const sa = await loginAs("SUPER_ADMIN");
+    await prisma.tenant.update({ where: { id: sa.tenant.id }, data: { status: "INACTIVE" } });
+    expect((await request(app).get(ME).set(sa.auth)).status).toBe(200);
   });
 
   it("the role is always read from the database, not from the token", async () => {

@@ -147,13 +147,17 @@ const userPublicSelect = {
 
 type PublicUser = Prisma.UserGetPayload<{ select: typeof userPublicSelect }>;
 
-/** Shape a user row for admin screens: CNIC decrypted (admins may see it), lock state. */
-export function presentUser(u: PublicUser) {
+/**
+ * Shape a user row for admin screens. The full CNIC / B-Form is only revealed on single-record
+ * (detail) responses; list responses carry the masked value only (`full = false`), so a page of
+ * 100 people never ships 100 identity numbers to the browser.
+ */
+export function presentUser(u: PublicUser, full = true) {
   const { cnic, lockUntil, ...rest } = u;
   return {
     ...rest,
     fullName: `${u.firstName} ${u.lastName}`.trim(),
-    cnic: revealCnic(cnic),
+    cnic: full ? revealCnic(cnic) : null,
     cnicMasked: maskCnic(cnic),
     isLocked: !!lockUntil && lockUntil > new Date(),
   };
@@ -269,9 +273,9 @@ const teacherInclude = {
   },
 } satisfies Prisma.TeacherInclude;
 
-function presentTeacher(t: Prisma.TeacherGetPayload<{ include: typeof teacherInclude }>) {
+function presentTeacher(t: Prisma.TeacherGetPayload<{ include: typeof teacherInclude }>, full = true) {
   const { user, ...rest } = t;
-  return { ...presentUser(user), teacher: { ...rest, salary: rest.salary ? Number(rest.salary) : null } };
+  return { ...presentUser(user, full), teacher: { ...rest, salary: rest.salary ? Number(rest.salary) : null } };
 }
 
 export interface TeacherInput extends PersonInput {
@@ -346,7 +350,7 @@ export async function listTeachers(actor: Actor, q: ListQuery) {
     }),
     prisma.teacher.count({ where }),
   ]);
-  return { items: rows.map(presentTeacher), meta: pageMeta(q.page, q.limit, total) };
+  return { items: rows.map((r) => presentTeacher(r, false)), meta: pageMeta(q.page, q.limit, total) };
 }
 
 export async function getTeacher(actor: Actor, id: string) {
@@ -409,7 +413,7 @@ export async function listStaff(actor: Actor, q: ListQuery) {
     prisma.schoolAdmin.findMany({ where, include: staffInclude, orderBy: { user: userOrder(q)[0] }, skip: (q.page - 1) * q.limit, take: q.limit }),
     prisma.schoolAdmin.count({ where }),
   ]);
-  return { items: rows.map(({ user, ...rest }) => ({ ...presentUser(user), admin: rest })), meta: pageMeta(q.page, q.limit, total) };
+  return { items: rows.map(({ user, ...rest }) => ({ ...presentUser(user, false), admin: rest })), meta: pageMeta(q.page, q.limit, total) };
 }
 
 export async function getStaff(actor: Actor, id: string) {
@@ -565,15 +569,15 @@ const studentInclude = {
   },
 } satisfies Prisma.StudentInclude;
 
-function presentStudent(s: Prisma.StudentGetPayload<{ include: typeof studentInclude }>) {
+function presentStudent(s: Prisma.StudentGetPayload<{ include: typeof studentInclude }>, full = true) {
   const { user, parentLinks, ...rest } = s;
-  const u = presentUser(user);
+  const u = presentUser(user, full);
   return {
     ...u,
     bForm: u.cnic,
     student: rest,
     parents: parentLinks.map((l) => ({
-      ...presentUser(l.parent.user),
+      ...presentUser(l.parent.user, full),
       relation: l.relation,
       isPrimary: l.isPrimary,
       occupation: l.parent.occupation,
@@ -701,7 +705,7 @@ export async function listStudents(actor: Actor, q: ListQuery) {
     prisma.student.findMany({ where, include: studentInclude, orderBy, skip: (q.page - 1) * q.limit, take: q.limit }),
     prisma.student.count({ where }),
   ]);
-  return { items: rows.map(presentStudent), meta: pageMeta(q.page, q.limit, total) };
+  return { items: rows.map((r) => presentStudent(r, false)), meta: pageMeta(q.page, q.limit, total) };
 }
 
 export async function getStudent(actor: Actor, id: string) {
@@ -818,10 +822,10 @@ const parentInclude = {
   },
 } satisfies Prisma.ParentInclude;
 
-function presentParent(p: Prisma.ParentGetPayload<{ include: typeof parentInclude }>) {
+function presentParent(p: Prisma.ParentGetPayload<{ include: typeof parentInclude }>, full = true) {
   const { user, children, ...rest } = p;
   return {
-    ...presentUser(user),
+    ...presentUser(user, full),
     parent: rest,
     children: children.map((c) => ({
       id: c.student.userId,
@@ -862,7 +866,7 @@ export async function listParents(actor: Actor, q: ListQuery) {
     prisma.parent.findMany({ where, include: parentInclude, orderBy: { user: userOrder(q)[0] }, skip: (q.page - 1) * q.limit, take: q.limit }),
     prisma.parent.count({ where }),
   ]);
-  return { items: rows.map(presentParent), meta: pageMeta(q.page, q.limit, total) };
+  return { items: rows.map((r) => presentParent(r, false)), meta: pageMeta(q.page, q.limit, total) };
 }
 
 export async function getParent(actor: Actor, id: string) {
@@ -915,7 +919,7 @@ export async function lookupParents(actor: Actor, q: { phone?: string; cnic?: st
     take: 10,
   });
   return rows.map((r) => {
-    const p = presentParent(r);
+    const p = presentParent(r, false);
     return {
       id: p.id,
       uniqueId: p.uniqueId,

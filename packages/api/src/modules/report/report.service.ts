@@ -22,6 +22,7 @@ import {
 import { notifyUsers } from "../communication/notify.adapter";
 import { ReportData, ReportSubjectRow, renderProgressReport } from "./report.pdf";
 import { reportKey, reportStorage } from "./report.storage";
+import { getActiveScheme, gradeFor } from "../academic-common/grading";
 
 const STAFF = ["PRINCIPAL", "ADMIN"];
 
@@ -41,8 +42,14 @@ const requestInclude = {
 
 type RequestRow = Prisma.ReportRequestGetPayload<{ include: typeof requestInclude }>;
 
-function present(r: RequestRow) {
+function present(r: RequestRow, viewerRole?: string) {
   const { pdfKey, reportData, ...rest } = r;
+  // The parent's note to the teacher is between the two of them — not shown to the student.
+  if (viewerRole === "STUDENT") {
+    rest.parentNote = null;
+    const report = reportData && typeof reportData === "object" && !Array.isArray(reportData) ? { ...(reportData as Record<string, unknown>), parentNote: null } : reportData ?? null;
+    return { ...rest, hasPdf: !!pdfKey, report };
+  }
   return { ...rest, hasPdf: !!pdfKey, report: reportData ?? null };
 }
 
@@ -51,16 +58,7 @@ export function pdfPath(id: string) {
 }
 
 // ── Grades ─────────────────────────────────────
-
-function gradeFor(percentage: number) {
-  if (percentage >= 90) return "A+";
-  if (percentage >= 80) return "A";
-  if (percentage >= 70) return "B";
-  if (percentage >= 60) return "C";
-  if (percentage >= 50) return "D";
-  if (percentage >= 40) return "E";
-  return "F";
-}
+// Grades always come from the school's own grading formula (academic-common/grading.ts).
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
@@ -110,6 +108,7 @@ export async function buildSummary(tenantId: string, studentId: string, opts: Su
   const endExclusive = new Date(`${to}T00:00:00Z`);
   endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
   const academicYear = opts.academicYear ?? student.class.academicYear;
+  const scheme = await getActiveScheme(tenantId, academicYear);
 
   // Attendance (day-level rows only, so period-wise rows don't double count)
   const att = await prisma.attendance.groupBy({
@@ -176,7 +175,7 @@ export async function buildSummary(tenantId: string, studentId: string, opts: Su
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((e) => {
           const pct = e.total ? round((e.obtained / e.total) * 100) : 0;
-          return { subject: e.name, obtained: e.obtained, total: e.total, percentage: pct, grade: gradeFor(pct) };
+          return { subject: e.name, obtained: e.obtained, total: e.total, percentage: pct, grade: gradeFor(scheme, pct).grade };
         });
     }
   }
@@ -187,7 +186,7 @@ export async function buildSummary(tenantId: string, studentId: string, opts: Su
         obtained: sumO,
         total: sumT,
         percentage: round((sumO / sumT) * 100),
-        grade: source === "RESULT" && result ? result.grade : gradeFor((sumO / sumT) * 100),
+        grade: source === "RESULT" && result ? result.grade : gradeFor(scheme, (sumO / sumT) * 100).grade,
       }
     : null;
 
@@ -329,11 +328,11 @@ export async function listRequests(actor: Actor, opts: { status?: ReportRequestS
     }),
     prisma.reportRequest.count({ where }),
   ]);
-  return { items: rows.map(present), total };
+  return { items: rows.map((r) => present(r, actor.role)), total };
 }
 
 export async function getRequest(actor: Actor, id: string) {
-  return present(await loadRequest(actor, id));
+  return present(await loadRequest(actor, id), actor.role);
 }
 
 export async function studentSummary(actor: Actor, studentId: string, opts: SummaryOptions) {

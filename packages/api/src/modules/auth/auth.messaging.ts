@@ -30,8 +30,12 @@ function resolveSms(): SendFn | null {
   return null;
 }
 
-function isDevLike(): boolean {
-  return process.env.NODE_ENV !== "production";
+/**
+ * Codes and reset tokens are written to the log ONLY when NODE_ENV is explicitly "development".
+ * A server started with NODE_ENV unset / "staging" / anything else never logs them.
+ */
+export function isDevLike(): boolean {
+  return process.env.NODE_ENV === "development";
 }
 
 /** In-memory outbox (test mode only) so tests can read the OTP that would have been texted. */

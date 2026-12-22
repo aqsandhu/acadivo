@@ -17,6 +17,9 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 
+/** Only plain web links are opened or shown (never javascript: or data: URLs). */
+const safeUrl = (u: unknown): u is string => typeof u === "string" && /^https?:\/\//i.test(u);
+
 /** The only place ads appear: users reach it from an offer notification or the menu. */
 function OffersInner() {
   const { t } = useI18n();
@@ -38,7 +41,7 @@ function OffersInner() {
 
   const open = (ad: Rec) => {
     void api.post(E.ads.click(String(ad.id)), { source: highlight === ad.id ? "NOTIFICATION" : "FEED" }).catch(() => undefined);
-    if (ad.linkUrl) window.open(String(ad.linkUrl), "_blank", "noopener,noreferrer");
+    if (safeUrl(ad.linkUrl)) window.open(String(ad.linkUrl), "_blank", "noopener,noreferrer");
   };
 
   return (
@@ -62,9 +65,9 @@ function OffersInner() {
         <div className="grid gap-4 sm:grid-cols-2">
           {ads.map((ad) => (
             <article id={`ad-${ad.id}`} data-ad-slot="offers" key={String(ad.id)} className={cn("surface flex flex-col overflow-hidden", highlight === ad.id && "ring-2 ring-primary")}>
-              {ad.mediaType === "VIDEO" && ad.videoUrl ? (
-                <video src={String(ad.videoUrl)} controls preload="none" poster={ad.imageUrl ? String(ad.imageUrl) : undefined} className="aspect-video w-full bg-black" />
-              ) : ad.imageUrl ? (
+              {ad.mediaType === "VIDEO" && safeUrl(ad.videoUrl) ? (
+                <video src={String(ad.videoUrl)} controls preload="none" poster={safeUrl(ad.imageUrl) ? ad.imageUrl : undefined} className="aspect-video w-full bg-black" />
+              ) : safeUrl(ad.imageUrl) ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={String(ad.imageUrl)} alt="" loading="lazy" className="aspect-[16/9] w-full object-cover" />
               ) : null}
@@ -77,7 +80,7 @@ function OffersInner() {
                 <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{String(ad.description ?? "")}</p>
                 <div className="mt-auto flex items-center justify-between gap-3 pt-4">
                   <span className="text-xs text-muted-foreground">{t("comms.offers.validUntil", { date: f.date(ad.endDate) })}</span>
-                  {ad.linkUrl && (
+                  {safeUrl(ad.linkUrl) && (
                     <Button size="sm" onClick={() => open(ad)}>
                       {String(ad.ctaLabel ?? "") || t("comms.offers.learnMore")} <ExternalLink />
                     </Button>

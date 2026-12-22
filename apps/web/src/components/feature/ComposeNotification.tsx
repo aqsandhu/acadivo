@@ -79,7 +79,7 @@ export function ComposeNotification({ initial }: { initial?: { userIds?: Rec[]; 
 
   const send = useMutation(request, {
     onSuccess: ({ data }) => {
-      toast.success(t("common.sentOk"), t("comms.compose.sentTo", { n: pickNum(data, "recipients", "recipientCount", "sent", "count") }));
+      toast.success(t("common.sentOk"), t("comms.compose.sentTo", { n: pickNum(data, "recipients", "recipientCount", "broadcast.recipientCount", "sent", "count") }));
       setTitle("");
       setBody("");
     },

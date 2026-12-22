@@ -67,7 +67,7 @@ jobs:
     needs: prepare
     strategy:
       matrix:
-        service: [api, web, socket]
+        service: [api, web]   # realtime (Socket.io) is embedded in the api image
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -91,6 +91,10 @@ jobs:
           tags: |
             ${{ env.IMAGE_PREFIX }}-${{ matrix.service }}:${{ needs.prepare.outputs.version }}
             ${{ env.IMAGE_PREFIX }}-${{ matrix.service }}:latest
+          # Web only (compiled into the browser bundle); the API image ignores it.
+          build-args: |
+            NEXT_PUBLIC_API_URL=https://acadivo.com/api/v1
+            API_URL=http://api:5000
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -199,7 +203,6 @@ jobs:
             ```
             docker pull ${{ env.IMAGE_PREFIX }}-api:${{ needs.prepare.outputs.version }}
             docker pull ${{ env.IMAGE_PREFIX }}-web:${{ needs.prepare.outputs.version }}
-            docker pull ${{ env.IMAGE_PREFIX }}-socket:${{ needs.prepare.outputs.version }}
             ```
 
             ## Deployment

@@ -84,7 +84,8 @@ export function toAttachments(v: unknown): Attachment[] {
   const arr = Array.isArray(v) ? v : typeof v === "string" ? [v] : [];
   return arr
     .map((a) => (typeof a === "string" ? { url: a, name: a.split("/").pop() ?? "file" } : { url: String((a as Attachment).url ?? ""), name: String((a as Attachment).name ?? "file") }))
-    .filter((a) => a.url);
+    // Only web links: a javascript:/data: URL in stored data must never become a clickable link.
+    .filter((a) => /^https?:\/\//i.test(a.url));
 }
 
 /** Read-only list of attachment links. */

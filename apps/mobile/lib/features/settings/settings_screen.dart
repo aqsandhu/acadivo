@@ -10,6 +10,7 @@ import '../../core/json.dart';
 import '../../core/providers.dart';
 import '../../core/settings.dart';
 import '../../l10n/l10n.dart';
+import '../../services/app_actions.dart';
 import '../auth/auth_controller.dart';
 import '../auth/password_otp_screen.dart';
 import '../common/form_page.dart';
@@ -19,12 +20,10 @@ import '../common/widgets.dart';
 /// (shown by the system) also follow them.
 Future<void> syncSoundSettings(WidgetRef ref, AppSettings s) async {
   try {
-    await ref.read(apiProvider).patch(ApiConstants.notificationPreferences, body: {
-      'soundEnabled': s.soundEnabled,
-      'categories': [
-        for (final c in NotificationCategories.all) {'category': c, 'soundEnabled': s.categorySound(c)},
-      ],
-    });
+    await ref.read(actionsProvider).saveSoundPreferences(
+      soundEnabled: s.soundEnabled,
+      categorySound: {for (final c in NotificationCategories.all) c: s.categorySound(c)},
+    );
   } catch (_) {
     // Offline: the local setting still applies to notifications shown in-app.
   }

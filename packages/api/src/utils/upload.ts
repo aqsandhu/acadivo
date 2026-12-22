@@ -1,19 +1,20 @@
 /**
  * @file src/utils/upload.ts
  * @description File uploads: multer (memory) + a storage provider.
- *   - Cloudinary when CLOUDINARY_* variables are set.
+ *   - STORAGE_DRIVER=s3: any S3-compatible bucket (AWS S3, DigitalOcean Spaces …), "uploads/" prefix.
+ *   - Cloudinary when CLOUDINARY_* variables are set (and the driver is not s3).
  *   - Local disk otherwise (UPLOAD_DIR, served by the API under /uploads) so development,
  *     tests and small deployments work without any external account.
  * Files are validated by MIME type AND by their leading bytes (a renamed .exe is rejected).
  */
 
-import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
 import { env } from "../config/env";
 import { ApiError } from "./ApiError";
+import { getStorage } from "../services/storage";
 
 export type UploadFile = Express.Multer.File;
 
@@ -106,7 +107,7 @@ export function assertValidFile(file: UploadFile, allowed: string[] = ALLOWED_MI
 export interface StoredFile {
   url: string;
   key: string;
-  provider: "cloudinary" | "local";
+  provider: "cloudinary" | "local" | "s3";
 }
 
 export function cloudinaryConfigured(): boolean {
@@ -129,15 +130,23 @@ export function uploadRoot(): string {
 
 const safeSegment = (s: string) => s.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 60) || "general";
 
-async function storeLocal(file: UploadFile, folder: string): Promise<StoredFile> {
+/** Local disk or S3-compatible bucket, through the shared storage service ("uploads" area). */
+async function storeObject(file: UploadFile, folder: string): Promise<StoredFile> {
   const ext = EXT_BY_MIME[file.mimetype] || "bin";
   const dir = folder.split("/").map(safeSegment).join("/");
   const name = `${Date.now()}_${crypto.randomBytes(12).toString("hex")}.${ext}`;
-  const abs = path.join(uploadRoot(), dir);
-  await fs.promises.mkdir(abs, { recursive: true });
-  await fs.promises.writeFile(path.join(abs, name), file.buffer);
   const key = `${dir}/${name}`;
-  return { url: `${env.API_URL.replace(/\/$/, "")}/uploads/${key}`, key, provider: "local" };
+  const store = getStorage("uploads");
+  try {
+    await store.put(key, file.buffer, {
+      contentType: file.mimetype,
+      // Only images render inline; documents always download (same rule as the /uploads route).
+      contentDisposition: file.mimetype.startsWith("image/") ? undefined : "attachment",
+    });
+  } catch {
+    throw new ApiError("File storage failed", 502, true, "STORAGE_ERROR");
+  }
+  return { url: store.url(key)!, key, provider: store.driver };
 }
 
 function storeCloudinary(file: UploadFile, folder: string): Promise<StoredFile> {
@@ -160,7 +169,8 @@ function storeCloudinary(file: UploadFile, folder: string): Promise<StoredFile> 
 /** Validate and store one file; returns its public URL. */
 export async function storeFile(file: UploadFile, folder = "acadivo/general", allowed: string[] = ALLOWED_MIMES): Promise<StoredFile> {
   assertValidFile(file, allowed);
-  return cloudinaryConfigured() ? storeCloudinary(file, folder) : storeLocal(file, folder);
+  if (env.STORAGE_DRIVER !== "s3" && cloudinaryConfigured()) return storeCloudinary(file, folder);
+  return storeObject(file, folder);
 }
 
 /** Store a generated buffer (e.g. a PDF report) and return its URL. */

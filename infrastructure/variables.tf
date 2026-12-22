@@ -94,12 +94,6 @@ variable "web_image" {
   default     = "ghcr.io/acadivo/acadivo-web:latest"
 }
 
-variable "socket_image" {
-  description = "Socket container image URI"
-  type        = string
-  default     = "ghcr.io/acadivo/acadivo-socket:latest"
-}
-
 # ── Scaling ─────────────────────────────────────────────────────────────────
 variable "api_desired_count" {
   description = "Desired number of API tasks"
@@ -109,12 +103,6 @@ variable "api_desired_count" {
 
 variable "web_desired_count" {
   description = "Desired number of Web tasks"
-  type        = number
-  default     = 2
-}
-
-variable "socket_desired_count" {
-  description = "Desired number of Socket tasks"
   type        = number
   default     = 2
 }

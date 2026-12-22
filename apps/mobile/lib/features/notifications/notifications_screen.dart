@@ -8,10 +8,10 @@ import '../../constants/api_constants.dart';
 import '../../constants/shared_contract.dart';
 import '../../core/api_client.dart';
 import '../../core/json.dart';
-import '../../core/providers.dart';
 import '../../core/router.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
+import '../../services/app_actions.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
 import 'notification_center.dart';
@@ -73,7 +73,7 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
       setState(() => _readLocally.add(id));
       ref.read(notificationCenterProvider.notifier).markNotificationsRead();
       try {
-        await ref.read(apiProvider).put(ApiConstants.notificationRead(id));
+        await ref.read(actionsProvider).markNotificationRead(id);
       } on ApiException catch (_) {}
     }
     if (!mounted) return;
@@ -103,7 +103,8 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
             const SizedBox(height: 12),
             Text(jStr(n, ['title']), style: Theme.of(c).textTheme.titleLarge),
             const SizedBox(height: 8),
-            SelectableText(jStr(n, ['body', 'message']), style: Theme.of(c).textTheme.bodyLarge),
+            SelectableText(jStr(n, ['body', 'message']),
+                textDirection: textDirectionOf(jStr(n, ['body', 'message'])), style: Theme.of(c).textTheme.bodyLarge),
           ]),
         ),
       ),
@@ -111,7 +112,7 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
   }
 
   Future<void> markAllRead() async {
-    final ok = await guard(context, () => ref.read(apiProvider).put(ApiConstants.notificationsReadAll));
+    final ok = await guard(context, () => ref.read(actionsProvider).markAllNotificationsRead());
     if (!ok || !mounted) return;
     setState(() => _allRead = true);
     ref.read(notificationCenterProvider.notifier).clearNotifications();
@@ -167,6 +168,7 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
                 ]),
                 const SizedBox(height: 2),
                 Text(jStr(n, ['body', 'message']),
+                    textDirection: textDirectionOf(jStr(n, ['body', 'message'])),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant)),

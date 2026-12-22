@@ -48,3 +48,8 @@ app.*.map.json
 /android/app/google-services.json
 /ios/Runner/GoogleService-Info.plist
 /ios/firebase_app_id_file.json
+
+# Release signing: the owner's keystore and its passwords stay on the owner's machine.
+/android/key.properties
+*.jks
+*.keystore

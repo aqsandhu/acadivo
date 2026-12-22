@@ -10,6 +10,8 @@ const teacher = fakeUser("t1", "TEACHER", T1);
 const inactive = fakeUser("x1", "STUDENT", T1, { isActive: false });
 const deleted = fakeUser("x2", "STUDENT", T1, { isDeleted: true });
 const suspended = fakeUser("z1", "PRINCIPAL", "tenant-z", { tenantStatus: "SUSPENDED" });
+const pending = fakeUser("z2", "TEACHER", "tenant-p", { tenantStatus: "PENDING" });
+const removed = fakeUser("z3", "STUDENT", "tenant-r", { tenantStatus: "DELETED" });
 const pwChanged = fakeUser("p1", "PARENT", T1, { passwordChangedAt: new Date(Date.now() + 60_000) });
 
 describe("realtime handshake auth", () => {
@@ -21,7 +23,7 @@ describe("realtime handshake auth", () => {
     initRealtime(server, {
       redisUrl: null,
       corsOrigins: "*",
-      directory: fakeDirectory([teacher, inactive, deleted, suspended, pwChanged]),
+      directory: fakeDirectory([teacher, inactive, deleted, suspended, pending, removed, pwChanged]),
       canInteract: (a, b) => rolesMayInteract(a, b),
       authGraceMs: 500,
     });
@@ -76,6 +78,8 @@ describe("realtime handshake auth", () => {
 
   it("rejects users of a suspended school", async () => {
     expect(await codeOf(connect(url, { token: accessToken(suspended) }))).toBe("AUTH_TENANT_INACTIVE");
+    expect(await codeOf(connect(url, { token: accessToken(pending) }))).toBe("AUTH_TENANT_INACTIVE");
+    expect(await codeOf(connect(url, { token: accessToken(removed) }))).toBe("AUTH_TENANT_INACTIVE");
   });
 
   it("rejects tokens issued before the last password change", async () => {

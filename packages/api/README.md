@@ -15,6 +15,10 @@ npm run db:seed                   # demo data (WIPES the database first)
 npm run dev                       # http://localhost:5000  →  GET /api/v1/health
 ```
 
+Interactive API docs (Swagger UI): <http://localhost:5000/api/docs> — mounted outside production
+(or with `API_DOCS_ENABLED=true`). The spec is [`docs/openapi.yaml`](../../docs/openapi.yaml), generated
+from the router stack and the routes' Zod schemas.
+
 Redis is optional. Without `REDIS_URL` (or when Redis is down) the API uses an in-memory
 fallback and `/api/v1/health` reports `redis: disabled` / `down` while staying healthy.
 
@@ -27,6 +31,7 @@ fallback and `/api/v1/health` reports `redis: disabled` / `down` while staying h
 | `npm run db:migrate` | Create/apply a migration while developing |
 | `npm run db:seed` | Reset and load the demo data |
 | `npm run job -- <name>` | Run one background job now (`npm run job` lists them) |
+| `npm run docs:openapi` | Regenerate `docs/openapi.yaml` from the code (run after adding/changing a route or validator) |
 
 ## Demo accounts (seed)
 
@@ -56,6 +61,14 @@ has an attendance alert.
 - External providers (push, SMS, email, storage) sit behind interfaces with console/mock defaults —
   see the "API CORE" block in `/.env.example`.
 - Background jobs: `src/jobs/cron.jobs.ts` (disabled under `NODE_ENV=test` or `CRON_ENABLED=false`).
+
+## Adding an endpoint
+
+1. Route in `src/modules/<module>/<module>.routes.ts` with `authorize(...roles)` and `validate(zodSchema, source)`.
+2. Service queries filtered by `tenantId` + ownership check; respond with `ApiResponse.success`.
+3. Test in `tests/` (jest + supertest).
+4. `npm run docs:openapi` — `tests/docs/openapi.test.ts` fails until the spec lists the new route with
+   the same roles. Response schemas for new resources go in `scripts/openapi/components.ts`.
 
 ## Tests
 

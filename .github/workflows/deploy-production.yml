@@ -96,21 +96,10 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # Compiled into the browser bundle (realtime connects to the same API origin).
           build-args: |
-            NODE_ENV=production
-
-      - name: Build and push Socket image
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          file: docker/Dockerfile.socket
-          push: true
-          tags: ${{ env.IMAGE_PREFIX }}-socket:${{ steps.version.outputs.version }},${{ env.IMAGE_PREFIX }}-socket:production-latest
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          build-args: |
-            NODE_ENV=production
+            NEXT_PUBLIC_API_URL=https://acadivo.com/api/v1
+            API_URL=http://api:5000
 
   # ── 2. Deploy to Production Server ─────────────────────────────────────────
   deploy-production:
@@ -151,32 +140,28 @@ jobs:
             echo "🐳 Pulling production images..."
             docker pull ${{ env.IMAGE_PREFIX }}-api:$VERSION
             docker pull ${{ env.IMAGE_PREFIX }}-web:$VERSION
-            docker pull ${{ env.IMAGE_PREFIX }}-socket:$VERSION
 
             # Tag as production-latest locally
             docker tag ${{ env.IMAGE_PREFIX }}-api:$VERSION ${{ env.IMAGE_PREFIX }}-api:production-latest
             docker tag ${{ env.IMAGE_PREFIX }}-web:$VERSION ${{ env.IMAGE_PREFIX }}-web:production-latest
-            docker tag ${{ env.IMAGE_PREFIX }}-socket:$VERSION ${{ env.IMAGE_PREFIX }}-socket:production-latest
+            # docker compose uses these images (realtime is embedded in the API image).
+            export API_IMAGE=${{ env.IMAGE_PREFIX }}-api:production-latest
+            export WEB_IMAGE=${{ env.IMAGE_PREFIX }}-web:production-latest
 
             # Run database migrations (with backup first)
             echo "📊 Running database migrations..."
             docker run --rm \
-              --network acadivo-prod-network \
+              --network acadivo_acadivo-network \
               -e DATABASE_URL="${{ secrets.PROD_DATABASE_URL }}" \
+              -e RUN_MIGRATIONS=false \
               ${{ env.IMAGE_PREFIX }}-api:$VERSION \
-              npx prisma migrate deploy
+              /app/node_modules/.bin/prisma migrate deploy --schema=/app/packages/api/prisma/schema.prisma
 
             # Rolling restart with zero downtime
             echo "🔄 Performing rolling update..."
             docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml \
               --env-file .env.production \
               up -d --no-deps --scale api=3 api
-
-            sleep 10
-
-            docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml \
-              --env-file .env.production \
-              up -d --no-deps --scale socket=2 socket
 
             sleep 10
 
@@ -195,9 +180,9 @@ jobs:
             HEALTH_OK=false
 
             while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
-              API_HEALTH=$(curl -sf https://acadivo.com/api/health && echo "OK" || echo "FAIL")
+              API_HEALTH=$(curl -sf https://acadivo.com/api/v1/health/live > /dev/null && echo "OK" || echo "FAIL")
               WEB_HEALTH=$(curl -sf https://acadivo.com && echo "OK" || echo "FAIL")
-              DB_HEALTH=$(curl -sf https://acadivo.com/api/health/detailed | grep -q '"database":"connected"' && echo "OK" || echo "FAIL")
+              DB_HEALTH=$(curl -sf https://acadivo.com/api/v1/health | grep -q '"database":{"status":"up"' && echo "OK" || echo "FAIL")
 
               if [ "$API_HEALTH" = "OK" ] && [ "$WEB_HEALTH" = "OK" ] && [ "$DB_HEALTH" = "OK" ]; then
                 HEALTH_OK=true
@@ -217,12 +202,6 @@ jobs:
               docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml \
                 --env-file .env.production \
                 up -d --no-deps --scale api=3 api
-
-              sleep 10
-
-              docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml \
-                --env-file .env.production \
-                up -d --no-deps --scale socket=2 socket
 
               sleep 10
 
@@ -265,8 +244,8 @@ jobs:
 
       - name: Run production smoke tests
         run: |
-          curl -sf https://acadivo.com/api/health/detailed | jq .
-          curl -sf https://acadivo.com/api/health/metrics | head -20
+          curl -sf https://acadivo.com/api/v1/health | jq .
+          curl -sf -H "Authorization: Bearer ${{ secrets.PROD_METRICS_TOKEN }}" https://acadivo.com/api/v1/metrics | head -20
         env:
           API_URL: https://acadivo.com/api
 

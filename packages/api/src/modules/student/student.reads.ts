@@ -9,6 +9,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { PageQuery, getStudentProfile, monthRange, todayInSchoolTz, userBrief } from "../communication/access";
+import { todayDateOnly } from "../academic-common/dates";
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -318,7 +319,8 @@ export async function fees(tenantId: string, studentId: string, status?: string)
     },
     orderBy: { dueDate: "desc" },
   });
-  const now = new Date();
+  // Fee due dates are date-only (school calendar day): a fee due today is not overdue yet.
+  const now = todayDateOnly();
   const open = records.filter((r) => r.status !== "PAID" && r.status !== "WAIVED");
   const nextDue = open.filter((r) => r.dueDate >= now).sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime())[0] ?? null;
   return {
@@ -330,24 +332,60 @@ export async function fees(tenantId: string, studentId: string, status?: string)
       nextDue: nextDue ? { id: nextDue.id, dueDate: nextDue.dueDate, amount: num(nextDue.balance), name: nextDue.feeStructure.name } : null,
     },
     records,
-    payments: records
-      .filter((r) => num(r.paidAmount) > 0)
-      .map((r) => ({
-        feeRecordId: r.id,
-        name: r.feeStructure.name,
-        paidAmount: r.paidAmount,
-        paidDate: r.paidDate,
-        paymentMethod: r.paymentMethod,
-        receiptNumber: r.receiptNumber,
-        status: r.status,
-      })),
+    payments: await paymentHistory(tenantId, studentId, records),
   };
+}
+
+/**
+ * One row per payment (newest first). Rows from FeePayment carry `id` so the
+ * receipt (GET /fee/payments/:id/receipt[.pdf]) can be opened; records paid
+ * before payments were tracked one by one fall back to a record-level row (id null).
+ */
+async function paymentHistory(
+  tenantId: string,
+  studentId: string,
+  records: Array<{ id: string; paidAmount: unknown; paidDate: Date | null; paymentMethod: unknown; receiptNumber: string | null; status: unknown; feeStructure: { name: string } }>
+) {
+  const byRecord = new Map(records.map((r) => [r.id, r]));
+  const rows = await prisma.feePayment.findMany({
+    where: { tenantId, studentId, status: "COMPLETED", feeRecordId: { in: records.map((r) => r.id) } },
+    select: { id: true, feeRecordId: true, amount: true, method: true, paidAt: true, createdAt: true, receiptNumber: true },
+    orderBy: { createdAt: "desc" },
+  });
+  const tracked = new Set(rows.map((p) => p.feeRecordId));
+  const out = rows.map((p) => {
+    const r = byRecord.get(p.feeRecordId)!;
+    return {
+      id: p.id,
+      feeRecordId: p.feeRecordId,
+      name: r.feeStructure.name,
+      paidAmount: p.amount,
+      paidDate: p.paidAt ?? p.createdAt,
+      paymentMethod: p.method,
+      receiptNumber: p.receiptNumber,
+      status: r.status,
+    };
+  });
+  for (const r of records) {
+    if (tracked.has(r.id) || num(r.paidAmount as never) <= 0) continue;
+    out.push({
+      id: null as unknown as string,
+      feeRecordId: r.id,
+      name: r.feeStructure.name,
+      paidAmount: r.paidAmount as never,
+      paidDate: (r.paidDate ?? null) as never,
+      paymentMethod: r.paymentMethod as never,
+      receiptNumber: r.receiptNumber,
+      status: r.status,
+    });
+  }
+  return out.sort((a, b) => new Date(String(b.paidDate ?? 0)).getTime() - new Date(String(a.paidDate ?? 0)).getTime());
 }
 
 // ── Compact stats for dashboards ───────────────
 
 export async function quickStats(tenantId: string, studentId: string) {
-  const [att, hw, latestResult, feeSummary] = await Promise.all([
+  const [att, hw, latestResult, feeSummary, todayRow] = await Promise.all([
     attendanceSummary(tenantId, studentId),
     homeworkCounts(tenantId, studentId),
     prisma.result.findFirst({
@@ -356,9 +394,14 @@ export async function quickStats(tenantId: string, studentId: string) {
       orderBy: { publishedAt: "desc" },
     }),
     fees(tenantId, studentId),
+    // Today's day-level mark (period 0): parents' first question is "is my child in school today?"
+    prisma.attendance.findFirst({
+      where: { tenantId, studentId, isDeleted: false, date: todayDateOnly(), periodNumber: 0 },
+      select: { status: true, remarks: true },
+    }),
   ]);
   return {
-    attendance: att,
+    attendance: { ...att, today: todayRow ? { status: todayRow.status, remarks: todayRow.remarks } : null },
     homework: hw,
     latestResult,
     fees: feeSummary.summary,

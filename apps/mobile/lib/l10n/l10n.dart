@@ -6,9 +6,10 @@ library;
 import 'package:flutter/widgets.dart';
 
 import 'ur.dart';
+import 'ur_reports.dart';
 
 String translate(String languageCode, String en, [Map<String, Object?>? args]) {
-  var s = languageCode == 'ur' ? (urduStrings[en] ?? en) : en;
+  var s = languageCode == 'ur' ? (urduStrings[en] ?? urduReportLabels[en] ?? en) : en;
   if (args != null) {
     args.forEach((k, v) => s = s.replaceAll('{$k}', '${v ?? ''}'));
   }

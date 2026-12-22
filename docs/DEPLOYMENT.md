@@ -1,875 +1,242 @@
-# Acadivo Deployment Guide
+# Deploying Acadivo
 
-Complete guide for deploying Acadivo to production environments.
+This guide covers configuration, a single-server deployment with Docker, migrations and seed,
+backups, HTTPS and scaling. Mobile release builds are in [MOBILE.md](./MOBILE.md).
 
----
+## What runs where
 
-## Table of Contents
+| Component | Process | Needs |
+|---|---|---|
+| API + realtime + cron | `packages/api` → `node dist/index.js` (port 5000) | PostgreSQL, optionally Redis |
+| Website | `apps/web` → Next.js standalone server (port 3000) | `NEXT_PUBLIC_API_URL` at build time |
+| Extra realtime nodes (optional) | `packages/socket` (port 5001) | Redis shared with the API |
+| Database | PostgreSQL 15/16 | daily backups |
+| Cache / fan-out | Redis 7 (optional on one server, required for 2+ API instances) | |
+| Reverse proxy | nginx (`docker/nginx.conf`) + Let's Encrypt (certbot) | domain + DNS |
 
-- [Deployment Prerequisites](#deployment-prerequisites)
-- [Docker Deployment](#docker-deployment)
-- [Environment Configuration](#environment-configuration)
-- [Database Migration Strategy](#database-migration-strategy)
-- [SSL/TLS Setup](#ssltls-setup)
-- [Reverse Proxy (Nginx)](#reverse-proxy-nginx)
-- [CDN Setup](#cdn-setup)
-- [Firebase Setup](#firebase-setup)
-- [SMS Gateway Setup](#sms-gateway-setup)
-- [Email Service Setup](#email-service-setup)
-- [Cloudinary Setup](#cloudinary-setup)
-- [Monitoring and Logging](#monitoring-and-logging)
-- [Backup Strategy](#backup-strategy)
-- [Scaling Strategy](#scaling-strategy)
-- [Cost Estimation](#cost-estimation)
+## Environment variables
 
----
+Copy `/.env.example` to `.env` (repo root) **or** `packages/api/.env` and fill it in. The API loads
+`packages/api/.env` first, then the root `.env` (never overriding), and validates everything at
+start-up (`packages/api/src/config/env.ts`) — it exits with a clear message when something required
+is missing. **Never commit a real `.env`; the repository is public.**
 
-## Deployment Prerequisites
+### Required
 
-### Server Requirements
+| Variable | Example / how to make it | Meaning |
+|---|---|---|
+| `NODE_ENV` | `production` | `development`, `test` or `production` |
+| `DATABASE_URL` | `postgresql://acadivo:STRONG@db-host:5432/acadivo?schema=public` | PostgreSQL connection |
+| `JWT_ACCESS_SECRET` | `openssl rand -base64 64` | signs access tokens |
+| `JWT_REFRESH_SECRET` | `openssl rand -base64 64` (different) | signs refresh tokens |
+| `JWT_RESET_SECRET` | `openssl rand -base64 64` (different) | signs password-reset / 2FA-pending tokens |
+| `ENCRYPTION_KEY` | `openssl rand -hex 32` | AES-256 key for CNIC and 2FA secrets. **Required in production. Never change it once data exists** (encrypted fields would become unreadable). Keep a copy in a password manager. |
+| `WEB_URL` | `https://acadivo.pk` | website origin (CORS, links in emails/SMS, payment return URL) |
+| `API_URL` | `https://api.acadivo.pk` | public API origin |
 
-| Component | Minimum | Recommended |
-|-----------|---------|-------------|
-| CPU | 2 cores | 4+ cores |
-| RAM | 4 GB | 8+ GB |
-| Storage | 50 GB SSD | 100+ GB SSD |
-| OS | Ubuntu 22.04 LTS | Ubuntu 22.04 LTS |
-| Network | 100 Mbps | 1 Gbps |
+### Server and security
 
-### Required Accounts
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `5000` | API port |
+| `CORS_ORIGINS` | – | extra allowed browser origins, comma separated (`WEB_URL` is always allowed) |
+| `TRUST_PROXY` | `false` (always on in production) | trust `X-Forwarded-*` from nginx/load balancer |
+| `JWT_ACCESS_EXPIRY` / `JWT_REFRESH_EXPIRY` / `JWT_RESET_EXPIRY` | `15m` / `7d` / `1h` | token lifetimes |
+| `RATE_LIMIT_WINDOW_MS` | `900000` | rate-limit window (15 min) |
+| `RATE_LIMIT_MAX` | `1000` | requests per IP per window |
+| `RATE_LIMIT_AUTH_MAX` | `10` | failed logins per account + IP per window |
+| `RATE_LIMIT_AUTH_IP_MAX` | `300` | failed logins per IP (generous because carriers share IPs) |
+| `RATE_LIMIT_OTP_IP_MAX` | `100` | OTP / reset requests per IP per hour |
+| `RATE_LIMIT_WRITE_MAX`, `RATE_LIMIT_UPLOAD_MAX` | `300`, `60` | write and upload limits |
+| `SCHOOL_TIMEZONE` | `Asia/Karachi` | the calendar day used for "today" everywhere |
+| `LOG_LEVEL`, `LOG_FILE`, `LOG_ERROR_FILE` | `info`, `logs/app.log`, `logs/error.log` | logging |
+| `AUDIT_TRAIL` | `on` | log every successful change in `AuditLog` |
+| `METRICS_TOKEN` | – | bearer token for `/api/v1/metrics` in production (hidden when unset) |
+| `API_DOCS_ENABLED` | off in production | `true` mounts Swagger UI at `/api/docs` in production |
+| `API_DOCS_PATH` | – | path to `openapi.yaml` when it is not at `docs/openapi.yaml` |
 
-| Service | Purpose |
-|---------|---------|
-| Cloudflare | DNS + CDN + SSL |
-| DigitalOcean / AWS / GCP | VPS / Cloud hosting |
-| Cloudinary | File storage |
-| Firebase | Push notifications |
-| SendGrid / AWS SES | Email delivery |
-| Twilio | International SMS |
-| JazzCash / EasyPaisa | Pakistan mobile payments |
+### Redis
 
-### Installed Software
+| Variable | Meaning |
+|---|---|
+| `REDIS_URL` | e.g. `redis://:password@redis:6379`. Empty = in-memory fallback (single instance only). With it: realtime fans out across instances, presence is shared, OTP/blacklist/locks are shared. |
+| `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | alternative to `REDIS_URL` |
 
-```bash
-# Update system
-sudo apt update && sudo apt upgrade -y
+### Providers (all default to mock — the app works without any account)
 
-# Install Docker
-sudo apt install docker.io docker-compose -y
-sudo systemctl enable docker
+| Variable | Values | Fills in |
+|---|---|---|
+| `PUSH_PROVIDER` | `auto` (FCM when Firebase vars exist, else mock), `fcm`, `mock` | — |
+| `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` | from the Firebase service-account JSON | push notifications. Put the private key in quotes with `\n` for new lines. |
+| `SMS_PROVIDER` | `mock`, `jazz`, `zong`, `telenor`, `twilio` | OTP, alerts, SMS broadcasts |
+| `JAZZ_API_ENDPOINT`, `JAZZ_API_KEY`, `JAZZ_API_SECRET` | from Jazz business SMS | when `SMS_PROVIDER=jazz` |
+| `ZONG_API_ENDPOINT`, `ZONG_API_KEY` | from Zong | when `zong` |
+| `TELENOR_API_ENDPOINT`, `TELENOR_API_KEY` | from Telenor | when `telenor` |
+| `TWILIO_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` | from Twilio | when `twilio` |
+| `SMS_SENDER_ID` | `Acadivo` | masking/sender name approved by the operator |
+| `EMAIL_PROVIDER` | `mock`, `smtp`, `sendgrid` | password-reset links, email broadcasts |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | SMTP server (Mailgun, SES, Gmail Workspace…) | when `smtp` |
+| `SENDGRID_API_KEY` | SendGrid key | when `sendgrid` |
+| `FROM_EMAIL`, `FROM_NAME` | `noreply@your-domain`, `Acadivo` | sender |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Cloudinary dashboard | file storage; when unset files go to local disk |
+| `UPLOAD_DIR` | `uploads` | local upload folder (served at `/uploads`) — put it on a persistent volume |
+| `REPORT_STORAGE_DIR` | `packages/api/storage/reports` | generated PDFs — persistent volume |
+| `PAYMENT_GATEWAY` | `mock` | online fee payments. `mock` simulates the checkout; JazzCash / EasyPaisa adapters plug in behind the same interface once merchant accounts exist |
 
-# Install Nginx
-sudo apt install nginx -y
+### Jobs and academic rules
 
-# Install Certbot for SSL
-sudo apt install certbot python3-certbot-nginx -y
+| Variable | Default | Meaning |
+|---|---|---|
+| `CRON_ENABLED` | `true` | run background jobs in this process (keep `true` on every API instance; runs are locked) |
+| `CRON_TIMEZONE` | `SCHOOL_TIMEZONE` | schedule time zone |
+| `BACKUP_DIR` | – | daily `pg_dump` target; backups skipped when empty |
+| `BACKUP_RETENTION_DAYS` | `14` | keep this many days |
+| `ATTENDANCE_ABSENCE_ALERT_DAYS` | `3` | consecutive absences before the parent alert |
+| `FEE_REMINDER_DAYS_BEFORE` | `3` | first fee reminder before the due date |
+| `FEE_OVERDUE_REMINDER_EVERY_DAYS` | `7` | repeat reminders for overdue fees |
 
-# Install Node.js 20
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-sudo apt install -y nodejs
+### Website (apps/web, build time)
 
-# Install pnpm
-npm install -g pnpm
-```
+| Variable | Meaning |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | REST base used by the browser, e.g. `https://api.acadivo.pk/api/v1`. Baked into the build. |
+| `API_URL` | API origin for the Next.js `/api/*` rewrite (server side) |
 
----
+### Seed and tests
 
-## Docker Deployment
+| Variable | Meaning |
+|---|---|
+| `SEED_PASSWORD` | password of every demo account (default `Acadivo@123`) |
+| `SEED_ALLOW_PRODUCTION` | must be `true` to seed when `NODE_ENV=production` (the seed wipes data!) |
+| `TEST_DATABASE_URL` | database for `npm test`; its name must end in `_test` |
 
-### Production Docker Compose
+Variables in `.env.example` that the current code does **not** read (left for compatibility):
+`JWT_SECRET`, `JWT_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN`, `TWILIO_TOKEN`, `SMS_JAZZ_API`, `SMS_ZONG_API`,
+`SMS_UFONE_API`, `CLOUDINARY_SECRET` (the API reads `CLOUDINARY_API_SECRET`), `S3_*`/`AWS_*`
+(S3 storage is not implemented yet — use Cloudinary or a persistent disk), `STRIPE_*`,
+`RATE_LIMIT_MAX_REQUESTS` (the API reads `RATE_LIMIT_MAX`), `PAK_SMS_PROVIDER`.
 
-The production stack is defined in `docker/docker-compose.prod.yml`:
-
-```yaml
-version: '3.8'
-
-services:
-  postgres:
-    image: postgres:15-alpine
-    restart: always
-    environment:
-      POSTGRES_USER: ${DB_USER}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_DB: ${DB_NAME}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./backups:/backups
-    ports:
-      - "127.0.0.1:5432:5432"
-    networks:
-      - acadivo_network
-
-  redis:
-    image: redis:7-alpine
-    restart: always
-    command: redis-server --appendonly yes
-    volumes:
-      - redis_data:/data
-    ports:
-      - "127.0.0.1:6379:6379"
-    networks:
-      - acadivo_network
-
-  api:
-    build:
-      context: ../packages/api
-      dockerfile: Dockerfile
-    restart: always
-    environment:
-      NODE_ENV: production
-      DATABASE_URL: ${DATABASE_URL}
-      REDIS_URL: ${REDIS_URL}
-      JWT_SECRET: ${JWT_SECRET}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
-    ports:
-      - "127.0.0.1:5000:5000"
-    depends_on:
-      - postgres
-      - redis
-    networks:
-      - acadivo_network
-
-  socket:
-    build:
-      context: ../packages/socket
-      dockerfile: Dockerfile
-    restart: always
-    environment:
-      NODE_ENV: production
-      REDIS_URL: ${REDIS_URL}
-    ports:
-      - "127.0.0.1:5001:5001"
-    depends_on:
-      - redis
-    networks:
-      - acadivo_network
-
-  web:
-    build:
-      context: ../apps/web
-      dockerfile: Dockerfile
-    restart: always
-    environment:
-      NODE_ENV: production
-      API_URL: ${API_URL}
-    ports:
-      - "127.0.0.1:3000:3000"
-    depends_on:
-      - api
-    networks:
-      - acadivo_network
-
-  nginx:
-    image: nginx:alpine
-    restart: always
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./nginx/ssl:/etc/nginx/ssl:ro
-      - certbot_data:/etc/letsencrypt
-    depends_on:
-      - web
-      - api
-      - socket
-    networks:
-      - acadivo_network
-
-volumes:
-  postgres_data:
-  redis_data:
-  certbot_data:
-
-networks:
-  acadivo_network:
-    driver: bridge
-```
-
-### Deploy Steps
+## Local development
 
 ```bash
-# 1. Clone repository on server
-git clone https://github.com/acadivo/acadivo.git /opt/acadivo
-cd /opt/acadivo
-
-# 2. Create production environment file
-nano .env
-
-# 3. Build and start containers
-cd docker
-docker-compose -f docker-compose.prod.yml up -d --build
-
-# 4. Run database migrations
-docker-compose -f docker-compose.prod.yml exec api npx prisma migrate deploy
-
-# 5. Verify all services are running
-docker-compose -f docker-compose.prod.yml ps
+# PostgreSQL 16 + Redis running locally (or: docker compose -f docker/docker-compose.yml up -d postgres redis)
+npm install
+cp .env.example packages/api/.env          # set DATABASE_URL and the JWT_* secrets
+cd packages/api
+npx prisma migrate deploy && npx prisma generate
+npm run db:seed                            # demo schools and accounts (password Acadivo@123)
+npm run dev                                # API + realtime on :5000, Swagger UI on /api/docs
+cd ../../apps/web && npm run dev           # website on :3000
 ```
 
-### Useful Docker Commands
+## Production on one server (Docker)
+
+Recommended starting size: 2 vCPU / 4 GB RAM (DigitalOcean, AWS Lightsail/EC2, Hetzner), managed
+PostgreSQL if the budget allows, Ubuntu 22.04+.
+
+1. **DNS**: `A` records for `acadivo.pk` / `www` (website) and `api.acadivo.pk` (API) → server IP.
+2. **Secrets**: create `.env` on the server from `.env.example` (all *Required* values, providers,
+   `REDIS_URL`, `TRUST_PROXY=true`, `BACKUP_DIR=/backups`, `NEXT_PUBLIC_API_URL`).
+3. **Build and start**:
+   ```bash
+   docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml --env-file .env up -d --build
+   ```
+4. **Migrate** (every deploy, before traffic): 
+   ```bash
+   docker compose exec api npx prisma migrate deploy
+   ```
+5. **First super admin**: run the seed only on a throw-away/demo database. For a real launch create
+   the owner account with the seed on an empty database and change its password at once, or insert it
+   with `prisma studio`; then onboard schools from the Super Admin panel (each school's principal and
+   administration accounts are created there, IDs are generated automatically).
+6. **HTTPS** — see below. 7. **Backups** — see below. 8. **Monitoring**: Prometheus/Grafana stack in
+   `docker-compose.prod.yml` scrapes `/api/v1/metrics` (set `METRICS_TOKEN`).
+
+### Known gaps in the Docker files (as of 2026-12-22)
+
+These are tracked for the DevOps pass; check them before the first production deploy:
+
+- `docker/docker-compose.yml` passes `JWT_SECRET`/`JWT_EXPIRES_IN` to the API but the API needs
+  `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `JWT_RESET_SECRET` and `ENCRYPTION_KEY` (it also passes
+  `TWILIO_TOKEN`/`CLOUDINARY_SECRET` instead of `TWILIO_AUTH_TOKEN`/`CLOUDINARY_API_SECRET`). Prefer
+  `env_file: ../.env` for the api service.
+- `docker/nginx.conf` proxies `location /api/` to `http://api_backend/` (trailing slash), which strips
+  `/api` from the path; the API serves `/api/v1/...`, so use `proxy_pass http://api_backend;`.
+  `/socket.io/` goes to the optional `socket` service; with a single API it should point at `api:5000`
+  (sticky sessions, `ip_hash`).
+- `docker/Dockerfile.api` runner image has no `pg_dump`, which the backup job needs
+  (`apk add postgresql16-client`), and copies the API's own `node_modules` to `node_modules_api`,
+  which Node does not search — check that `node dist/index.js` starts in the built image.
+- `apps/web/next.config.js` rewrites `/api/:path*` to `${API_URL}/:path*`, dropping the `/api` prefix.
+  It is unused when `NEXT_PUBLIC_API_URL` is an absolute URL (the default).
+
+### Without Docker (PM2 / systemd)
 
 ```bash
-# View logs
-docker-compose -f docker-compose.prod.yml logs -f api
-docker-compose -f docker-compose.prod.yml logs -f socket
-docker-compose -f docker-compose.prod.yml logs -f web
-
-# Restart a service
-docker-compose -f docker-compose.prod.yml restart api
-
-# Update after code changes
-docker-compose -f docker-compose.prod.yml up -d --build api
-
-# Access database
-docker-compose -f docker-compose.prod.yml exec postgres psql -U acadivo -d acadivo_db
-
-# Backup database
-docker-compose -f docker-compose.prod.yml exec postgres pg_dump -U acadivo acadivo_db > backup.sql
+npm ci
+cd packages/api
+npx prisma generate && npm run build && npx prisma migrate deploy
+NODE_ENV=production node dist/index.js        # or: pm2 start dist/index.js --name acadivo-api -i 2
+cd ../../apps/web && NEXT_PUBLIC_API_URL=https://api.acadivo.pk/api/v1 npm run build && npm start
 ```
 
----
-
-## Environment Configuration for Production
-
-### Production .env Template
-
-```bash
-# Application
-NODE_ENV=production
-PORT=5000
-API_URL=https://api.acadivo.com.pk
-WEB_URL=https://acadivo.com.pk
-APP_URL=https://acadivo.com.pk
-
-# Database (use strong passwords)
-DATABASE_URL=postgresql://acadivo_prod:STRONG_PASSWORD@postgres:5432/acadivo_prod?schema=public
-REDIS_URL=redis://redis:6379
-
-# Authentication (use cryptographically secure secrets)
-JWT_SECRET=<generate-64-char-random-string>
-JWT_REFRESH_SECRET=<generate-64-char-random-string>
-JWT_EXPIRES_IN=15m
-JWT_REFRESH_EXPIRES_IN=7d
-
-# Cloudinary
-CLOUDINARY_CLOUD_NAME=your-cloud-name
-CLOUDINARY_API_KEY=your-api-key
-CLOUDINARY_SECRET=your-secret
-
-# Firebase
-FIREBASE_PROJECT_ID=your-project-id
-FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
-FIREBASE_CLIENT_EMAIL=firebase-adminsdk@your-project.iam.gserviceaccount.com
-
-# Email (SendGrid recommended for production)
-SMTP_HOST=smtp.sendgrid.net
-SMTP_PORT=587
-SMTP_USER=apikey
-SMTP_PASS=your-sendgrid-api-key
-
-# SMS
-TWILIO_SID=your-twilio-sid
-TWILIO_TOKEN=your-twilio-token
-SMS_JAZZ_API=https://jazzsms.com/api/send
-SMS_JAZZ_API_KEY=your-jazz-api-key
-SMS_ZONG_API=https://zongsms.com/api/send
-SMS_ZONG_API_KEY=your-zong-api-key
-
-# Rate Limiting
-RATE_LIMIT_WINDOW_MS=900000
-RATE_LIMIT_MAX_REQUESTS=100
-
-# Logging
-LOG_LEVEL=warn
-```
-
-### Generating Secure Secrets
-
-```bash
-# Generate JWT secret (64 characters)
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-
-# Or using openssl
-openssl rand -hex 32
-```
-
----
-
-## Database Migration Strategy
-
-### Migration Workflow
-
-```
-Local Development
-      |
-      v
-Create/Edit Prisma Schema
-      |
-      v
-Run: npx prisma migrate dev --name <description>
-      |
-      v
-Test migrations locally
-      |
-      v
-Commit migration file to Git
-      |
-      v
-Deploy to Production
-      |
-      v
-Run: npx prisma migrate deploy (non-interactive)
-```
-
-### Production Migration Commands
-
-```bash
-# Deploy migrations (production-safe, non-interactive)
-docker-compose -f docker-compose.prod.yml exec api npx prisma migrate deploy
-
-# Check migration status
-docker-compose -f docker-compose.prod.yml exec api npx prisma migrate status
-
-# Generate Prisma client after deployment
-docker-compose -f docker-compose.prod.yml exec api npx prisma generate
-```
-
-### Zero-Downtime Migrations
-
-1. **Backward-compatible migrations only** in production
-2. **Add columns** as nullable first, then backfill
-3. **Create indexes** with `CONCURRENTLY` (PostgreSQL)
-4. **Deploy during low-traffic hours**
-
----
-
-## SSL/TLS Setup
-
-### Using Let's Encrypt + Certbot
-
-```bash
-# Install Certbot
-sudo apt install certbot python3-certbot-nginx -y
-
-# Obtain certificates
-sudo certbot --nginx -d acadivo.com.pk -d www.acadivo.com.pk -d api.acadivo.com.pk
-
-# Auto-renewal (Certbot sets this up automatically)
-sudo certbot renew --dry-run
-```
-
-### Manual Certificate (if needed)
-
-```bash
-# Generate private key
-sudo openssl genrsa -out /etc/ssl/private/acadivo.key 4096
-
-# Generate CSR
-sudo openssl req -new -key /etc/ssl/private/acadivo.key -out /etc/ssl/certs/acadivo.csr
-
-# Obtain certificate from CA and save to:
-# /etc/ssl/certs/acadivo.crt
-# /etc/ssl/certs/ca-bundle.crt
-```
-
----
-
-## Reverse Proxy (Nginx)
-
-### Nginx Configuration
-
-Create `/opt/acadivo/docker/nginx/nginx.conf`:
-
-```nginx
-# /opt/acadivo/docker/nginx/nginx.conf
-
-events {
-    worker_connections 1024;
-}
-
-http {
-    include       /etc/nginx/mime.types;
-    default_type  application/octet-stream;
-
-    # Logging
-    log_format main '$remote_addr - $remote_user [$time_local] "$request" '
-                    '$status $body_bytes_sent "$http_referer" '
-                    '"$http_user_agent" "$http_x_forwarded_for"';
-
-    access_log /var/log/nginx/access.log main;
-    error_log /var/log/nginx/error.log warn;
-
-    # Gzip compression
-    gzip on;
-    gzip_vary on;
-    gzip_min_length 1024;
-    gzip_types text/plain text/css application/json application/javascript;
-
-    # Rate limiting zones
-    limit_req_zone $binary_remote_addr zone=api:10m rate=100r/m;
-    limit_req_zone $binary_remote_addr zone=auth:10m rate=5r/m;
-
-    # Web Application
-    server {
-        listen 80;
-        server_name acadivo.com.pk www.acadivo.com.pk;
-        return 301 https://$server_name$request_uri;
-    }
-
-    server {
-        listen 443 ssl http2;
-        server_name acadivo.com.pk www.acadivo.com.pk;
-
-        ssl_certificate /etc/letsencrypt/live/acadivo.com.pk/fullchain.pem;
-        ssl_certificate_key /etc/letsencrypt/live/acadivo.com.pk/privkey.pem;
-        ssl_protocols TLSv1.2 TLSv1.3;
-        ssl_prefer_server_ciphers on;
-        ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256';
-
-        # Security headers
-        add_header X-Frame-Options "SAMEORIGIN" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header X-XSS-Protection "1; mode=block" always;
-        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-
-        # Static assets (cache for 1 year)
-        location /_next/static/ {
-            proxy_pass http://web:3000;
-            expires 1y;
-            add_header Cache-Control "public, immutable";
-        }
-
-        # All other requests to Next.js
-        location / {
-            proxy_pass http://web:3000;
-            proxy_http_version 1.1;
-            proxy_set_header Upgrade $http_upgrade;
-            proxy_set_header Connection 'upgrade';
-            proxy_set_header Host $host;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-            proxy_set_header X-Forwarded-Proto $scheme;
-            proxy_cache_bypass $http_upgrade;
-        }
-    }
-
-    # API Server
-    server {
-        listen 80;
-        server_name api.acadivo.com.pk;
-        return 301 https://$server_name$request_uri;
-    }
-
-    server {
-        listen 443 ssl http2;
-        server_name api.acadivo.com.pk;
-
-        ssl_certificate /etc/letsencrypt/live/acadivo.com.pk/fullchain.pem;
-        ssl_certificate_key /etc/letsencrypt/live/acadivo.com.pk/privkey.pem;
-
-        # API rate limiting
-        limit_req zone=api burst=20 nodelay;
-
-        location / {
-            proxy_pass http://api:5000;
-            proxy_http_version 1.1;
-            proxy_set_header Host $host;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-            proxy_set_header X-Forwarded-Proto $scheme;
-            proxy_read_timeout 300s;
-        }
-    }
-
-    # Socket.io Server
-    server {
-        listen 80;
-        server_name socket.acadivo.com.pk;
-        return 301 https://$server_name$request_uri;
-    }
-
-    server {
-        listen 443 ssl http2;
-        server_name socket.acadivo.com.pk;
-
-        ssl_certificate /etc/letsencrypt/live/acadivo.com.pk/fullchain.pem;
-        ssl_certificate_key /etc/letsencrypt/live/acadivo.com.pk/privkey.pem;
-
-        location / {
-            proxy_pass http://socket:5001;
-            proxy_http_version 1.1;
-            proxy_set_header Upgrade $http_upgrade;
-            proxy_set_header Connection "upgrade";
-            proxy_set_header Host $host;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_read_timeout 86400s;
-            proxy_send_timeout 86400s;
-        }
-    }
-}
-```
-
-### Test Nginx Configuration
-
-```bash
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
----
-
-## CDN Setup for Static Assets
-
-### Cloudflare CDN Configuration
-
-1. **Add domain to Cloudflare**
-   - Sign up at [cloudflare.com](https://cloudflare.com)
-   - Add your domain and update nameservers
-
-2. **Configure DNS Records**
-
-   | Type | Name | Content | Proxy Status |
-   |------|------|---------|-------------|
-   | A | `@` | Your server IP | Proxied |
-   | A | `www` | Your server IP | Proxied |
-   | A | `api` | Your server IP | Proxied |
-   | A | `socket` | Your server IP | Proxied |
-
-3. **Enable Features**
-   - SSL/TLS: Full (strict)
-   - Always Use HTTPS: ON
-   - Auto Minify: JS, CSS, HTML
-   - Brotli Compression: ON
-   - Browser Cache TTL: 4 hours
-
-4. **Page Rules (Free tier: 3 rules)**
-   - `acadivo.com.pk/_next/static/*` — Cache Level: Cache Everything, Edge Cache TTL: 1 month
-   - `api.acadivo.com.pk/*` — Cache Level: Bypass
-   - `socket.acadivo.com.pk/*` — Cache Level: Bypass
-
----
-
-## Firebase Setup
-
-### Create Firebase Project
-
-1. Go to [Firebase Console](https://console.firebase.google.com)
-2. Click "Create Project" and name it `acadivo-prod`
-3. Enable Google Analytics (optional)
-
-### Add Android App
-
-1. Project Settings > Add App > Android
-2. Package name: `com.acadivo.app`
-3. Download `google-services.json`
-4. Place in `apps/mobile/android/app/`
-
-### Add iOS App
-
-1. Project Settings > Add App > iOS
-2. Bundle ID: `com.acadivo.app`
-3. Download `GoogleService-Info.plist`
-4. Place in `apps/mobile/ios/Runner/`
-
-### Enable Cloud Messaging
-
-1. Go to Project Settings > Cloud Messaging
-2. Note the **Server Key**
-3. Go to Service Accounts > Generate New Private Key
-4. Download the JSON credentials file
-5. Set `FIREBASE_PRIVATE_KEY` and `FIREBASE_CLIENT_EMAIL` in `.env`
-
-### Firebase Admin SDK Setup
-
-```bash
-# Convert private key for .env
-cat your-firebase-credentials.json | jq -r '.private_key'
-# Copy the output (with \n preserved) into FIREBASE_PRIVATE_KEY
-```
-
----
-
-## SMS Gateway Setup
-
-### Twilio (International)
-
-```bash
-# Set in .env
-TWILIO_SID=ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-TWILIO_TOKEN=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-```
-
-### JazzCash (Pakistan)
-
-1. Register at [JazzCash Business](https://business.jazzcash.com.pk)
-2. Obtain API credentials
-3. Set in .env:
-
-```bash
-SMS_JAZZ_API=https://jazzsms.com/api/send
-SMS_JAZZ_API_KEY=your-jazz-api-key
-SMS_JAZZ_MERCHANT_ID=your-merchant-id
-```
-
-### Zong (Pakistan)
-
-1. Register at [Zong Business](https://zong.com.pk/business)
-2. Obtain API credentials
-3. Set in .env:
-
-```bash
-SMS_ZONG_API=https://zongsms.com/api/send
-SMS_ZONG_API_KEY=your-zong-api-key
-```
-
----
-
-## Email Service Setup
-
-### SendGrid (Recommended)
-
-1. Sign up at [SendGrid](https://sendgrid.com)
-2. Create an API Key with "Mail Send" permissions
-3. Verify sender identity (domain or single sender)
-4. Configure in `.env`:
-
-```bash
-SMTP_HOST=smtp.sendgrid.net
-SMTP_PORT=587
-SMTP_USER=apikey
-SMTP_PASS=SG.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-```
-
-### Gmail SMTP (Development Only)
-
-```bash
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=your-email@gmail.com
-SMTP_PASS=your-app-specific-password
-```
-
----
-
-## Cloudinary Setup
-
-1. Sign up at [Cloudinary](https://cloudinary.com)
-2. Go to Dashboard and note:
-   - Cloud Name
-   - API Key
-   - API Secret
-3. Configure in `.env`:
-
-```bash
-CLOUDINARY_CLOUD_NAME=your-cloud-name
-CLOUDINARY_API_KEY=your-api-key
-CLOUDINARY_SECRET=your-secret
-```
-
-4. Create upload presets:
-   - `avatars` — Image only, 5MB max
-   - `homework` — All files, 20MB max
-   - `receipts` — PDF only, 5MB max
-
----
-
-## Monitoring and Logging
-
-### Winston Logger Configuration
-
-The API uses Winston for structured logging:
-
-```javascript
-// packages/api/src/utils/logger.ts
-import winston from 'winston';
-
-export const logger = winston.createLogger({
-  level: process.env.LOG_LEVEL || 'info',
-  format: winston.format.combine(
-    winston.format.timestamp(),
-    winston.format.json()
-  ),
-  transports: [
-    new winston.transports.Console(),
-    new winston.transports.File({ filename: 'logs/error.log', level: 'error' }),
-    new winston.transports.File({ filename: 'logs/combined.log' })
-  ]
-});
-```
-
-### Health Check Endpoint
-
-```http
-GET /api/health
-
-Response:
-{
-  "success": true,
-  "data": {
-    "status": "healthy",
-    "timestamp": "2024-01-15T10:30:00Z",
-    "services": {
-      "database": "connected",
-      "redis": "connected",
-      "uptime": 86400
-    }
-  }
-}
-```
-
-### Log Rotation
-
-```bash
-# Install logrotate if not present
-sudo apt install logrotate -y
-
-# Create config
-sudo tee /etc/logrotate.d/acadivo << 'EOF'
-/opt/acadivo/logs/*.log {
-    daily
-    missingok
-    rotate 14
-    compress
-    delaycompress
-    notifempty
-    create 0644 www-data www-data
-    sharedscripts
-    postrotate
-        /usr/bin/docker kill --signal="USR1" acadivo-api
-    endscript
-}
-EOF
-```
-
----
-
-## Backup Strategy
-
-### Automated PostgreSQL Backups
-
-Create backup script at `/opt/acadivo/scripts/backup.sh`:
-
-```bash
-#!/bin/bash
-BACKUP_DIR="/opt/acadivo/backups"
-DATE=$(date +%Y%m%d_%H%M%S)
-DB_NAME="acadivo_prod"
-RETENTION_DAYS=30
-
-# Create backup
-docker exec acadivo-postgres pg_dump -U acadivo $DB_NAME | gzip > "$BACKUP_DIR/db_$DATE.sql.gz"
-
-# Upload to S3 (optional)
-aws s3 cp "$BACKUP_DIR/db_$DATE.sql.gz" s3://acadivo-backups/
-
-# Delete old backups
-find "$BACKUP_DIR" -name "db_*.sql.gz" -mtime +$RETENTION_DAYS -delete
-```
-
-### Cron Job
-
-```bash
-# Run backup daily at 2 AM
-0 2 * * * /opt/acadivo/scripts/backup.sh >> /var/log/acadivo-backup.log 2>&1
-```
-
-### Restore from Backup
-
-```bash
-# Restore database
-gunzip < /opt/acadivo/backups/db_20240115_020000.sql.gz | docker exec -i acadivo-postgres psql -U acadivo -d acadivo_prod
-```
-
----
-
-## Scaling Strategy
-
-### Horizontal Scaling with Docker Swarm
-
-```bash
-# Initialize Swarm
-docker swarm init
-
-# Deploy stack
-docker stack deploy -c docker-compose.prod.yml acadivo
-
-# Scale API to 3 instances
-docker service scale acadivo_api=3
-
-# Scale Socket to 2 instances
-docker service scale acadivo_socket=2
-```
-
-### Redis Adapter for Socket.io
-
-When running multiple Socket.io nodes, use Redis Adapter:
-
-```javascript
-// packages/socket/src/index.ts
-import { Server } from 'socket.io';
-import { createAdapter } from '@socket.io/redis-adapter';
-import { createClient } from 'redis';
-
-const io = new Server();
-
-const pubClient = createClient({ url: process.env.REDIS_URL });
-const subClient = pubClient.duplicate();
-
-io.adapter(createAdapter(pubClient, subClient));
-```
-
-### Read Replicas for PostgreSQL
-
-For read-heavy workloads, configure read replicas:
-
-```bash
-# Prisma read replica setup
-# packages/api/prisma/schema.prisma
-generator client {
-  provider = "prisma-client-js"
-  previewFeatures = ["driverAdapters"]
-}
-```
-
----
-
-## Cost Estimation
-
-### DigitalOcean (Recommended for Pakistan)
-
-| Service | Specs | Monthly Cost |
-|---------|-------|-------------|
-| Droplet (API + Web) | 4 vCPU, 8GB RAM | $48 |
-| Droplet (Database) | 2 vCPU, 4GB RAM | $24 |
-| Droplet (Redis) | 1 vCPU, 1GB RAM | $6 |
-| Spaces (S3-like) | 250GB + 1TB transfer | $5 |
-| Load Balancer | - | $12 |
-| **Total** | | **~$95/month** |
-
-### AWS
-
-| Service | Specs | Monthly Cost |
-|---------|-------|-------------|
-| EC2 (API + Web) | t3.medium | ~$33 |
-| RDS PostgreSQL | db.t3.medium | ~$52 |
-| ElastiCache Redis | cache.t3.micro | ~$13 |
-| S3 Storage | 250GB | ~$6 |
-| ALB Load Balancer | - | ~$16 |
-| **Total** | | **~$120/month** |
-
-### External Services
-
-| Service | Monthly Cost |
-|---------|-------------|
-| Cloudflare Pro | $20 |
-| Cloudinary | Free tier (25GB) |
-| Firebase Cloud Messaging | Free |
-| SendGrid | Free tier (100/day) |
-| Twilio SMS | Pay-as-you-go |
-| Domain (.com.pk) | ~$10/year |
-
----
-
-*For local development setup, see [SETUP.md](./SETUP.md).*
-*For architecture details, see [ARCHITECTURE.md](./ARCHITECTURE.md).*
+## Migrations
+
+- Development: edit `schema.prisma`, then `npx prisma migrate dev --name <change>`; commit the new
+  folder in `prisma/migrations`.
+- Production: `npx prisma migrate deploy` on every release, before the new API version takes traffic.
+  Never use `db push` or `migrate reset` against production.
+- The baseline migration is `20261222000000_init`. A database created earlier with `db push` can be
+  marked as baselined with `npx prisma migrate resolve --applied 20261222000000_init`.
+
+## Seed
+
+`npm run db:seed` (packages/api) **deletes all data** and creates: plans, the `SYSTEM` tenant with
+super admin `SA-0001`, two demo institutes (`LHR001` school in Lahore, `KHI001` college in Karachi)
+with principal, administration, teachers, classes, timetable, students, parents, 30 days of
+attendance, homework, exams, published results, fees, notices, messages, Q&A, notifications and two
+ads. Every account's password is `Acadivo@123` (or `SEED_PASSWORD`). It refuses to run in production
+unless `SEED_ALLOW_PRODUCTION=true`.
+
+## HTTPS
+
+- Terminate TLS at nginx with Let's Encrypt (`certbot` service in the compose files, `CERTBOT_DOMAIN`,
+  `CERTBOT_EMAIL`), or at a cloud load balancer / Cloudflare.
+- Redirect HTTP → HTTPS (done in `docker/nginx.conf`), enable HSTS, TLS 1.2+.
+- In production the API redirects plain-HTTP GETs to HTTPS and refuses other plain-HTTP requests
+  (`HTTPS_REQUIRED`), sends HSTS, and reads the proxy's `X-Forwarded-Proto` — keep `TRUST_PROXY=true`
+  behind nginx. Health probes are exempt.
+- The mobile release build talks to HTTPS only (`--dart-define=API_BASE_URL=https://…`).
+- Data in transit is encrypted by TLS; data at rest by the database/disk encryption of your host
+  (enable it on managed Postgres and volumes) plus the application-level field encryption above.
+
+## Backups
+
+1. Set `BACKUP_DIR` (a mounted volume) — the API runs `pg_dump` daily at 02:00 and keeps
+   `BACKUP_RETENTION_DAYS` days. Run one now: `npm run job -- database-backup`.
+2. Copy the folder off the server every day (e.g. `rclone`/`aws s3 sync` to object storage in
+   another region). Keep `ENCRYPTION_KEY` safe separately — without it encrypted fields cannot be read.
+3. Managed Postgres: also turn on automated snapshots / point-in-time recovery.
+4. Test a restore every month:
+   `pg_restore --clean --no-owner --dbname "$DATABASE_URL" acadivo_<date>.dump`.
+5. Back up `UPLOAD_DIR` and `REPORT_STORAGE_DIR` too when files are kept on local disk.
+
+## Scaling
+
+- **API**: stateless; run several instances behind the load balancer. Set `REDIS_URL` so that
+  - realtime emits reach sockets on every instance (`@socket.io/redis-adapter`),
+  - presence, OTP state, token blacklist and rate-limit/job locks are shared,
+  - cron jobs run once (Redis lock) even though every instance schedules them.
+- **Realtime**: Socket.io needs **sticky sessions** when clients may fall back to HTTP long-polling
+  (nginx `ip_hash`, or cookie-based stickiness on the load balancer). Extra realtime-only nodes:
+  `npm start -w @acadivo/socket` with the same `REDIS_URL` and JWT secrets.
+- **Database**: add read replicas / a bigger instance first; indexes already lead with `tenantId`.
+  Use PgBouncer when running many API instances.
+- **Files**: move uploads to Cloudinary (set `CLOUDINARY_*`) before running more than one API server,
+  or share one network volume.
+- **Website**: Next.js standalone output scales horizontally; put a CDN in front of static assets.
+
+## Health checks
+
+`GET /health` (process), `GET /api/v1/health/live`, `/api/v1/health/db`, `/api/v1/health/redis`.
+Use `/api/v1/health/db` for readiness and `/health` for liveness.

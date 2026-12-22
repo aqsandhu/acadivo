@@ -12,6 +12,7 @@ import { homeFor } from "@/lib/auth/roles";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
+import { ReceiptButton } from "@/components/learner/ReceiptButton";
 
 /** The built-in test payment gateway's checkout screen (no real money moves). */
 export default function MockCheckout() {
@@ -20,14 +21,18 @@ export default function MockCheckout() {
   const params = useParams<{ ref: string }>();
   const paymentId = useSearchParams().get("ref") ?? "";
   const [done, setDone] = useState<"ok" | "failed" | null>(null);
-  const m = useMutation((success: boolean) => api.post(E.fee.confirmOnline(paymentId), { success }), {
+  const [receiptNo, setReceiptNo] = useState<string | null>(null);
+  const m = useMutation((success: boolean) => api.post<{ payment?: { receiptNumber?: string | null } }>(E.fee.confirmOnline(paymentId), { success }), {
     onSuccess: (_r) => {
       invalidate("/student", "/parent", "/fee");
     },
   });
   const confirm = async (success: boolean) => {
     const r = await m.run(success);
-    if (r) setDone(success ? "ok" : "failed");
+    if (r) {
+      setReceiptNo(r.data?.payment?.receiptNumber ?? null);
+      setDone(success ? "ok" : "failed");
+    }
   };
   const back = user ? `${homeFor(user.role)}/fees` : "/";
 
@@ -39,10 +44,16 @@ export default function MockCheckout() {
             <div className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl ${done === "ok" ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"}`}>
               {done === "ok" ? <CheckCircle2 className="h-8 w-8" /> : <XCircle className="h-8 w-8" />}
             </div>
-            <p className="text-lg font-semibold">{done === "ok" ? t("family.fees.paidOk") : t("family.fees.failedOk")}</p>
-            <Button asChild className="mt-6">
-              <Link href={back}>{t("family.fees.backToFees")}</Link>
-            </Button>
+            <p className="text-lg font-semibold" role="status">
+              {done === "ok" ? t("family.fees.paidOk") : t("family.fees.failedOk")}
+            </p>
+            {done === "ok" && receiptNo && <p className="mt-1 text-sm text-muted-foreground ltr-nums">{t("family.fees.receiptNo", { no: receiptNo })}</p>}
+            <div className="mt-6 flex flex-col items-stretch gap-2 sm:flex-row sm:justify-center">
+              {done === "ok" && <ReceiptButton paymentId={paymentId} receiptNumber={receiptNo ?? paymentId} />}
+              <Button asChild variant={done === "ok" ? "outline" : "default"}>
+                <Link href={back}>{t("family.fees.backToFees")}</Link>
+              </Button>
+            </div>
           </>
         ) : (
           <>

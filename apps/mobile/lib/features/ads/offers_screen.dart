@@ -5,8 +5,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../constants/api_constants.dart';
 import '../../core/json.dart';
-import '../../core/providers.dart';
 import '../../l10n/l10n.dart';
+import '../../services/app_actions.dart';
+import '../common/attachments.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
 
@@ -23,12 +24,12 @@ class _OffersScreenState extends ConsumerState<OffersScreen> {
 
   void _trackView(String id) {
     if (id.isEmpty || !_viewed.add(id)) return;
-    ref.read(apiProvider).post(ApiConstants.adView(id)).ignore();
+    ref.read(actionsProvider).adViewed(id).ignore();
   }
 
   Future<void> _open(Json ad) async {
     final id = jId(ad);
-    if (id.isNotEmpty) ref.read(apiProvider).post(ApiConstants.adClick(id)).ignore();
+    if (id.isNotEmpty) ref.read(actionsProvider).adClicked(id).ignore();
     final link = jStr(ad, ['linkUrl', 'link', 'url']);
     final uri = Uri.tryParse(link);
     if (uri == null || !(uri.isScheme('https') || uri.isScheme('http'))) return;
@@ -47,7 +48,7 @@ class _OffersScreenState extends ConsumerState<OffersScreen> {
         emptyIcon: Icons.local_offer_outlined,
         itemBuilder: (context, ad, _) {
           _trackView(jId(ad));
-          final image = jStr(ad, ['imageUrl', 'image']);
+          final image = absoluteUrl(jStr(ad, ['imageUrl', 'image']));
           final link = jStr(ad, ['linkUrl', 'link', 'url']);
           final advertiser = jStr(ad, ['advertiserName']);
           final t = Theme.of(context);

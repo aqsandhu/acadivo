@@ -19,6 +19,7 @@ import {
   teachesSubject,
 } from "../academic-common/access";
 import { getActiveScheme, gradeFor, isPass, percentageOf, round2 } from "../academic-common/grading";
+import { schoolDayBounds } from "../academic-common/dates";
 
 export interface ExamInput {
   name: string;
@@ -168,7 +169,7 @@ export async function listExams(actor: Actor, f: ExamFilters) {
   if (f.term) where.term = f.term;
   if (f.type) where.type = f.type;
   if (f.status) where.status = f.status;
-  if (f.upcoming) where.startDate = { gte: new Date(new Date().setHours(0, 0, 0, 0)) };
+  if (f.upcoming) where.startDate = { gte: schoolDayBounds().start }; // from the start of today, school time
 
   if (actor.role === "TEACHER") {
     const classIds = [...new Set((await getTeacherSections(actor.tenantId, actor.userId)).map((s) => s.classId))];

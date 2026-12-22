@@ -11,6 +11,9 @@ class AppTheme {
   static const Color info = Color(0xFF2F6FDE);
   static const String urduFont = 'NotoNastaliqUrdu';
 
+  /// Line height for Urdu (Nastaliq) text.
+  static const double urduLineHeight = 1.9;
+
   static ThemeData light(Locale locale) => _build(Brightness.light, locale);
   static ThemeData dark(Locale locale) => _build(Brightness.dark, locale);
 
@@ -19,9 +22,18 @@ class AppTheme {
     final urdu = locale.languageCode == 'ur';
     final base = ThemeData(useMaterial3: true, colorScheme: scheme, brightness: b);
 
-    // Nastaliq needs more vertical room than Latin text.
-    TextStyle? f(TextStyle? s) =>
-        urdu ? s?.copyWith(fontFamily: urduFont, height: 1.9, letterSpacing: 0) : s;
+    // Urdu: names, IDs, numbers and times stay in the clean Latin system font;
+    // Urdu words fall back to Noto Nastaliq. Nastaliq needs much more vertical
+    // room than Latin text, so lines are taller and the extra space is split
+    // evenly above and below (deep Nastaliq descenders are not clipped).
+    TextStyle? f(TextStyle? s) => urdu
+        ? s?.copyWith(
+            fontFamilyFallback: const [urduFont],
+            height: urduLineHeight,
+            letterSpacing: 0,
+            leadingDistribution: TextLeadingDistribution.even,
+          )
+        : s;
     final t = base.textTheme;
     final text = TextTheme(
       displayLarge: f(t.displayLarge),
@@ -42,6 +54,7 @@ class AppTheme {
     );
 
     final radius = BorderRadius.circular(16);
+    final fieldRadius = BorderRadius.circular(14);
     return base.copyWith(
       textTheme: text,
       scaffoldBackgroundColor: scheme.surface,
@@ -63,16 +76,28 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: scheme.primary, width: 1.6),
+        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: urdu ? 16 : 14),
+        // Field labels are placed by Latin metrics: a compact line box keeps
+        // the small floating Urdu label inside the field instead of on its edge.
+        labelStyle: urdu ? text.bodyLarge?.copyWith(height: 1.35, color: scheme.onSurfaceVariant) : null,
+        floatingLabelStyle: urdu ? text.bodyLarge?.copyWith(height: 1.35, color: scheme.primary) : null,
+        hintStyle: urdu ? text.bodyLarge?.copyWith(height: 1.35, color: scheme.onSurfaceVariant) : null,
+        // Filled fields (Material 3): the label floats *inside* the field and
+        // the focus line is drawn along the bottom edge.
+        border: UnderlineInputBorder(borderRadius: fieldRadius, borderSide: BorderSide.none),
+        enabledBorder: UnderlineInputBorder(borderRadius: fieldRadius, borderSide: BorderSide.none),
+        disabledBorder: UnderlineInputBorder(borderRadius: fieldRadius, borderSide: BorderSide.none),
+        focusedBorder: UnderlineInputBorder(
+          borderRadius: fieldRadius,
+          borderSide: BorderSide(color: scheme.primary, width: 2),
         ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: scheme.error, width: 1.2),
+        errorBorder: UnderlineInputBorder(
+          borderRadius: fieldRadius,
+          borderSide: BorderSide(color: scheme.error, width: 1.5),
+        ),
+        focusedErrorBorder: UnderlineInputBorder(
+          borderRadius: fieldRadius,
+          borderSide: BorderSide(color: scheme.error, width: 2),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(

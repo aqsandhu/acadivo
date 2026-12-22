@@ -21,7 +21,27 @@ String humanize(String key) {
   return spaced[0].toUpperCase() + spaced.substring(1);
 }
 
-const _hidden = {'id', 'tenantId', 'userId', 'classId', 'sectionId', 'studentId', 'teacherId', 'subjectId', 'avatar', 'createdBy', 'updatedBy'};
+const _hidden = {'id', 'tenantId', 'userId', 'classId', 'sectionId', 'studentId', 'teacherId', 'subjectId', 'avatar', 'createdBy', 'updatedBy', 'groupBy', 'code'};
+
+/// Every field label a report built from [data] can show (used by tests to
+/// make sure none of them is left in English in Urdu mode).
+Set<String> reportLabels(dynamic data) {
+  final out = <String>{};
+  void walk(dynamic n) {
+    if (n is Map) {
+      n.forEach((k, v) {
+        final key = k.toString();
+        if (!_hidden.contains(key)) out.add(humanize(key));
+        walk(v);
+      });
+    } else if (n is List) {
+      n.forEach(walk);
+    }
+  }
+
+  walk(data);
+  return out;
+}
 
 String _scalar(BuildContext context, String key, dynamic v) {
   if (v == null) return '—';

@@ -18,7 +18,11 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-body-size: "50m"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
-    nginx.ingress.kubernetes.io/websocket-services: "acadivo-socket"
+    # Socket.io (embedded in the API) works over WebSocket and long-polling; cookie affinity
+    # keeps a client's polling requests on one API pod (events cross pods via the Redis adapter).
+    nginx.ingress.kubernetes.io/affinity: "cookie"
+    nginx.ingress.kubernetes.io/session-cookie-name: "acadivo-route"
+    nginx.ingress.kubernetes.io/session-cookie-max-age: "86400"
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
 spec:
   ingressClassName: nginx
@@ -26,7 +30,6 @@ spec:
     - hosts:
         - app.acadivo.com
         - api.acadivo.com
-        - ws.acadivo.com
       secretName: acadivo-tls-secret
   rules:
     - host: app.acadivo.com
@@ -49,13 +52,3 @@ spec:
                 name: acadivo-api
                 port:
                   number: 5000
-    - host: ws.acadivo.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: acadivo-socket
-                port:
-                  number: 5001

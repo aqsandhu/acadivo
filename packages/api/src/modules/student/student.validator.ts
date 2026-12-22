@@ -3,6 +3,7 @@
 // ─────────────────────────────────────────────
 
 import { z } from "zod";
+import { isHttpUrl, HTTP_URL_MESSAGE } from "../../utils/safeUrl";
 import { paginationQuery, uuid } from "../communication/communication.validator";
 
 export const updateProfile = z
@@ -14,7 +15,7 @@ export const updateProfile = z
       .optional(),
     address: z.string().trim().max(500).optional(),
     city: z.string().trim().max(100).optional(),
-    avatar: z.string().url().max(2048).optional(),
+    avatar: z.string().url().max(2048).refine(isHttpUrl, HTTP_URL_MESSAGE).optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: "Nothing to update" });

@@ -9,13 +9,15 @@ import { prisma } from "../../config/database";
 import { ApiError } from "../../utils/ApiError";
 import { audit } from "../auth/auth.audit";
 import type { Actor } from "./people.service";
+import { schoolYearMonth } from "../academic-common/dates";
 
 /** Explicit isDeleted filter that matches deleted and live rows (opt out of the soft-delete read filter). */
 const INCLUDE_DELETED: Prisma.BoolFilter = {};
 
 export function currentAcademicYear(d = new Date()): string {
   // Pakistani sessions usually start in April (schools) / August-September (colleges).
-  const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+  const { year, month } = schoolYearMonth(d);
+  const y = month >= 4 ? year : year - 1;
   return `${y}-${String((y + 1) % 100).padStart(2, "0")}`;
 }
 

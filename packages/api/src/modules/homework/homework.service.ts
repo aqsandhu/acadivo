@@ -23,6 +23,7 @@ import {
   teachesSubject,
 } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
+import { parseDeadline } from "../academic-common/dates";
 
 export interface Attachment {
   url: string;
@@ -121,7 +122,7 @@ export async function createHomework(actor: Actor, input: CreateHomeworkInput) {
   if (!isClassTeacher && !teachesSubject(sections, input.classId, input.sectionId, input.subjectId)) {
     throw ApiError.forbidden("You can only post homework for subjects you teach in your assigned classes", "NOT_ASSIGNED");
   }
-  const dueDate = new Date(input.dueDate);
+  const dueDate = parseDeadline(input.dueDate); // a bare date = end of that school day
   if (dueDate.getTime() <= Date.now()) throw ApiError.badRequest("Deadline must be in the future", "INVALID_DEADLINE");
 
   const hw = await prisma.homework.create({
@@ -172,7 +173,7 @@ export async function updateHomework(actor: Actor, id: string, input: UpdateHome
   if (input.status !== undefined) data.status = input.status;
   let dueChanged = false;
   if (input.dueDate !== undefined) {
-    const d = new Date(input.dueDate);
+    const d = parseDeadline(input.dueDate);
     dueChanged = d.getTime() !== hw.dueDate.getTime();
     data.dueDate = d;
   }

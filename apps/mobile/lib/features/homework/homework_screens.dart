@@ -3,9 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_constants.dart';
 import '../../core/json.dart';
-import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
+import '../../services/app_actions.dart';
 import '../../models/class_section.dart';
 import '../attendance/mark_attendance.dart';
 import '../common/attachments.dart';
@@ -137,11 +137,10 @@ class _HomeworkDetailScreenState extends ConsumerState<HomeworkDetailScreen> {
     }
     setState(() => _busy = true);
     final ok = await guard(context, () async {
-      final r = await ref.read(apiProvider).post(ApiConstants.homeworkSubmit(jId(widget.homework)), body: {
-        if (_answer.text.trim().isNotEmpty) 'submissionText': _answer.text.trim(),
-        if (_files.isNotEmpty) 'attachments': _files,
-      });
-      _sub = r.map.isEmpty ? {'status': 'SUBMITTED', 'submittedAt': DateTime.now().toIso8601String()} : r.map;
+      final r = await ref
+          .read(actionsProvider)
+          .submitHomework(jId(widget.homework), text: _answer.text, attachments: _files);
+      _sub = r.isEmpty ? {'status': 'SUBMITTED', 'submittedAt': DateTime.now().toIso8601String()} : r;
     }, success: context.tr('Homework submitted'));
     if (!mounted) return;
     setState(() => _busy = false);
@@ -346,17 +345,16 @@ class _CreateHomeworkScreenState extends ConsumerState<CreateHomeworkScreen> {
     final cs = widget.classSection;
     final ok = await guard(
       context,
-      () => ref.read(apiProvider).post(ApiConstants.homework, body: {
-        'classId': cs.classId,
-        'sectionId': cs.sectionId,
-        'subjectId': _subjectId,
-        'title': _title.text.trim(),
-        'description': _desc.text.trim(),
-        // Deadline = end of the chosen day, sent as UTC ISO date-time.
-        'dueDate': DateTime(_due.year, _due.month, _due.day, 23, 59).toUtc().toIso8601String(),
-        if (_marks.text.trim().isNotEmpty) 'maxMarks': int.parse(_marks.text.trim()),
-        if (_files.isNotEmpty) 'attachments': _files,
-      }),
+      () => ref.read(actionsProvider).createHomework(
+            classId: cs.classId,
+            sectionId: cs.sectionId,
+            subjectId: _subjectId ?? '',
+            title: _title.text,
+            description: _desc.text,
+            dueDay: _due,
+            maxMarks: int.tryParse(_marks.text.trim()),
+            attachments: _files,
+          ),
       success: context.tr('Homework sent to the class'),
     );
     if (!mounted) return;
@@ -372,7 +370,7 @@ class _CreateHomeworkScreenState extends ConsumerState<CreateHomeworkScreen> {
       body: Form(
         key: _form,
         child: ListView(padding: kPagePadding, children: [
-          DropdownButtonFormField<String>(
+          AppDropdown<String>(
             value: _subjectId,
             isExpanded: true,
             decoration: InputDecoration(labelText: context.tr('Subject')),
@@ -504,10 +502,7 @@ class _SubmissionsScreenState extends ConsumerState<SubmissionsScreen> {
                 }
                 final ok = await guard(
                   c,
-                  () => ref.read(apiProvider).put(ApiConstants.submissionGrade(jId(sub)), body: {
-                    'marks': m,
-                    'feedback': feedback.text.trim().isEmpty ? null : feedback.text.trim(),
-                  }),
+                  () => ref.read(actionsProvider).gradeSubmission(jId(sub), marks: m, feedback: feedback.text),
                 );
                 if (ok && c.mounted) Navigator.pop(c, true);
               },

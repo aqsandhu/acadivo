@@ -12,7 +12,9 @@ export const attachmentSchema = z.object({
     .string()
     .min(1)
     .max(2048)
-    .refine((v) => /^https:\/\//i.test(v) || /^http:\/\/localhost/i.test(v) || v.startsWith("/"), "Attachment url must be https or a relative path"),
+    .refine((v) => /^https:\/\//i.test(v) || /^http:\/\/localhost/i.test(v) || v.startsWith("/"), "Attachment url must be https or a relative path")
+    // eslint-disable-next-line no-control-regex
+    .refine((v) => !/[\u0000-\u0020\u007f"<>\\`]/.test(v) && !v.startsWith("//"), "Attachment url contains characters that are not allowed"),
   name: z.string().min(1).max(255),
   mimeType: z.string().max(127).optional(),
   size: z.number().int().nonnegative().max(50 * 1024 * 1024).optional(),
@@ -66,6 +68,7 @@ export const idParam = z.object({ id: uuid });
 const announcementFields = {
   title: z.string().trim().min(3).max(200),
   content: z.string().trim().min(1).max(10000),
+  category: z.enum(["GENERAL", "EXAM", "HOLIDAY", "EVENT"]).optional(),
   priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]).optional(),
   targetAudience: z.enum(["ALL", "TEACHERS", "STUDENTS", "PARENTS", "ADMIN", "CLASS"]).optional(),
   targetClassId: uuid.nullable().optional(),
@@ -86,6 +89,7 @@ export const updateAnnouncement = z
   .object({
     title: announcementFields.title.optional(),
     content: announcementFields.content.optional(),
+    category: announcementFields.category,
     priority: announcementFields.priority,
     isPinned: announcementFields.isPinned,
     expiresAt: announcementFields.expiresAt,
@@ -101,6 +105,7 @@ export const announcementsQuery = paginationQuery.extend({
   search: z.string().trim().max(100).optional(),
   studentId: uuid.optional(),
   priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]).optional(),
+  category: z.enum(["GENERAL", "EXAM", "HOLIDAY", "EVENT"]).optional(),
 });
 
 // ── Broadcast notifications ───────────────────

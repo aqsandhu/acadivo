@@ -7,6 +7,7 @@
 import path from "path";
 import dotenv from "dotenv";
 import { z } from "zod";
+import { configProblems } from "./productionChecks";
 
 // Load env files before validation: packages/api/.env first, then the repo-root .env (never overrides).
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
@@ -92,20 +93,61 @@ const envSchema = z.object({
   ENCRYPTION_KEY: z.string().optional(),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(15 * 60 * 1000),
   RATE_LIMIT_MAX: z.coerce.number().default(1000),
-  RATE_LIMIT_AUTH_MAX: z.coerce.number().default(30),
+  /** Failed credential attempts (login / 2FA / reset) per account + IP per window. */
+  RATE_LIMIT_AUTH_MAX: z.coerce.number().default(10),
+  /** Failed credential attempts per IP across all accounts per window (carrier CGNAT: keep generous). */
+  RATE_LIMIT_AUTH_IP_MAX: z.coerce.number().default(300),
+  /** OTP / reset-code requests per IP across all accounts per hour. */
+  RATE_LIMIT_OTP_IP_MAX: z.coerce.number().default(100),
   RATE_LIMIT_WRITE_MAX: z.coerce.number().default(300),
   RATE_LIMIT_UPLOAD_MAX: z.coerce.number().default(60),
-  TRUST_PROXY: bool(false),
+  /**
+   * Reverse proxy in front of the API: unset = 1 hop in production (nginx / load balancer), off in
+   * development; "false", a hop count, or trusted addresses ("loopback, 10.0.0.0/8").
+   */
+  TRUST_PROXY: z.preprocess(emptyToUndefined, z.string().optional()),
+
+  /** The schools' time zone: every "today" (dashboards, attendance, homework, fee due) uses it. */
+  SCHOOL_TIMEZONE: z
+    .string()
+    .default("Asia/Karachi")
+    .refine((tz) => {
+      try {
+        new Intl.DateTimeFormat("en-US", { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    }, "SCHOOL_TIMEZONE must be an IANA time zone such as Asia/Karachi"),
 
   // Background jobs
   CRON_ENABLED: bool(true),
-  CRON_TIMEZONE: z.string().default("Asia/Karachi"),
+  /** Time zone of cron schedules; defaults to SCHOOL_TIMEZONE. */
+  CRON_TIMEZONE: z.string().optional(),
   /** Directory for daily pg_dump backups. Backups are skipped when unset. */
   BACKUP_DIR: z.string().optional(),
   BACKUP_RETENTION_DAYS: z.coerce.number().default(14),
 
   // Uploads (local disk fallback when Cloudinary is not configured)
   UPLOAD_DIR: z.string().default("uploads"),
+
+  // Object storage for uploads and report PDFs: local disk (default) or any S3-compatible service
+  // (AWS S3, DigitalOcean Spaces, Cloudflare R2, MinIO). See src/services/storage.
+  STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+  S3_BUCKET: z.preprocess(emptyToUndefined, z.string().optional()),
+  S3_REGION: z.preprocess(emptyToUndefined, z.string().default("us-east-1")),
+  /** e.g. https://sgp1.digitaloceanspaces.com (Spaces), empty for AWS. */
+  S3_ENDPOINT: optionalUrl,
+  /** Explicit keys; leave empty to use the AWS default chain (IAM role, AWS_ACCESS_KEY_ID …). */
+  S3_ACCESS_KEY_ID: z.preprocess(emptyToUndefined, z.string().optional()),
+  S3_SECRET_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+  S3_FORCE_PATH_STYLE: bool(false),
+  /** Public base URL (CDN / custom domain) for uploaded files. */
+  S3_PUBLIC_URL: optionalUrl,
+  /** Key prefix inside the bucket, e.g. "acadivo". */
+  S3_PREFIX: z.preprocess(emptyToUndefined, z.string().optional()),
+  /** "public-read" for Spaces / ACL-enabled buckets; leave empty when a bucket policy / CDN serves uploads. */
+  S3_UPLOAD_ACL: z.preprocess(emptyToUndefined, z.enum(["private", "public-read"]).optional()),
 
   // Logging
   LOG_LEVEL: z.enum(["error", "warn", "info", "http", "verbose", "debug", "silly"]).default("info"),
@@ -127,6 +169,15 @@ if (!parsed.success) {
   if (process.env.NODE_ENV === "test") {
     throw new Error("Invalid environment variables: " + JSON.stringify(parsed.error.flatten().fieldErrors));
   }
+  process.exit(1);
+}
+
+// Refuse to boot with unsafe settings (weak / default secrets in production, missing keys …).
+const problems = configProblems(parsed.data);
+if (problems.length) {
+  console.error(`❌ Unsafe configuration (${parsed.data.NODE_ENV}):`);
+  problems.forEach((p) => console.error(`  - ${p}`));
+  if (process.env.NODE_ENV === "test") throw new Error("Unsafe configuration: " + problems.join("; "));
   process.exit(1);
 }
 

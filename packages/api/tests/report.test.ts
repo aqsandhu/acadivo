@@ -176,3 +176,44 @@ describe("Report system — parent request → teacher fills → PDF → parent 
     expect((await request(app).get(`/api/v1/report/students/${sc.s1.id}/summary`).set(auth(sc.s2))).status).toBe(403);
   });
 });
+
+describe("Report grades use the school's own grading formula", () => {
+  // Without a published result for the year, the report grades raw marks: s1 has maths 18/20 (90%)
+  // and English 13/20 (65%), overall 31/40 = 77.5%.
+  const noResultYear = "1999-2000";
+
+  it("uses the built-in Pakistani board scheme when the school has not set one", async () => {
+    const { buildSummary } = await import("../src/modules/report/report.service");
+    const s = await buildSummary(sc.tenantId, sc.s1.id, { academicYear: noResultYear });
+    expect(s.academics.source).toBe("MARKS");
+    const byName = Object.fromEntries(s.academics.subjects.map((x: any) => [x.subject, x.grade]));
+    expect(byName).toEqual({ Mathematics: "A1", English: "B" });
+    expect(s.academics.overall).toMatchObject({ obtained: 31, total: 40, grade: "A" });
+  });
+
+  it("uses the administration's grading scheme when one is set", async () => {
+    const scheme = await prisma.gradingScheme.create({
+      data: {
+        tenantId: sc.tenantId,
+        name: "School formula",
+        isDefault: true,
+        academicYear: noResultYear,
+        passPercentage: 60,
+        grades: [
+          { grade: "Distinction", minPercentage: 85, maxPercentage: 100, gpa: 4 },
+          { grade: "Credit", minPercentage: 60, maxPercentage: 84.99, gpa: 3 },
+          { grade: "Fail", minPercentage: 0, maxPercentage: 59.99, gpa: 0 },
+        ],
+      },
+    });
+    try {
+      const { buildSummary } = await import("../src/modules/report/report.service");
+      const s = await buildSummary(sc.tenantId, sc.s1.id, { academicYear: noResultYear });
+      const byName = Object.fromEntries(s.academics.subjects.map((x: any) => [x.subject, x.grade]));
+      expect(byName).toEqual({ Mathematics: "Distinction", English: "Credit" });
+      expect(s.academics.overall?.grade).toBe("Credit");
+    } finally {
+      await prisma.gradingScheme.delete({ where: { id: scheme.id } });
+    }
+  });
+});

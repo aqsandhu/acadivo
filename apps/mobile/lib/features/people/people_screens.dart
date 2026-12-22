@@ -6,8 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_constants.dart';
 import '../../core/json.dart';
-import '../../core/providers.dart';
 import '../../l10n/l10n.dart';
+import '../../services/app_actions.dart';
 import '../../models/class_section.dart';
 import '../../models/user.dart';
 import '../auth/auth_controller.dart';
@@ -132,7 +132,7 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
                 Navigator.pop(c);
                 if (!await confirm(context, context.tr('Reset password for {name}?', {'name': personName(p)}))) return;
                 if (!mounted) return;
-                await guard(context, () => ref.read(apiProvider).post(ApiConstants.adminUserResetPassword(id)),
+                await guard(context, () => ref.read(actionsProvider).resetUserPassword(id),
                     success: context.tr('Password reset. The user can set a new one at first login.'));
               },
             ),
@@ -263,21 +263,20 @@ class CreateStudentScreen extends ConsumerWidget {
         ],
         onSubmit: (v, _) async {
           final cs = (v.remove('classSection') as String).split('|');
-          final r = await ref.read(apiProvider).post(ApiConstants.adminStudents, body: {
-            'firstName': v['firstName'],
-            if (v['lastName'] != null) 'lastName': v['lastName'],
-            'classId': cs[0],
-            'sectionId': cs[1],
-            if (v['gender'] != null) 'gender': v['gender'],
-            if (v['dateOfBirth'] != null) 'dateOfBirth': fmtApiDate(v['dateOfBirth'] as DateTime),
-            if (v['rollNumber'] != null) 'rollNumber': v['rollNumber'],
-            'parent': {'firstName': v['parentFirstName'], 'phone': v['parentPhone'], 'relation': v['relation'] ?? 'FATHER'},
-          });
+          final r = await ref.read(actionsProvider).createStudent(
+                firstName: '${v['firstName']}',
+                lastName: v['lastName'] as String?,
+                classId: cs[0],
+                sectionId: cs[1],
+                gender: v['gender'] as String?,
+                dateOfBirth: v['dateOfBirth'] as DateTime?,
+                rollNumber: v['rollNumber'] as String?,
+                parentFirstName: '${v['parentFirstName']}',
+                parentPhone: '${v['parentPhone']}',
+                relation: '${v['relation'] ?? 'FATHER'}',
+              );
           if (!context.mounted) return;
-          await _showNewIds(context, [
-            ('Student ID', jStr(r.meta, ['uniqueId'], jStr(r.data, ['uniqueId', 'user.uniqueId', 'student.uniqueId']))),
-            ('Parent ID', jStr(r.meta, ['parentUniqueId'], jStr(r.data, ['parent.uniqueId', 'parents.0.uniqueId']))),
-          ]);
+          await _showNewIds(context, [('Student ID', r.uniqueId), ('Parent ID', r.parentUniqueId)]);
         },
       );
 }
@@ -312,9 +311,9 @@ class CreateTeacherScreen extends ConsumerWidget {
           FieldSpec('specialization', 'Main subject', required: false),
         ],
         onSubmit: (v, _) async {
-          final r = await ref.read(apiProvider).post(ApiConstants.adminTeachers, body: v);
+          final r = await ref.read(actionsProvider).createTeacher(v);
           if (!context.mounted) return;
-          await _showNewIds(context, [('Teacher ID', jStr(r.meta, ['uniqueId'], jStr(r.data, ['uniqueId', 'user.uniqueId'])))]);
+          await _showNewIds(context, [('Teacher ID', r.uniqueId)]);
         },
       );
 }

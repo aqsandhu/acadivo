@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { KeyRound, Languages, Monitor, Moon, ShieldCheck, Sun, UserRound, Volume2 } from "lucide-react";
+import { KeyRound, Languages, Monitor, Moon, Play, ShieldCheck, Sun, UserRound, Volume2 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
@@ -10,7 +10,7 @@ import type { Rec } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
-import { setSoundEnabled, soundEnabled } from "@/lib/sound";
+import { SOUND_CATEGORIES, mutedCategories, playChime, setCategorySounds, setSoundEnabled, soundEnabled } from "@/lib/sound";
 import { PasswordInput, passwordOk } from "@/components/auth/PasswordInput";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -180,8 +180,57 @@ function PreferencesPanel() {
             }}
           />
         </div>
+        {mounted && sound && <CategorySounds />}
       </div>
     </Panel>
+  );
+}
+
+/** Per-kind sound switches ("only the sound": notifications still arrive). */
+function CategorySounds() {
+  const { t } = useI18n();
+  const prefs = useApi<Rec>(E.notifications.preferences);
+  const [muted, setMuted] = useState<Set<string>>(() => mutedCategories());
+  useEffect(() => {
+    const cats = (prefs.data?.categories ?? []) as Rec[];
+    if (!cats.length) return;
+    const map = Object.fromEntries(cats.map((c) => [String(c.category), c.soundEnabled !== false]));
+    setCategorySounds(map);
+    setMuted(mutedCategories());
+  }, [prefs.data]);
+  const toggle = (cat: string, on: boolean) => {
+    setMuted((prev) => {
+      const next = new Set(prev);
+      if (on) next.delete(cat);
+      else next.add(cat);
+      return next;
+    });
+    setCategorySounds({ [cat]: on });
+    void api.put(E.notifications.preferences, { categories: [{ category: cat, soundEnabled: on }] }).catch(() => undefined);
+  };
+  return (
+    <div className="rounded-xl border bg-muted/30 p-4">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-medium">{t("comms.notifications.soundPerType")}</p>
+          <p className="text-sm text-muted-foreground">{t("comms.notifications.soundPerTypeBody")}</p>
+        </div>
+        <Button type="button" size="sm" variant="outline" onClick={() => playChime()}>
+          <Play /> {t("comms.notifications.soundTest")}
+        </Button>
+      </div>
+      <ul className="grid gap-1 sm:grid-cols-2">
+        {SOUND_CATEGORIES.map((cat) => {
+          const label = t(`comms.notifications.cat.${cat}`);
+          return (
+            <li key={cat} className="flex min-h-12 items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-muted">
+              <span className="text-sm">{label}</span>
+              <Switch checked={!muted.has(cat)} aria-label={label} onCheckedChange={(v) => toggle(cat, v)} />
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

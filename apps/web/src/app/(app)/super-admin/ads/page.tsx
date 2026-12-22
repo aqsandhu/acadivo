@@ -207,7 +207,8 @@ function AdForm({ ad, onClose }: { ad: Rec | null; onClose: () => void }) {
     linkUrl: String(ad?.linkUrl ?? ""),
     ctaLabel: String(ad?.ctaLabel ?? ""),
     startDate: isoToDateInput(ad?.startDate as string) || todayISODate(),
-    endDate: isoToDateInput(ad?.endDate as string),
+    // The API needs an end date: default to a 30-day run.
+    endDate: isoToDateInput(ad?.endDate as string) || isoToDateInput(new Date(Date.now() + 30 * 86_400_000).toISOString()),
     priority: String(ad?.priority ?? "0"),
   });
   const [image, setImage] = useState<Attachment[]>(ad?.imageUrl ? [{ url: String(ad.imageUrl), name: "image" }] : []);

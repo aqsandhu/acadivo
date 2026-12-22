@@ -23,6 +23,8 @@ export const family = {
     children: ["My children", "میرے بچے"],
     outstanding: ["Fees outstanding", "بقایا فیس"],
     pendingRequests: ["Reports requested", "مانگی گئی رپورٹس"],
+    today: ["Today: {status}", "آج: {status}"],
+    todayNotMarked: ["Today: not marked yet", "آج: حاضری ابھی نہیں لگی"],
     unreadMessages: ["Unread messages", "نئے پیغامات"],
     noChildren: ["No children are linked to your account yet. Please contact the school.", "ابھی آپ کے اکاؤنٹ سے کوئی بچہ منسلک نہیں۔ براہِ کرم اسکول سے رابطہ کریں۔"],
     attendance: ["Attendance", "حاضری"],
@@ -80,6 +82,8 @@ export const family = {
     paidOk: ["Payment recorded. Thank you!", "ادائیگی درج ہو گئی۔ شکریہ!"],
     failedOk: ["Payment was not completed.", "ادائیگی مکمل نہیں ہوئی۔"],
     backToFees: ["Back to fees", "فیس پر واپس"],
+    downloadReceipt: ["Download receipt", "رسید ڈاؤن لوڈ کریں"],
+    receipt: ["Receipt", "رسید"],
   },
   teachers: {
     title: ["Teachers", "اساتذہ"],

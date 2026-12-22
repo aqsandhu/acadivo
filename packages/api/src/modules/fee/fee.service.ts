@@ -23,7 +23,7 @@ import {
   scopedStudentIds,
 } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
-import { addDays, addMonths, daysBetween, keyOf, pkDateKey, toDateOnly, todayDateOnly } from "../academic-common/dates";
+import { addDays, addMonths, daysBetween, keyOf, pkDateKey, schoolDayStart, toDateOnly, todayDateOnly } from "../academic-common/dates";
 import { renderReceiptPdf, ReceiptData } from "../academic-common/pdf";
 import { getPaymentGateway, OnlineMethod } from "./payment.gateway";
 
@@ -1346,7 +1346,7 @@ export async function sendFeeDueReminders(tenantId: string, date: Date | string 
   const day = toDateOnly(date);
   await refreshOverdueStatuses(tenantId, day);
   const horizon = addDays(day, REMINDER_DAYS_BEFORE);
-  const startOfDayUtc = new Date(day.getTime() - 5 * 3600 * 1000); // PK midnight in UTC
+  const startOfDayUtc = schoolDayStart(keyOf(day)); // school-day midnight as an instant
   const overdueCutoff = addDays(startOfDayUtc, -(OVERDUE_REMINDER_EVERY_DAYS - 1));
   const records = await prisma.feeRecord.findMany({
     where: {

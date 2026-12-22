@@ -3,9 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_constants.dart';
 import '../../core/json.dart';
-import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
+import '../../services/app_actions.dart';
 import '../../models/user.dart';
 import '../auth/auth_controller.dart';
 import '../common/form_page.dart';
@@ -28,14 +28,9 @@ class _FeeDefaultersScreenState extends ConsumerState<FeeDefaultersScreen> {
     final name = jName(d, jStr(d, ['name']));
     if (!await confirm(context, context.tr('Send a fee reminder to the parents of {name}?', {'name': name}))) return;
     if (!mounted) return;
-    final api = ref.read(apiProvider);
     await guard(
       context,
-      () => role == UserRole.principal
-          ? api.post(ApiConstants.principalDefaultersRemind, body: {
-              'studentIds': [id]
-            })
-          : api.post(ApiConstants.adminFeeNotices, body: {'studentId': id, 'notifyParents': true, 'notifyStudent': true}),
+      () => ref.read(actionsProvider).remindDefaulter(id, principal: role == UserRole.principal),
       success: context.tr('Reminder sent'),
     );
   }
@@ -43,7 +38,7 @@ class _FeeDefaultersScreenState extends ConsumerState<FeeDefaultersScreen> {
   Future<void> _remindAll() async {
     if (!await confirm(context, context.tr('Send a reminder to every family with unpaid fees?'))) return;
     if (!mounted) return;
-    await guard(context, () => ref.read(apiProvider).post(ApiConstants.feeRemindersSend, body: const <String, dynamic>{}),
+    await guard(context, () => ref.read(actionsProvider).remindAllDefaulters(),
         success: context.tr('Reminders sent'));
   }
 
@@ -103,7 +98,8 @@ class _FeeDefaultersScreenState extends ConsumerState<FeeDefaultersScreen> {
   }
 }
 
-const _feeStatuses = ['UNPAID', 'PARTIAL', 'OVERDUE', 'PAID'];
+/// '' = every record (overdue records have their own status, so "Unpaid" alone would hide them).
+const _feeStatuses = ['', 'OVERDUE', 'UNPAID', 'PARTIAL', 'PAID'];
 
 /// Administration: fee records with "receive payment". The parent and the
 /// student see the payment in their app immediately.
@@ -114,7 +110,7 @@ class FeeRecordsScreen extends ConsumerStatefulWidget {
 }
 
 class _FeeRecordsScreenState extends ConsumerState<FeeRecordsScreen> {
-  String _status = 'UNPAID';
+  String _status = '';
   final _list = GlobalKey<PagedListState>();
 
   @override
@@ -134,7 +130,7 @@ class _FeeRecordsScreenState extends ConsumerState<FeeRecordsScreen> {
                 Padding(
                   padding: const EdgeInsetsDirectional.only(end: 8),
                   child: ChoiceChip(
-                    label: Text(context.tr(statusLabel(s))),
+                    label: Text(context.tr(s.isEmpty ? 'All' : statusLabel(s))),
                     selected: _status == s,
                     onSelected: (_) => setState(() => _status = s),
                   ),
@@ -191,7 +187,7 @@ class ReceivePaymentScreen extends ConsumerWidget {
         const FieldSpec('transactionId', 'Receipt / transaction number', required: false),
         const FieldSpec('remarks', 'Note', required: false),
       ],
-      onSubmit: (v, _) => ref.read(apiProvider).post(ApiConstants.feeRecordPayments(jId(record)), body: v),
+      onSubmit: (v, _) => ref.read(actionsProvider).receivePayment(jId(record), v),
     );
   }
 }

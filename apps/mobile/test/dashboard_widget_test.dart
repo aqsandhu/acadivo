@@ -9,6 +9,7 @@ import 'package:acadivo/features/auth/auth_controller.dart';
 import 'package:acadivo/features/chat/chat_screen.dart';
 import 'package:acadivo/features/homework/homework_screens.dart';
 import 'package:acadivo/features/shell/home_shell.dart';
+import 'package:acadivo/features/timetable/timetable_editor.dart';
 import 'package:acadivo/models/class_section.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -266,5 +267,84 @@ void main() {
     expect(find.text('Thank you'), findsOneWidget);
     final posts = adapter.requests.where((r) => r.path == ApiConstants.conversationMessages('conv1') && r.method == 'POST');
     expect((posts.single.data as Map)['content'], 'Thank you');
+  });
+
+  testWidgets('chat: presence (online / last seen) and a file attachment bubble', (tester) async {
+    late FakeRealtime realtime;
+    final adapter = FakeAdapter((r) {
+      if (r.path == ApiConstants.conversations && r.method == 'POST') return (200, ok({'id': 'conv1'}));
+      if (r.path == ApiConstants.conversationMessages('conv1') && r.method == 'GET') {
+        return (200, ok([
+          {
+            'id': 'm1', 'senderId': 'teacher-1', 'content': 'datesheet.pdf', 'messageType': 'FILE', 'createdAt': '2026-12-01T09:00:00.000Z',
+            'attachments': [{'url': '/uploads/datesheet.pdf', 'name': 'datesheet.pdf', 'mimeType': 'application/pdf', 'size': 20480}],
+          },
+        ]));
+      }
+      return _api(r, 'PARENT');
+    });
+    await tester.pumpWidget(testApp(
+      const _SignedIn(child: ChatScreen(userId: 'teacher-1', name: 'Sir Bilal')),
+      adapter: adapter,
+      overrides: [realtimeProvider.overrideWith((ref) => realtime = FakeRealtime())],
+    ));
+    await tester.pumpAndSettle();
+    expect(realtime.watched, contains('teacher-1'));
+    // The attachment shows as a file card with its size; the file name is not repeated as text.
+    expect(find.text('datesheet.pdf'), findsOneWidget);
+    expect(find.text('20 KB'), findsOneWidget);
+    expect(find.byKey(const Key('chat-attach')), findsOneWidget);
+
+    expect(find.byKey(const Key('presence-online')), findsNothing);
+    realtime.emitLocal(SocketEvents.presence, {'userId': 'teacher-1', 'online': true, 'lastSeen': null});
+    await tester.pump();
+    expect(find.byKey(const Key('presence-online')), findsOneWidget);
+    realtime.emitLocal(SocketEvents.presence, {'userId': 'teacher-1', 'online': false, 'lastSeen': DateTime.now().toUtc().toIso8601String()});
+    await tester.pump();
+    expect(find.byKey(const Key('presence-online')), findsNothing);
+    expect(find.text('Last seen just now'), findsOneWidget);
+    // Someone else's presence does not leak into this chat.
+    realtime.emitLocal(SocketEvents.presence, {'userId': 'other', 'online': true});
+    await tester.pump();
+    expect(find.byKey(const Key('presence-online')), findsNothing);
+  });
+
+  testWidgets('timetable editor: a clash from the server is explained in the form (Urdu)', (tester) async {
+    const cs = ClassSection(classId: 'c1', sectionId: 's1', className: 'Class 5', sectionName: 'A');
+    final adapter = FakeAdapter((r) {
+      if (r.path == ApiConstants.adminSubjects) return (200, ok([{'id': 'sub1', 'name': 'English'}]));
+      if (r.path == ApiConstants.adminTeachers) return (200, ok([{'id': 't1', 'firstName': 'Sadia', 'lastName': 'Malik'}]));
+      if (r.path == ApiConstants.adminAssignments) return (200, ok([{'subjectId': 'sub1', 'teacherId': 't1'}]));
+      if (r.path == ApiConstants.timetableEntry('p1') && r.method == 'PUT') {
+        return (409, {
+          'success': false, 'message': 'Timetable clash detected',
+          'error': {'code': 'TIMETABLE_CLASH', 'details': {'entries.0': ['TEACHER_BUSY: Teacher already has Class 8 - B on Monday 08:00-08:40']}},
+        });
+      }
+      return _api(r, 'ADMIN');
+    });
+    await tester.pumpWidget(testApp(
+      const _SignedIn(
+          child: PeriodFormScreen(classSection: cs, entry: {
+        'id': 'p1', 'dayOfWeek': 1, 'periodNumber': 1, 'startTime': '08:00', 'endTime': '08:40', 'subjectId': 'sub1', 'teacherId': 't1',
+      })),
+      adapter: adapter,
+      locale: const Locale('ur'),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('timetable-clash')), findsNothing);
+    await tester.scrollUntilVisible(find.byKey(const Key('period-save')), 120, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.byKey(const Key('period-save')));
+    await tester.tap(find.byKey(const Key('period-save')));
+    await tester.pumpAndSettle();
+    final sent = adapter.to(ApiConstants.timetableEntry('p1')).single.data as Map;
+    expect(sent['startTime'], '08:00');
+    expect(sent['dayOfWeek'], 1);
+    expect(sent['classId'], 'c1');
+    await tester.scrollUntilVisible(find.byKey(const Key('timetable-clash')), -120, scrollable: find.byType(Scrollable).first);
+    expect(find.byKey(const Key('timetable-clash')), findsOneWidget);
+    expect(find.text('اس وقت یہ استاد کسی دوسری کلاس کو پڑھا رہے ہیں'), findsOneWidget);
+    expect(find.textContaining('Class 8 - B'), findsOneWidget);
+    expect(find.byType(PeriodFormScreen), findsOneWidget, reason: 'the form stays open so the time can be fixed');
   });
 }

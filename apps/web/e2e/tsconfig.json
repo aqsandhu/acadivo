@@ -4,6 +4,6 @@
     "noEmit": true,
     "typeRoots": ["../../../node_modules/@types"], "types": ["node"]
   },
-  "include": ["./**/*.ts"],
+  "include": ["./**/*.ts", "../src/lib/api/endpoints.ts"],
   "exclude": []
 }

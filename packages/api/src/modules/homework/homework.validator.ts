@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { isHttpUrl } from "../../utils/safeUrl";
 
 const uuid = z.string().uuid();
 
@@ -12,7 +13,8 @@ export const attachmentSchema = z.object({
     .string()
     .url()
     .max(2048)
-    .refine((u) => /^https?:\/\//i.test(u), "Attachment URL must be http(s) (use /api/v1/upload first)"),
+    .refine((u) => /^https?:\/\//i.test(u), "Attachment URL must be http(s) (use /api/v1/upload first)")
+    .refine(isHttpUrl, "Attachment URL must be a plain http(s) link"),
   name: z.string().trim().max(255).optional(),
   mimeType: z.string().trim().max(120).optional(),
   size: z.number().int().nonnegative().optional(),

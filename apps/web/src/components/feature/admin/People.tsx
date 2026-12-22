@@ -25,7 +25,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useConfirm } from "@/components/ui/confirm";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/dialog";
-import { Field, FormError, FormGrid } from "@/components/ui/field";
+import { Field, FieldGroup, FormError, FormGrid } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { SearchInput } from "@/components/ui/search-input";
@@ -556,7 +556,8 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
         if (!person && (c.studentId || data?.uniqueId)) {
           onCreated([
             { label: `${tx("enums.role.STUDENT")} — ${fullName(data)}`, uniqueId: String(c.studentId ?? data?.uniqueId), password: form.password || null },
-            ...(c.parentId ? [{ label: tx("enums.role.PARENT"), uniqueId: String(c.parentId) }] : []),
+            // A parent found by phone (sibling) keeps their existing ID; say so instead of implying a new account.
+            ...(c.parentId ? [{ label: c.parentIsNew === false ? t("school.people.parentLinkedExisting") : tx("enums.role.PARENT"), uniqueId: String(c.parentId) }] : []),
           ]);
         }
       },
@@ -629,7 +630,7 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
                 <Field label={t("school.people.relation")}>
                   <Select value={form.pRelation} onChange={set("pRelation")} options={["FATHER", "MOTHER", "GUARDIAN"].map((r) => ({ value: r, label: tx(`enums.relation.${r}`) }))} />
                 </Field>
-                <Field label={t("common.phone")} error={fe["parent.phone"]} hint={t("auth.codeSentGeneric")}>
+                <Field label={t("common.phone")} error={fe["parent.phone"]} hint={t("school.people.parentPhoneHint")}>
                   <Input type="tel" value={form.pPhone} onChange={set("pPhone")} placeholder="0300-1234567" />
                 </Field>
                 <Field label={t("common.cnic")} optional error={fe["parent.cnic"]}>
@@ -641,13 +642,13 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
               </FormGrid>
             ) : (
               <div className="space-y-3">
-                <Field label={t("school.people.existingParentId")} error={fe.existingParentId}>
-                  <div className="flex gap-2">
-                    <Input value={form.existingParentId} onChange={(e) => { setFound(null); set("existingParentId")(e); }} placeholder="PRT-LHR001-0012 / 0300…" className="ltr-nums" />
+                <Field id="student-existing-parent" label={t("school.people.existingParentId")} error={fe.existingParentId}>
+                  <FieldGroup>
+                    <Input id="student-existing-parent" aria-invalid={fe.existingParentId ? true : undefined} value={form.existingParentId} onChange={(e) => { setFound(null); set("existingParentId")(e); }} placeholder="PRT-LHR001-0012 / 0300…" className="ltr-nums" />
                     <Button type="button" variant="outline" onClick={() => void lookup()}>
                       <Search /> {t("school.people.lookup")}
                     </Button>
-                  </div>
+                  </FieldGroup>
                 </Field>
                 {found && found.length === 0 && <p className="text-sm text-destructive">{t("common.noResults")}</p>}
                 {found && found[0] && (

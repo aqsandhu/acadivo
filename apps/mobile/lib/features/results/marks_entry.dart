@@ -4,9 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_constants.dart';
 import '../../core/json.dart';
-import '../../core/providers.dart';
 import '../../core/repo.dart';
 import '../../l10n/l10n.dart';
+import '../../services/app_actions.dart';
 import '../../models/class_section.dart';
 import '../common/widgets.dart';
 
@@ -98,8 +98,9 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
     setState(() => _busy = true);
     final ok = await guard(
       context,
-      () => ref.read(apiProvider).post(ApiConstants.marksBulk,
-          body: {'examId': _examId, 'subjectId': _subjectId, 'sectionId': cs.sectionId, 'entries': entries}),
+      () => ref
+          .read(actionsProvider)
+          .saveMarks(examId: _examId!, subjectId: _subjectId!, sectionId: cs.sectionId, entries: entries),
       success: context.tr('Marks saved'),
     );
     if (!mounted) return;
@@ -125,7 +126,7 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                         child: Row(children: [
                           Expanded(
-                            child: DropdownButtonFormField<String>(
+                            child: AppDropdown<String>(
                               value: _examId,
                               isExpanded: true,
                               decoration: InputDecoration(labelText: context.tr('Exam')),
@@ -138,7 +139,7 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: DropdownButtonFormField<String>(
+                            child: AppDropdown<String>(
                               value: _subjectId,
                               isExpanded: true,
                               decoration: InputDecoration(labelText: context.tr('Subject')),

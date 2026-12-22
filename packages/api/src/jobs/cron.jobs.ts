@@ -1,6 +1,6 @@
 /**
  * @file src/jobs/cron.jobs.ts
- * @description Background jobs (node-cron, Asia/Karachi time).
+ * @description Background jobs (node-cron, school time: CRON_TIMEZONE / SCHOOL_TIMEZONE, default Asia/Karachi).
  *
  *   08:00 daily      fee reminders        → in-app + push to parent(s) and student
  *   18:30 daily      absence alerts       → parent alert after 3 consecutive absent school days
@@ -9,6 +9,10 @@
  *   09:00 daily      subscription expiry  → warn principal/admin 7, 3 and 1 day(s) before
  *   02:00 daily      database backup      → pg_dump into BACKUP_DIR (skipped when not configured)
  *   03:30 Sunday     housekeeping         → remove dead device tokens
+ *   00:15 daily      subscriptions-expire → mark ended school subscriptions EXPIRED
+ *   every 15 min     ads-dispatch         → send the notification of scheduled ads whose start time came
+ *   hourly (:05)     ads-expire           → mark ads past their end date EXPIRED
+ *   hourly (:10)     notices-archive      → archive notices (announcements) past their expiry
  *
  * Domain rules live with their modules: fee reminders, the 3-day absence check and the monthly
  * summary call the attendance / fee services (the same code the on-demand endpoints use), once
@@ -32,16 +36,18 @@ import { notify } from "../services/notification.service";
 import { cleanupStaleTokens } from "../services/push.service";
 import { checkConsecutiveAbsences, generateMonthlyAttendanceSummary as generateTenantMonthlySummary } from "../modules/attendance/attendance.service";
 import { sendFeeDueReminders } from "../modules/fee/fee.service";
+import { dateFromKey, schoolDateKey } from "../modules/academic-common/dates";
+import { expireDueSubscriptions } from "../modules/super-admin/subscriptions.service";
+import { dispatchScheduledAdNotifications, expireEndedAds } from "../modules/advertisement/advertisement.service";
+import { archiveExpiredAnnouncements } from "../modules/school-admin/noticeboard.service";
 
 // ── Date helpers (Pakistan calendar days, stored as UTC midnight) ──
 
 const DAY_MS = 86400000;
-const PK_OFFSET_MS = 5 * 60 * 60 * 1000;
 
-/** Today's calendar date in Pakistan as a UTC-midnight Date. */
+/** Today's calendar date in the school time zone (SCHOOL_TIMEZONE, default Asia/Karachi) as a UTC-midnight Date. */
 export function pkToday(now: Date = new Date()): Date {
-  const pk = new Date(now.getTime() + PK_OFFSET_MS);
-  return new Date(Date.UTC(pk.getUTCFullYear(), pk.getUTCMonth(), pk.getUTCDate()));
+  return dateFromKey(schoolDateKey(now));
 }
 
 export const dayKey = (d: Date): string => d.toISOString().slice(0, 10);
@@ -202,6 +208,38 @@ export async function runSubscriptionExpiryWarnings(now: Date = new Date()): Pro
   return { warned };
 }
 
+// ── Jobs: platform lifecycle (subscriptions, ads, notices) ──
+
+/**
+ * School subscriptions whose end date has passed become EXPIRED. Each row belongs to one school
+ * and the update only touches rows whose own end date passed, so it is safe across schools.
+ */
+export async function runSubscriptionExpiry(now: Date = new Date()): Promise<{ expired: number }> {
+  return expireDueSubscriptions(now);
+}
+
+/**
+ * Ads are platform-wide (created by super admins, targeted by city / province / school / role).
+ * Scheduled ads send their one notification when their start time arrives (de-duplicated by
+ * Advertisement.notifiedAt); ads past their end date are marked EXPIRED.
+ */
+export async function runAdDispatch(now: Date = new Date()): Promise<{ ads: number; notified: number }> {
+  return dispatchScheduledAdNotifications(now);
+}
+
+export async function runAdExpiry(now: Date = new Date()): Promise<{ expired: number }> {
+  return expireEndedAds(now);
+}
+
+/**
+ * Archive notice-board announcements past their expiry date. Runs per school so one school's
+ * failure never stops the others; inactive schools are skipped (nobody can see their notices).
+ */
+export async function runNoticeArchive(tenantId?: string): Promise<{ tenants: number; archived: number; failed: number }> {
+  const { results, failed } = await forEachTenant("notices-archive", (id) => archiveExpiredAnnouncements(id), tenantId);
+  return { tenants: results.length, archived: sum(results), failed };
+}
+
 // ── Job: database backup ─────────────────────────
 
 /** pg_dump does not understand Prisma's `?schema=` parameter — strip the query string. */
@@ -300,6 +338,10 @@ export const JOBS: JobDefinition[] = [
   { name: "subscription-expiry", schedule: "0 9 * * *", run: () => runSubscriptionExpiryWarnings() },
   { name: "database-backup", schedule: "0 2 * * *", run: () => runDatabaseBackup() },
   { name: "housekeeping", schedule: "30 3 * * 0", run: async () => ({ staleTokensRemoved: await cleanupStaleTokens() }) },
+  { name: "subscriptions-expire", schedule: "15 0 * * *", run: () => runSubscriptionExpiry() },
+  { name: "ads-dispatch", schedule: "*/15 * * * *", run: () => runAdDispatch() },
+  { name: "ads-expire", schedule: "5 * * * *", run: () => runAdExpiry() },
+  { name: "notices-archive", schedule: "10 * * * *", run: () => runNoticeArchive() },
 ];
 
 /** Start all cron jobs. Returns the number started (0 under test / when disabled). */
@@ -310,9 +352,9 @@ export function startCronJobs(): number {
   }
   if (tasks.length > 0) return tasks.length;
   for (const job of JOBS) {
-    tasks.push(cron.schedule(job.schedule, () => void runLocked(job.name, job.run), { timezone: env.CRON_TIMEZONE }));
+    tasks.push(cron.schedule(job.schedule, () => void runLocked(job.name, job.run), { timezone: env.CRON_TIMEZONE ?? env.SCHOOL_TIMEZONE }));
   }
-  logger.info(`[Cron] ${tasks.length} jobs scheduled (${env.CRON_TIMEZONE}): ${JOBS.map((j) => j.name).join(", ")}`);
+  logger.info(`[Cron] ${tasks.length} jobs scheduled (${env.CRON_TIMEZONE ?? env.SCHOOL_TIMEZONE}): ${JOBS.map((j) => j.name).join(", ")}`);
   return tasks.length;
 }
 

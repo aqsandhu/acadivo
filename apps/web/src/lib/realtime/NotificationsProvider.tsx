@@ -10,33 +10,74 @@ import type { Rec, Role } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { ROLE_HOME } from "@/lib/auth/roles";
 import { useToast } from "@/components/ui/toaster";
-import { playChime } from "@/lib/sound";
+import { playChime, setCategorySounds, setSoundEnabled } from "@/lib/sound";
+import { useI18n } from "@/lib/i18n/I18nProvider";
 import { SOCKET_EVENTS, useSocketEvent } from "./RealtimeProvider";
+
+/** Sections that exist for staff roles; anything else falls back to their home. */
+const STAFF_SECTIONS: Partial<Record<Role, string[]>> = {
+  PRINCIPAL: ["parents", "reports", "send", "students", "teachers"],
+  ADMIN: ["analytics", "attendance", "classes", "exams", "fees", "grading", "parents", "send", "settings", "students", "subjects", "teacher-activity", "teachers", "timetable"],
+  SUPER_ADMIN: ["ads", "analytics", "audit", "broadcast", "schools", "subscriptions", "team", "users"],
+};
 
 /** Where tapping a notification should take the user. */
 export function notificationHref(n: Rec, role: Role | undefined): string {
+  const href = rawHref(n, role);
+  const known = role ? STAFF_SECTIONS[role] : undefined;
+  if (known && role) {
+    const base = ROLE_HOME[role];
+    const section = href.startsWith(`${base}/`) ? href.slice(base.length + 1).split(/[/?]/)[0]! : null;
+    if (section !== null && !known.includes(section)) return base;
+  }
+  return href;
+}
+
+function rawHref(n: Rec, role: Role | undefined): string {
   const base = role ? ROLE_HOME[role] : "";
   const data = (n.data ?? {}) as Rec;
-  if (typeof data.link === "string" && data.link.startsWith("/")) return data.link;
+  if (typeof data.link === "string" && data.link.startsWith("/") && !data.link.startsWith("//")) return data.link;
+  const kind = String(data.kind ?? "");
+  // Parents with several children land on the right child's page.
+  const child = role === "PARENT" && data.studentId ? `?child=${encodeURIComponent(String(data.studentId))}` : "";
+  const withChild = (p: string) => `${p}${child}`;
+  switch (kind) {
+    case "REPORT_REQUESTED":
+      return role === "TEACHER" ? `${base}/reports` : withChild(`${base}/reports`);
+    case "REPORT_REJECTED":
+    case "REPORT_READY":
+      return role === "STUDENT" ? `${base}` : withChild(`${base}/reports`);
+    case "QA_QUESTION":
+      return role === "TEACHER" ? `${base}/questions` : "/notifications";
+    case "QA_ANSWERED":
+      return role === "STUDENT" ? `${base}/questions` : "/notifications";
+    case "MESSAGE":
+      if (data.conversationId) return `/messages?c=${encodeURIComponent(String(data.conversationId))}`;
+      break;
+    default:
+      break;
+  }
   switch (String(n.type ?? "")) {
     case "ADVERTISEMENT":
       return data.adId ? `/offers?ad=${encodeURIComponent(String(data.adId))}` : "/offers";
     case "MESSAGE":
-      return data.senderId ? `/messages?with=${encodeURIComponent(String(data.senderId))}` : "/messages";
+      if (data.conversationId) return `/messages?c=${encodeURIComponent(String(data.conversationId))}`;
+      return data.senderId || n.senderId ? `/messages?with=${encodeURIComponent(String(data.senderId ?? n.senderId))}` : "/messages";
     case "ANNOUNCEMENT":
       return "/notices";
     case "REPORT_READY":
-      return role === "TEACHER" ? `${base}/reports` : role === "PARENT" ? `${base}/reports` : `${base}`;
+      return role === "TEACHER" ? `${base}/reports` : role === "PARENT" ? withChild(`${base}/reports`) : `${base}`;
     case "FEE_DUE":
-      return role === "PARENT" || role === "STUDENT" ? `${base}/fees` : `${base}/fees`;
+      return role === "PARENT" || role === "STUDENT" ? withChild(`${base}/fees`) : `${base}/fees`;
     case "ATTENDANCE_ALERT":
-      return `${base}/attendance`;
+      return withChild(`${base}/attendance`);
     case "HOMEWORK":
-      return `${base}/homework`;
+      if (role === "TEACHER" && data.homeworkId) return `${base}/homework/${encodeURIComponent(String(data.homeworkId))}`;
+      return withChild(`${base}/homework`);
     case "RESULT":
-      return role === "TEACHER" ? `${base}/marks` : `${base}/results`;
+      return role === "TEACHER" ? `${base}/marks` : withChild(`${base}/results`);
     case "TIMETABLE_CHANGE":
-      return `${base}/timetable`;
+      return withChild(`${base}/timetable`);
     default:
       return "/notifications";
   }
@@ -76,6 +117,32 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const { locale } = useI18n();
+  // Once per sign-in: take the user's sound settings from the server (set in Profile on any
+  // device), and keep the server's language in step with the language chosen on this device.
+  useEffect(() => {
+    if (status !== "authenticated" || !user?.id) return;
+    let cancelled = false;
+    void api
+      .get<Rec>(E.notifications.preferences)
+      .then(({ data }) => {
+        if (cancelled || !data) return;
+        if (typeof data.soundEnabled === "boolean") setSoundEnabled(data.soundEnabled);
+        const cats = asList<Rec>(data.categories);
+        if (cats.length) setCategorySounds(Object.fromEntries(cats.map((c) => [String(c.category), c.soundEnabled !== false])));
+      })
+      .catch(() => undefined);
+    void api
+      .get<Rec>(E.me.preferences)
+      .then(({ data }) => {
+        if (!cancelled && data && data.language && data.language !== locale) void api.put(E.me.preferences, { language: locale }).catch(() => undefined);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [status, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (status === "authenticated") void refresh();
     else {
@@ -102,7 +169,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     setRecent((rs) => [n, ...rs.filter((r) => r.id !== n.id)].slice(0, 8));
     setUnread((u) => u + 1);
     invalidate(E.notifications.list);
-    playChime();
+    playChime(n.type);
     toast.info(String(n.title ?? ""), n.body ? String(n.body) : undefined, () => open(n));
   });
 

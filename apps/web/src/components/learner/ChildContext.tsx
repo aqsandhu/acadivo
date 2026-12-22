@@ -1,6 +1,7 @@
 "use client";
 /** Parent area: which child is being viewed (remembered across pages and visits). */
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
 import { asList } from "@/lib/api/normalize";
@@ -58,13 +59,17 @@ export function ChildProvider({ children: node }: { children: ReactNode }) {
   const kids = useMemo(() => asList<Rec>(q.data, "children").map(toChild), [q.data]);
   const [id, setId] = useState<string | null>(null);
 
+  // ?child=<studentId> (e.g. from a notification) selects that child once per new link.
+  const urlChild = useSearchParams()?.get("child") ?? null;
+  const appliedUrlChild = useRef<string | null>(null);
   useEffect(() => {
     if (!kids.length) return;
-    const fromUrl = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("child") : null;
+    const fromUrl = urlChild && urlChild !== appliedUrlChild.current && kids.some((k) => k.id === urlChild) ? urlChild : null;
+    if (fromUrl) appliedUrlChild.current = fromUrl;
     const saved = typeof window !== "undefined" ? window.localStorage.getItem(KEY) : null;
     const pick = [fromUrl, id, saved].find((x) => x && kids.some((k) => k.id === x)) ?? kids[0]!.id;
     if (pick !== id) setId(pick);
-  }, [kids, id]);
+  }, [kids, id, urlChild]);
 
   const setChildId = useCallback((v: string) => {
     setId(v);

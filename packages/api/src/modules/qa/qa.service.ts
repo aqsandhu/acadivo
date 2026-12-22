@@ -42,6 +42,8 @@ function present(q: QuestionRow, actor: Actor) {
   const privileged = actor.role === "TEACHER" || STAFF.includes(actor.role) || q.studentId === actor.userId;
   return {
     ...q,
+    // Shared answers are anonymous for classmates/parents: hide who asked (name and id).
+    studentId: privileged ? q.studentId : null,
     student: privileged ? q.student : null,
     isMine: q.studentId === actor.userId,
   };

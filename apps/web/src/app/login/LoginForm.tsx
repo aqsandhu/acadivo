@@ -45,6 +45,8 @@ export function LoginForm() {
   const explain = (err: unknown) => {
     if (err instanceof ApiError) {
       setFieldErrors({ ...err.fieldErrors, ...(err.fieldErrors.identifier ? { uniqueId: err.fieldErrors.identifier } : {}) });
+      // New accounts (and parents) set their own password with a code sent to their phone.
+      if (err.code === "PASSWORD_SETUP_REQUIRED") return router.push(`/set-password?id=${encodeURIComponent(id.trim().toUpperCase())}`);
       if (err.status === 401) return setError(t("auth.invalidCredentials"));
       if (err.status === 423 || err.status === 429) return setError(t("auth.accountLocked"));
       return setError(err.message);

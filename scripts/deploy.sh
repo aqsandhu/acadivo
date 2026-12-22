@@ -77,16 +77,19 @@ export VERSION
 if [ "$VERSION" != "latest" ]; then
     docker pull "ghcr.io/acadivo/acadivo-api:${VERSION}" || true
     docker pull "ghcr.io/acadivo/acadivo-web:${VERSION}" || true
-    docker pull "ghcr.io/acadivo/acadivo-socket:${VERSION}" || true
 fi
+# docker compose runs these images (realtime is embedded in the API image).
+export API_IMAGE="ghcr.io/acadivo/acadivo-api:${VERSION}"
+export WEB_IMAGE="ghcr.io/acadivo/acadivo-web:${VERSION}"
 
 # ── Database Migration ─────────────────────────────────────────────────────
 log_info "Running database migrations..."
 docker run --rm \
     --env-file "$ENV_FILE" \
-    --network acadivo-network \
+    --network acadivo_acadivo-network \
+    -e RUN_MIGRATIONS=false \
     "ghcr.io/acadivo/acadivo-api:${VERSION}" \
-    npx prisma migrate deploy \
+    /app/node_modules/.bin/prisma migrate deploy --schema=/app/packages/api/prisma/schema.prisma \
     || { log_error "Database migration failed!"; exit 1; }
 
 log_ok "Database migrations completed"
@@ -99,14 +102,6 @@ log_info "Rolling update: API service..."
 docker compose -f "$COMPOSE_BASE" -f "$COMPOSE_PROD" --env-file "$ENV_FILE" up -d \
     --no-deps --scale api=2 api \
     || { log_error "API update failed!"; exit 1; }
-
-sleep 10
-
-# Update Socket service
-log_info "Rolling update: Socket service..."
-docker compose -f "$COMPOSE_BASE" -f "$COMPOSE_PROD" --env-file "$ENV_FILE" up -d \
-    --no-deps --scale socket=2 socket \
-    || { log_error "Socket update failed!"; exit 1; }
 
 sleep 10
 
@@ -125,8 +120,11 @@ HEALTH_PASSED=false
 RETRY_COUNT=0
 
 while [ $RETRY_COUNT -lt $MAX_HEALTH_RETRIES ]; do
-    API_STATUS=$(curl -sf http://localhost:5000/health 2>/dev/null && echo "OK" || echo "FAIL")
-    WEB_STATUS=$(curl -sf http://localhost:3000 2>/dev/null && echo "OK" || echo "FAIL")
+    # API and web ports are not published in production: check from inside the containers.
+    API_STATUS=$(docker compose -f "$COMPOSE_BASE" -f "$COMPOSE_PROD" --env-file "$ENV_FILE" exec -T api \
+        wget -qO /dev/null http://127.0.0.1:5000/api/v1/health 2>/dev/null && echo "OK" || echo "FAIL")
+    WEB_STATUS=$(docker compose -f "$COMPOSE_BASE" -f "$COMPOSE_PROD" --env-file "$ENV_FILE" exec -T web \
+        wget -qO /dev/null http://127.0.0.1:3000/login 2>/dev/null && echo "OK" || echo "FAIL")
 
     if [ "$API_STATUS" = "OK" ] && [ "$WEB_STATUS" = "OK" ]; then
         HEALTH_PASSED=true
@@ -165,8 +163,8 @@ docker compose -f "$COMPOSE_BASE" -f "$COMPOSE_PROD" --env-file "$ENV_FILE" up -
 # ── Finalize ─────────────────────────────────────────────────────────────
 log_ok "✅ Production deployment completed successfully!"
 log_info "Version: $VERSION"
-log_info "Health: http://localhost:5000/health"
-log_info "Metrics: http://localhost:5000/health/metrics"
+log_info "Health: https://<your-domain>/api/v1/health (deep: /api/v1/health/deep with HEALTH_TOKEN)"
+log_info "Metrics: https://<your-domain>/api/v1/metrics (Bearer METRICS_TOKEN)"
 
 # Record deployment
 echo "$(date '+%Y-%m-%d %H:%M:%S') | Deployed $VERSION | Status: SUCCESS" >> "${BACKUP_DIR}/deployments.log"

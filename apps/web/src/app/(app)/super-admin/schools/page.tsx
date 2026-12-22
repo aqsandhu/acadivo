@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/dialog";
-import { Field, FormError, FormGrid } from "@/components/ui/field";
+import { Field, FieldGroup, FormError, FormGrid } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { SearchInput } from "@/components/ui/search-input";
@@ -238,13 +238,13 @@ function OnboardModal({ onClose }: { onClose: () => void }) {
             <Field label={t("common.province")} error={fe.province}>
               <Select value={form.province} onChange={set("province")} options={PK_PROVINCES.map((p: string) => ({ value: p, label: tx(provinceKey(p)) }))} />
             </Field>
-            <Field label={t("platform.schools.code")} hint={t("platform.schools.codeHint")} error={fe.code}>
-              <div className="flex gap-2">
-                <Input value={form.code} onChange={set("code")} className="uppercase ltr-nums" maxLength={12} placeholder="LHR001" />
+            <Field id="onboard-school-code" label={t("platform.schools.code")} hint={t("platform.schools.codeHint")} error={fe.code}>
+              <FieldGroup>
+                <Input id="onboard-school-code" aria-invalid={fe.code ? true : undefined} value={form.code} onChange={set("code")} className="uppercase ltr-nums" maxLength={12} placeholder="LHR001" />
                 <Button type="button" variant="outline" size="icon" onClick={() => void suggest()} aria-label={t("platform.schools.suggest")} title={t("platform.schools.suggest")}>
                   <Wand2 />
                 </Button>
-              </div>
+              </FieldGroup>
             </Field>
             <Field label={t("common.address")} error={fe.address} className="sm:col-span-2 lg:col-span-3">
               <Input value={form.address} onChange={set("address")} required />

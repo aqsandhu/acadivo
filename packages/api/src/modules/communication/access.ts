@@ -14,6 +14,7 @@ import { authMiddleware } from "../../middleware/auth";
 import { Prisma, UserRole } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
+import { SCHOOL_TIMEZONE } from "../academic-common/dates";
 
 export interface Actor {
   userId: string;
@@ -50,7 +51,7 @@ export function pageMeta(p: PageQuery, total: number) {
 
 // ── Dates (Pakistan time) ───────────────────────
 
-export const SCHOOL_TZ = process.env.SCHOOL_TIMEZONE || "Asia/Karachi";
+export const SCHOOL_TZ = SCHOOL_TIMEZONE;
 
 /** Day of week (0=Sunday) and YYYY-MM-DD for "now" in the school time zone. */
 export function todayInSchoolTz(now = new Date()): { dayOfWeek: number; isoDate: string } {

@@ -10,6 +10,7 @@ import { prisma } from "../../lib/prisma";
 import { PLATFORM_TENANT_CODE } from "./platform.constants";
 import { NOT_PLATFORM } from "./platform.helpers";
 import type { AnalyticsQuery } from "./super-admin.validator";
+import { schoolDayBounds } from "../academic-common/dates";
 
 const DAY = 86400000;
 
@@ -33,8 +34,7 @@ export async function getDashboard() {
   const now = Date.now();
   const userWhere = schoolUsers(excluded);
   const tenantWhere: Prisma.TenantWhereInput = { ...NOT_PLATFORM, isDeleted: false };
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
+  const startOfDay = schoolDayBounds().start; // midnight in the school time zone
 
   const [byStatus, totalUsers, byRole, dau, mau, messagesToday, notificationsToday, expiring, recentSchools, byPlan] = await Promise.all([
     prisma.tenant.groupBy({ by: ["status"], where: tenantWhere, _count: { _all: true } }),

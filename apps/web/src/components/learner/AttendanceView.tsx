@@ -46,8 +46,9 @@ export function AttendanceView({ path }: { path: string }) {
       const d = new Date(String(r.date));
       const day = d.getUTCDate();
       const prev = m.get(day);
-      // Prefer the day-level record (no period) over period rows.
-      if (!prev || (prev.periodNumber != null && r.periodNumber == null)) m.set(day, r);
+      // Prefer the day-level record (period 0 / none) over subject-period rows.
+      const isDaily = (x: Rec) => x.periodNumber == null || Number(x.periodNumber) === 0;
+      if (!prev || (!isDaily(prev) && isDaily(r))) m.set(day, r);
     }
     return m;
   }, [records]);

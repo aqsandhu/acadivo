@@ -14,7 +14,7 @@ import { ProgressBar } from "@/components/charts/charts";
 import { Hero } from "@/components/feature/Hero";
 import { toChild, useChild } from "@/components/learner/ChildContext";
 import { Avatar } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
@@ -81,6 +81,7 @@ export default function ParentDashboard() {
                 const s = (k.stats ?? {}) as Rec;
                 const latest = s.latestResult as Rec | null | undefined;
                 const att = pickNum(s, "attendance.percentage");
+                const today = ((s.attendance as Rec | undefined)?.today ?? null) as Rec | null;
                 return (
                   <section key={c.id} className="surface p-5" aria-label={c.name}>
                     <div className="mb-4 flex items-center gap-3">
@@ -94,6 +95,19 @@ export default function ParentDashboard() {
                       </div>
                       {c.relation && <Badge tone="outline">{tx(`enums.relation.${c.relation}`)}</Badge>}
                     </div>
+                    {(s.attendance as Rec | undefined) && (
+                      <p className="mb-3" data-testid="today-attendance">
+                        {today ? (
+                          <Badge tone={toneFor(String(today.status))} className="text-sm">
+                            {t("family.pdash.today", { status: tx(`enums.attendance.${today.status}`) })}
+                          </Badge>
+                        ) : (
+                          <Badge tone="outline" className="text-sm">
+                            {t("family.pdash.todayNotMarked")}
+                          </Badge>
+                        )}
+                      </p>
+                    )}
                     <div className="grid grid-cols-2 gap-3">
                       <button type="button" onClick={() => go(c.id, "/parent/attendance")} className="rounded-xl bg-muted/40 p-3 text-start hover:bg-muted">
                         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">

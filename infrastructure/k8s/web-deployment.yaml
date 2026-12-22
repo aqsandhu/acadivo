@@ -35,14 +35,15 @@ spec:
           envFrom:
             - configMapRef:
                 name: acadivo-config
+          # NEXT_PUBLIC_* values are compiled into the bundle at build time (docker build
+          # --build-arg NEXT_PUBLIC_API_URL=https://api.acadivo.com/api/v1); API_URL is read by the
+          # server-side /api rewrite at runtime.
           env:
-            - name: NEXT_PUBLIC_API_URL
+            - name: API_URL
               value: "https://api.acadivo.com"
-            - name: NEXT_PUBLIC_SOCKET_URL
-              value: "wss://api.acadivo.com"
           livenessProbe:
             httpGet:
-              path: /api/health
+              path: /login
               port: 3000
             initialDelaySeconds: 30
             periodSeconds: 15
@@ -50,7 +51,7 @@ spec:
             failureThreshold: 3
           readinessProbe:
             httpGet:
-              path: /api/health
+              path: /login
               port: 3000
             initialDelaySeconds: 5
             periodSeconds: 10

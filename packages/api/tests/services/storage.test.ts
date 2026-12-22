@@ -1,0 +1,141 @@
+/**
+ * Object storage drivers: local disk (default) and S3-compatible (mocked client).
+ */
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { LocalStorage, S3Storage, assertSafeKey, getStorage, storageDriver, __setStorage, type ObjectStorage } from "../../src/services/storage";
+import { reportStorage } from "../../src/modules/report/report.storage";
+import { storeBuffer } from "../../src/utils/upload";
+
+const PDF = Buffer.from("%PDF-1.4\n%test\n");
+
+describe("storage keys", () => {
+  it("rejects path traversal and odd keys", () => {
+    expect(() => assertSafeKey("tenant/report.pdf")).not.toThrow();
+    for (const bad of ["../etc/passwd", "a/../../b", "/abs/path", "a//b", "", "a\\b", "a/.hidden"]) expect(() => assertSafeKey(bad)).toThrow();
+  });
+});
+
+describe("local driver", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "acadivo-storage-"));
+  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  it("puts, gets, deletes and builds public URLs", async () => {
+    const s = new LocalStorage("uploads", root, "http://api.test/uploads/");
+    await s.put("t1/a.pdf", PDF);
+    expect(await s.get("t1/a.pdf")).toEqual(PDF);
+    expect(s.url("t1/a.pdf")).toBe("http://api.test/uploads/t1/a.pdf");
+    await s.delete("t1/a.pdf");
+    expect(await s.get("t1/a.pdf")).toBeNull();
+    expect(await s.check()).toEqual({ ok: true });
+  });
+
+  it("private areas have no public URL", () => {
+    expect(new LocalStorage("reports", root, null).url("x/y.pdf")).toBeNull();
+  });
+
+  it("is the default driver, used by report PDFs and uploads", async () => {
+    expect(storageDriver()).toBe("local");
+    expect(getStorage("reports").driver).toBe("local");
+    await reportStorage().save("tenant-x/req-1.pdf", PDF);
+    expect(await reportStorage().read("tenant-x/req-1.pdf")).toEqual(PDF);
+    expect(await reportStorage().read("tenant-x/missing.pdf")).toBeNull();
+    await expect(reportStorage().save("../escape.pdf", PDF)).rejects.toThrow();
+
+    const stored = await storeBuffer(PDF, { filename: "r.pdf", mimetype: "application/pdf", folder: "acadivo/test" });
+    expect(stored.provider).toBe("local");
+    expect(stored.url).toMatch(/\/uploads\/acadivo\/test\/\d+_[0-9a-f]+\.pdf$/);
+    expect(await getStorage("uploads").get(stored.key)).toEqual(PDF);
+    await getStorage("uploads").delete(stored.key);
+  });
+});
+
+describe("S3-compatible driver (mocked client)", () => {
+  function fakeClient(objects = new Map<string, Buffer>()) {
+    const calls: any[] = [];
+    const client = {
+      calls,
+      objects,
+      send: jest.fn(async (cmd: any) => {
+        calls.push(cmd);
+        const input = cmd.input;
+        if (cmd instanceof PutObjectCommand) {
+          objects.set(input.Key, input.Body as Buffer);
+          return {};
+        }
+        if (cmd instanceof GetObjectCommand) {
+          const body = objects.get(input.Key);
+          if (!body) throw Object.assign(new Error("The specified key does not exist."), { name: "NoSuchKey", $metadata: { httpStatusCode: 404 } });
+          return { Body: { transformToByteArray: async () => new Uint8Array(body) } };
+        }
+        if (cmd instanceof DeleteObjectCommand) {
+          objects.delete(input.Key);
+          return {};
+        }
+        if (cmd instanceof HeadBucketCommand) {
+          if (input.Bucket !== "acadivo-files") throw Object.assign(new Error("nope"), { name: "NotFound" });
+          return {};
+        }
+        throw new Error(`unexpected command ${cmd.constructor.name}`);
+      }),
+    };
+    return client;
+  }
+
+  const settings = { bucket: "acadivo-files", region: "sgp1", endpoint: "https://sgp1.digitaloceanspaces.com", prefix: "prod" };
+
+  it("stores private reports under <prefix>/reports/ with private caching and reads them back", async () => {
+    const c = fakeClient();
+    const s = new S3Storage("reports", c, settings);
+    await s.put("t1/r1.pdf", PDF, { contentType: "application/pdf" });
+    const put = c.calls[0];
+    expect(put).toBeInstanceOf(PutObjectCommand);
+    expect(put.input).toMatchObject({ Bucket: "acadivo-files", Key: "prod/reports/t1/r1.pdf", ContentType: "application/pdf", CacheControl: "private, no-store" });
+    expect(put.input.ACL).toBeUndefined();
+    expect(await s.get("t1/r1.pdf")).toEqual(PDF);
+    expect(await s.get("t1/none.pdf")).toBeNull(); // NoSuchKey → null
+    expect(s.url("t1/r1.pdf")).toBeNull(); // never public
+    await s.delete("t1/r1.pdf");
+    expect(c.objects.size).toBe(0);
+  });
+
+  it("public uploads: optional public-read ACL and URLs for Spaces, CDN and AWS", async () => {
+    const c = fakeClient();
+    const spaces = new S3Storage("uploads", c, { ...settings, uploadAcl: "public-read" });
+    await spaces.put("avatars/a.png", PDF, { contentType: "image/png" });
+    expect(c.calls[0].input).toMatchObject({ Key: "prod/uploads/avatars/a.png", ACL: "public-read", CacheControl: "public, max-age=604800" });
+    expect(spaces.url("avatars/a.png")).toBe("https://acadivo-files.sgp1.digitaloceanspaces.com/prod/uploads/avatars/a.png");
+    expect(new S3Storage("uploads", c, { ...settings, forcePathStyle: true }).url("x.png")).toBe("https://sgp1.digitaloceanspaces.com/acadivo-files/prod/uploads/x.png");
+    expect(new S3Storage("uploads", c, { ...settings, publicUrl: "https://cdn.acadivo.pk/" }).url("x.png")).toBe("https://cdn.acadivo.pk/prod/uploads/x.png");
+    expect(new S3Storage("uploads", c, { bucket: "b", region: "ap-south-1" }).url("x.png")).toBe("https://b.s3.ap-south-1.amazonaws.com/uploads/x.png");
+  });
+
+  it("rejects unsafe keys before calling S3, and other errors propagate", async () => {
+    const c = fakeClient();
+    const s = new S3Storage("reports", c, settings);
+    await expect(s.put("../x.pdf", PDF)).rejects.toThrow("Invalid storage key");
+    expect(c.send).not.toHaveBeenCalled();
+    const broken = { send: jest.fn(async () => { throw Object.assign(new Error("denied"), { name: "AccessDenied", $metadata: { httpStatusCode: 403 } }); }) };
+    await expect(new S3Storage("reports", broken, settings).get("a.pdf")).rejects.toThrow("denied");
+  });
+
+  it("health check reports bucket reachability", async () => {
+    expect(await new S3Storage("uploads", fakeClient(), settings).check()).toEqual({ ok: true });
+    expect(await new S3Storage("uploads", fakeClient(), { ...settings, bucket: "missing" }).check()).toEqual({ ok: false, detail: "NotFound" });
+  });
+
+  it("report storage and uploads go through whichever driver is configured", async () => {
+    const c = fakeClient();
+    const s3Reports: ObjectStorage = new S3Storage("reports", c, settings);
+    __setStorage("reports", s3Reports);
+    try {
+      await reportStorage().save("t9/r9.pdf", PDF);
+      expect(c.objects.has("prod/reports/t9/r9.pdf")).toBe(true);
+      expect(await reportStorage().read("t9/r9.pdf")).toEqual(PDF);
+    } finally {
+      __setStorage("reports", null);
+    }
+  });
+});

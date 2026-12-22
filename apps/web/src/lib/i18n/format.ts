@@ -17,6 +17,7 @@ export function makeFormatter(locale: Locale, t: (k: never, vars?: Record<string
   const dateTimeFmt = new Intl.DateTimeFormat(tag, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   const timeFmt = new Intl.DateTimeFormat(tag, { hour: "numeric", minute: "2-digit" });
   const weekdayFmt = new Intl.DateTimeFormat(tag, { weekday: "long", day: "numeric", month: "long" });
+  const dayMonthFmt = new Intl.DateTimeFormat(tag, { day: "numeric", month: "short" });
   const numFmt = new Intl.NumberFormat("en-PK");
   const tt = t as unknown as (k: string, vars?: Record<string, string | number>) => string;
 
@@ -32,6 +33,11 @@ export function makeFormatter(locale: Locale, t: (k: never, vars?: Record<string
     time: (v: unknown) => {
       const d = toDate(v);
       return d ? timeFmt.format(d) : "—";
+    },
+    /** "12 Dec" — compact labels for charts. */
+    dayMonth: (v: unknown) => {
+      const d = toDate(v);
+      return d ? dayMonthFmt.format(d) : "—";
     },
     longDay: (v: unknown) => {
       const d = toDate(v);

@@ -19,12 +19,26 @@ class RealtimeEvent {
   final Json data;
 }
 
+/// Whether a person is using the app right now, or when they last were.
+class Presence {
+  const Presence({required this.online, this.lastSeen});
+  final bool online;
+  final DateTime? lastSeen;
+
+  factory Presence.fromJson(Json j) => Presence(online: jBool(j, ['online', 'isOnline']), lastSeen: jDate(j, ['lastSeen', 'lastSeenAt']));
+}
+
 class RealtimeService {
   RealtimeService(this._tokens);
   final TokenStore _tokens;
   io.Socket? _socket;
   final _events = StreamController<RealtimeEvent>.broadcast();
   final connected = ValueNotifier<bool>(false);
+
+  /// userId → presence, for the people being watched (see [watchPresence]).
+  final presence = ValueNotifier<Map<String, Presence>>(const {});
+  final _watched = <String, int>{};
+  bool _disposed = false;
 
   Stream<RealtimeEvent> get events => _events.stream;
   Stream<Json> on(String event) => _events.stream.where((e) => e.name == event).map((e) => e.data);
@@ -52,13 +66,20 @@ class RealtimeService {
         io.OptionBuilder()
             .setTransports(['websocket', 'polling'])
             .disableAutoConnect()
+            // Never reuse a cached connection: after sign-out another account
+            // may sign in on the same phone and must get its own socket.
+            .enableForceNew()
             .enableReconnection()
             .setReconnectionDelay(2000)
             .setReconnectionDelayMax(30000)
             .setAuth({'token': token})
             .build(),
       );
-      s.onConnect((_) => connected.value = true);
+      s.onConnect((_) {
+        connected.value = true;
+        // Presence rooms are per connection: ask again after every (re)connect.
+        if (_watched.isNotEmpty) _subscribePresence(_watched.keys.toList());
+      });
       s.onDisconnect((_) => connected.value = false);
       // The access token may have been refreshed since the last attempt.
       s.onConnectError((_) => s.auth = {'token': _tokens.accessToken ?? ''});
@@ -82,7 +103,50 @@ class RealtimeService {
 
   /// Feeds an event into the stream (also used by tests).
   void emitLocal(String name, dynamic data) {
-    if (!_events.isClosed) _events.add(RealtimeEvent(name, asJson(data)));
+    final j = asJson(data);
+    if (name == SocketEvents.presence) _setPresence([j]);
+    if (!_events.isClosed) _events.add(RealtimeEvent(name, j));
+  }
+
+  void _setPresence(List<Json> rows) {
+    if (_disposed) return;
+    final next = Map<String, Presence>.of(presence.value);
+    for (final r in rows) {
+      final id = jStr(r, ['userId', 'id']);
+      if (id.isNotEmpty) next[id] = Presence.fromJson(r);
+    }
+    presence.value = next;
+  }
+
+  void _subscribePresence(List<String> ids) {
+    final s = _socket;
+    if (s == null || !connected.value || ids.isEmpty) return;
+    // C→S `presence:subscribe {userIds}` → ack `{ok, presence: [{userId, online, lastSeen}]}`,
+    // then live `presence` events for those users.
+    s.emitWithAck(SocketEvents.presenceSubscribe, {'userIds': ids}, ack: (dynamic res) {
+      final r = asJson(res);
+      if (jBool(r, ['ok'])) _setPresence(jList(r['presence']));
+    });
+  }
+
+  /// Start following someone's online / last-seen state (chat screen).
+  /// The server only answers for people this user is allowed to message.
+  void watchPresence(String userId) {
+    if (userId.isEmpty) return;
+    _watched[userId] = (_watched[userId] ?? 0) + 1;
+    if (_watched[userId] == 1) _subscribePresence([userId]);
+  }
+
+  void unwatchPresence(String userId) {
+    if (_disposed) return;
+    final n = (_watched[userId] ?? 0) - 1;
+    if (n > 0) {
+      _watched[userId] = n;
+      return;
+    }
+    if (_watched.remove(userId) == null) return;
+    if (connected.value) _socket?.emit(SocketEvents.presenceUnsubscribe, {'userIds': [userId]});
+    presence.value = Map.of(presence.value)..remove(userId);
   }
 
   void sendTyping(String receiverId, bool isTyping, {String conversationId = ''}) {
@@ -98,11 +162,14 @@ class RealtimeService {
     _socket?.dispose();
     _socket = null;
     connected.value = false;
+    presence.value = const {};
   }
 
   void dispose() {
     disconnect();
+    _disposed = true;
     _events.close();
+    presence.dispose();
   }
 }
 

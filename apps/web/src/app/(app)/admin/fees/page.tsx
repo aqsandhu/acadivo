@@ -618,6 +618,7 @@ function Discounts() {
   const { t, tx } = useI18n();
   const f = useFormat();
   const toast = useToast();
+  const { confirm, dialog } = useConfirm();
   const q = useApi<unknown>(E.fee.discounts);
   const [mode, setMode] = useState<"student" | "sibling" | null>(null);
   return (
@@ -652,6 +653,7 @@ function Discounts() {
                 variant="ghost"
                 aria-label={t("common.delete")}
                 onClick={async () => {
+                  if (!(await confirm({ title: t("common.confirmDelete"), danger: true, confirmLabel: t("common.delete") }))) return;
                   try {
                     await api.delete(E.fee.discount(String(r.id)));
                     invalidate(E.fee.discounts);
@@ -668,6 +670,7 @@ function Discounts() {
         ]}
       />
       {mode && <DiscountForm sibling={mode === "sibling"} onClose={() => setMode(null)} />}
+      {dialog}
     </div>
   );
 }

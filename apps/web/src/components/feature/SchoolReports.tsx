@@ -231,7 +231,8 @@ export function FeeDefaulters({
   const { classOptions } = useClasses();
   const q = useApi<unknown>(path, { page, limit: 25, classId: classId || undefined });
   const rows = asList<Rec>(q.data, "defaulters");
-  const raw = q.data as Rec | undefined;
+  // Totals come either in the data (older shape) or in meta { defaulters, totalOutstanding }.
+  const raw = { ...((q.meta ?? {}) as unknown as Rec), ...(Array.isArray(q.data) ? {} : ((q.data ?? {}) as Rec)) } as Rec;
   return (
     <div>
       <div className="mb-5 flex flex-wrap items-end gap-3">
@@ -242,11 +243,11 @@ export function FeeDefaulters({
           <BellRing /> {t("school.reports.remindAll")}
         </Button>
       </div>
-      {(raw?.summary || raw?.totalOutstanding != null) && (
+      {(raw.summary || raw.totalOutstanding != null) && (
         <div className="mb-4">
           <StatGrid cols={2}>
             <StatCard tone="rose" label={t("school.reports.totalOutstanding")} value={f.money(pickNum(raw, "summary.totalOutstanding", "totalOutstanding"))} />
-            <StatCard tone="amber" label={t("school.reports.fees")} value={f.number(pickNum(raw, "summary.defaulters", "total"))} />
+            <StatCard tone="amber" label={t("school.reports.fees")} value={f.number(pickNum(raw, "summary.defaulters", "defaulters", "total"))} />
           </StatGrid>
         </div>
       )}

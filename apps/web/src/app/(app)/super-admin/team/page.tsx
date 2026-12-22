@@ -12,6 +12,7 @@ import { SUPER_ADMIN_PERMISSIONS } from "@/lib/auth/roles";
 import { useI18n, type TKey } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { PasswordInput } from "@/components/auth/PasswordInput";
+import { CredentialsCard } from "@/components/feature/CredentialsCard";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import { Field, FormError, FormGrid } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
+import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toaster";
 
 const permLabel = (p: string) => `platform.team.perm.${p}` as TKey;
@@ -34,7 +36,9 @@ export default function TeamPage() {
   const admins = asList<Rec>(q.data, "admins");
   const [edit, setEdit] = useState<Rec | null | undefined>(undefined);
 
+  const { confirm, dialog } = useConfirm();
   const toggleActive = async (a: Rec) => {
+    if (a.isActive !== false && !(await confirm({ title: t("platform.team.disable"), body: fullName(a), danger: true, confirmLabel: t("platform.team.disable") }))) return;
     try {
       await api.patch(E.superAdmin.adminStatus(String(a.id)), { isActive: a.isActive === false });
       toast.success(t("common.savedOk"));
@@ -116,6 +120,7 @@ export default function TeamPage() {
         </div>
       )}
       {edit !== undefined && <AdminForm admin={edit} onClose={() => setEdit(undefined)} />}
+      {dialog}
     </div>
   );
 }
@@ -126,14 +131,23 @@ function AdminForm({ admin, onClose }: { admin: Rec | null; onClose: () => void 
   const [perms, setPerms] = useState<string[]>(asList<string>(admin?.permissions));
   const [form, setForm] = useState({ firstName: "", lastName: "", email: "", phone: "", password: "" });
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
-  const m = useMutation(() => (admin ? api.patch(E.superAdmin.adminPermissions(String(admin.id)), { permissions: perms }) : api.post(E.superAdmin.admins, { ...form, permissions: perms })), {
-    onSuccess: () => {
+  const [created, setCreated] = useState<Rec | null>(null);
+  const m = useMutation(() => (admin ? api.patch<Rec>(E.superAdmin.adminPermissions(String(admin.id)), { permissions: perms }) : api.post<Rec>(E.superAdmin.admins, { ...form, permissions: perms })), {
+    onSuccess: ({ data }) => {
       toast.success(admin ? t("platform.team.saved") : t("platform.team.created"));
       invalidate(E.superAdmin.admins);
-      onClose();
+      // A new team member needs their login ID: show it before closing.
+      if (!admin && data?.uniqueId) setCreated(data);
+      else onClose();
     },
   });
   const fe = m.fieldErrors;
+  if (created)
+    return (
+      <Modal open onOpenChange={(o) => !o && onClose()} title={t("platform.team.created")} footer={<Button onClick={onClose}>{t("common.close")}</Button>}>
+        <CredentialsCard items={[{ label: fullName(created), uniqueId: String(created.uniqueId), password: form.password || null }]} />
+      </Modal>
+    );
   return (
     <Modal
       open

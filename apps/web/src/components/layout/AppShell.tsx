@@ -61,7 +61,8 @@ function NavLinks({ role, permissions, onNavigate }: { role: Role; permissions?:
   return (
     <nav aria-label={t("common.menu")} className="space-y-6">
       {NAV[role].map((group) => {
-        const items = group.items.filter((i) => !i.permission || role !== "SUPER_ADMIN" || hasPermission(permissions, i.permission));
+        // Super admin: permission-gated items appear once the permission list has loaded.
+        const items = group.items.filter((i) => !i.permission || role !== "SUPER_ADMIN" || (Array.isArray(permissions) && hasPermission(permissions, i.permission)));
         if (items.length === 0) return null;
         return (
           <div key={group.label}>
@@ -144,7 +145,15 @@ function UserMenu() {
 function MobileBottomNav({ role, onMore }: { role: Role; onMore: () => void }) {
   const pathname = usePathname() ?? "";
   const { t } = useI18n();
-  const items: NavItem[] = mobileNav(role);
+  const { user } = useAuth();
+  const perms = user?.permissions;
+  const items: NavItem[] =
+    role === "SUPER_ADMIN"
+      ? NAV[role]
+          .flatMap((g) => g.items)
+          .filter((i) => i.mobile && (!i.permission || (Array.isArray(perms) && hasPermission(perms, i.permission))))
+          .slice(0, 4)
+      : mobileNav(role);
   return (
     <nav aria-label={t("common.menu")} className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden no-print">
       <ul className="grid grid-cols-5">

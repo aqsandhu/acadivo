@@ -49,8 +49,11 @@ void main() {
       expect(ids('ADMIN'), containsAll(['people', 'notify', 'fee-collection', 'defaulters', 'notices', 'attendance', 'timetable']));
     });
     test('super admin: owner sees everything, sub-admin only what was granted', () {
-      expect(ids('SUPER_ADMIN'), ['schools', 'announcement', 'ads', 'analytics']);
+      expect(ids('SUPER_ADMIN'), ['schools', 'announcement', 'ads', 'analytics', 'plans', 'team']);
       expect(ids('SUPER_ADMIN', permissions: {'ADS_MANAGE'}), ['ads']);
+      expect(ids('SUPER_ADMIN', permissions: {'SUBSCRIPTIONS_MANAGE'}), ['plans']);
+      // Managing the super-admin team is for the owner only, whatever a sub-admin holds.
+      expect(ids('SUPER_ADMIN', permissions: {'SUPER_ADMINS_MANAGE', 'ADS_MANAGE'}), ['ads']);
       expect(ids('SUPER_ADMIN', permissions: {}), isEmpty);
     });
     test('roles never see each other\'s tools', () {

@@ -60,6 +60,13 @@ class FakeRealtime extends RealtimeService {
   FakeRealtime() : super(MemoryTokenStore());
   @override
   void connect() {}
+
+  /// People whose presence the screen asked for.
+  final watched = <String>[];
+  @override
+  void watchPresence(String userId) => watched.add(userId);
+  @override
+  void unwatchPresence(String userId) => watched.remove(userId);
 }
 
 Map<String, dynamic> userJson(String role, {String id = 'u-1', String uniqueId = 'STD-LHR001-0123'}) => {
@@ -86,6 +93,8 @@ Widget testApp(
   Locale locale = const Locale('en'),
   bool online = true,
   List<Override> overrides = const [],
+  ThemeMode themeMode = ThemeMode.light,
+  TransitionBuilder? builder,
 }) {
   final tokenStore = tokens ?? MemoryTokenStore();
   final kv = store ?? MemoryStore();
@@ -100,8 +109,11 @@ Widget testApp(
       ...overrides,
     ],
     child: MaterialApp(
+      debugShowCheckedModeBanner: false,
       theme: AppTheme.light(locale),
       darkTheme: AppTheme.dark(locale),
+      themeMode: themeMode,
+      builder: builder,
       locale: locale,
       supportedLocales: const [Locale('en'), Locale('ur')],
       localizationsDelegates: const [

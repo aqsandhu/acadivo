@@ -21,20 +21,18 @@ scrape_configs:
     static_configs:
       - targets: ['node-exporter:9100']
 
+  # API (REST + embedded realtime). Every replica is discovered through Docker's DNS.
+  # In production /api/v1/metrics needs `Authorization: Bearer <METRICS_TOKEN>`:
+  # put the token in /etc/prometheus/metrics_token (mounted secret).
   - job_name: 'acadivo-api'
-    static_configs:
-      - targets: ['api:5000']
-    metrics_path: /health/metrics
-
-  - job_name: 'acadivo-socket'
-    static_configs:
-      - targets: ['socket:5001']
-    metrics_path: /health/metrics
-
-  - job_name: 'acadivo-web'
-    static_configs:
-      - targets: ['web:3000']
-    metrics_path: /nginx-health
+    metrics_path: /api/v1/metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/metrics_token
+    dns_sd_configs:
+      - names: ['api']
+        type: A
+        port: 5000
 
   - job_name: 'redis-exporter'
     static_configs:

@@ -24,11 +24,13 @@ import * as c from "./auth.controller";
 import * as v from "./auth.validator";
 import { validate } from "../../middleware/validate";
 import { authMiddleware, authorize } from "../../middleware/auth";
-import { loginLimiter, otpLimiter } from "../../middleware/rateLimiter";
+import { credentialLimiters, otpLimiters } from "../../middleware/rateLimiter";
 
-// Rate limits: the app applies the general /auth limiter; here, failures-only limits on
-// credential checks and a per-IP limit on SMS/email sends (per-account OTP limits live in
-// otp.service: 60 s cooldown, 5 per hour).
+// Rate limits: only credential routes get the strict limiters, keyed by IP + account identifier
+// (failures only) with a generous per-IP ceiling, because Pakistani carriers share IPs heavily.
+// Code sends (SMS/email) have their own per account + IP and per-IP limits (per-account OTP limits
+// also live in otp.service: 60 s cooldown, 5 per hour). /me, /refresh, /sessions and the rest use
+// the app-wide general limiter only.
 
 const ALL_ROLES = ["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"] as const;
 const authed = [authMiddleware, authorize(...ALL_ROLES)];
@@ -36,13 +38,13 @@ const authed = [authMiddleware, authorize(...ALL_ROLES)];
 const router = Router();
 
 // ── Public ──
-router.post("/login", loginLimiter, validate(v.loginSchema), c.login);
-router.post("/2fa/verify", loginLimiter, validate(v.twoFactorVerifySchema), c.verify2FALogin);
+router.post("/login", ...credentialLimiters, validate(v.loginSchema), c.login);
+router.post("/2fa/verify", ...credentialLimiters, validate(v.twoFactorVerifySchema), c.verify2FALogin);
 router.post("/refresh", validate(v.refreshSchema), c.refresh);
-router.post("/first-login/request-otp", otpLimiter, validate(v.requestSetupSchema), c.requestPasswordSetup);
-router.post("/first-login/set-password", loginLimiter, validate(v.completeSetupSchema), c.completePasswordSetup);
-router.post("/forgot-password", otpLimiter, validate(v.forgotPasswordSchema), c.forgotPassword);
-router.post("/reset-password", loginLimiter, validate(v.resetPasswordSchema), c.resetPassword);
+router.post("/first-login/request-otp", ...otpLimiters, validate(v.requestSetupSchema), c.requestPasswordSetup);
+router.post("/first-login/set-password", ...credentialLimiters, validate(v.completeSetupSchema), c.completePasswordSetup);
+router.post("/forgot-password", ...otpLimiters, validate(v.forgotPasswordSchema), c.forgotPassword);
+router.post("/reset-password", ...credentialLimiters, validate(v.resetPasswordSchema), c.resetPassword);
 
 // ── Authenticated ──
 router.post("/logout", ...authed, validate(v.logoutSchema), c.logout);
@@ -60,11 +62,11 @@ router.get("/sessions", ...authed, c.listSessions);
 router.delete("/sessions/:id", ...authed, validate(v.sessionIdParam, "params"), c.revokeSession);
 
 // ── Legacy aliases (older web/mobile builds) ──
-router.post("/verify-2fa", loginLimiter, validate(v.twoFactorVerifySchema), c.verify2FALogin);
-router.post("/2fa/login", loginLimiter, validate(v.twoFactorVerifySchema), c.verify2FALogin);
+router.post("/verify-2fa", ...credentialLimiters, validate(v.twoFactorVerifySchema), c.verify2FALogin);
+router.post("/2fa/login", ...credentialLimiters, validate(v.twoFactorVerifySchema), c.verify2FALogin);
 router.post("/setup-2fa", ...authed, c.setup2FA);
-router.post("/parent/initiate-password-setup", otpLimiter, validate(v.requestSetupSchema), c.requestPasswordSetup);
-router.post("/parent/verify-otp-set-password", loginLimiter, validate(v.completeSetupSchema), c.completePasswordSetup);
-router.post("/setup-parent-password", loginLimiter, validate(v.completeSetupSchema), c.completePasswordSetup);
+router.post("/parent/initiate-password-setup", ...otpLimiters, validate(v.requestSetupSchema), c.requestPasswordSetup);
+router.post("/parent/verify-otp-set-password", ...credentialLimiters, validate(v.completeSetupSchema), c.completePasswordSetup);
+router.post("/setup-parent-password", ...credentialLimiters, validate(v.completeSetupSchema), c.completePasswordSetup);
 
 export default router;

@@ -37,6 +37,13 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [cooldown, setCooldown] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Coming from the login page ("set your password first"): the ID is already known.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("id");
+    if (id) setUniqueId(id.trim().toUpperCase());
+  }, []);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -65,11 +72,19 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
         { skipAuthRefresh: true }
       );
       setPhoneHint((data?.maskedPhone as string) ?? null);
+      setNotice(null);
       if (data?.resendAfterSeconds) setCooldown(Number(data.resendAfterSeconds));
       setStep("code");
       setCooldown((c) => (c > 0 ? c : 60));
     } catch (err) {
-      fail(err);
+      // A code was sent a moment ago: let them type that one instead of blocking on the first step.
+      if (err instanceof ApiError && err.code === "OTP_COOLDOWN") {
+        const wait = Number((err.details as Rec | undefined)?.retryAfterSeconds) || 60;
+        setStep("code");
+        setCooldown(wait);
+        setError(null);
+        setNotice(t("auth.codeAlreadySent"));
+      } else fail(err);
     } finally {
       setBusy(false);
     }
@@ -149,7 +164,7 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
       {step === "code" && (
         <form onSubmit={setPassword} className="space-y-5" noValidate>
           <div className="rounded-lg bg-primary/10 px-3 py-2.5 text-sm text-primary">
-            {phoneHint ? t("auth.codeSent", { phone: phoneHint }) : mode === "reset" ? t("auth.codeOrLinkSent") : t("auth.codeSentGeneric")}
+            {notice ?? (phoneHint ? t("auth.codeSent", { phone: phoneHint }) : mode === "reset" ? t("auth.codeOrLinkSent") : t("auth.codeSentGeneric"))}
           </div>
           <FormError message={error} />
           <Field label={t("auth.otpLabel")} error={fieldErrors.otp}>

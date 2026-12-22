@@ -4,7 +4,55 @@ All notable changes to the Acadivo platform will be documented in this file.
 
 ---
 
-## [1.0.0] - Initial Release
+## [2.0.0] - 2026-12-22 — Rebuild to a working, end-to-end platform
+
+The April 2026 code did not run (API crashed on start with 571 type errors, the website did not
+build, the Flutter app had 347 compile errors, web and mobile called API paths that did not exist).
+This release rebuilds it so every part works end to end. Status per requirement: [BUILD_LOG.md](./BUILD_LOG.md).
+
+### API (packages/api)
+- Express app split from the server (`src/app.ts` / `src/index.ts`), strict TypeScript, env validated at start-up.
+- One response/error envelope, one `validate()` (Zod) with per-field errors, role guard on every router
+  plus mount-level guards, tenant guard and per-query `tenantId` filters, ownership checks
+  (student = self, parent = own children, teacher = assigned classes).
+- Identity: login by ID (`ROLE-SCHOOLCODE-NNNN`, `SA-0001`), first-login password setup by SMS OTP,
+  parent ID = child's ID with `PRT`, sibling linking, rotating refresh tokens with reuse detection,
+  lockout, optional TOTP 2FA, password reset by SMS code or email link, field encryption for CNIC.
+- Super admin: school onboarding, plans and subscriptions, suspend/delete/restore, platform analytics,
+  users directory, broadcasts (in-app, push, SMS, email), advertisements with targeting and Offers feed,
+  **sub-admins with granular permissions**, audit log.
+- Principal and administration: accounts with auto IDs, classes/sections/subjects/assignments,
+  timetable with clash check, noticeboard (pin, archive, expiry), individual/group/class/school
+  notifications and messages, reports (attendance, performance, engagement, teacher activity), fee notices.
+- Teaching: attendance (+ monthly summary, 3-day absence alert), homework with files, late flag and
+  grading, marks with automatic grades from the school's grading scheme, results and report cards (PDF),
+  Q&A with "share with class", parent report requests → teacher report → PDF.
+- Fees: structures, monthly records, installments, discounts (incl. sibling), cash/online payments,
+  receipts (PDF), defaulters, automatic reminders; JazzCash/EasyPaisa behind a payment-gateway interface (mock until merchant accounts).
+- Notifications: one service → history + realtime + FCM push + optional SMS/email; device tokens; per-category preferences and sound.
+- Realtime: Socket.io embedded in the API, Redis adapter for multiple instances, presence, read receipts.
+- Cron jobs (Asia/Karachi) with locks; daily `pg_dump` backups.
+- Prisma baseline migration `20261222000000_init`; realistic demo seed (two institutes).
+- **OpenAPI 3.1 spec generated from the code** (`docs/openapi.yaml`, `npm run docs:openapi`), Swagger UI at
+  `/api/docs` outside production, and a test that fails when the spec drifts from the routes.
+
+### Website (apps/web)
+- Next.js 14 rebuilt: one area per role (super admin, principal, administration, teacher, student, parent)
+  plus shared messages, noticeboard, notifications, offers and profile; first-login and reset flows.
+- English/Urdu (RTL) toggle, dark mode, responsive layout, all API paths in one file.
+
+### Mobile (apps/mobile)
+- Flutter app rebuilt: role-based home, offline cache + write queue, FCM push with per-category sound,
+  Urdu + English, dark mode, secure token storage, Offers page for ads.
+
+### Docs
+- Rewritten: README, ARCHITECTURE, API, DATABASE, DEPLOYMENT, MOBILE; new BUILD_LOG (English + Urdu);
+  user guides per role in English and Urdu (`docs/user-guides/`). Removed the old `docs/USER_GUIDES/`
+  and `docs/MOBILE_SETUP.md`, which described screens and flows that did not exist.
+
+---
+
+## [1.0.0] - Initial Release (April 2026, did not run end to end)
 
 ### Platform Foundation
 

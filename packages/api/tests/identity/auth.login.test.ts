@@ -96,7 +96,25 @@ describe("POST /auth/login", () => {
     const u = await createUser(suspended, "TEACHER");
     const r2 = await login({ identifier: u.uniqueId, password: u.password });
     expect(r2.status).toBe(403);
-    expect(r2.body.error.code).toBe("SCHOOL_SUSPENDED");
+    expect(r2.body.error.code).toBe("TENANT_SUSPENDED");
+
+    for (const status of ["INACTIVE", "PENDING"] as const) {
+      const s = await createSchool({ status });
+      const su = await createUser(s, "TEACHER");
+      const r = await login({ identifier: su.uniqueId, password: su.password });
+      expect(r.status).toBe(403);
+      expect(r.body.error.code).toBe(`TENANT_${status}`);
+    }
+
+    const removed = await createSchool();
+    const ru = await createUser(removed, "STUDENT");
+    await prisma.tenant.update({ where: { id: removed.id }, data: { isDeleted: true } });
+    const r3 = await login({ identifier: ru.uniqueId, password: ru.password });
+    expect(r3.status).toBe(403);
+    expect(r3.body.error.code).toBe("TENANT_DELETED");
+    // A wrong password still reads as bad credentials (school status is not revealed before the password matches)
+    const r4 = await login({ identifier: ru.uniqueId, password: "wrong-pass-1" });
+    expect(r4.status).toBe(401);
   });
 
   it("tells users without a password to use first-login", async () => {

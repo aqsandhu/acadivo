@@ -366,6 +366,7 @@ export async function getRankings(actor: Actor, classId: string, f: { academicYe
     const sections = await getTeacherSections(actor.tenantId, actor.userId);
     if (!sections.some((s) => s.classId === classId)) throw ApiError.forbidden("Not a class you teach", "NOT_ASSIGNED");
   }
+  await assertClassSection(actor.tenantId, classId, f.sectionId); // 404 for a class of another school
   const rows = await prisma.result.findMany({
     where: { tenantId: actor.tenantId, classId, academicYear: f.academicYear, term: f.term, isDeleted: false, ...(f.sectionId ? { sectionId: f.sectionId } : {}) },
     include: { student: resultInclude.student, section: resultInclude.section },

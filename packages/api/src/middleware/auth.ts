@@ -16,6 +16,7 @@ import { verifyToken, TokenPayload } from "../utils/jwt";
 import { ApiError } from "../utils/ApiError";
 import { prisma } from "../lib/prisma";
 import { redis } from "../config/redis";
+import { tenantStateOf, tenantBlockedError } from "../modules/super-admin/platform.helpers";
 
 export interface AuthUser extends Omit<TokenPayload, "tenantId"> {
   /** Same value as userId. */
@@ -103,13 +104,11 @@ export async function authMiddleware(req: Request, _res: Response, next: NextFun
       return next(ApiError.unauthorized("Password was changed. Please sign in again.", "AUTH_PASSWORD_CHANGED"));
     }
 
-    if (user.role !== "SUPER_ADMIN" && user.tenant) {
-      if (user.tenant.isDeleted) {
-        return next(ApiError.forbidden("This institute is no longer available", "TENANT_REMOVED"));
-      }
-      if (user.tenant.status === "SUSPENDED") {
-        return next(ApiError.forbidden("This institute's account is suspended. Please contact Acadivo support.", "TENANT_SUSPENDED"));
-      }
+    // School users of an INACTIVE / PENDING / SUSPENDED / deleted school lose access at once.
+    // Super admins (internal SYSTEM tenant) are exempt.
+    if (user.role !== "SUPER_ADMIN") {
+      const state = tenantStateOf(user.tenant);
+      if (!state.active) return next(tenantBlockedError(state));
     }
 
     const permissions = Array.isArray((decoded as any).permissions) ? ((decoded as any).permissions as string[]) : undefined;

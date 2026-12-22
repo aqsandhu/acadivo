@@ -340,16 +340,16 @@ class attendance_service {
 
 ```bash
 # Run all tests
-pnpm test
+npm test
 
 # Run API tests
-cd packages/api && pnpm test
+cd packages/api && npm test
 
 # Run web tests
-cd apps/web && pnpm test
+cd apps/web && npm test
 
 # Run with coverage
-pnpm test:coverage
+npm run test:coverage -w @acadivo/api
 ```
 
 ### Test Structure

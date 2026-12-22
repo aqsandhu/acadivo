@@ -131,6 +131,24 @@ export const requireSuperAdminOwner: RequestHandler = (req, _res, next) => {
     .catch(next);
 };
 
+/**
+ * Guard for school (tenant) data routes that also admit SUPER_ADMIN (fee, results, exams,
+ * exports …). Without it a sub super admin holding e.g. only ADS_MANAGE could read or change
+ * any school's records through those routes. Other roles pass straight through.
+ *   read  (GET/HEAD/OPTIONS) → USERS_DATA_VIEW
+ *   write (anything else)    → SCHOOLS_MANAGE
+ * Platform owners hold every permission.
+ */
+export const superAdminTenantDataGuard: RequestHandler = (req, _res, next) => {
+  if (req.user?.role !== "SUPER_ADMIN") return next();
+  const needed: SuperAdminPermissionKey = ["GET", "HEAD", "OPTIONS"].includes(req.method) ? "USERS_DATA_VIEW" : "SCHOOLS_MANAGE";
+  resolveAccess(req)
+    .then((access) =>
+      access.permissions.includes(needed) ? next() : next(ApiError.forbidden(`Permission denied: requires ${needed}`, "SA_PERMISSION_DENIED"))
+    )
+    .catch(next);
+};
+
 /** Pure helper for services / UI decisions. */
 export function hasSuperAdminPermission(access: SuperAdminAccess | undefined, permission: SuperAdminPermissionKey): boolean {
   return !!access && access.permissions.includes(permission);

@@ -142,7 +142,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
             ? Row(children: [
                 Icon(Icons.school_rounded, color: Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 8),
-                const Text('Acadivo', style: TextStyle(fontWeight: FontWeight.w800, fontFamily: '', height: 1.2)),
+                const Text('Acadivo', style: TextStyle(fontWeight: FontWeight.w800, fontFamily: 'Roboto', height: 1.2)),
               ])
             : Text(titles[_tab]),
       ),

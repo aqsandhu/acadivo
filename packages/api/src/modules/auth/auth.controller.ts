@@ -8,6 +8,8 @@ import { asyncHandler } from "../../utils/asyncHandler";
 import { ApiResponse } from "../../utils/ApiResponse";
 import { ApiError } from "../../utils/ApiError";
 import * as service from "./auth.service";
+import { redis } from "../../config/redis";
+import { tokenBlacklistKey } from "../../middleware/auth";
 
 function client(req: Request): service.ClientInfo {
   return { ipAddress: req.ip, userAgent: req.get("user-agent") ?? undefined };
@@ -41,15 +43,34 @@ export const refresh = asyncHandler(async (req: Request, res: Response) => {
   return ApiResponse.success(res, result, "Token refreshed");
 });
 
+/**
+ * Logout also kills the access token that made the request (until it would have expired), so a
+ * copied token stops working immediately instead of living on for its remaining minutes.
+ */
+async function revokeCurrentAccessToken(req: Request): Promise<void> {
+  const header = req.headers.authorization;
+  const token = header?.startsWith("Bearer ") ? header.substring(7).trim() : "";
+  if (!token) return;
+  const exp = typeof req.user?.exp === "number" ? req.user.exp : 0;
+  const ttl = Math.max(1, Math.min(24 * 3600, exp ? exp - Math.floor(Date.now() / 1000) : 3600));
+  try {
+    await redis.set(tokenBlacklistKey(token), "1", "EX", ttl);
+  } catch {
+    /* store unavailable: the refresh token is revoked anyway and the access token is short-lived */
+  }
+}
+
 export const logout = asyncHandler(async (req: Request, res: Response) => {
   const u = me(req);
   const result = await service.logout(u.id, u.tenantId, req.body?.refreshToken, !!req.body?.allDevices, client(req));
+  await revokeCurrentAccessToken(req);
   return ApiResponse.success(res, result, "Logged out");
 });
 
 export const logoutAll = asyncHandler(async (req: Request, res: Response) => {
   const u = me(req);
   const result = await service.logout(u.id, u.tenantId, undefined, true, client(req));
+  await revokeCurrentAccessToken(req);
   return ApiResponse.success(res, result, "Logged out from all devices");
 });
 

@@ -9,7 +9,7 @@ import { ParentChildPage } from "@/components/learner/ParentChildPage";
 export default function ParentHomework() {
   const { t } = useI18n();
   return (
-    <ParentChildPage icon={<BookOpenCheck />} title={t("classroom.homework.title")} description={t("classroom.homework.studentSub")}>
+    <ParentChildPage icon={<BookOpenCheck />} title={t("classroom.homework.title")} description={t("classroom.homework.parentSub")}>
       {(c) => <HomeworkView path={E.parent.childHomework(c.id)} />}
     </ParentChildPage>
   );

@@ -1,3 +1,5 @@
 tags:
   live:
     description: Needs a running API (ACADIVO_LIVE_API); skipped otherwise.
+  screenshots:
+    description: Renders key screens to PNG files (set ACADIVO_SCREENSHOTS to an output folder); skipped otherwise.

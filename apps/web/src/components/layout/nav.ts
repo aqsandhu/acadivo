@@ -69,7 +69,7 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/super-admin", label: "nav.dashboard", icon: LayoutDashboard, mobile: true },
         { href: "/super-admin/schools", label: "nav.schools", icon: Building2, mobile: true, permission: "SCHOOLS_MANAGE" },
         { href: "/super-admin/subscriptions", label: "nav.subscriptions", icon: CreditCard, permission: "SUBSCRIPTIONS_MANAGE" },
-        { href: "/super-admin/analytics", label: "nav.analytics", icon: BarChart3, mobile: true },
+        { href: "/super-admin/analytics", label: "nav.analytics", icon: BarChart3, mobile: true, permission: "ANALYTICS_VIEW" },
       ],
     },
     {

@@ -5,6 +5,7 @@ import '../../constants/api_constants.dart';
 import '../../core/json.dart';
 import '../../core/repo.dart';
 import '../../l10n/l10n.dart';
+import '../../services/app_actions.dart';
 import '../../models/class_section.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
@@ -159,19 +160,11 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
     setState(() => _saving = true);
     var queued = false;
     final ok = await guard(context, () async {
-      final sent = await ref.read(repoProvider).write(
-            'POST',
-            ApiConstants.attendanceMark,
-            body: {
-              'classId': cs.classId,
-              'sectionId': cs.sectionId,
-              'date': fmtApiDate(_date),
-              'records': [
-                for (final e in _status.entries) {'studentId': e.key, 'status': e.value},
-              ],
-            },
-            queueable: true,
-            label: 'attendance',
+      final sent = await ref.read(actionsProvider).markAttendance(
+            classId: cs.classId,
+            sectionId: cs.sectionId,
+            date: _date,
+            statusByStudent: Map.of(_status),
           );
       queued = !sent;
     });
@@ -277,6 +270,9 @@ class _StudentRow extends StatelessWidget {
 
   static const _short = {'PRESENT': 'P', 'ABSENT': 'A', 'LATE': 'L', 'LEAVE': 'Lv'};
 
+  /// First letter of the Urdu word: حاضر، غیر حاضر، تاخیر، چھٹی.
+  static const _shortUr = {'PRESENT': 'ح', 'ABSENT': 'غ', 'LATE': 'ت', 'LEAVE': 'چ'};
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
@@ -291,7 +287,7 @@ class _StudentRow extends StatelessWidget {
         ),
         for (final c in attendanceChoices)
           Padding(
-            padding: const EdgeInsetsDirectional.only(start: 6),
+            padding: const EdgeInsetsDirectional.only(start: 4),
             child: Semantics(
               label: '$name ${context.tr(statusLabel(c))}',
               selected: status == c,
@@ -301,18 +297,18 @@ class _StudentRow extends StatelessWidget {
                 customBorder: const CircleBorder(),
                 onTap: enabled ? () => onChanged(c) : null,
                 child: Container(
-                  width: 40,
-                  height: 40,
+                  width: 44,
+                  height: 44,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: status == c ? attendanceColor(c) : Colors.transparent,
                     border: Border.all(color: status == c ? attendanceColor(c) : t.colorScheme.outlineVariant),
                   ),
-                  child: Text(_short[c]!,
+                  child: Text((context.isUrdu ? _shortUr : _short)[c]!,
                       style: TextStyle(
                           fontWeight: FontWeight.w700,
-                          fontSize: 13,
+                          fontSize: context.isUrdu ? 15 : 13,
                           height: 1.1,
                           color: status == c ? Colors.white : t.colorScheme.onSurfaceVariant)),
                 ),

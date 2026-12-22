@@ -18,6 +18,7 @@ import { maskEmail, maskPhone, normalizePkPhone } from "./identity.utils";
 import * as otp from "./otp.service";
 import * as tokens from "./token.service";
 import * as twoFA from "./2fa.service";
+import { tenantStateOf, tenantBlockedError } from "../super-admin/platform.helpers";
 
 export const MAX_FAILED_LOGINS = 5;
 export const LOCK_MINUTES = 15;
@@ -190,9 +191,9 @@ function assertTenantUsable(user: UserWithTenant) {
     throw ApiError.forbidden("Your account has been deactivated. Please contact your school.", "ACCOUNT_DISABLED");
   }
   if (user.role === "SUPER_ADMIN") return;
-  if (user.tenant.isDeleted || user.tenant.status === "SUSPENDED") {
-    throw ApiError.forbidden("Your school's account is suspended. Please contact the school administration.", "SCHOOL_SUSPENDED");
-  }
+  // Any school status other than ACTIVE (or a deleted school) blocks sign-in: TENANT_<REASON>.
+  const state = tenantStateOf(user.tenant);
+  if (!state.active) throw tenantBlockedError(state);
 }
 
 function lockedError(user: Pick<User, "lockUntil">) {

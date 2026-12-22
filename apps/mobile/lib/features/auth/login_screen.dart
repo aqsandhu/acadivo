@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/settings.dart';
@@ -34,7 +35,7 @@ class BrandHeader extends StatelessWidget {
           style: Theme.of(context)
               .textTheme
               .headlineMedium
-              ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.5, fontFamily: '', height: 1.2)),
+              ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.5, fontFamily: 'Roboto', height: 1.2)),
       const SizedBox(height: 4),
       Text(subtitle ?? context.tr('Your school, in your hand'),
           textAlign: TextAlign.center,
@@ -238,21 +239,32 @@ class TwoFactorScreen extends ConsumerStatefulWidget {
 
 class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
   final _code = TextEditingController();
+  final _backup = TextEditingController();
+  bool _useBackup = false;
   bool _busy = false;
 
   @override
   void dispose() {
     _code.dispose();
+    _backup.dispose();
     super.dispose();
   }
 
   Future<void> _verify() async {
-    if (_code.text.trim().length != 6) {
+    if (_busy) return;
+    final code = _useBackup ? _backup.text.trim().toUpperCase() : _code.text.trim();
+    if (_useBackup) {
+      // Backup codes look like A1B2C-3D4E5 (10 letters/digits, dash optional).
+      if (code.replaceAll(RegExp(r'[\s-]'), '').length != 10) {
+        showToast(context, context.tr('Enter the 10-character backup code'), error: true);
+        return;
+      }
+    } else if (code.length != 6) {
       showToast(context, context.tr('Enter the 6-digit code'), error: true);
       return;
     }
     setState(() => _busy = true);
-    final ok = await guard(context, () => ref.read(authProvider.notifier).verifyTwoFactor(_code.text, widget.tempToken));
+    final ok = await guard(context, () => ref.read(authProvider.notifier).verifyTwoFactor(code, widget.tempToken));
     if (!mounted) return;
     setState(() => _busy = false);
     if (ok) Navigator.of(context).popUntil((r) => r.isFirst);
@@ -263,13 +275,41 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
         appBar: AppBar(title: Text(context.tr('Security code'))),
         body: SafeArea(
           child: ListView(padding: const EdgeInsets.all(24), children: [
-            Icon(Icons.verified_user_outlined, size: 56, color: Theme.of(context).colorScheme.primary),
+            Icon(_useBackup ? Icons.key_rounded : Icons.verified_user_outlined,
+                size: 56, color: Theme.of(context).colorScheme.primary),
             const SizedBox(height: 16),
-            Text(context.tr('Open your authenticator app and enter the 6-digit code.'), textAlign: TextAlign.center),
+            Text(
+                context.tr(_useBackup
+                    ? 'Enter one of the backup codes you saved when you turned on two-step sign in. Each code works once.'
+                    : 'Open your authenticator app and enter the 6-digit code.'),
+                textAlign: TextAlign.center),
             const SizedBox(height: 24),
-            OtpField(controller: _code, onDone: _verify),
+            if (_useBackup)
+              TextField(
+                key: const Key('backup-code-field'),
+                controller: _backup,
+                autofocus: true,
+                textAlign: TextAlign.center,
+                textDirection: TextDirection.ltr,
+                textCapitalization: TextCapitalization.characters,
+                autocorrect: false,
+                enableSuggestions: false,
+                maxLength: 11,
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9-]'))],
+                style: const TextStyle(fontSize: 22, letterSpacing: 3, fontWeight: FontWeight.w700, height: 1.2, fontFamily: 'monospace'),
+                decoration: const InputDecoration(counterText: '', hintText: 'XXXXX-XXXXX'),
+                onSubmitted: (_) => _verify(),
+              )
+            else
+              OtpField(controller: _code, onDone: _verify),
             const SizedBox(height: 24),
             BusyButton(label: context.tr('Verify'), busy: _busy, onPressed: _verify),
+            const SizedBox(height: 8),
+            TextButton(
+              key: const Key('toggle-backup-code'),
+              onPressed: _busy ? null : () => setState(() => _useBackup = !_useBackup),
+              child: Text(context.tr(_useBackup ? 'Use the authenticator app instead' : 'Lost your phone? Use a backup code')),
+            ),
           ]),
         ),
       );

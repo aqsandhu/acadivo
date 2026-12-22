@@ -16,6 +16,7 @@ import { deliverNotifications } from "./platform.delivery";
 import { resolvePlan, startSubscription } from "./subscriptions.service";
 import type { ListSchoolsQuery, OnboardSchoolInput, SchoolAccountInput, UpdateSchoolInput } from "./super-admin.validator";
 import type { Request } from "express";
+import { protectCnic } from "../auth/identity.utils";
 
 const ADMIN_SELECT = {
   id: true,
@@ -156,7 +157,7 @@ async function createAccountTx(
       firstName: input.firstName,
       lastName: input.lastName,
       phone: input.phone,
-      cnic: normalizeCnic(input.cnic),
+      ...protectCnic(normalizeCnic(input.cnic)), // encrypted at rest + lookup hash, like every other account
       isVerified: true,
       createdBy: actorId,
     },

@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
+import { ReceiptButton } from "./ReceiptButton";
 
 const METHODS = ["JAZZCASH", "EASYPAYSA", "CARD"] as const;
 
@@ -132,7 +133,7 @@ export function FeesView({ path }: { path: string }) {
         <Panel title={t("family.fees.history")}>
           <ul className="divide-y">
             {payments.map((p, i) => (
-              <li key={`${p.feeRecordId}-${i}`} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+              <li key={`${p.id ?? p.feeRecordId}-${i}`} className="flex items-center justify-between gap-3 py-3 text-sm">
                 <div className="min-w-0">
                   <p className="truncate font-medium">{String(p.name ?? "")}</p>
                   <p className="text-xs text-muted-foreground">
@@ -141,7 +142,10 @@ export function FeesView({ path }: { path: string }) {
                     {p.receiptNumber ? ` · ${t("family.fees.receiptNo", { no: String(p.receiptNumber) })}` : ""}
                   </p>
                 </div>
-                <b className="ltr-nums">{f.money(num(p.paidAmount))}</b>
+                <div className="flex shrink-0 items-center gap-2">
+                  <b className="ltr-nums">{f.money(num(p.paidAmount))}</b>
+                  {p.id && <ReceiptButton paymentId={String(p.id)} receiptNumber={String(p.receiptNumber ?? p.id)} compact />}
+                </div>
               </li>
             ))}
           </ul>

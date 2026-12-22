@@ -107,6 +107,22 @@
   html[lang="ur"] h3 {
     line-height: 1.9;
   }
+  /* Tailwind's text-* sizes carry tight Latin line-heights (text-sm = 1.25rem):
+     Nastaliq's tall ascenders/descenders then overlap the next line or get cut
+     by truncate/line-clamp. Give Urdu text room everywhere. */
+  html[lang="ur"] :is(.text-xs, .text-sm, .text-base, .text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl, .leading-none, .leading-tight, .leading-snug, .leading-normal) {
+    line-height: 1.95;
+  }
+  html[lang="ur"] :is(.truncate, [class*="line-clamp-"]) {
+    padding-block: 0.12em;
+  }
+  /* Numbers, IDs and times keep a compact Latin rhythm inside Urdu text */
+  html[lang="ur"] .ltr-nums {
+    line-height: 1.5;
+  }
+  html[lang="ur"] :is(button, [role="tab"], [role="radio"], .badge) {
+    line-height: 1.8;
+  }
   /* IDs, numbers and codes stay in Latin script and LTR */
   .ltr-nums,
   html[lang="ur"] input[type="number"],
@@ -157,6 +173,18 @@
   .bg-hero {
     background-image: radial-gradient(1200px 400px at 0% 0%, hsl(var(--primary) / 0.14), transparent 60%),
       radial-gradient(800px 300px at 100% 0%, hsl(var(--chart-2) / 0.12), transparent 60%);
+  }
+}
+
+/* Phones and tablets: every tappable control is at least 44px tall (WCAG 2.5.5),
+   so parents and teachers do not mis-tap. Desktop sizes are unchanged. */
+@media (pointer: coarse) {
+  :is(button, a, select, input:not([type="checkbox"]):not([type="radio"]), [role="tab"], [role="radio"], [role="menuitem"]):is(.h-9, .h-10) {
+    min-height: 44px;
+  }
+  :is(button, a):is(.h-8) {
+    min-height: 40px;
+    min-width: 40px;
   }
 }
 

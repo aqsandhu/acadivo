@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { isHttpUrl, HTTP_URL_MESSAGE } from "../../utils/safeUrl";
 import { SA_PERMISSIONS } from "../../middleware/superAdminPermissions";
 import { PK_PROVINCES } from "./platform.constants";
 
@@ -60,7 +61,7 @@ export const onboardSchoolSchema = z.object({
     .toUpperCase()
     .regex(/^[A-Z0-9]{3,12}$/, "School code must be 3-12 letters/digits, e.g. LHR001")
     .optional(),
-  logoUrl: z.string().url().max(1000).optional(),
+  logoUrl: z.string().url().max(1000).refine(isHttpUrl, HTTP_URL_MESSAGE).optional(),
   planId: uuid.optional(),
   plan: tier.optional(),
   billingCycle: z.enum(["MONTHLY", "YEARLY"]).default("YEARLY"),
@@ -78,7 +79,7 @@ export const updateSchoolSchema = z
     phone,
     email: z.string().trim().toLowerCase().email(),
     contactPerson: trimmed(2, 150).nullable(),
-    logoUrl: z.string().url().max(1000).nullable(),
+    logoUrl: z.string().url().max(1000).refine(isHttpUrl, HTTP_URL_MESSAGE).nullable(),
     maxStudents: z.coerce.number().int().min(1).max(1_000_000),
     maxTeachers: z.coerce.number().int().min(1).max(100_000),
     maxStorageMb: z.coerce.number().int().min(1).max(10_000_000),

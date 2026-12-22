@@ -1,13 +1,24 @@
-node_modules
-.next
-dist
-*.log
-.env*
+# Keep the build context small and free of secrets / local state.
+**/node_modules
+**/.next
+**/dist
+**/*.log
+**/.env
+**/.env.*
 !.env.example
-coverage
-.turbo
+**/coverage
+**/.turbo
+**/test-results
+**/playwright-report
+**/tsconfig.tsbuildinfo
 .git
-apps/mobile/android
-apps/mobile/ios
-apps/mobile/.dart_tool
-apps/mobile/build
+.github
+# API local state (uploads, report PDFs, logs, backups)
+packages/api/uploads
+packages/api/storage
+packages/api/logs
+packages/api/backups
+# Flutter app is built separately
+apps/mobile
+monitoring
+infrastructure

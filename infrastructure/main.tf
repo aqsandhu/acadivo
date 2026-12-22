@@ -510,11 +510,18 @@ resource "aws_lb_target_group" "api" {
     healthy_threshold   = 2
     interval            = 30
     matcher             = "200"
-    path                = "/health"
+    path                = "/api/v1/health/live"
     port                = "traffic-port"
     protocol            = "HTTP"
     timeout             = 5
     unhealthy_threshold = 3
+  }
+
+  # Socket.io long-polling must reach the same task for a session.
+  stickiness {
+    enabled         = true
+    type            = "lb_cookie"
+    cookie_duration = 86400
   }
 
   tags = {
@@ -590,7 +597,7 @@ resource "aws_lb_listener_rule" "api" {
 
   condition {
     path_pattern {
-      values = ["/api/*"]
+      values = ["/api/*", "/socket.io/*"]
     }
   }
 }
@@ -799,51 +806,6 @@ resource "aws_ecs_task_definition" "web" {
   }
 }
 
-resource "aws_ecs_task_definition" "socket" {
-  family                   = "acadivo-${var.environment}-socket"
-  network_mode             = "awsvpc"
-  requires_compatibilities = ["FARGATE"]
-  cpu                      = "256"
-  memory                   = "512"
-  execution_role_arn       = aws_iam_role.ecs_execution.arn
-  task_role_arn            = aws_iam_role.ecs_task.arn
-
-  container_definitions = jsonencode([{
-    name  = "socket"
-    image = var.socket_image
-    essential = true
-    portMappings = [{
-      containerPort = 5001
-      protocol      = "tcp"
-    }]
-    environment = [
-      { name = "NODE_ENV", value = var.environment },
-      { name = "PORT", value = "5001" },
-      { name = "REDIS_URL", value = "redis://${aws_elasticache_cluster.main.cache_nodes[0].address}:6379" },
-      { name = "CORS_ORIGINS", value = jsonencode(["https://${var.domain_name}", "https://www.${var.domain_name}"]) },
-    ]
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        awslogs-group         = aws_cloudwatch_log_group.ecs.name
-        awslogs-region        = var.aws_region
-        awslogs-stream-prefix = "socket"
-      }
-    }
-    healthCheck = {
-      command     = ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:5001/health || exit 1"]
-      interval    = 30
-      timeout     = 5
-      retries     = 3
-      startPeriod = 60
-    }
-  }])
-
-  tags = {
-    Name = "acadivo-${var.environment}-socket-task"
-  }
-}
-
 # ===================================================================
 # ECS Services
 # ===================================================================
@@ -905,28 +867,9 @@ resource "aws_ecs_service" "web" {
   }
 }
 
-resource "aws_ecs_service" "socket" {
-  name            = "acadivo-${var.environment}-socket"
-  cluster         = aws_ecs_cluster.main.id
-  task_definition = aws_ecs_task_definition.socket.arn
-  desired_count   = var.socket_desired_count
-  launch_type     = "FARGATE"
-
-  network_configuration {
-    subnets          = aws_subnet.private[*].id
-    security_groups  = [aws_security_group.ecs_tasks.id]
-    assign_public_ip = false
-  }
-
-  deployment_configuration {
-    maximum_percent         = 200
-    minimum_healthy_percent = 100
-  }
-
-  tags = {
-    Name = "acadivo-${var.environment}-socket-service"
-  }
-}
+# Realtime (Socket.io) is embedded in the API service: /socket.io/* is routed to the API target
+# group (sticky sessions keep a client's long-polling requests on one task; the Redis adapter
+# fans events out across tasks). There is no separate socket service.
 
 # ===================================================================
 # Auto Scaling Policies

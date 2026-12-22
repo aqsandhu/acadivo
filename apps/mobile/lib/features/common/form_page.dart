@@ -81,7 +81,12 @@ class FormPage extends ConsumerStatefulWidget {
     this.submitIcon = Icons.check_rounded,
     this.intro,
     this.successMessage,
+    this.extra,
   });
+
+  /// Extra controls shown between the fields and the submit button
+  /// (e.g. an image picker); the caller keeps their state.
+  final Widget? extra;
 
   /// Already-translated title.
   final String title;
@@ -248,7 +253,7 @@ class _FormPageState extends ConsumerState<FormPage> {
           );
         }
         final current = opts.any((c) => c.value == _values[f.key]) ? _values[f.key] as String? : null;
-        return DropdownButtonFormField<String>(
+        return AppDropdown<String>(
           value: current,
           isExpanded: true,
           decoration: InputDecoration(labelText: label, helperText: opts.isEmpty ? context.tr('No options available') : null),
@@ -306,6 +311,7 @@ class _FormPageState extends ConsumerState<FormPage> {
                           ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
                 ),
               for (final f in widget.fields) Padding(padding: const EdgeInsets.only(bottom: 14), child: _field(f)),
+              if (widget.extra != null) Padding(padding: const EdgeInsets.only(bottom: 14), child: widget.extra),
               const SizedBox(height: 6),
               BusyButton(
                 label: context.tr(widget.submitLabel),

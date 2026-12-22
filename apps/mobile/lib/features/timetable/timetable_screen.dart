@@ -5,7 +5,7 @@ import '../../l10n/l10n.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
 
-const _dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /// Normalises the timetable payload into `dayOfWeek → periods`.
 /// Accepts `{days:[{dayOfWeek, periods:[]}]}` or a flat list of periods.
@@ -18,7 +18,7 @@ Map<int, List<Json>> groupTimetable(dynamic data) {
       if (day >= 0) out[day] = jList(d['periods']);
     }
   } else {
-    for (final p in jList(data, const ['periods', 'schedules', 'timetable'])) {
+    for (final p in jList(data, const ['periods', 'entries', 'schedules', 'timetable'])) {
       out.putIfAbsent(jInt(p, ['dayOfWeek']), () => []).add(p);
     }
   }
@@ -40,7 +40,22 @@ String prettyTime(String hhmm) {
 
 /// Weekly timetable. [showTeacher] for students/parents, class for teachers.
 class TimetableScreen extends StatefulWidget {
-  const TimetableScreen({super.key, required this.path, this.query, this.title, this.showTeacher = true});
+  const TimetableScreen({
+    super.key,
+    required this.path,
+    this.query,
+    this.title,
+    this.showTeacher = true,
+    this.onAdd,
+    this.onEdit,
+  });
+
+  /// Administration only: "Add period" button. Gets the day being shown and a
+  /// callback that reloads the timetable.
+  final void Function(BuildContext context, int day, Future<void> Function() reload)? onAdd;
+
+  /// Administration only: tap a period to change or remove it.
+  final void Function(BuildContext context, Json period, Future<void> Function() reload)? onEdit;
   final String path;
   final Map<String, dynamic>? query;
   final String? title;
@@ -51,12 +66,26 @@ class TimetableScreen extends StatefulWidget {
 
 class _TimetableScreenState extends State<TimetableScreen> {
   int? _day;
+  int _shown = DateTime.now().weekday % 7;
+  final _view = GlobalKey<ResourceViewState>();
+
+  Future<void> _reload() async => _view.currentState?.reload();
 
   @override
   Widget build(BuildContext context) {
+    final editable = widget.onAdd != null;
     return Scaffold(
       appBar: AppBar(title: Text(widget.title ?? context.tr('Timetable'))),
+      floatingActionButton: editable
+          ? FloatingActionButton.extended(
+              key: const Key('timetable-add'),
+              onPressed: () => widget.onAdd!(context, _shown, _reload),
+              icon: const Icon(Icons.add_rounded),
+              label: Text(context.tr('Add period')),
+            )
+          : null,
       body: ResourceView(
+        key: _view,
         path: widget.path,
         query: widget.query,
         builder: (context, d, _) {
@@ -64,14 +93,20 @@ class _TimetableScreenState extends State<TimetableScreen> {
           if (byDay.isEmpty) {
             return ListView(children: [
               const SizedBox(height: 80),
-              EmptyState(message: context.tr('No timetable has been set yet'), icon: Icons.calendar_month_outlined),
+              EmptyState(
+                  message: context.tr(editable
+                      ? 'No timetable has been set yet. Tap "Add period" to start.'
+                      : 'No timetable has been set yet'),
+                  icon: Icons.calendar_month_outlined),
             ]);
           }
-          final days = byDay.keys.toList()..sort();
+          // While editing every school day is offered, so a new day can be filled.
+          final days = (editable ? {...byDay.keys, 1, 2, 3, 4, 5, 6} : byDay.keys.toSet()).toList()..sort();
           final today = jInt(d.data, ['today'], DateTime.now().weekday % 7);
           final selected = _day != null && days.contains(_day) ? _day! : (days.contains(today) ? today : days.first);
+          _shown = selected;
           final periods = byDay[selected] ?? const [];
-          return ListView(padding: kPagePadding, children: [
+          return ListView(padding: editable ? const EdgeInsets.fromLTRB(16, 12, 16, 96) : kPagePadding, children: [
             SizedBox(
               height: 44,
               child: ListView(scrollDirection: Axis.horizontal, children: [
@@ -79,7 +114,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                   Padding(
                     padding: const EdgeInsetsDirectional.only(end: 8),
                     child: ChoiceChip(
-                      label: Text(context.tr(_dayNames[day % 7]) + (day == today ? ' •' : '')),
+                      label: Text(context.tr(dayNames[day % 7]) + (day == today ? ' •' : '')),
                       selected: day == selected,
                       onSelected: (_) => setState(() => _day = day),
                     ),
@@ -87,10 +122,19 @@ class _TimetableScreenState extends State<TimetableScreen> {
               ]),
             ),
             const SizedBox(height: 12),
+            if (periods.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 48),
+                child: EmptyState(message: context.tr('No periods on this day'), icon: Icons.event_busy_outlined),
+              ),
             for (final p in periods)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: _PeriodCard(period: p, showTeacher: widget.showTeacher),
+                child: _PeriodCard(
+                  period: p,
+                  showTeacher: widget.showTeacher,
+                  onTap: widget.onEdit == null || d.fromCache ? null : () => widget.onEdit!(context, p, _reload),
+                ),
               ),
           ]);
         },
@@ -100,7 +144,8 @@ class _TimetableScreenState extends State<TimetableScreen> {
 }
 
 class _PeriodCard extends StatelessWidget {
-  const _PeriodCard({required this.period, required this.showTeacher});
+  const _PeriodCard({required this.period, required this.showTeacher, this.onTap});
+  final VoidCallback? onTap;
   final Json period;
   final bool showTeacher;
   @override
@@ -111,6 +156,7 @@ class _PeriodCard extends StatelessWidget {
         ? jName(period['teacher'])
         : [jStr(period, ['class.name']), jStr(period, ['section.name'])].where((e) => e.isNotEmpty).join(' - ');
     return AppCard(
+      onTap: onTap,
       child: Row(children: [
         SizedBox(
           width: 78,
@@ -132,6 +178,10 @@ class _PeriodCard extends StatelessWidget {
           ]),
         ),
         if (room.isNotEmpty) StatusChip(context.tr('Room {n}', {'n': room}), tone: null),
+        if (onTap != null) ...[
+          const SizedBox(width: 6),
+          Icon(Icons.edit_outlined, size: 18, color: t.colorScheme.onSurfaceVariant),
+        ],
       ]),
     );
   }

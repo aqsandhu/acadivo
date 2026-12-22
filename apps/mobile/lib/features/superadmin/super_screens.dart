@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +10,9 @@ import '../../core/json.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
+import '../../core/api_client.dart';
+import '../../services/app_actions.dart';
+import '../common/attachments.dart';
 import '../common/form_page.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
@@ -67,10 +71,7 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
     if (go != true || !mounted) return;
     final ok = await guard(
       context,
-      () => ref.read(apiProvider).patch(ApiConstants.superSchoolStatus(jId(school)), body: {
-        'status': status,
-        if (reason.text.trim().length >= 2) 'reason': reason.text.trim(),
-      }),
+      () => ref.read(actionsProvider).setSchoolStatus(jId(school), status, reason: reason.text),
       success: context.tr('School updated'),
     );
     if (ok) _list.currentState?.reload();
@@ -161,16 +162,14 @@ class SystemAnnouncementScreen extends ConsumerWidget {
           FieldSpec('urgent', 'Mark as urgent', type: FieldType.toggle),
           FieldSpec('postToNoticeboard', 'Also show on school noticeboards', type: FieldType.toggle),
         ],
-        onSubmit: (v, _) => ref.read(apiProvider).post(ApiConstants.superAnnouncements, body: {
-          'title': v['title'],
-          'body': v['body'],
-          'priority': v['urgent'] == true ? 'URGENT' : 'NORMAL',
-          'postToNoticeboard': v['postToNoticeboard'] == true,
-          'filters': {
-            if (v['role'] != null && v['role'] != 'ALL') 'roles': [v['role']],
-            if (_cities(v['cities']).isNotEmpty) 'cities': _cities(v['cities']),
-          },
-        }),
+        onSubmit: (v, _) => ref.read(actionsProvider).sendSystemAnnouncement(
+              title: '${v['title']}',
+              body: '${v['body']}',
+              urgent: v['urgent'] == true,
+              postToNoticeboard: v['postToNoticeboard'] == true,
+              role: v['role'] as String?,
+              cities: _cities(v['cities']),
+            ),
       );
 }
 
@@ -186,13 +185,11 @@ class _AdsAdminScreenState extends ConsumerState<AdsAdminScreen> {
   final _list = GlobalKey<PagedListState>();
 
   Future<void> _act(Json ad, String action) async {
-    final api = ref.read(apiProvider);
+    final actions = ref.read(actionsProvider);
     final id = jId(ad);
     final ok = await guard(
       context,
-      () => action == 'publish'
-          ? api.post(ApiConstants.superAdPublish(id), body: const <String, dynamic>{})
-          : api.patch(ApiConstants.superAdStatus(id), body: {'status': action}),
+      () => action == 'publish' ? actions.publishAd(id) : actions.setAdStatus(id, action),
       success: context.tr('Advertisement updated'),
     );
     if (ok) _list.currentState?.reload();
@@ -259,19 +256,85 @@ class _AdsAdminScreenState extends ConsumerState<AdsAdminScreen> {
   }
 }
 
-class CreateAdScreen extends ConsumerWidget {
+class CreateAdScreen extends ConsumerStatefulWidget {
   const CreateAdScreen({super.key});
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CreateAdScreen> createState() => _CreateAdScreenState();
+}
+
+class _CreateAdScreenState extends ConsumerState<CreateAdScreen> {
+  /// The uploaded picture: `{url, name, …}`.
+  Json? _image;
+  bool _uploading = false;
+
+  Future<void> _pickImage() async {
+    final picked = await pickAttachment(context, imagesOnly: true);
+    if (picked == null || !mounted) return;
+    setState(() => _uploading = true);
+    await guard(context, () async {
+      final a = await uploadAttachment(ref.read(apiProvider), picked.path, picked.name, endpoint: ApiConstants.uploadImage);
+      if (mounted) setState(() => _image = a);
+    });
+    if (mounted) setState(() => _uploading = false);
+  }
+
+  Widget _imagePicker(BuildContext context) {
+    final t = Theme.of(context);
+    final url = jStr(_image, ['url']);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(context.tr('Ad picture'), style: t.textTheme.labelLarge),
+      const SizedBox(height: 8),
+      if (url.isNotEmpty)
+        Stack(children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: AspectRatio(
+              aspectRatio: 16 / 9,
+              child: CachedNetworkImage(
+                key: const Key('ad-image-preview'),
+                imageUrl: absoluteUrl(url),
+                fit: BoxFit.cover,
+                memCacheWidth: 900,
+                placeholder: (_, __) => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                errorWidget: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined, size: 36)),
+              ),
+            ),
+          ),
+          PositionedDirectional(
+            top: 6,
+            end: 6,
+            child: IconButton.filledTonal(
+              tooltip: context.tr('Remove'),
+              onPressed: () => setState(() => _image = null),
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ),
+        ])
+      else if (_uploading)
+        const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: LinearProgressIndicator(minHeight: 3))
+      else
+        OutlinedButton.icon(
+          key: const Key('ad-image-pick'),
+          onPressed: _pickImage,
+          icon: const Icon(Icons.add_photo_alternate_outlined),
+          label: Text(context.tr('Add a picture')),
+        ),
+      const SizedBox(height: 4),
+      Text(context.tr('A wide picture (16:9) looks best. Without a picture the ad shows as text.'), style: t.textTheme.bodySmall),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final today = DateUtils.dateOnly(DateTime.now());
     return FormPage(
       title: context.tr('New ad'),
       submitLabel: 'Save ad',
       successMessage: context.tr('Advertisement saved'),
+      extra: _imagePicker(context),
       fields: [
         const FieldSpec('title', 'Title', minLength: 2),
         const FieldSpec('description', 'Description', type: FieldType.multiline, minLength: 2),
-        const FieldSpec('imageUrl', 'Image link (https)', required: false, hint: 'https://…'),
         const FieldSpec('linkUrl', 'Link to open (https)', required: false, hint: 'https://…'),
         const FieldSpec('ctaLabel', 'Button text', required: false),
         const FieldSpec('advertiserName', 'Advertiser', required: false),
@@ -282,22 +345,20 @@ class CreateAdScreen extends ConsumerWidget {
         const FieldSpec('publish', 'Publish now and notify users', type: FieldType.toggle, initial: true),
       ],
       onSubmit: (v, _) {
-        final image = (v['imageUrl'] ?? '').toString();
-        final end = v['endDate'] as DateTime;
-        return ref.read(apiProvider).post(ApiConstants.superAds, body: {
-          'title': v['title'],
-          'description': v['description'],
-          'mediaType': image.isEmpty ? 'TEXT' : 'IMAGE',
-          if (image.isNotEmpty) 'imageUrl': image,
-          if (v['linkUrl'] != null) 'linkUrl': v['linkUrl'],
-          if (v['ctaLabel'] != null) 'ctaLabel': v['ctaLabel'],
-          if (v['advertiserName'] != null) 'advertiserName': v['advertiserName'],
-          'startDate': (v['startDate'] as DateTime).toUtc().toIso8601String(),
-          'endDate': DateTime(end.year, end.month, end.day, 23, 59).toUtc().toIso8601String(),
-          'targetRoles': v['role'] == null || v['role'] == 'ALL' ? <String>[] : [v['role']],
-          'targetCities': _cities(v['cities']),
-          'publish': v['publish'] == true,
-        });
+        if (_uploading) throw ApiException('Please wait until the picture has been uploaded.');
+        return ref.read(actionsProvider).createAd(
+              title: '${v['title']}',
+              description: '${v['description']}',
+              imageUrl: absoluteUrl(jStr(_image, ['url'])),
+              linkUrl: v['linkUrl'] as String?,
+              ctaLabel: v['ctaLabel'] as String?,
+              advertiserName: v['advertiserName'] as String?,
+              startDate: v['startDate'] as DateTime,
+              endDate: v['endDate'] as DateTime,
+              role: v['role'] as String?,
+              cities: _cities(v['cities']),
+              publish: v['publish'] == true,
+            );
       },
     );
   }

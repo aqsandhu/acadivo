@@ -17,7 +17,12 @@ export function enforceHTTPS(req: Request, res: Response, next: NextFunction) {
     return next();
   }
   if (req.method === "GET" || req.method === "HEAD") {
-    return res.redirect(301, `https://${req.headers.host}${req.originalUrl}`);
+    // Only redirect to a well-formed host name (a forged Host header must not become a redirect target).
+    const host = String(req.headers.host || "");
+    if (!/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?$/i.test(host)) {
+      return res.status(400).json({ success: false, message: "Invalid Host header", error: { code: "INVALID_HOST" } });
+    }
+    return res.redirect(301, `https://${host}${req.originalUrl}`);
   }
   res.status(403).json({ success: false, message: "HTTPS is required", error: { code: "HTTPS_REQUIRED" } });
 }

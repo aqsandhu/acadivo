@@ -116,17 +116,21 @@ export async function verifySmsOtp(userId: string, purpose: OtpPurpose, code: st
     orderBy: { createdAt: "desc" },
   });
   if (!row || row.expiresAt < new Date()) throw INVALID();
-  if (row.attempts >= row.maxAttempts) {
+  // Claim one attempt atomically BEFORE comparing, so parallel guesses cannot exceed the limit
+  // (the database re-checks `attempts < maxAttempts` under the row lock for every request).
+  const claimed = await prisma.otpCode.updateMany({
+    where: { id: row.id, consumedAt: null, attempts: { lt: row.maxAttempts } },
+    data: { attempts: { increment: 1 } },
+  });
+  if (claimed.count === 0) {
+    await prisma.otpCode.updateMany({ where: { id: row.id, consumedAt: null }, data: { consumedAt: new Date() } });
     throw ApiError.badRequest("Too many wrong attempts. Please request a new code.", "OTP_ATTEMPTS_EXCEEDED");
   }
   const ok = /^\d{6}$/.test(code) && safeEqual(row.codeHash, hashCode(userId, purpose, code));
   if (!ok) {
-    const updated = await prisma.otpCode.update({
-      where: { id: row.id },
-      data: { attempts: { increment: 1 } },
-    });
-    if (updated.attempts >= updated.maxAttempts) {
-      await prisma.otpCode.update({ where: { id: row.id }, data: { consumedAt: new Date() } });
+    const current = await prisma.otpCode.findUnique({ where: { id: row.id }, select: { attempts: true, maxAttempts: true } });
+    if (current && current.attempts >= current.maxAttempts) {
+      await prisma.otpCode.updateMany({ where: { id: row.id, consumedAt: null }, data: { consumedAt: new Date() } });
       throw ApiError.badRequest("Too many wrong attempts. Please request a new code.", "OTP_ATTEMPTS_EXCEEDED");
     }
     throw INVALID();

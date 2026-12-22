@@ -9,6 +9,8 @@ class ChatMessage {
     required this.content,
     required this.createdAt,
     this.state = MessageState.sent,
+    this.attachments = const [],
+    this.type = 'TEXT',
   });
   final String id;
   final String senderId;
@@ -16,12 +18,37 @@ class ChatMessage {
   final DateTime createdAt;
   MessageState state;
 
+  /// Files sent with the message: `{url, name, mimeType?, size?}`.
+  final List<Json> attachments;
+
+  /// TEXT | IMAGE | FILE (API enum MessageType).
+  final String type;
+
+  bool get isImage =>
+      attachments.isNotEmpty &&
+      (type == 'IMAGE' || jStr(attachments.first, ['mimeType', 'mimetype']).startsWith('image/'));
+
+  ChatMessage copyWith({String? id, DateTime? createdAt, MessageState? state, List<Json>? attachments}) => ChatMessage(
+        id: id ?? this.id,
+        senderId: senderId,
+        content: content,
+        createdAt: createdAt ?? this.createdAt,
+        state: state ?? this.state,
+        attachments: attachments ?? this.attachments,
+        type: type,
+      );
+
   factory ChatMessage.fromJson(Json j) => ChatMessage(
         id: jStr(j, ['id', 'messageId']),
         senderId: jStr(j, ['senderId', 'sender.id']),
         content: jStr(j, ['content', 'body', 'text']),
         createdAt: jDate(j, ['createdAt', 'sentAt']) ?? DateTime.now(),
         state: jBool(j, ['isRead', 'read']) || jAny(j, ['readAt']) != null ? MessageState.read : MessageState.sent,
+        attachments: [
+          for (final a in (j['attachments'] is List ? j['attachments'] as List : const []))
+            if (a is Map) asJson(a) else if (a is String && a.isNotEmpty) {'url': a, 'name': a.split('/').last},
+        ],
+        type: jStr(j, ['messageType', 'type'], 'TEXT').toUpperCase(),
       );
 }
 

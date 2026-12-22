@@ -8,7 +8,7 @@ import { asList, pickNum } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { BarChart, CHART_COLORS } from "@/components/charts/charts";
+import { BarChart, CHART_COLORS, DonutChart } from "@/components/charts/charts";
 import { Hero } from "@/components/feature/Hero";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
@@ -16,7 +16,7 @@ import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 
 export default function AdminDashboard() {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const f = useFormat();
   const q = useApi<Rec>(E.schoolAdmin.dashboard);
   const enr = useApi<Rec>(E.schoolAdmin.reportEnrollment);
@@ -69,8 +69,25 @@ export default function AdminDashboard() {
             <Panel title={t("school.dash.enrollment")} className="lg:col-span-2">
               {enrollment.length ? <BarChart data={enrollment} format={f.number} label={t("school.dash.enrollment")} /> : <EmptyState compact />}
             </Panel>
+            <Panel title={t("school.dash.attendanceBreakdown")}>
+              {pickNum(d, "today.attendanceMarked") > 0 ? (
+                <DonutChart
+                  size={160}
+                  data={[
+                    { label: tx("enums.attendance.PRESENT"), value: pickNum(d, "today.attendanceMarked") - pickNum(d, "today.absent"), color: "hsl(var(--success))" },
+                    { label: tx("enums.attendance.ABSENT"), value: pickNum(d, "today.absent"), color: "hsl(var(--destructive))" },
+                  ]}
+                  center={f.percent(pickNum(d, "today.attendancePercentage"))}
+                  format={f.number}
+                />
+              ) : (
+                <EmptyState compact icon={<CalendarCheck className="h-6 w-6" />} title={t("school.dash.notMarked", { n: f.number(pickNum(d, "today.sectionsNotMarked")) })} />
+              )}
+            </Panel>
+          </div>
+          <div>
             <Panel title={t("school.dash.quickActions")}>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
                 {quick.map((a) => (
                   <Link key={a.href} href={a.href} className="flex flex-col items-center gap-2 rounded-xl border p-3 text-center text-sm font-medium transition hover:border-primary hover:bg-primary/5 [&_svg]:h-5 [&_svg]:w-5 [&_svg]:text-primary">
                     {a.icon}

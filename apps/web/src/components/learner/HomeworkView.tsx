@@ -35,6 +35,9 @@ export function HomeworkView({ path, canSubmit }: { path: string; canSubmit?: bo
   const [open, setOpen] = useState<Rec | null>(null);
   const q = useApi<unknown>(path, { status: filter, page, limit: 12 });
   const items = asList<Rec>(q.data);
+  // Small count queries so "to do" and "date passed" show how many are waiting.
+  const pendingCount = useApi<unknown>(path, { status: "pending", page: 1, limit: 1 }).meta?.total;
+  const overdueCount = useApi<unknown>(path, { status: "overdue", page: 1, limit: 1 }).meta?.total;
 
   return (
     <div>
@@ -47,8 +50,8 @@ export function HomeworkView({ path, canSubmit }: { path: string; canSubmit?: bo
           setPage(1);
         }}
         items={[
-          { value: "pending", label: tx("enums.homework.PENDING") },
-          { value: "overdue", label: tx("enums.homework.OVERDUE") },
+          { value: "pending", label: tx("enums.homework.PENDING"), count: pendingCount || undefined },
+          { value: "overdue", label: tx("enums.homework.OVERDUE"), count: overdueCount || undefined },
           { value: "submitted", label: tx("enums.homework.SUBMITTED") },
           { value: "graded", label: tx("enums.homework.GRADED") },
           { value: "all", label: t("common.all") },

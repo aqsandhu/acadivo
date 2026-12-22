@@ -10,6 +10,7 @@ import type { Rec } from "@/lib/api/types";
 import { useI18n, type TKey } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { PK_PROVINCES, provinceKey } from "@/lib/pakistan";
+import { SchoolPicker } from "@/components/feature/SchoolPicker";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
@@ -41,11 +42,14 @@ export default function BroadcastPage() {
   const [types, setTypes] = useState<string[]>([]);
   const [provinces, setProvinces] = useState<string[]>([]);
   const [cities, setCities] = useState("");
+  const [schools, setSchools] = useState<string[]>([]);
+  const [category, setCategory] = useState("GENERAL");
   const [notice, setNotice] = useState(false);
   const [preview, setPreview] = useState<Rec | null>(null);
   const history = useApi<unknown>(E.superAdmin.announcements, { limit: 10 });
 
   const filters = () => ({
+    tenantIds: schools,
     roles,
     types,
     provinces,
@@ -56,7 +60,7 @@ export default function BroadcastPage() {
   });
 
   const check = useMutation(() => api.post<Rec>(E.superAdmin.announcementPreview, { filters: filters() }), { onSuccess: ({ data }) => setPreview(data) });
-  const send = useMutation(() => api.post<Rec>(E.superAdmin.announcements, { title, body, priority, channels, filters: filters(), postToNoticeboard: notice }), {
+  const send = useMutation(() => api.post<Rec>(E.superAdmin.announcements, { title, body, priority, category, channels, filters: filters(), postToNoticeboard: notice }), {
     onSuccess: ({ data }) => {
       toast.success(t("platform.broadcast.sent"), t("comms.compose.sentTo", { n: pickNum(data, "recipients", "sent") }));
       setTitle("");
@@ -93,6 +97,9 @@ export default function BroadcastPage() {
                 <Field label={t("comms.compose.priority")}>
                   <Select value={priority} onChange={(e) => setPriority(e.target.value)} options={["LOW", "NORMAL", "HIGH", "URGENT"].map((p) => ({ value: p, label: tx(`enums.priority.${p}`) }))} />
                 </Field>
+                <Field label={t("platform.broadcast.category")}>
+                  <Select value={category} onChange={(e) => setCategory(e.target.value)} options={["GENERAL", "EXAM", "HOLIDAY", "EVENT"].map((c) => ({ value: c, label: t(`platform.broadcast.cat${c}` as TKey) }))} />
+                </Field>
               </FormGrid>
               <div className="space-y-2">
                 <p className="text-sm font-medium">{t("platform.broadcast.channels")}</p>
@@ -117,6 +124,10 @@ export default function BroadcastPage() {
               <div className="space-y-2">
                 <p className="text-sm font-medium">{t("platform.broadcast.provinces")}</p>
                 <ChipGroup value={provinces} onChange={(v) => { setProvinces(v); setPreview(null); }} options={PK_PROVINCES.map((p) => ({ value: p as string, label: tx(provinceKey(p)) }))} />
+              </div>
+              <div className="space-y-2">
+                <p className="text-sm font-medium">{t("platform.broadcast.schools")}</p>
+                <SchoolPicker value={schools} onChange={(v) => { setSchools(v); setPreview(null); }} />
               </div>
               <Field label={t("platform.broadcast.cities")} hint={t("platform.broadcast.citiesHint")} optional>
                 <Input value={cities} onChange={(e) => { setCities(e.target.value); setPreview(null); }} placeholder="Lahore, Multan" />

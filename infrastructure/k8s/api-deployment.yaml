@@ -1,5 +1,5 @@
 # =============================================================================
-# Acadivo — API Deployment (3 replicas)
+# Acadivo — API Deployment (3 replicas; REST API + embedded Socket.io realtime)
 # =============================================================================
 apiVersion: apps/v1
 kind: Deployment
@@ -32,86 +32,27 @@ spec:
           ports:
             - containerPort: 5000
               name: http
+          # All configuration comes from the ConfigMap + Secret (same names as /.env.example).
           envFrom:
             - configMapRef:
                 name: acadivo-config
+            - secretRef:
+                name: acadivo-secrets
           env:
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: acadivo-secrets
-                  key: DATABASE_URL
-            - name: REDIS_URL
-              valueFrom:
-                secretKeyRef:
-                  name: acadivo-secrets
-                  key: REDIS_URL
-            - name: JWT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: acadivo-secrets
-                  key: JWT_SECRET
-            - name: JWT_REFRESH_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: acadivo-secrets
-                  key: JWT_REFRESH_SECRET
-            - name: CLOUDINARY_CLOUD_NAME
-              valueFrom:
-                secretKeyRef:
-                  name: acadivo-secrets
-                  key: CLOUDINARY_CLOUD_NAME
-            - name: CLOUDINARY_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: acadivo-secrets
-                  key: CLOUDINARY_API_KEY
-            - name: CLOUDINARY_API_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: acadivo-secrets
-                  key: CLOUDINARY_API_SECRET
-            - name: SMTP_HOST
-              valueFrom:
-                secretKeyRef:
-                  name: acadivo-secrets
-                  key: SMTP_HOST
-            - name: SMTP_USER
-              valueFrom:
-                secretKeyRef:
-                  name: acadivo-secrets
-                  key: SMTP_USER
-            - name: SMTP_PASS
-              valueFrom:
-                secretKeyRef:
-                  name: acadivo-secrets
-                  key: SMTP_PASS
-            - name: TWILIO_ACCOUNT_SID
-              valueFrom:
-                secretKeyRef:
-                  name: acadivo-secrets
-                  key: TWILIO_ACCOUNT_SID
-            - name: TWILIO_AUTH_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: acadivo-secrets
-                  key: TWILIO_AUTH_TOKEN
-            - name: TWILIO_PHONE_NUMBER
-              valueFrom:
-                secretKeyRef:
-                  name: acadivo-secrets
-                  key: TWILIO_PHONE_NUMBER
+            # Migrations run once in the migration Job, not in every API pod.
+            - name: RUN_MIGRATIONS
+              value: "false"
           livenessProbe:
             httpGet:
-              path: /health
+              path: /api/v1/health/live
               port: 5000
-            initialDelaySeconds: 30
+            initialDelaySeconds: 20
             periodSeconds: 15
             timeoutSeconds: 5
             failureThreshold: 3
           readinessProbe:
             httpGet:
-              path: /health
+              path: /api/v1/health
               port: 5000
             initialDelaySeconds: 5
             periodSeconds: 10

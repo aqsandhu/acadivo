@@ -27,7 +27,7 @@ export default function AnalyticsPage() {
   const loading = q.initialLoading;
 
   const series = (key: string) =>
-    asList<Rec>(d?.growth?.[key]).map((p) => ({ label: new Date(String(p.date)).toLocaleDateString(undefined, { day: "numeric", month: "short" }), value: Number(p.count) || 0 }));
+    asList<Rec>(d?.growth?.[key]).map((p) => ({ label: f.dayMonth(p.date), value: Number(p.count) || 0 }));
   const toBars = (obj: unknown, labeller: (k: string) => string) =>
     Object.entries((obj ?? {}) as Record<string, number>)
       .sort((a, b) => b[1] - a[1])

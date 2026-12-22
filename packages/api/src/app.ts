@@ -10,6 +10,7 @@ import helmet from "helmet";
 import morgan from "morgan";
 import compression from "compression";
 import { env } from "./config/env";
+import { trustProxySetting } from "./config/productionChecks";
 
 // Route modules
 import authRoutes from "./modules/auth/auth.routes";
@@ -42,13 +43,15 @@ import { getPreferences, updatePreferences } from "./modules/user/user.preferenc
 
 // Middleware
 import { globalErrorHandler, notFoundHandler } from "./middleware/errorHandler";
-import { generalLimiter, authLimiter, uploadLimiter, writeLimiter } from "./middleware/rateLimiter";
+import { generalLimiter, uploadLimiter, writeLimiter } from "./middleware/rateLimiter";
 import { authMiddleware, authorize } from "./middleware/auth";
 import { tenantGuard } from "./middleware/tenantGuard";
 import { sanitizeBody } from "./middleware/sanitize";
 import { enforceHTTPS } from "./middleware/httpsEnforcement";
 import { auditTrail } from "./middleware/auditLog";
+import { superAdminTenantDataGuard } from "./middleware/superAdminPermissions";
 import { uploadRoot } from "./utils/upload";
+import { mountApiDocs } from "./docs/apiDocs";
 
 export const API_V1 = "/api/v1";
 
@@ -78,7 +81,9 @@ export function corsOptions(): CorsOptions {
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
-  if (env.TRUST_PROXY || env.NODE_ENV === "production") app.set("trust proxy", 1);
+  // Real client IPs behind nginx / a load balancer (rate limits, audit logs). See TRUST_PROXY.
+  const trustProxy = trustProxySetting(env.TRUST_PROXY, env.NODE_ENV);
+  if (trustProxy !== false) app.set("trust proxy", trustProxy);
 
   // ── Security headers, CORS, HTTPS ──
   app.use(
@@ -137,9 +142,11 @@ export function createApp() {
 
   // ── API routes. Role guards here are defense in depth; module routers check again. ──
   const secured = [authMiddleware, tenantGuard()];
+  // School data: a sub super admin needs USERS_DATA_VIEW (read) / SCHOOLS_MANAGE (write) to touch it.
+  const schoolData = [...secured, superAdminTenantDataGuard];
 
   app.use(`${API_V1}/health`, healthRoutes);
-  app.use(`${API_V1}/auth`, authLimiter, authRoutes);
+  app.use(`${API_V1}/auth`, authRoutes); // strict limits on credential routes only (see auth.routes)
 
   app.use(`${API_V1}/super-admin`, ...secured, authorize("SUPER_ADMIN"), writeLimiter, superAdminRoutes);
   app.use(`${API_V1}/principal`, ...secured, authorize("PRINCIPAL"), principalRoutes);
@@ -148,20 +155,20 @@ export function createApp() {
   app.use(`${API_V1}/student`, ...secured, authorize("STUDENT"), studentRoutes);
   app.use(`${API_V1}/parent`, ...secured, authorize("PARENT"), parentRoutes);
 
-  app.use(`${API_V1}/fee`, ...secured, feeRoutes);
-  app.use(`${API_V1}/result`, ...secured, resultRoutes);
-  app.use(`${API_V1}/report`, ...secured, reportRoutes);
-  app.use(`${API_V1}/communication`, ...secured, communicationRoutes);
+  app.use(`${API_V1}/fee`, ...schoolData, feeRoutes);
+  app.use(`${API_V1}/result`, ...schoolData, resultRoutes);
+  app.use(`${API_V1}/report`, ...schoolData, reportRoutes);
+  app.use(`${API_V1}/communication`, ...schoolData, communicationRoutes);
   app.use(`${API_V1}/advertisement`, ...secured, advertisementRoutes);
   app.use(`${API_V1}/upload`, ...secured, uploadLimiter, uploadRoutes);
-  app.use(`${API_V1}/qa`, ...secured, qaRoutes);
-  app.use(`${API_V1}/exams`, ...secured, examRoutes);
-  app.use(`${API_V1}/homework`, ...secured, homeworkRoutes);
-  app.use(`${API_V1}/timetable`, ...secured, timetableRoutes);
-  app.use(`${API_V1}/attendance`, ...secured, attendanceRoutes);
-  app.use(`${API_V1}/marks`, ...secured, markRoutes);
-  app.use(`${API_V1}/export`, ...secured, authorize("ADMIN", "PRINCIPAL", "SUPER_ADMIN"), exportRoutes);
-  app.use(`${API_V1}/import`, ...secured, authorize("ADMIN", "PRINCIPAL", "SUPER_ADMIN"), writeLimiter, importRoutes);
+  app.use(`${API_V1}/qa`, ...schoolData, qaRoutes);
+  app.use(`${API_V1}/exams`, ...schoolData, examRoutes);
+  app.use(`${API_V1}/homework`, ...schoolData, homeworkRoutes);
+  app.use(`${API_V1}/timetable`, ...schoolData, timetableRoutes);
+  app.use(`${API_V1}/attendance`, ...schoolData, attendanceRoutes);
+  app.use(`${API_V1}/marks`, ...schoolData, markRoutes);
+  app.use(`${API_V1}/export`, ...schoolData, authorize("ADMIN", "PRINCIPAL", "SUPER_ADMIN"), exportRoutes);
+  app.use(`${API_V1}/import`, ...schoolData, authorize("ADMIN", "PRINCIPAL", "SUPER_ADMIN"), writeLimiter, importRoutes);
 
   app.use(`${API_V1}/notifications`, authMiddleware, notificationRoutes);
   app.use(`${API_V1}/users`, authMiddleware, userRoutes);
@@ -182,6 +189,9 @@ export function createApp() {
     },
     metricsRoutes
   );
+
+  // ── Swagger UI at /api/docs (not in production unless API_DOCS_ENABLED=true) ──
+  mountApiDocs(app);
 
   // ── 404 + errors ──
   app.use(notFoundHandler);

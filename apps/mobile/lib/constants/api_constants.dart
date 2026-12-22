@@ -117,6 +117,7 @@ class ApiConstants {
   static const String exams = '/exams';
   static const String marksBulk = '/marks/bulk';
   static const String timetable = '/timetable';
+  static String timetableEntry(String id) => '/timetable/$id';
 
   // ── Q&A ────────────────────────────────────────────────────────────────
   static const String qaTeachers = '/qa/teachers';
@@ -151,6 +152,9 @@ class ApiConstants {
   static const String adminStudents = '/school-admin/students';
   static const String adminParents = '/school-admin/parents';
   static const String adminClasses = '/school-admin/classes';
+  static const String adminSubjects = '/school-admin/subjects';
+  /// Who teaches which subject in which class/section.
+  static const String adminAssignments = '/school-admin/assignments';
   static String adminUserResetPassword(String id) => '/school-admin/users/$id/reset-password';
   static const String adminFeeNotices = '/school-admin/fee-notices';
   static const String adminAttendanceReport = '/school-admin/reports/attendance';
@@ -174,4 +178,13 @@ class ApiConstants {
   static const String superAds = '/super-admin/advertisements';
   static String superAdPublish(String id) => '/super-admin/advertisements/$id/publish';
   static String superAdStatus(String id) => '/super-admin/advertisements/$id/status';
+  static const String superPermissions = '/super-admin/permissions';
+  static const String superPlans = '/super-admin/plans';
+  static String superPlan(String id) => '/super-admin/plans/$id';
+  static const String superSubscriptions = '/super-admin/subscriptions';
+  static String superSubscription(String id) => '/super-admin/subscriptions/$id';
+  static String superSchoolSubscription(String schoolId) => '/super-admin/schools/$schoolId/subscription';
+  static const String superAdmins = '/super-admin/admins';
+  static String superAdminPermissions(String id) => '/super-admin/admins/$id/permissions';
+  static String superAdminStatus(String id) => '/super-admin/admins/$id/status';
 }

@@ -29,7 +29,10 @@ import '../qa/qa_screens.dart';
 import '../reports/report_screens.dart';
 import '../results/marks_entry.dart';
 import '../results/results_screen.dart';
+import '../superadmin/plans_screens.dart';
 import '../superadmin/super_screens.dart';
+import '../superadmin/team_screens.dart';
+import '../timetable/timetable_editor.dart';
 import '../timetable/timetable_screen.dart';
 
 class Feature {
@@ -64,6 +67,9 @@ Widget _needsChild(BuildContext context) => Scaffold(
 /// Features for [user]. For a parent, [child] is the selected child
 /// (`{id, firstName, lastName}`); for a super admin, [permissions] are the
 /// sub-permissions they hold (`null` = owner / everything).
+/// Marks a super-admin feature only the platform owner sees.
+const ownerOnly = 'OWNER_ONLY';
+
 List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions}) {
   switch (user.role) {
     case UserRole.student:
@@ -208,6 +214,12 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
                         path: ApiConstants.timetable,
                         query: {'classId': cs.classId, 'sectionId': cs.sectionId, 'limit': 100},
                         title: cs.label,
+                        onAdd: (c3, day, reload) async {
+                          if (await push<bool>(c3, PeriodFormScreen(classSection: cs, initialDay: day)) == true) reload();
+                        },
+                        onEdit: (c3, period, reload) async {
+                          if (await push<bool>(c3, PeriodFormScreen(classSection: cs, entry: period)) == true) reload();
+                        },
                       )),
                 )),
         Feature('performance', trKey('Academic performance'), Icons.insights_outlined, _violet,
@@ -228,6 +240,12 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
         Feature('analytics', trKey('Platform analytics'), Icons.insights_outlined, AppTheme.seed,
             (c) => ReportPage(title: c.tr('Platform analytics'), path: ApiConstants.superAnalytics),
             permission: 'ANALYTICS_VIEW'),
+        Feature('plans', trKey('Plans & subscriptions'), Icons.workspace_premium_outlined, _pink, (_) => const PlansScreen(),
+            permission: 'SUBSCRIPTIONS_MANAGE'),
+        // Owner only (`permissions == null`): who else is a super admin and what they may do.
+        Feature('team', trKey('Super admin team'), Icons.admin_panel_settings_outlined, AppTheme.info,
+            (_) => const SuperAdminsScreen(),
+            permission: ownerOnly),
       ];
       return permissions == null ? all : all.where((f) => permissions.contains(f.permission)).toList();
 

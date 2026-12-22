@@ -92,6 +92,7 @@ export const auth = {
   codeOrLinkSent: ["If your ID is correct, a 6-digit code was sent to your phone on record. If you only have an email, check it for a reset link.", "اگر آئی ڈی درست ہے تو آپ کے فون پر 6 ہندسوں کا کوڈ بھیج دیا گیا ہے۔ اگر صرف ای میل ہے تو اس میں لنک دیکھیں۔"],
   sendCode: ["Send code", "کوڈ بھیجیں"],
   codeSent: ["We sent a 6-digit code to {phone}.", "ہم نے {phone} پر 6 ہندسوں کا کوڈ بھیج دیا ہے۔"],
+  codeAlreadySent: ["A code was sent to your phone a moment ago. Enter it below, or ask for a new one when the timer ends.", "چند لمحے پہلے آپ کے فون پر کوڈ بھیجا جا چکا ہے۔ وہی نیچے درج کریں، یا وقت ختم ہونے پر نیا کوڈ منگوائیں۔"],
   codeSentGeneric: ["We sent a 6-digit code to your phone on record.", "آپ کے فون پر 6 ہندسوں کا کوڈ بھیج دیا گیا ہے۔"],
   resendCode: ["Send the code again", "کوڈ دوبارہ بھیجیں"],
   resendIn: ["You can resend in {s}s", "{s} سیکنڈ بعد دوبارہ بھیج سکتے ہیں"],

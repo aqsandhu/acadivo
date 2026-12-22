@@ -68,7 +68,13 @@ let gateway: PaymentGateway | null = null;
 export function getPaymentGateway(): PaymentGateway | null {
   if (gateway) return gateway;
   const name = (process.env.PAYMENT_GATEWAY || "mock").toLowerCase();
-  if (name === "mock") gateway = new MockGateway();
+  if (name === "mock") {
+    // The simulated checkout records a fee as PAID without any money moving. On a production
+    // server that would let any payer clear their own dues for free, so it is switched off there
+    // unless a demo deployment opts in explicitly with ALLOW_MOCK_PAYMENTS=true.
+    if (process.env.NODE_ENV === "production" && process.env.ALLOW_MOCK_PAYMENTS !== "true") return null;
+    gateway = new MockGateway();
+  }
   return gateway;
 }
 

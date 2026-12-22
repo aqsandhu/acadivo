@@ -25,7 +25,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        service: [api, web, socket]
+        service: [api, web]   # realtime is embedded in the api image
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -59,8 +59,10 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # Web only: NEXT_PUBLIC_API_URL is compiled into the browser bundle (the API ignores it).
           build-args: |
-            NODE_ENV=staging
+            NEXT_PUBLIC_API_URL=https://staging.acadivo.com/api/v1
+            API_URL=http://api:5000
 
   # ── 2. Deploy to Staging Server ────────────────────────────────────────────
   deploy-staging:
@@ -96,27 +98,23 @@ jobs:
             # Pull latest images
             docker pull ${{ env.IMAGE_PREFIX }}-api:staging-latest
             docker pull ${{ env.IMAGE_PREFIX }}-web:staging-latest
-            docker pull ${{ env.IMAGE_PREFIX }}-socket:staging-latest
+            export API_IMAGE=${{ env.IMAGE_PREFIX }}-api:staging-latest
+            export WEB_IMAGE=${{ env.IMAGE_PREFIX }}-web:staging-latest
 
             # Run database migrations (before app restart)
             echo "📦 Running database migrations..."
             docker run --rm \
-              --network acadivo-network \
+              --network acadivo_acadivo-network \
               -e DATABASE_URL="${{ secrets.STAGING_DATABASE_URL }}" \
+              -e RUN_MIGRATIONS=false \
               ${{ env.IMAGE_PREFIX }}-api:staging-latest \
-              npx prisma migrate deploy
+              /app/node_modules/.bin/prisma migrate deploy --schema=/app/packages/api/prisma/schema.prisma
 
             # Rolling update with zero downtime
             echo "🔄 Performing rolling update..."
             docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml \
               --env-file .env.staging \
               up -d --no-deps --scale api=2 api
-
-            sleep 5
-
-            docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml \
-              --env-file .env.staging \
-              up -d --no-deps --scale socket=2 socket
 
             sleep 5
 
@@ -130,7 +128,7 @@ jobs:
 
             # Health check
             echo "🏥 Running health checks..."
-            HEALTH_STATUS=$(curl -sf https://staging.acadivo.com/api/health && echo "OK" || echo "FAIL")
+            HEALTH_STATUS=$(curl -sf https://staging.acadivo.com/api/v1/health/live > /dev/null && echo "OK" || echo "FAIL")
             WEB_STATUS=$(curl -sf https://staging.acadivo.com && echo "OK" || echo "FAIL")
 
             if [ "$HEALTH_STATUS" != "OK" ] || [ "$WEB_STATUS" != "OK" ]; then

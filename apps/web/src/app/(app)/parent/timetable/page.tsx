@@ -9,7 +9,7 @@ import { TimetableView } from "@/components/learner/TimetableView";
 export default function ParentTimetable() {
   const { t } = useI18n();
   return (
-    <ParentChildPage icon={<CalendarDays />} title={t("classroom.timetable.title")}>
+    <ParentChildPage icon={<CalendarDays />} title={t("classroom.timetable.title")} description={t("classroom.timetable.childSub")}>
       {(c) => <TimetableView path={E.parent.childTimetable(c.id)} />}
     </ParentChildPage>
   );

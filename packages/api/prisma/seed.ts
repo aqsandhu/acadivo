@@ -215,10 +215,10 @@ async function main() {
   // ── Platform plans ──────────────────────────────
   const plans = await Promise.all(
     [
-      { name: "Free", priceMonthly: 0, priceYearly: 0, maxUsersPerSchool: 100, features: ["Attendance", "Homework", "Notices"] },
-      { name: "Basic", priceMonthly: 5000, priceYearly: 50000, maxUsersPerSchool: 500, features: ["Everything in Free", "Fee management", "Results", "Parent app"] },
-      { name: "Standard", priceMonthly: 12000, priceYearly: 120000, maxUsersPerSchool: 1500, features: ["Everything in Basic", "Chat & Q&A", "Reports (PDF)", "SMS alerts"] },
-      { name: "Premium", priceMonthly: 25000, priceYearly: 250000, maxUsersPerSchool: 5000, features: ["Everything in Standard", "Priority support", "Custom branding", "Unlimited storage"] },
+      { name: "Free", tier: "FREE" as const, sortOrder: 0, maxStudents: 100, maxTeachers: 10, maxStorageMb: 1024, smsQuotaMonthly: 0, priceMonthly: 0, priceYearly: 0, maxUsersPerSchool: 100, features: ["Attendance", "Homework", "Notices"] },
+      { name: "Basic", tier: "BASIC" as const, sortOrder: 1, maxStudents: 500, maxTeachers: 40, maxStorageMb: 5120, smsQuotaMonthly: 500, priceMonthly: 5000, priceYearly: 50000, maxUsersPerSchool: 500, features: ["Everything in Free", "Fee management", "Results", "Parent app"] },
+      { name: "Standard", tier: "STANDARD" as const, sortOrder: 2, maxStudents: 1500, maxTeachers: 100, maxStorageMb: 20480, smsQuotaMonthly: 2000, priceMonthly: 12000, priceYearly: 120000, maxUsersPerSchool: 1500, features: ["Everything in Basic", "Chat & Q&A", "Reports (PDF)", "SMS alerts"] },
+      { name: "Premium", tier: "PREMIUM" as const, sortOrder: 3, maxStudents: 5000, maxTeachers: 300, maxStorageMb: 102400, smsQuotaMonthly: 10000, priceMonthly: 25000, priceYearly: 250000, maxUsersPerSchool: 5000, features: ["Everything in Standard", "Priority support", "Custom branding", "Unlimited storage"] },
     ].map((p) => prisma.platformPlan.create({ data: p }))
   );
   const planByName = Object.fromEntries(plans.map((p) => [p.name.toUpperCase(), p]));
@@ -502,7 +502,7 @@ async function main() {
         let exam = await prisma.exam.findFirst({ where: { tenantId, classId: s.classId, subjectId: subject.id, type: "MIDTERM" } });
         if (!exam) {
           exam = await prisma.exam.create({
-            data: { tenantId, name: `Mid-Term — ${subjectName}`, type: "MIDTERM", classId: s.classId, subjectId: subject.id, startDate: addDays(t0, -40), endDate: addDays(t0, -40), maxMarks: 100, passingMarks: 33, weightage: 40, status: "COMPLETED", academicYear: ACADEMIC_YEAR },
+            data: { tenantId, name: `Mid-Term — ${subjectName}`, type: "MIDTERM", classId: s.classId, subjectId: subject.id, startDate: addDays(t0, -40), endDate: addDays(t0, -40), maxMarks: 100, passingMarks: 33, weightage: 40, term: "FIRST", status: "COMPLETED", academicYear: ACADEMIC_YEAR },
           });
         }
         const marks: Prisma.MarkCreateManyInput[] = sectionStudents.map((st) => {

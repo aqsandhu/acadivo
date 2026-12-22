@@ -36,7 +36,7 @@ describe("scheduling", () => {
   it("every job has a valid cron expression and a unique name", () => {
     expect(new Set(JOBS.map((j) => j.name)).size).toBe(JOBS.length);
     for (const job of JOBS) expect([job.name, cron.validate(job.schedule)]).toEqual([job.name, true]);
-    expect(JOBS.map((j) => j.name)).toEqual(expect.arrayContaining(["fee-reminders", "absence-alerts", "attendance-summary-monthly", "database-backup"]));
+    expect(JOBS.map((j) => j.name)).toEqual(expect.arrayContaining(["fee-reminders", "absence-alerts", "attendance-summary-monthly", "database-backup", "subscriptions-expire", "ads-dispatch", "ads-expire", "notices-archive"]));
   });
 
   it("does not start any job under NODE_ENV=test", () => {

@@ -14,7 +14,7 @@ import crypto from "crypto";
 import jwt, { JwtPayload } from "jsonwebtoken";
 import { prisma } from "../../config/database";
 import { env } from "../../config/env";
-import { signToken } from "../../utils/jwt";
+import { signToken, JWT_ALGORITHM } from "../../utils/jwt";
 import { ApiError } from "../../utils/ApiError";
 import { sha256 } from "../../utils/crypto";
 
@@ -68,7 +68,7 @@ async function createRefreshRow(user: TokenUser, familyId: string, client: Clien
   const token = jwt.sign(
     { ...base(user), type: "refresh", fam: familyId },
     env.JWT_REFRESH_SECRET,
-    { jwtid: id, expiresIn: Math.floor(REFRESH_TTL_MS / 1000) }
+    { jwtid: id, algorithm: JWT_ALGORITHM, expiresIn: Math.floor(REFRESH_TTL_MS / 1000) }
   );
   await prisma.refreshToken.create({
     data: {
@@ -99,7 +99,7 @@ export async function issueTokens(user: TokenUser, client: ClientInfo = {}): Pro
 export async function rotateRefreshToken(refreshToken: string, client: ClientInfo = {}) {
   let decoded: JwtPayload & { userId?: string; type?: string; fam?: string };
   try {
-    decoded = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET) as typeof decoded;
+    decoded = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET, { algorithms: [JWT_ALGORITHM] }) as typeof decoded;
   } catch {
     throw ApiError.unauthorized("Invalid or expired refresh token", "INVALID_REFRESH_TOKEN");
   }
@@ -196,12 +196,12 @@ export async function revokeSession(userId: string, familyId: string): Promise<b
 // ── 2FA challenge token ──
 
 export function signTwoFactorToken(userId: string): string {
-  return jwt.sign({ userId, type: "2fa" }, twoFactorSecret(), { expiresIn: TWO_FA_TTL });
+  return jwt.sign({ userId, type: "2fa" }, twoFactorSecret(), { algorithm: JWT_ALGORITHM, expiresIn: TWO_FA_TTL });
 }
 
 export function verifyTwoFactorToken(token: string): string {
   try {
-    const decoded = jwt.verify(token, twoFactorSecret()) as JwtPayload & { userId?: string; type?: string };
+    const decoded = jwt.verify(token, twoFactorSecret(), { algorithms: [JWT_ALGORITHM] }) as JwtPayload & { userId?: string; type?: string };
     if (decoded.type !== "2fa" || !decoded.userId) throw new Error("bad type");
     return decoded.userId;
   } catch {

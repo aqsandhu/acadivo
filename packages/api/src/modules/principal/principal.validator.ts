@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { isHttpUrl, HTTP_URL_MESSAGE } from "../../utils/safeUrl";
 
 const uuid = z.string().uuid();
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
@@ -61,7 +62,7 @@ export const historyQuery = z.object({ page, limit });
 // ── Messages ──
 
 const attachment = z.object({
-  url: z.string().url().max(1000),
+  url: z.string().url().max(1000).refine(isHttpUrl, HTTP_URL_MESSAGE),
   name: trimmed(1, 200),
   mimeType: z.string().max(100).optional(),
   size: z.number().int().min(0).optional(),

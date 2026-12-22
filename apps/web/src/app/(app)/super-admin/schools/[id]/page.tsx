@@ -32,7 +32,7 @@ import { useToast } from "@/components/ui/toaster";
 
 export default function SchoolDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { t, tx } = useI18n();
+  const { t, tx, locale } = useI18n();
   const f = useFormat();
   const q = useApi<Rec>(E.superAdmin.school(id));
   const s = q.data;
@@ -52,6 +52,11 @@ export default function SchoolDetailPage() {
   if (!s) return <div className="page-container"><ErrorState error={q.error} onRetry={() => void q.reload()} /></div>;
 
   const limits = (s.limits ?? {}) as Rec;
+  /** Plan names are stored in English; in Urdu show the translated tier. */
+  const planLabel = (sub: Rec) => {
+    const tier = pickStr(sub, "plan.tier") || String(s.subscriptionPlan ?? "");
+    return locale === "ur" && tier ? tx(`enums.plan.${tier}`) : pickStr(sub, "plan.name") || tx(`enums.plan.${tier}`);
+  };
   const usageRows = [
     { label: t("platform.schools.students"), used: pickNum(limits, "usage.students", "_count.students"), max: pickNum(limits, "limits.students") || pickNum(s, "maxStudents") },
     { label: t("platform.schools.teachers"), used: pickNum(limits, "usage.teachers"), max: pickNum(limits, "limits.teachers") || pickNum(s, "maxTeachers") },
@@ -181,7 +186,7 @@ export default function SchoolDetailPage() {
           >
             {current ? (
               <div className="space-y-2">
-                <p className="text-xl font-bold">{pickStr(current, "plan.name") || tx(`enums.plan.${s.subscriptionPlan}`)}</p>
+                <p className="text-xl font-bold">{planLabel(current)}</p>
                 <div className="flex flex-wrap gap-2">
                   <Badge tone={toneFor(String(current.status))}>{tx(`platform.plans.subStatus.${current.status}`)}</Badge>
                   {limits.expired && <Badge tone="danger">{tx("platform.plans.subStatus.EXPIRED")}</Badge>}
@@ -196,7 +201,7 @@ export default function SchoolDetailPage() {
               <ul className="mt-4 space-y-1.5 border-t pt-3 text-xs text-muted-foreground">
                 {subs.slice(1, 6).map((x) => (
                   <li key={String(x.id)} className="flex justify-between gap-2">
-                    <span>{pickStr(x, "plan.name", "plan.tier")}</span>
+                    <span>{planLabel(x)}</span>
                     <span>
                       {f.date(x.startDate)} – {f.date(x.endDate)}
                     </span>
@@ -237,7 +242,7 @@ export default function SchoolDetailPage() {
                   <dd className="font-semibold ltr-nums">{f.number(pickNum(s, "_count.parents"))}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-muted-foreground">{t("platform.dash.monthlyActive", { n: "" }).trim()}</dt>
+                  <dt className="text-xs text-muted-foreground">{t("platform.schools.activeUsers30d")}</dt>
                   <dd className="font-semibold ltr-nums">{f.number(pickNum(s, "activeUsers30d"))}</dd>
                 </div>
               </div>

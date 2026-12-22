@@ -20,9 +20,13 @@
 		<string>ur</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Take a photo to attach to homework.</string>
+	<string>Acadivo uses the camera when you take a photo to attach to homework or a chat message.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Choose a photo to attach to homework.</string>
+	<string>Acadivo opens your photos when you choose a picture to attach to homework or a chat message.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Acadivo does not record audio. The camera screen asks for this only if you switch it to video.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

@@ -5,6 +5,11 @@ import 'package:acadivo/features/common/json_report.dart';
 import 'package:acadivo/features/common/widgets.dart';
 import 'package:acadivo/features/timetable/timetable_screen.dart';
 import 'package:acadivo/models/class_section.dart';
+import 'package:acadivo/core/realtime.dart';
+import 'package:acadivo/features/common/attachments.dart';
+import 'package:acadivo/features/timetable/timetable_editor.dart';
+import 'package:acadivo/l10n/l10n.dart';
+import 'package:acadivo/l10n/ur.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -137,6 +142,73 @@ void main() {
     test('chat message read state', () {
       expect(ChatMessage.fromJson({'id': 'm', 'senderId': 'a', 'content': 'hi', 'isRead': true}).state, MessageState.read);
       expect(ChatMessage.fromJson({'id': 'm', 'senderId': 'a', 'content': 'hi', 'readAt': null}).state, MessageState.sent);
+    });
+  });
+
+  group('attachments and chat messages', () {
+    test('absoluteUrl: relative paths and development "localhost" links use the API origin', () {
+      expect(absoluteUrl('/uploads/a.png', origin: 'https://api.acadivo.pk'), 'https://api.acadivo.pk/uploads/a.png');
+      expect(absoluteUrl('uploads/a.png', origin: 'https://api.acadivo.pk'), 'https://api.acadivo.pk/uploads/a.png');
+      expect(absoluteUrl('https://cdn.example.com/a.png', origin: 'https://api.acadivo.pk'), 'https://cdn.example.com/a.png');
+      expect(absoluteUrl('http://localhost:5000/uploads/a.png', origin: 'http://10.0.2.2:5000'), 'http://10.0.2.2:5000/uploads/a.png');
+      expect(absoluteUrl('http://localhost:5000/uploads/a.png', origin: 'https://api.acadivo.pk'), 'https://api.acadivo.pk/uploads/a.png');
+      expect(absoluteUrl('', origin: 'https://api.acadivo.pk'), '');
+    });
+
+    test('ChatMessage reads attachments and knows images from files', () {
+      final img = ChatMessage.fromJson({
+        'id': 'm1', 'senderId': 'u1', 'content': 'photo.jpg', 'messageType': 'IMAGE',
+        'attachments': [{'url': '/uploads/p.jpg', 'name': 'photo.jpg', 'mimeType': 'image/jpeg'}],
+      });
+      expect(img.isImage, isTrue);
+      final file = ChatMessage.fromJson({
+        'id': 'm2', 'senderId': 'u1', 'content': 'See this', 'messageType': 'FILE',
+        'attachments': [{'url': '/uploads/d.pdf', 'name': 'd.pdf', 'mimeType': 'application/pdf'}],
+      });
+      expect(file.isImage, isFalse);
+      expect(file.attachments.single['name'], 'd.pdf');
+      expect(ChatMessage.fromJson({'id': 'm3', 'senderId': 'u1', 'content': 'hi', 'attachments': null}).attachments, isEmpty);
+      expect(file.copyWith(id: 'x', state: MessageState.read).attachments, hasLength(1));
+    });
+
+    test('presence is parsed from socket payloads', () {
+      expect(Presence.fromJson({'userId': 'u', 'online': true, 'lastSeen': null}).online, isTrue);
+      final p = Presence.fromJson({'userId': 'u', 'online': false, 'lastSeen': '2026-12-01T09:00:00.000Z'});
+      expect(p.online, isFalse);
+      expect(p.lastSeen, isNotNull);
+    });
+  });
+
+  group('timetable clashes', () {
+    test('409 details become typed clashes', () {
+      final e = ApiException('Timetable clash detected', statusCode: 409, code: 'TIMETABLE_CLASH', details: {
+        'entries.0': ['SECTION_SLOT: Monday period 1 is already taken for this section by English', 'ROOM_BUSY: Room R-5 is booked'],
+      });
+      final c = timetableClashes(e);
+      expect(c.map((x) => x.type), ['SECTION_SLOT', 'ROOM_BUSY']);
+      expect(c.first.message, startsWith('Monday period 1'));
+      expect(urduStrings.containsKey(c.first.headline), isTrue);
+    });
+    test('a clash without details still shows the server message; other errors are not clashes', () {
+      expect(timetableClashes(ApiException('Timetable clash detected', statusCode: 409, code: 'TIMETABLE_CLASH')).single.message,
+          'Timetable clash detected');
+      expect(timetableClashes(ApiException('Invalid', statusCode: 400, code: 'VALIDATION_ERROR')), isEmpty);
+      expect(timetableClashes(StateError('x')), isEmpty);
+    });
+  });
+
+  group('report labels', () {
+    test('field names are humanised, ids hidden, and translated to Urdu', () {
+      final labels = reportLabels({
+        'overall': {'attendancePercentage': 95, 'byStatus': {'LATE': 2}},
+        'bySection': [{'sectionId': 'x', 'className': 'Class 5', 'absences': 4}],
+      });
+      expect(labels, containsAll(['Overall', 'Attendance percentage', 'By status', 'Late', 'By section', 'Class name', 'Absences']));
+      expect(labels, isNot(contains('Section id')));
+      final latin = RegExp(r'[A-Za-z]{3,}');
+      for (final l in labels) {
+        expect(latin.hasMatch(translate('ur', l)), isFalse, reason: '"$l" has no Urdu name');
+      }
     });
   });
 }

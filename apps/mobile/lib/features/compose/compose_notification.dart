@@ -4,9 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constants/api_constants.dart';
 import '../../constants/shared_contract.dart';
 import '../../core/json.dart';
-import '../../core/providers.dart';
 import '../../core/repo.dart';
 import '../../l10n/l10n.dart';
+import '../../services/app_actions.dart';
 import '../../models/class_section.dart';
 import '../../models/user.dart';
 import '../auth/auth_controller.dart';
@@ -175,8 +175,7 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
     setState(() => _busy = true);
     int? count;
     final ok = await guard(context, () async {
-      final r = await ref.read(apiProvider).post(req.path, body: req.body);
-      count = jNum(r.data, ['recipients', 'sent', 'count'])?.toInt();
+      count = await ref.read(actionsProvider).sendNotification(req);
     });
     if (!mounted) return;
     setState(() => _busy = false);
@@ -216,7 +215,7 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
           ]),
           if (_audience == _Audience.classGroup) ...[
             const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
+            AppDropdown<String>(
               value: _class?.key,
               isExpanded: true,
               decoration: InputDecoration(labelText: context.tr('Class')),

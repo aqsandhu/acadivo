@@ -156,7 +156,8 @@ List<Widget> _notices(BuildContext context, dynamic list) {
 Widget _todayClasses(BuildContext context, List<Json> classes, {required bool teacher}) {
   final t = Theme.of(context);
   return SizedBox(
-    height: 92,
+    // Three lines of text; Urdu lines are taller.
+    height: context.isUrdu ? 116 : 92,
     child: ListView.separated(
       scrollDirection: Axis.horizontal,
       itemCount: classes.length,

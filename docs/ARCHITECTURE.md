@@ -1,681 +1,218 @@
-# Acadivo Architecture Document
+# Acadivo architecture
 
-This document describes the architecture of the Acadivo platform. It is intended for developers, DevOps engineers, and technical decision-makers.
+Acadivo is one multi-tenant platform for every school, college and university in Pakistan.
+One API, one website and one mobile app serve all institutes; each institute is a **tenant**
+and sees only its own data. This page describes the system as it is in the code today
+(rebuilt 2026-12-22).
 
----
+## System overview
 
-## Table of Contents
+```mermaid
+flowchart LR
+  subgraph Clients
+    WEB["Website<br/>Next.js 14 (apps/web)<br/>English + Urdu RTL, dark mode"]
+    MOB["Mobile app<br/>Flutter (apps/mobile)<br/>Android + iOS, offline cache"]
+  end
 
-- [System Overview](#system-overview)
-- [Multi-Tenancy Strategy](#multi-tenancy-strategy)
-- [Authentication Flow](#authentication-flow)
-- [Authorization (RBAC)](#authorization-rbac)
-- [Data Flow Diagrams](#data-flow-diagrams)
-- [Communication Architecture](#communication-architecture)
-- [Database Schema Overview](#database-schema-overview)
-- [Deployment Architecture](#deployment-architecture)
-- [Security Measures](#security-measures)
-- [Scalability Considerations](#scalability-considerations)
+  subgraph API["API process (packages/api)"]
+    REST["Express REST<br/>/api/v1/*"]
+    RT["Socket.io realtime<br/>(src/realtime)"]
+    CRON["node-cron jobs<br/>(src/jobs)"]
+    NOTIF["notification.service<br/>history + realtime + push + SMS/email"]
+    DOCS["Swagger UI<br/>/api/docs (non-production)"]
+  end
 
----
+  PG[("PostgreSQL 16<br/>Prisma ORM")]
+  RD[("Redis (optional)<br/>socket adapter, presence,<br/>OTP/blacklist, job locks")]
 
-## System Overview
+  subgraph Providers["Providers (env-selected, mock by default)"]
+    FCM["Firebase Cloud Messaging"]
+    SMS["SMS: Jazz / Zong / Telenor / Twilio"]
+    MAIL["Email: SMTP / SendGrid"]
+    STORE["Files: local disk or Cloudinary"]
+    PAY["Payments: JazzCash / EasyPaisa (mock today)"]
+  end
 
-Acadivo is a multi-tenant SaaS education management platform serving Pakistani schools, colleges, and institutes. It provides role-based dashboards for six user types across web and mobile applications.
-
-### High-Level Architecture
-
-```
-                    +------------------+
-                    |   Load Balancer  |
-                    |     (Nginx)      |
-                    +--------+---------+
-                             |
-           +-----------------+-----------------+
-           |                 |                 |
-    +------v------+  +-------v-------+  +------v------+
-    |   Web App   |  |  Mobile App   |  |   CDN       |
-    |  (Next.js)  |  |   (Flutter)   |  | (Static)    |
-    +------+------+  +-------+-------+  +------+------+
-           |                 |                 |
-           +-----------------+-----------------+
-                             | HTTPS / WSS
-                    +--------v---------+
-                    |   API Gateway    |
-                    |    (Nginx)       |
-                    +--------+---------+
-                             |
-           +-----------------+-----------------+
-           |                 |                 |
-    +------v------+  +-------v-------+  +------v------+
-    |  REST API   |  |  Socket.io    |  |  Admin      |
-    |  (Express)  |  |   Server      |  |  Panel      |
-    +------+------+  +-------+-------+  +-------------+
-           |                 |
-           +-----------------+
-                             |
-           +-----------------+-----------------+
-           |                 |                 |
-    +------v------+  +-------v-------+  +------v------+
-    | PostgreSQL  |  |    Redis      |  | Cloudinary  |
-    |   (Prisma)  |  | (Cache/PubSub)|  |  (Files)    |
-    +-------------+  +---------------+  +-------------+
+  WEB -- "HTTPS JSON + JWT" --> REST
+  MOB -- "HTTPS JSON + JWT" --> REST
+  WEB <-- "WSS /socket.io" --> RT
+  MOB <-- "WSS /socket.io" --> RT
+  REST --> PG
+  CRON --> PG
+  REST --> NOTIF
+  CRON --> NOTIF
+  NOTIF --> RT
+  NOTIF --> FCM
+  NOTIF --> SMS
+  NOTIF --> MAIL
+  REST --> STORE
+  REST --> PAY
+  RT <--> RD
+  REST <--> RD
+  FCM -. push .-> MOB
 ```
 
-### Service Responsibilities
-
-| Service | Technology | Responsibility |
-|---------|-----------|--------------|
-| Web Application | Next.js 14 | SSR React frontend, role-based routing, i18n |
-| Mobile Application | Flutter 3.x | Cross-platform iOS/Android app with offline support |
-| REST API | Express + TypeScript | Business logic, CRUD operations, file handling |
-| Socket Server | Socket.io + Redis | Real-time messaging, notifications, presence |
-| Database | PostgreSQL 15 | Persistent data storage with Prisma ORM |
-| Cache | Redis 7 | Sessions, rate limiting, pub/sub for sockets |
-| File Storage | Cloudinary | Image/document uploads with transformation |
-| Push Notifications | Firebase | Mobile push notification delivery |
-
----
-
-## Multi-Tenancy Strategy
-
-Acadivo uses a **shared database, tenant-isolated rows** approach. This provides the best balance of cost efficiency and data isolation for the Pakistani education market.
-
-### Architecture
-
-```
-+----------------------------------------------------------+
-|                   PostgreSQL Database                     |
-|                                                          |
-|  +----------------+  +----------------+  +---------------+ |
-|  |   Tenant A     |  |   Tenant B     |  |  Tenant C    | |
-|  | (Govt School)  |  | (Private Coll) |  | (University) | |
-|  +----------------+  +----------------+  +---------------+ |
-|                                                          |
-|  All data in shared tables with tenantId column          |
-|  Row-level security enforced at application layer         |
-+----------------------------------------------------------+
-```
-
-### Tenant Isolation Mechanism
-
-Every database table (except platform-level tables like `SubscriptionPlan` and `Advertisement`) contains a `tenantId` column. All queries automatically include `WHERE tenantId = ?` through Prisma middleware.
-
-```typescript
-// Prisma middleware example
-prisma.$use(async (params, next) => {
-  if (params.model && params.args) {
-    const tenantModels = ['User', 'Student', 'Teacher', 'Class', 'Attendance'];
-    if (tenantModels.includes(params.model) && !params.args.where?.tenantId) {
-      params.args.where = {
-        ...params.args.where,
-        tenantId: getCurrentTenantId(),
-      };
-    }
-  }
-  return next(params);
-});
-```
-
-### Tenant Model
-
-| Field | Description |
-|-------|-------------|
-| `id` | UUID primary key |
-| `name` | School/College name |
-| `code` | Unique identifier (e.g., "gps-islamabad-001") |
-| `type` | SCHOOL / COLLEGE / UNIVERSITY |
-| `status` | ACTIVE / SUSPENDED / PENDING |
-| `subscriptionPlan` | FREE / BASIC / STANDARD / PREMIUM |
-| `maxTeachers` | Teacher limit based on plan |
-| `maxStudents` | Student limit based on plan |
-
-### Tenant Provisioning Flow
-
-```
-Super Admin creates tenant
-        |
-        v
-Tenant created with PENDING status
-        |
-        v
-Super Admin activates tenant
-        |
-        v
-Principal account auto-created
-        |
-        v
-Principal logs in and completes setup
-        |
-        v
-School Admin, Teachers, Students added
-```
-
----
-
-## Authentication Flow
-
-Acadivo implements a secure, multi-layered authentication system.
-
-### Login Flow
-
-```
-User enters credentials (email + password + tenant code)
-        |
-        v
-API validates credentials against bcrypt hash
-        |
-        v
-If 2FA enabled -> Send OTP to phone/email
-        |
-        v
-User enters OTP
-        |
-        v
-API issues JWT (15min) + Refresh Token (7 days)
-        |
-        v
-Client stores tokens (HTTP-only cookie for web,
-secure storage for mobile)
-```
-
-### Token Structure
-
-**Access Token (JWT)**
-```json
-{
-  "sub": "user-uuid",
-  "role": "TEACHER",
-  "tenantId": "tenant-uuid",
-  "iat": 1704067200,
-  "exp": 1704068100
-}
-```
-
-**Refresh Token**
-```json
-{
-  "sub": "user-uuid",
-  "tokenId": "refresh-token-uuid",
-  "exp": 1704672000
-}
-```
-
-### 2FA / OTP Flow
-
-```
-Login with credentials
-        |
-        v
-If 2FA enabled:
-  - Generate 6-digit OTP
-  - Send via SMS (Twilio/JazzCash/Zong)
-  - Or send via email
-  - Store hashed OTP in Redis (5 min expiry)
-        |
-        v
-User submits OTP
-        |
-        v
-Verify OTP against Redis
-        |
-        v
-Issue JWT + Refresh Token
-```
-
-### Password Reset Flow
-
-```
-User clicks "Forgot Password"
-        |
-        v
-Enter email + tenant code
-        |
-        v
-API sends reset link (token expires in 1 hour)
-        |
-        v
-User clicks link and sets new password
-        |
-        v
-Invalidate all existing sessions
-```
-
----
-
-## Authorization (RBAC)
-
-Acadivo uses Role-Based Access Control with six roles. Each role has specific permissions.
-
-### Role Hierarchy
-
-```
-SUPER_ADMIN (Platform level)
-    |
-    +-- PRINCIPAL (School level)
-    |       |
-    |       +-- ADMIN (School operations)
-    |       |       |
-    |       |       +-- TEACHER (Classroom)
-    |       |       |       |
-    |       |       |       +-- STUDENT (Self only)
-    |       |       |       |
-    |       |       |       +-- PARENT (Children only)
-```
-
-### RBAC Permission Matrix
-
-| Feature | SUPER_ADMIN | PRINCIPAL | ADMIN | TEACHER | STUDENT | PARENT |
-|---------|:-----------:|:---------:|:-----:|:-------:|:-------:|:------:|
-| **Platform Management** |||||||
-| Manage tenants/schools | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| View platform analytics | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Manage subscription plans | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Manage advertisements | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Platform announcements | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **School Management** |||||||
-| School settings | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| View school overview | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Manage users (all roles) | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Manage classes/sections | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Manage subjects | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Build timetable | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| **Fee Management** |||||||
-| Create fee structures | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| View fee records | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ |
-| Record fee payments | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Pay fee online | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
-| **Attendance** |||||||
-| Mark attendance | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| View own attendance | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| View class attendance | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ |
-| **Homework** |||||||
-| Create homework | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| Submit homework | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
-| Grade submissions | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| View homework | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Marks & Results** |||||||
-| Enter marks | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| View own marks | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
-| Generate results | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| View results | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Communication** |||||||
-| Send announcements | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| Send messages | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Request reports | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
-| Generate reports | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| Q&A forum | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Advertisements** |||||||
-| Create ads | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| View ads | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-
-### Middleware Implementation
-
-```typescript
-// Role-based access middleware
-export const requireRole = (...roles: UserRole[]) => {
-  return (req: Request, res: Response, next: NextFunction) => {
-    if (!req.user) {
-      return res.status(401).json({ error: 'Authentication required' });
-    }
-    if (!roles.includes(req.user.role)) {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: `Required role: ${roles.join(' or ')}, got: ${req.user.role}`,
-      });
-    }
-    next();
-  };
-};
-```
-
----
-
-## Data Flow Diagrams
-
-### Attendance Marking Flow
-
-```
-Teacher opens attendance page
-        |
-        v
-API: GET /api/teacher/classes (fetch assigned classes)
-        |
-        v
-Teacher selects class + section + date
-        |
-        v
-API: GET /api/teacher/students?classId=X&sectionId=Y
-        |
-        v
-Teacher marks PRESENT / ABSENT / LATE for each student
-        |
-        v
-API: POST /api/teacher/attendance (bulk insert)
-        |
-        v
-Socket.io emits: attendance:marked
-        |
-        v
-Students & Parents receive push notification
-```
-
-### Fee Payment Flow
-
-```
-Parent views fee records
-        |
-        v
-API: GET /api/parent/fee-records
-        |
-        v
-Parent selects unpaid fee
-        |
-        v
-API: POST /api/parent/fee/initiate-payment
-        |
-        v
-Gateway: JazzCash / EasyPaisa / Bank Transfer
-        |
-        v
-Payment callback: POST /api/webhooks/payment-callback
-        |
-        v
-API: Updates fee record status -> PAID
-        |
-        v
-Socket.io + Push: Payment confirmation to parent
-        |
-        v
-PDF receipt generated and available for download
-```
-
-### Homework Assignment Flow
-
-```
-Teacher creates homework
-        |
-        v
-API: POST /api/teacher/homework
-        |
-        v
-Students in class receive notification
-        |
-        v
-Student uploads submission + files
-        |
-        v
-API: POST /api/student/homework/:id/submit
-        |
-        v
-Files uploaded to Cloudinary
-        |
-        v
-Teacher views submissions
-        |
-        v
-Teacher grades and provides feedback
-        |
-        v
-API: PATCH /api/teacher/homework/:id/grade
-        |
-        v
-Student receives result notification
-```
-
----
-
-## Communication Architecture
-
-### Three-Layer Communication
-
-```
-┌─────────────────────────────────────────────────────────┐
-│                    CLIENT APPLICATION                     │
-│            (Web: Socket.io-client | Mobile: FCM)          │
-└─────────────────────────────────────────────────────────┘
-                            |
-           ┌────────────────┼────────────────┐
-           |                |                |
-    +------v-------+ +------v-------+ +------v-------+
-    |  REST API    | |  Socket.io   | |  Push (FCM)  |
-    |  (Request/   | |  (Real-time  | |  (Background |
-    |   Response)  | |   Events)     | |   Alerts)    |
-    +------+-------+ +------+-------+ +------+-------+
-           |                |                |
-           +----------------+----------------+
-                            |
-                    +-------v--------+
-                    |    Redis       |
-                    |  (Pub/Sub)     |
-                    +----------------+
-```
-
-### REST API
-- Standard HTTP methods (GET, POST, PATCH, DELETE)
-- JSON request/response format
-- Bearer token authentication
-- Rate limiting per IP and per user
-
-### Socket.io Events
-- `connection`: User connects with JWT
-- `message:send`: Send real-time chat message
-- `message:read`: Mark messages as read
-- `notification:new`: New notification received
-- `attendance:marked`: Attendance updated
-- `homework:assigned`: New homework notification
-- `fee:paid`: Payment confirmation
-- `announcement:new`: New announcement posted
-- `typing`: Typing indicators in chat
-- `presence`: User online/offline status
-
-### Push Notifications (FCM)
-- Triggered by API events via Firebase Admin SDK
-- Delivered to mobile app in background
-- Categories: announcement, message, fee_due, attendance_alert, homework, result
-
-### SMS Notifications
-- Triggered for critical events only
-- Gateways: Twilio (international), JazzCash API, Zong API (Pakistan)
-- Events: OTP, fee reminder, emergency announcement
-
----
-
-## Database Schema Overview
-
-Acadivo uses PostgreSQL with Prisma ORM. The schema contains **33 models** organized into logical groups.
-
-### Entity Relationship Overview
-
-```
-Tenant (1)
-  |
-  +-- User (N) [Principal, Admin, Teacher, Student, Parent]
-  |
-  +-- Class (N)
-  |     +-- Section (N)
-  |     +-- ClassSchedule (N)
-  |
-  +-- Subject (N)
-  |     +-- TeacherSubject (junction)
-  |
-  +-- Attendance (N)
-  +-- Homework (N) -> HomeworkSubmission (N)
-  +-- Mark (N)
-  +-- Result (N) -> ResultDetail (N)
-  +-- FeeStructure (N) -> FeeRecord (N)
-  +-- Message (N)
-  +-- Notification (N)
-  +-- Announcement (N)
-  +-- ReportRequest (N)
-  +-- Setting (N)
-  +-- GradingScheme (N)
-  +-- SchoolSubscription (N)
-  +-- AuditLog (N)
-
-Advertisement (platform-level)
-  +-- AdImpression (N)
-
-SubscriptionPlan (platform-level)
-  +-- SchoolSubscription (N)
-```
-
-For the complete schema documentation, see [DATABASE.md](./DATABASE.md).
-
----
-
-## Deployment Architecture
-
-### Development Environment
-
-```
-Developer Machine
-  |
-  +-- Docker Compose
-  |     +-- PostgreSQL (port 5432)
-  |     +-- Redis (port 6379)
-  |
-  +-- Next.js Dev Server (port 3000)
-  +-- Express API (port 5000)
-  +-- Socket.io Server (port 5001)
-  +-- Flutter Dev (emulator/device)
-```
-
-### Production Environment
-
-```
-                         ┌─────────────┐
-                         │   Users     │
-                         └──────┬──────┘
-                                │
-                         ┌──────▼──────┐
-                         │ Cloudflare  │
-                         │   CDN/DNS   │
-                         └──────┬──────┘
-                                │
-                    ┌───────────▼──────────┐
-                    │   Nginx (SSL/Proxy)  │
-                    │  acadivo.com.pk      │
-                    └───────────┬────────┘
-                                │
-           ┌────────────────────┼────────────────────┐
-           │                    │                    │
-    ┌──────▼──────┐    ┌──────▼──────┐    ┌──────▼──────┐
-    │  Web App    │    │   API       │    │  Socket     │
-    │  Container  │    │  Container  │    │  Container  │
-    │  (Port 3000)│    │  (Port 5000)│    │ (Port 5001) │
-    └─────────────┘    └──────┬──────┘    └─────────────┘
-                              │
-                    ┌─────────┴─────────┐
-                    │                   │
-             ┌──────▼──────┐   ┌───────▼─────┐
-             │ PostgreSQL  │   │   Redis     │
-             │  (Primary)  │   │  (Cluster)  │
-             └─────────────┘   └─────────────┘
-```
-
-### Docker Services
-
-| Service | Image | Port | Description |
-|---------|-------|------|-------------|
-| `web` | Custom Next.js | 3000 | Web frontend |
-| `api` | Custom Express | 5000 | REST API |
-| `socket` | Custom Socket.io | 5001 | Real-time server |
-| `postgres` | postgres:15 | 5432 | Database |
-| `redis` | redis:7 | 6379 | Cache |
-| `nginx` | nginx:alpine | 80/443 | Reverse proxy |
-
----
-
-## Security Measures
-
-### Authentication Security
-- Passwords hashed with bcrypt (cost factor 12)
-- JWT access tokens expire in 15 minutes
-- Refresh tokens expire in 7 days, stored hashed in database
-- Account lockout after 5 failed login attempts
-- 2FA with TOTP and SMS OTP support
-
-### Data Security
-- All API traffic over HTTPS (TLS 1.3)
-- Database connections encrypted with SSL
-- File uploads scanned for malware
-- Sensitive data (CNIC, phone) encrypted at rest
-
-### Application Security
-- Rate limiting: 100 requests per 15 minutes per IP
-- Rate limiting: 1000 requests per hour per user
-- Helmet.js for security headers
-- CORS configured for allowed origins only
-- Input validation with Zod schemas
-- SQL injection prevention via Prisma ORM (parameterized queries)
-- XSS prevention with Content Security Policy
-- CSRF tokens for state-changing operations
-
-### Audit & Monitoring
-- All CRUD operations logged to `AuditLog` table
-- Login history tracked with IP, device, location
-- Failed login attempts monitored
-- Real-time security alerts for suspicious activity
-
-For complete security details, see [SECURITY.md](./SECURITY.md).
-
----
-
-## Scalability Considerations
-
-### Horizontal Scaling
-
-```
-                    ┌───────────────┐
-                    │ Load Balancer │
-                    │   (Nginx)     │
-                    └───────┬───────┘
-                            │
-           ┌────────────────┼────────────────┐
-           │                │                │
-    ┌──────▼──────┐ ┌───────▼──────┐ ┌──────▼──────┐
-    │  API Node 1 │ │  API Node 2  │ │  API Node N │
-    │  (Docker)   │ │   (Docker)   │ │   (Docker)  │
-    └──────┬──────┘ └───────┬──────┘ └──────┬──────┘
-           │                │                │
-           └────────────────┼────────────────┘
-                            │
-                    ┌───────▼────────┐
-                    │ Redis Cluster  │
-                    │  (Pub/Sub +    │
-                    │   Sessions)    │
-                    └───────┬────────┘
-                            │
-                    ┌───────▼────────┐
-                    │ PostgreSQL     │
-                    │ (Primary +     │
-                    │  Read Replica) │
-                    └────────────────┘
-```
-
-### Scaling Strategies
-
-| Component | Scaling Strategy |
-|-----------|-----------------|
-| **API Servers** | Horizontal scaling with Docker Swarm / Kubernetes. Stateless design allows easy replication. |
-| **Socket.io** | Redis Adapter enables multi-node Socket.io cluster. All nodes share events via Redis Pub/Sub. |
-| **Database** | Read replicas for SELECT queries. Connection pooling via PgBouncer. |
-| **Cache** | Redis Cluster for automatic sharding and failover. |
-| **File Storage** | Cloudinary handles scaling automatically. CDN for fast delivery. |
-| **Static Assets** | Next.js static files served via CDN. |
-
-### Performance Optimizations
-- Database query result caching in Redis (5-minute TTL)
-- Prisma connection pooling (max 20 connections)
-- API response compression with gzip
-- Image optimization via Cloudinary transformations
-- Pagination on all list endpoints (default 20 items, max 100)
-- Debounced search queries
-- Lazy loading for mobile app screens
-
----
-
-*For the complete API reference, see [API.md](./API.md).*
-*For setup instructions, see [SETUP.md](./SETUP.md).*
-*For deployment instructions, see [DEPLOYMENT.md](./DEPLOYMENT.md).*
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `packages/api` | Express + Prisma REST API, embedded Socket.io realtime, cron jobs, Swagger UI. Entry `src/index.ts`, app `src/app.ts`. |
+| `packages/api/prisma` | `schema.prisma` (data model) and `seed.ts` (demo data). |
+| `packages/shared` | Types and constants shared by API and web: roles, socket event names (`src/constants/socketEvents.ts`). |
+| `packages/socket` | Optional extra realtime-only node (reuses the API's realtime module; needs Redis). Not needed for one server. |
+| `apps/web` | Next.js 14 website (App Router, Tailwind, Radix UI, axios). One area per role. |
+| `apps/mobile` | Flutter app (Riverpod, go_router, dio, Hive cache, FCM). |
+| `docker/` | Dockerfiles, docker-compose (dev + prod), nginx config. |
+| `infrastructure/` | Terraform + Kubernetes manifests (starting point, review before use). |
+| `monitoring/` | Prometheus / Grafana config for `/api/v1/metrics`. |
+| `docs/` | This documentation, `openapi.yaml`, user guides. |
+
+## Request lifecycle (REST)
+
+`src/app.ts` builds the Express app in this order:
+
+1. **helmet** security headers (strict CSP, no framing, no referrer), **CORS** (`WEB_URL` + `CORS_ORIGINS`;
+   mobile apps send no Origin and are allowed), **HTTPS enforcement** in production.
+2. Logging (morgan), compression, Prometheus metrics, JSON body (1 MB limit), input sanitising,
+   global rate limit (`RATE_LIMIT_MAX` per IP per window).
+3. Public: `/health`, `/`, `/uploads/*` (locally stored files; documents always download).
+4. Audit trail: every successful state-changing `/api/v1` request is written to `AuditLog`.
+5. Routers. Each role area is mounted with `authMiddleware` → `tenantGuard()` → `authorize(role…)`,
+   and the module router checks the role again (defence in depth):
+
+   | Mount | Roles |
+   |---|---|
+   | `/api/v1/auth` | public + signed-in (own rate limits for login/OTP) |
+   | `/api/v1/super-admin` | SUPER_ADMIN (+ granular permission per route) |
+   | `/api/v1/principal` | PRINCIPAL |
+   | `/api/v1/school-admin` | ADMIN, PRINCIPAL |
+   | `/api/v1/teacher`, `/student`, `/parent` | that role only |
+   | `/api/v1/attendance`, `/homework`, `/marks`, `/exams`, `/timetable`, `/result`, `/report`, `/fee`, `/qa`, `/communication`, `/advertisement` | shared modules; role per route |
+   | `/api/v1/upload`, `/notifications`, `/users` | any signed-in user |
+   | `/api/v1/export`, `/import` | ADMIN, PRINCIPAL, SUPER_ADMIN |
+
+6. Validation: `validate(zodSchema, "body" | "query" | "params")` → 400 with per-field details.
+7. Controllers call services; services query Prisma **always filtered by `tenantId`** and apply
+   ownership rules (student = self, parent = linked children, teacher = assigned classes).
+8. Responses: `{ success, message, data, meta? }`; errors: `{ success:false, message, error:{ code, details? } }`.
+9. `/api/docs` (Swagger UI) outside production, then 404 and the global error handler.
+
+The full endpoint list with roles is in [`openapi.yaml`](./openapi.yaml) (see [API.md](./API.md)).
+
+## Authentication and identity
+
+- **Login ID**: `ROLE-SCHOOLCODE-NNNN` (`PRN`, `ADM`, `TCH`, `STD`, `PRT`), super admins `SA-0001`.
+  A parent's ID is the child's student ID with `STD` → `PRT`; brothers and sisters share one parent account.
+  IDs are generated in `src/utils/idGenerator.ts` from a per-school counter (`IdCounter`).
+- **First login**: accounts are created without a password. The user enters their ID, gets a
+  6-digit SMS code on the phone the school recorded (5-minute expiry, 5 tries, 60 s resend cooldown)
+  and sets a password (≥ 8 characters with a letter and a number).
+- **Tokens**: short-lived JWT access token (default 15 min) + rotating refresh token stored hashed in
+  `RefreshToken` with reuse detection (a reused token revokes the whole family). Logout blacklists
+  the access token. `authMiddleware` re-reads the user on every request, so deactivation, role
+  changes, password changes and school suspension take effect immediately.
+- **2FA** (optional): TOTP authenticator app + recovery codes (`/auth/2fa/*`).
+- **Lockout**: repeated wrong passwords lock the account for 15 minutes; rate limits are per
+  account + IP because Pakistani mobile carriers put many users behind one IP.
+- **Encryption at rest** of sensitive fields (CNIC/B-Form, 2FA secrets) with AES-256-GCM using
+  `ENCRYPTION_KEY`; CNIC lookups use a keyed hash.
+
+## Multi-tenancy
+
+Single PostgreSQL database, shared schema, **row-level isolation by `tenantId`** on every tenant
+table (see [DATABASE.md](./DATABASE.md#tenant-isolation)). Isolation is enforced in three layers:
+the token's tenant (`req.user.tenantId`), `tenantGuard` (rejects any request naming another tenant),
+and explicit `tenantId` filters in every query. Background jobs loop over active schools and run
+inside `runWithTenant()`, which scopes Prisma queries automatically. Super admins live in an internal
+`SYSTEM` tenant and may act across tenants.
+
+## Realtime
+
+Socket.io is embedded in the API process (`src/realtime`), same origin, path `/socket.io`.
+
+- Handshake auth with the access token (`auth: { token }`); the server emits `auth:expired` when the
+  token expires and accepts `auth:refresh` with a new one.
+- Each socket joins rooms for its user, school and role, so notifications and messages reach every
+  device of a user.
+- Events (constants in `packages/shared/src/constants/socketEvents.ts`, also mirrored in the mobile
+  `shared_contract.dart`): `session:ready`, `message:new`, `message:read`, `message:deleted`,
+  `notification:new`, `notification:read`, `announcement:new`, `typing`, `presence`
+  (+ `presence:subscribe/unsubscribe/query`).
+- Messages are created through REST (`POST /api/v1/communication/messages`); realtime only delivers.
+- **Scaling**: with `REDIS_URL` set, the `@socket.io/redis-adapter` fans emits out to every API
+  instance and presence is stored in Redis, so several API containers (or extra `packages/socket`
+  nodes) can run behind a load balancer. Without Redis everything still works on a single instance.
+
+## Notifications pipeline
+
+`services/notification.service.ts` is the single entry point (`notify()`):
+
+1. resolves the audience (users, roles, classes/sections, parents of students, whole school);
+2. saves a `Notification` row per recipient (history, read state); principal and super-admin
+   broadcasts also write a `BroadcastLog` row (who sent what to how many);
+3. emits `notification:new` over realtime;
+4. sends push through the push provider (FCM, skipped per user preference / muted categories;
+   Android channels `acadivo_default` and `acadivo_silent`);
+5. optionally sends SMS and email (super-admin broadcasts and selected alerts).
+
+Providers are chosen by environment variable and default to **mock** (logged to the console), so the
+whole flow runs without any paid account: `PUSH_PROVIDER`, `SMS_PROVIDER`, `EMAIL_PROVIDER`,
+`PAYMENT_GATEWAY`; Cloudinary is used for uploads only when `CLOUDINARY_*` are set.
+
+## Background jobs (`src/jobs/cron.jobs.ts`)
+
+All times Asia/Karachi (`CRON_TIMEZONE` / `SCHOOL_TIMEZONE`). Each run takes a lock (Redis when
+available) so several API instances never run the same job twice. Disabled with `CRON_ENABLED=false`
+and under tests. Run one on demand: `npm run job -- <name>` in `packages/api`.
+
+| Job | When | What |
+|---|---|---|
+| `fee-reminders` | 08:00 daily | due/overdue fee reminders to parents and students |
+| `absence-alerts` | 18:30 daily | alert parents after 3 consecutive absent school days |
+| `attendance-summary-current` | 23:30 daily | refresh this month's per-student summary |
+| `attendance-summary-monthly` | 01:00 on the 1st | finalise last month and tell parents |
+| `subscription-expiry` | 09:00 daily | warn principal/admin 7, 3 and 1 day before expiry |
+| `subscriptions-expire` | 00:15 daily | mark ended subscriptions EXPIRED |
+| `database-backup` | 02:00 daily | `pg_dump` into `BACKUP_DIR`, keep `BACKUP_RETENTION_DAYS` |
+| `housekeeping` | 03:30 Sunday | remove dead device tokens |
+| `ads-dispatch` | every 15 min | send the notification of ads whose start time arrived |
+| `ads-expire` | hourly :05 | expire ads past their end date |
+| `notices-archive` | hourly :10 | archive notices past their expiry |
+
+## Advertisements
+
+Super admins (with `ADS_MANAGE`) create ads with targeting by role, province, city, school type
+and specific schools. Publishing sends a notification to the matching users; tapping it opens the
+**Offers** page (web `/offers`, mobile Offers screen) which lists all active ads for that user.
+Ads are never requested or shown on daily-work pages. Impressions and clicks are recorded
+(`AdImpression`) for statistics.
+
+## Files and PDFs
+
+- Uploads (`/api/v1/upload/*`, multipart field `file`/`files`) are type- and size-checked and stored
+  per tenant (`acadivo/<tenantId>/<kind>`) on local disk (`UPLOAD_DIR`, served at `/uploads`) or
+  Cloudinary.
+- Progress-report PDFs, report cards and fee receipts are generated server-side with PDFKit
+  (Urdu font bundled) and stored under `REPORT_STORAGE_DIR`; download endpoints check ownership.
+
+## Web app (apps/web)
+
+Next.js 14 App Router. `src/middleware.ts` redirects signed-out users to `/login` and keeps each role
+in its own area (`/super-admin`, `/principal`, `/admin`, `/teacher`, `/student`, `/parent`); shared
+pages: `/messages`, `/notices`, `/notifications`, `/offers`, `/profile`. All API paths live in
+`src/lib/api/endpoints.ts`. Real access control is always the API's. English/Urdu (RTL) toggle and
+dark mode in the header.
+
+## Mobile app (apps/mobile)
+
+Flutter, one codebase for Android and iOS. Role-based home with feature tiles
+(`lib/features/shell/features.dart`), offline cache of every screen and a write queue for attendance
+and questions (`lib/core/repo.dart`), FCM push + local notifications with per-category sound
+switches, Urdu (Noto Nastaliq) + English, dark mode, tokens in Keystore/Keychain. See
+[MOBILE.md](./MOBILE.md).
+
+## Observability
+
+- `/health`, `/api/v1/health`, `/api/v1/health/live|db|redis` for probes.
+- `/api/v1/metrics` Prometheus metrics (open outside production; `Authorization: Bearer METRICS_TOKEN` in production).
+- Winston logs (`LOG_LEVEL`, files under `logs/`), audit log table, login history table.

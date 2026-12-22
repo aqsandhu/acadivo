@@ -1,70 +1,81 @@
 # =============================================================================
-# Dockerfile.api — Acadivo API Service
-# Multi-stage build for production-ready Node.js 20 + Express API
+# Dockerfile.api — Acadivo API (REST + embedded Socket.io realtime + cron jobs)
+# Build from the repo root:  docker build -f docker/Dockerfile.api -t acadivo-api .
+#
+# On start the container runs `prisma migrate deploy` (set RUN_MIGRATIONS=false when a separate
+# migration job does it, e.g. Kubernetes) and then `node dist/index.js`.
 # =============================================================================
 
-# ── Stage 1: Dependencies ────────────────────────────────────────────────────
+# ── Stage 1: install all workspace dependencies for the API (incl. dev, for the build) ──
 FROM node:20-alpine AS deps
 WORKDIR /app
-
-# Install build dependencies for native modules (bcrypt, prisma, etc.)
 RUN apk add --no-cache libc6-compat openssl
+ENV PUPPETEER_SKIP_DOWNLOAD=1 \
+    PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=1 \
+    HUSKY=0
 
-# Copy workspace manifests
-COPY package.json turbo.json ./
+# npm needs every workspace manifest that the lockfile mentions.
+COPY package.json package-lock.json turbo.json tsconfig.json ./
 COPY packages/api/package.json packages/api/
 COPY packages/shared/package.json packages/shared/
+COPY packages/socket/package.json packages/socket/
+COPY apps/web/package.json apps/web/
+RUN npm ci --workspace @acadivo/api --include-workspace-root=false --no-audit --no-fund
 
-# Install dependencies using workspace-aware install
-RUN npm install
-
-# ── Stage 2: Builder ─────────────────────────────────────────────────────────
-FROM node:20-alpine AS builder
-WORKDIR /app
-
-RUN apk add --no-cache libc6-compat openssl
-
-COPY --from=deps /app/node_modules ./node_modules
-COPY --from=deps /app/packages/api/node_modules ./packages/api/node_modules
-COPY --from=deps /app/packages/shared/node_modules ./packages/shared/node_modules
-
-# Copy source code
+# ── Stage 2: build (prisma client + TypeScript) ──
+FROM deps AS builder
 COPY packages/api ./packages/api
-COPY packages/shared ./packages/shared
-COPY turbo.json package.json ./
-
-# Generate Prisma Client and build
 RUN cd packages/api && npx prisma generate && npm run build
 
-# ── Stage 3: Production Runner ───────────────────────────────────────────────
+# ── Stage 3: production dependencies only ──
+FROM node:20-alpine AS prod-deps
+WORKDIR /app
+RUN apk add --no-cache libc6-compat openssl
+ENV PUPPETEER_SKIP_DOWNLOAD=1 \
+    PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=1 \
+    HUSKY=0
+COPY package.json package-lock.json turbo.json tsconfig.json ./
+COPY packages/api/package.json packages/api/
+COPY packages/shared/package.json packages/shared/
+COPY packages/socket/package.json packages/socket/
+COPY apps/web/package.json apps/web/
+RUN npm ci --workspace @acadivo/api --include-workspace-root=false --omit=dev --no-audit --no-fund \
+ && mkdir -p packages/api/node_modules
+# The generated Prisma client (+ query engine for this platform) lives in node_modules/.prisma.
+COPY packages/api/prisma ./packages/api/prisma
+RUN ./node_modules/.bin/prisma generate --schema=packages/api/prisma/schema.prisma && npm cache clean --force
+
+# ── Stage 4: runtime ──
 FROM node:20-alpine AS runner
 WORKDIR /app
+RUN apk add --no-cache dumb-init openssl postgresql16-client tzdata \
+ && addgroup --system --gid 1001 nodejs \
+ && adduser --system --uid 1001 --ingroup nodejs acadivo
 
-ENV NODE_ENV=production
-ENV PORT=5000
+ENV NODE_ENV=production \
+    PORT=5000 \
+    TZ=Asia/Karachi \
+    RUN_MIGRATIONS=true
 
-RUN apk add --no-cache dumb-init curl
+COPY --from=prod-deps --chown=acadivo:nodejs /app/package.json ./package.json
+COPY --from=prod-deps --chown=acadivo:nodejs /app/node_modules ./node_modules
+COPY --from=prod-deps --chown=acadivo:nodejs /app/packages/api/node_modules ./packages/api/node_modules
+COPY --from=builder   --chown=acadivo:nodejs /app/packages/api/dist ./packages/api/dist
+COPY --chown=acadivo:nodejs packages/api/package.json ./packages/api/package.json
+COPY --chown=acadivo:nodejs packages/api/prisma ./packages/api/prisma
+# OpenAPI spec for /api/v1/docs (served only when API_DOCS_ENABLED=true in production)
+COPY --chown=acadivo:nodejs docs/openapi.yaml ./docs/openapi.yaml
+COPY --chown=acadivo:nodejs docker/api-entrypoint.sh /usr/local/bin/api-entrypoint.sh
 
-# Create non-root user for security
-RUN addgroup --system --gid 1001 nodejs && \
-    adduser --system --uid 1001 acadivo
-
-# Copy built artifacts and Prisma engine
-COPY --from=builder --chown=acadivo:nodejs /app/packages/api/dist ./dist
-COPY --from=builder --chown=acadivo:nodejs /app/packages/api/prisma ./prisma
-COPY --from=builder --chown=acadivo:nodejs /app/packages/api/package.json ./
-COPY --from=builder --chown=acadivo:nodejs /app/node_modules ./node_modules
-COPY --from=builder --chown=acadivo:nodejs /app/packages/api/node_modules ./node_modules_api
-
-# Switch to non-root user
+WORKDIR /app/packages/api
+# Uploads / report PDFs when STORAGE_DRIVER=local (mount a volume here), logs, backups.
+RUN mkdir -p uploads storage/reports logs backups && chown -R acadivo:nodejs uploads storage logs backups \
+ && chmod 0755 /usr/local/bin/api-entrypoint.sh
 USER acadivo
 
 EXPOSE 5000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:5000/api/v1/health/live >/dev/null || exit 1
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD curl -fs http://localhost:5000/health || exit 1
-
-# Use dumb-init for proper signal handling
-ENTRYPOINT ["dumb-init", "--"]
+ENTRYPOINT ["dumb-init", "--", "/usr/local/bin/api-entrypoint.sh"]
 CMD ["node", "dist/index.js"]

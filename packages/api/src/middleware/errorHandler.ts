@@ -75,6 +75,10 @@ export function normalizeError(err: any): NormalizedError {
     const message = err.code === "LIMIT_FILE_SIZE" ? "File is too large" : `Upload error: ${err.message}`;
     return { status: err.code === "LIMIT_FILE_SIZE" ? 413 : 400, message, code: "UPLOAD_ERROR", details: { field: err.field } };
   }
+  // busboy (multipart parser under multer): a malformed upload is the client's mistake, not a crash
+  if (err instanceof Error && /^(Malformed part header|Unexpected end of form|Unexpected end of multipart data|Multipart: Boundary not found|Missing Content-Type|Unsupported content type|Malformed urlencoded form)/i.test(err.message)) {
+    return { status: 400, message: "Malformed upload (multipart form data could not be read)", code: "UPLOAD_MALFORMED" };
+  }
   // jsonwebtoken
   if (err?.name === "TokenExpiredError") return { status: 401, message: "Token has expired", code: "TOKEN_EXPIRED" };
   if (err?.name === "JsonWebTokenError") return { status: 401, message: "Invalid token", code: "INVALID_TOKEN" };

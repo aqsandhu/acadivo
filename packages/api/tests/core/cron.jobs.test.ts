@@ -10,6 +10,10 @@ import {
   runAbsenceAlerts,
   generateMonthlyAttendanceSummary,
   runSubscriptionExpiryWarnings,
+  runSubscriptionExpiry,
+  runAdDispatch,
+  runAdExpiry,
+  runNoticeArchive,
   runDatabaseBackup,
   runLocked,
   activeTenantIds,
@@ -191,6 +195,61 @@ describe("subscription expiry warnings", () => {
     await runSubscriptionExpiryWarnings();
     expect(await prisma.notification.count({ where: { userId: principal.id, title: "Subscription expiring soon" } })).toBe(1);
     expect(await prisma.notification.count({ where: { userId: teacher.id } })).toBe(0);
+  });
+});
+
+describe("platform lifecycle jobs", () => {
+  it("expires ended school subscriptions only", async () => {
+    const tenant = await createTenant();
+    const plan = await prisma.platformPlan.create({ data: { name: `Plan ${Date.now()}`, priceMonthly: 1000, priceYearly: 10000, features: [] } });
+    const ended = await prisma.schoolSubscription.create({ data: { tenantId: tenant.id, planId: plan.id, status: "ACTIVE", startDate: new Date(Date.now() - 40 * DAY), endDate: new Date(Date.now() - DAY) } });
+    const current = await prisma.schoolSubscription.create({ data: { tenantId: tenant.id, planId: plan.id, status: "TRIAL", startDate: new Date(), endDate: new Date(Date.now() + 10 * DAY) } });
+    expect((await runSubscriptionExpiry()).expired).toBe(1);
+    expect((await prisma.schoolSubscription.findUnique({ where: { id: ended.id } }))!.status).toBe("EXPIRED");
+    expect((await prisma.schoolSubscription.findUnique({ where: { id: current.id } }))!.status).toBe("TRIAL");
+    expect((await runSubscriptionExpiry()).expired).toBe(0);
+  });
+
+  it("sends a scheduled ad's notification once when it starts, and expires ended ads", async () => {
+    const s = await school();
+    const sa = await createUser("SUPER_ADMIN");
+    const base = { description: "Offer", createdBy: sa.id, status: "ACTIVE" as const, publishedAt: new Date(), targetTenantIds: [s.tenant.id] };
+    const live = await prisma.advertisement.create({ data: { ...base, title: "Books 20% off", startDate: new Date(Date.now() - 60000), endDate: new Date(Date.now() + 5 * DAY) } });
+    const future = await prisma.advertisement.create({ data: { ...base, title: "Later", startDate: new Date(Date.now() + 2 * DAY), endDate: new Date(Date.now() + 5 * DAY) } });
+    const ended = await prisma.advertisement.create({ data: { ...base, title: "Old", startDate: new Date(Date.now() - 5 * DAY), endDate: new Date(Date.now() - DAY) } });
+
+    const first = await runAdDispatch();
+    expect(first.ads).toBe(1);
+    expect((await prisma.advertisement.findUnique({ where: { id: live.id } }))!.notifiedAt).not.toBeNull();
+    expect((await prisma.advertisement.findUnique({ where: { id: future.id } }))!.notifiedAt).toBeNull();
+    expect((await runAdDispatch()).ads).toBe(0); // never notifies twice
+
+    expect((await runAdExpiry()).expired).toBe(1);
+    expect((await prisma.advertisement.findUnique({ where: { id: ended.id } }))!.status).toBe("EXPIRED");
+    expect((await prisma.advertisement.findUnique({ where: { id: live.id } }))!.status).toBe("ACTIVE");
+  });
+
+  it("archives expired notices per school and leaves the rest", async () => {
+    const a = await school();
+    const b = await school();
+    const author = await createUser("ADMIN", { tenant: a.tenant });
+    const authorB = await createUser("ADMIN", { tenant: b.tenant });
+    const mk = (tenantId: string, postedBy: string, title: string, expiresAt: Date | null) =>
+      prisma.announcement.create({ data: { tenantId, postedBy, title, content: title, expiresAt } });
+    const expiredA = await mk(a.tenant.id, author.id, "Old A", new Date(Date.now() - 60000));
+    const openA = await mk(a.tenant.id, author.id, "Open A", new Date(Date.now() + DAY));
+    const noExpiry = await mk(a.tenant.id, author.id, "Forever", null);
+    const expiredB = await mk(b.tenant.id, authorB.id, "Old B", new Date(Date.now() - 60000));
+
+    const onlyA = await runNoticeArchive(a.tenant.id);
+    expect(onlyA).toMatchObject({ tenants: 1, archived: 1, failed: 0 });
+    expect((await prisma.announcement.findUnique({ where: { id: expiredB.id } }))!.isArchived).toBe(false);
+
+    const all = await runNoticeArchive();
+    expect(all.archived).toBe(1);
+    const rows = await prisma.announcement.findMany({ where: { id: { in: [expiredA.id, openA.id, noExpiry.id, expiredB.id] } }, select: { id: true, isArchived: true } });
+    const archived = Object.fromEntries(rows.map((r) => [r.id, r.isArchived]));
+    expect(archived).toEqual({ [expiredA.id]: true, [openA.id]: false, [noExpiry.id]: false, [expiredB.id]: true });
   });
 });
 

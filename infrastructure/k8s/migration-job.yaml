@@ -22,7 +22,7 @@ spec:
       containers:
         - name: migrate
           image: ghcr.io/acadivo/acadivo-api:latest
-          command: ["npx", "prisma", "migrate", "deploy", "--schema=./prisma/schema.prisma"]
+          command: ["/app/node_modules/.bin/prisma", "migrate", "deploy", "--schema=/app/packages/api/prisma/schema.prisma"]
           env:
             - name: DATABASE_URL
               valueFrom:
@@ -86,7 +86,7 @@ spec:
           containers:
             - name: migrate
               image: ghcr.io/acadivo/acadivo-api:latest
-              command: ["npx", "prisma", "migrate", "deploy", "--schema=./prisma/schema.prisma"]
+              command: ["/app/node_modules/.bin/prisma", "migrate", "deploy", "--schema=/app/packages/api/prisma/schema.prisma"]
               env:
                 - name: DATABASE_URL
                   valueFrom:
