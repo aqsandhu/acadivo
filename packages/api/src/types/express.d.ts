@@ -9,6 +9,8 @@ declare global {
   namespace Express {
     interface Request {
       user?: TokenPayload & {
+        /** Alias of userId (kept for code that reads req.user.id) */
+        id: string;
         userId: string;
         role: string;
         tenantId: string | null;

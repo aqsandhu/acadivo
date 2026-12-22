@@ -12,7 +12,7 @@ import { prisma } from "../lib/prisma";
 declare global {
   namespace Express {
     interface Request {
-      user?: TokenPayload & { userId: string; role: string; tenantId: string | null; uniqueId: string };
+      user?: TokenPayload & { id: string; userId: string; role: string; tenantId: string | null; uniqueId: string };
     }
   }
 }
@@ -43,7 +43,10 @@ export async function authMiddleware(req: Request, _res: Response, next: NextFun
       return next(ApiError.unauthorized("User not found or inactive", "AUTH_USER_INVALID"));
     }
 
-    req.user = decoded as any;
+    if (decoded.type && decoded.type !== "access") {
+      return next(ApiError.unauthorized("Invalid token type", "AUTH_INVALID_TOKEN"));
+    }
+    req.user = { ...decoded, id: decoded.userId } as any;
     next();
   } catch (err) {
     next(err);
