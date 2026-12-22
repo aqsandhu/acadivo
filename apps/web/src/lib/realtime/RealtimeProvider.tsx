@@ -6,7 +6,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Socket } from "socket.io-client";
-import { apiOrigin, refreshTokens } from "@/lib/api/client";
+import { apiOrigin, refreshSession } from "@/lib/api/client";
 import { tokenStore } from "@/lib/api/tokens";
 import { useAuth } from "@/lib/auth/AuthProvider";
 
@@ -35,7 +35,9 @@ interface RealtimeValue {
 const RealtimeContext = createContext<RealtimeValue | null>(null);
 
 export function RealtimeProvider({ children }: { children: ReactNode }) {
-  const { status, user } = useAuth();
+  const { status, user, logout } = useAuth();
+  const logoutRef = useRef(logout);
+  logoutRef.current = logout;
   const socketRef = useRef<Socket | null>(null);
   const handlers = useRef(new Map<string, Set<Handler>>());
   const [connected, setConnected] = useState(false);
@@ -57,13 +59,30 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       socketRef.current = socket;
       socket.on("connect", () => setConnected(true));
       socket.on("disconnect", () => setConnected(false));
-      socket.on("connect_error", () => setConnected(false));
+      // The handshake reads the in-memory access token (auth callback above) on every attempt.
+      // A rejected handshake (expired token) stops Socket.io's own retries: refresh, then reconnect.
+      socket.on("connect_error", (err: Error & { data?: { code?: string } }) => {
+        setConnected(false);
+        const code = err?.data?.code;
+        if (code === "AUTH_TOKEN_EXPIRED" || code === "AUTH_INVALID_TOKEN" || code === "AUTH_NO_TOKEN") {
+          void refreshSession().then((outcome) => {
+            if (cancelled) return;
+            if (outcome === "ok") socket?.connect();
+            else if (outcome === "invalid") void logoutRef.current({ expired: true });
+          });
+        }
+      });
       // Access token expired on a live socket: refresh it and hand the new one over.
       socket.on(SOCKET_EVENTS.AUTH_EXPIRED, () => {
-        void refreshTokens().then((ok) => {
+        void refreshSession().then((outcome) => {
           const token = tokenStore.getAccess();
-          if (ok && token) socket?.emit(SOCKET_EVENTS.AUTH_REFRESH, { token });
+          if (outcome === "ok" && token) socket?.emit(SOCKET_EVENTS.AUTH_REFRESH, { token });
+          else if (outcome === "invalid") void logoutRef.current({ expired: true });
         });
+      });
+      // Signed out elsewhere (logout-all, password change, account disabled).
+      socket.on(SOCKET_EVENTS.SESSION_REVOKED, () => {
+        void logoutRef.current({ expired: true });
       });
       socket.onAny((event: string, payload: unknown) => {
         handlers.current.get(event)?.forEach((h) => h(payload));

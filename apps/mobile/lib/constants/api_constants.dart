@@ -167,6 +167,18 @@ class ApiConstants {
   static const String feeDefaulters = '/fee/defaulters';
   static const String feeSummary = '/fee/summary';
   static const String feeRemindersSend = '/fee/reminders/send';
+  static const String feeStructures = '/fee/structures';
+  static const String feeDiscounts = '/fee/discounts';
+  static const String feeSiblingDiscount = '/fee/discounts/sibling';
+  static String feeDiscount(String id) => '/fee/discounts/$id';
+
+  // ── Results (principal + administration) ───────────────────────────────
+  static const String gradingSchemes = '/result/grading-schemes';
+  static String gradingSchemeDefault(String id) => '/result/grading-schemes/$id/default';
+  static const String results = '/result';
+  static const String resultsCompile = '/result/compile';
+  static const String resultsPublish = '/result/publish';
+  static const String resultsUnpublish = '/result/unpublish';
 
   // ── Super admin ────────────────────────────────────────────────────────
   static const String superMe = '/super-admin/me';

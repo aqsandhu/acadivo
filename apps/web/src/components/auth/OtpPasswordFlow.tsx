@@ -14,6 +14,7 @@ import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { homeFor } from "@/lib/auth/roles";
+import { clearPasswordSetup, pendingPasswordSetup } from "@/lib/auth/passwordSetup";
 import { AuthLayout } from "./AuthLayout";
 import { PasswordInput, passwordOk } from "./PasswordInput";
 
@@ -38,12 +39,22 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [cooldown, setCooldown] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  /** From a login with a temporary password: proves the user, so no SMS code is needed. */
+  const [setupToken, setSetupToken] = useState<string | null>(null);
 
   // Coming from the login page ("set your password first"): the ID is already known.
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("id");
-    if (id) setUniqueId(id.trim().toUpperCase());
-  }, []);
+    if (!id) return;
+    const uid = id.trim().toUpperCase();
+    setUniqueId(uid);
+    const token = mode === "setup" ? pendingPasswordSetup(uid) : null;
+    if (token) {
+      setSetupToken(token);
+      setNotice(t("auth.tempPasswordNotice"));
+      setStep("code");
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -99,7 +110,9 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
     setFieldErrors({});
     try {
       const identifier = uniqueId.trim().toUpperCase();
-      const { data } = await api.post<Rec>(mode === "setup" ? E.auth.firstLoginSet : E.auth.resetPassword, { identifier, code: otp, newPassword: pw }, { skipAuthRefresh: true });
+      const proof = setupToken ? { setupToken } : { code: otp };
+      const { data } = await api.post<Rec>(mode === "setup" ? E.auth.firstLoginSet : E.auth.resetPassword, { identifier, ...proof, newPassword: pw }, { skipAuthRefresh: true });
+      clearPasswordSetup();
       // First login signs the user straight in.
       if (data?.tokens && data?.user) {
         const u = signInWith(data);
@@ -167,27 +180,29 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
             {notice ?? (phoneHint ? t("auth.codeSent", { phone: phoneHint }) : mode === "reset" ? t("auth.codeOrLinkSent") : t("auth.codeSentGeneric"))}
           </div>
           <FormError message={error} />
-          <Field label={t("auth.otpLabel")} error={fieldErrors.otp}>
-            <Input
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              value={otp}
-              onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              className="h-14 text-center text-2xl tracking-[0.5em] ltr-nums"
-              placeholder="••••••"
-            />
-          </Field>
+          {!setupToken && (
+            <Field label={t("auth.otpLabel")} error={fieldErrors.otp}>
+              <Input
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                className="h-14 text-center text-2xl tracking-[0.5em] ltr-nums"
+                placeholder="••••••"
+              />
+            </Field>
+          )}
           <Field label={t("auth.newPassword")} hint={t("auth.passwordRules")} error={fieldErrors.newPassword}>
             <PasswordInput autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
           </Field>
           <Field label={t("auth.confirmPassword")} error={fieldErrors.confirm}>
             <PasswordInput autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
           </Field>
-          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={otp.length !== 6 || !pw || !pw2}>
+          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={(!setupToken && otp.length !== 6) || !pw || !pw2}>
             {t("auth.setPasswordButton")}
           </Button>
-          <div className="text-center text-sm">
+          <div className={cn("text-center text-sm", setupToken && "hidden")}>
             {cooldown > 0 ? (
               <span className="text-muted-foreground">{t("auth.resendIn", { s: cooldown })}</span>
             ) : (

@@ -24,7 +24,8 @@ Widget _app(FakeAdapter adapter, {required KeyValueStore store, required TokenSt
 
 void main() {
   testWidgets('whole app: starts at sign-in, signs in, opens the role dashboard, signs out', (tester) async {
-    tester.view.physicalSize = const Size(1080, 4800);
+    // Tall enough for the principal's full "More" list (fees, timetable, results …) plus the Offers row.
+    tester.view.physicalSize = const Size(1080, 7200);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     final store = MemoryStore();

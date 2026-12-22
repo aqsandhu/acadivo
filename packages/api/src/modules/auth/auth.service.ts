@@ -18,9 +18,14 @@ import { maskEmail, maskPhone, normalizePkPhone } from "./identity.utils";
 import * as otp from "./otp.service";
 import * as tokens from "./token.service";
 import * as twoFA from "./2fa.service";
+import * as attempts from "./attempts.service";
+import { notifySafe } from "../../services/notification.service";
+import { logger } from "../../utils/logger";
 import { tenantStateOf, tenantBlockedError } from "../super-admin/platform.helpers";
 
-export const MAX_FAILED_LOGINS = 5;
+/** Failures (per account + network) before sign-in from that network is paused. See attempts.service. */
+export const MAX_FAILED_LOGINS = attempts.PAIR_FREE_FAILURES;
+/** Longest pause between attempts for one account + network pair. */
 export const LOCK_MINUTES = 15;
 /** Stored instead of a hash when the user has no password yet. Never matches bcrypt. */
 export const NO_PASSWORD = "!";
@@ -196,45 +201,68 @@ function assertTenantUsable(user: UserWithTenant) {
   if (!state.active) throw tenantBlockedError(state);
 }
 
-function lockedError(user: Pick<User, "lockUntil">) {
-  const seconds = Math.max(1, Math.ceil(((user.lockUntil?.getTime() ?? Date.now()) - Date.now()) / 1000));
-  return new ApiError(
-    `Too many failed attempts. Your account is locked for ${Math.ceil(seconds / 60)} minute(s).`,
-    423,
-    true,
-    "ACCOUNT_LOCKED",
-    { retryAfterSeconds: seconds }
-  );
-}
-
-function isLocked(user: Pick<User, "lockUntil">) {
-  return !!user.lockUntil && user.lockUntil > new Date();
-}
-
+/**
+ * A wrong password / code for a known account: history, audit, counter for the admin screens and
+ * — after repeated failures — an in-app warning to the account owner. The ACCOUNT is never locked
+ * (see attempts.service: only the guessing network is paused).
+ */
 async function registerFailure(user: UserWithTenant, reason: string, client: ClientInfo) {
-  const attempts = (user.lockUntil && user.lockUntil <= new Date() ? 0 : user.loginAttempts) + 1;
-  const lock = attempts >= MAX_FAILED_LOGINS;
-  await prisma.user.update({
-    where: { id: user.id },
-    data: lock
-      ? { loginAttempts: 0, lockUntil: new Date(Date.now() + LOCK_MINUTES * 60 * 1000) }
-      : { loginAttempts: attempts },
-  });
+  let total = 0;
+  try {
+    const row = await prisma.user.update({ where: { id: user.id }, data: { loginAttempts: { increment: 1 } }, select: { loginAttempts: true } });
+    total = row.loginAttempts;
+  } catch {
+    /* counter is informational */
+  }
   await recordLogin({ userId: user.id, tenantId: user.tenantId, success: false, reason, ...client });
-  if (lock) {
+  await audit({
+    tenantId: user.tenantId,
+    userId: user.id,
+    action: AuditAction.LOGIN,
+    entityType: "User",
+    entityId: user.id,
+    event: "LOGIN_FAILED",
+    severity: AuditSeverity.LOW,
+    meta: { reason },
+    ...client,
+  });
+  if (total >= attempts.NOTIFY_AFTER_FAILURES && (await attempts.claimFailureNotification(user.id))) {
     await audit({
       tenantId: user.tenantId,
       userId: user.id,
       action: AuditAction.LOGIN,
       entityType: "User",
       entityId: user.id,
-      event: "ACCOUNT_LOCKED",
+      event: "LOGIN_FAILURES_REPEATED",
       severity: AuditSeverity.HIGH,
-      meta: { minutes: LOCK_MINUTES },
+      meta: { failures: total, reason },
       ...client,
     });
+    await notifySafe({
+      tenantId: user.tenantId,
+      recipientIds: [user.id],
+      title: "Failed sign-in attempts",
+      body:
+        reason === "bad_2fa_code"
+          ? "Someone entered your password but could not pass the second step. If this was not you, change your password now."
+          : `There were ${total} failed attempts to sign in to your account. If this was not you, you do not need to do anything — your account is still safe. Never share your password or codes.`,
+      type: "ANNOUNCEMENT",
+      priority: "HIGH",
+      data: { kind: "SECURITY_ALERT", event: "LOGIN_FAILURES", failures: total },
+      channels: ["inApp"],
+    });
   }
-  return lock;
+}
+
+/** Audit a throttle / protected-mode decision (known accounts only; unknown IDs go to the log). */
+async function auditThrottle(candidates: UserWithTenant[], event: string, meta: Record<string, unknown>, client: ClientInfo) {
+  if (candidates.length === 0) {
+    logger.warn(`[auth] ${event} for an unknown identifier from ${client.ipAddress ?? "unknown"}`);
+    return;
+  }
+  for (const u of candidates) {
+    await audit({ tenantId: u.tenantId, userId: u.id, action: AuditAction.LOGIN, entityType: "User", entityId: u.id, event, severity: AuditSeverity.HIGH, meta, ...client });
+  }
 }
 
 // ────────────────────────────────────────────────
@@ -246,49 +274,66 @@ export interface LoginInput {
   password: string;
 }
 
-const INVALID_CREDENTIALS = () => ApiError.unauthorized("Invalid ID or password", "INVALID_CREDENTIALS");
+/** One answer for "no such ID", "wrong password" and "this ID has no password yet". */
+const INVALID_CREDENTIALS = () =>
+  ApiError.unauthorized('Invalid ID or password. First time here? Use "First login / Set password".', "INVALID_CREDENTIALS");
+
+/** Minutes a temporary-password holder has to choose their own password after signing in with it. */
+export const PASSWORD_SETUP_TOKEN_SECONDS = 600;
 
 export async function login(input: LoginInput, client: ClientInfo = {}) {
+  // 1. Is this network paused for this identifier? (Same answer whether or not the ID exists.)
+  const gate = await attempts.loginGate(input.identifier, client.ipAddress);
+  if (gate.blockedSeconds > 0) throw attempts.throttledError(gate.blockedSeconds);
+
   const candidates = await findCandidates(input.identifier);
-  if (candidates.length === 0) {
-    await dummyCompare(input.password);
-    throw INVALID_CREDENTIALS();
+
+  // 2. Account under distributed attack: only networks that signed in before may try.
+  if (gate.protectedMode && !(await attempts.isTrustedNetwork(candidates.map((c) => c.id), client.ipAddress))) {
+    throw attempts.throttledError(await attempts.protectedSecondsLeft(input.identifier));
   }
 
-  if (candidates.length === 1) {
-    const user = candidates[0];
-    if (isLocked(user)) throw lockedError(user);
-    if (user.passwordSetupRequired || !hasUsablePassword(user)) {
-      throw ApiError.forbidden(
-        "You need to set your password first. We will send a code to your registered phone.",
-        "PASSWORD_SETUP_REQUIRED"
-      );
-    }
-    if (!(await passwordMatches(user, input.password))) {
-      const locked = await registerFailure(user, "bad_password", client);
-      if (locked) throw lockedError({ lockUntil: new Date(Date.now() + LOCK_MINUTES * 60 * 1000) });
-      throw INVALID_CREDENTIALS();
-    }
-    assertTenantUsable(user);
-    return completeLogin(user, client);
-  }
-
-  // Several accounts share this email/phone (e.g. a parent and child). Only accept an
-  // unambiguous match.
+  // 3. Check the password against every candidate (several accounts can share an email / phone).
   const matches: UserWithTenant[] = [];
-  for (const u of candidates) {
-    if (isLocked(u)) continue;
-    if (await passwordMatches(u, input.password)) matches.push(u);
-  }
-  if (matches.length === 1) {
-    assertTenantUsable(matches[0]);
-    return completeLogin(matches[0], client);
-  }
+  if (candidates.length === 0) await dummyCompare(input.password);
+  for (const u of candidates) if (await passwordMatches(u, input.password)) matches.push(u);
+
   if (matches.length > 1) {
     throw ApiError.conflict("More than one account uses these details. Please log in with your ID.", "MULTIPLE_ACCOUNTS");
   }
-  for (const u of candidates) if (!isLocked(u) && hasUsablePassword(u)) await registerFailure(u, "bad_password", client);
-  throw INVALID_CREDENTIALS();
+  if (matches.length === 0) {
+    const f = await attempts.recordLoginFailure(input.identifier, client.ipAddress);
+    for (const u of candidates) if (hasUsablePassword(u)) await registerFailure(u, "bad_password", client);
+    if (f.enteredProtectedMode) await auditThrottle(candidates, "ACCOUNT_PROTECTED_MODE", { failures: f.accountFailures, windowMinutes: attempts.ACCOUNT_WINDOW_SECONDS / 60 }, client);
+    if (f.blockedSeconds > 0) {
+      await auditThrottle(candidates, "LOGIN_THROTTLED", { failures: f.pairFailures, seconds: f.blockedSeconds }, client);
+      throw attempts.throttledError(f.blockedSeconds);
+    }
+    throw INVALID_CREDENTIALS();
+  }
+
+  const user = matches[0];
+  assertTenantUsable(user);
+  await attempts.clearLoginFailures([input.identifier, user.uniqueId], client.ipAddress);
+
+  // 4. The password was chosen by somebody else (temporary / admin-set): it only opens the
+  //    "choose your own password" step, never a session.
+  if (user.mustChangePassword) {
+    await audit({ tenantId: user.tenantId, userId: user.id, action: AuditAction.LOGIN, entityType: "User", entityId: user.id, event: "TEMP_PASSWORD_ACCEPTED", ...client });
+    throw new ApiError(
+      "This is a temporary password. Please choose your own password to continue.",
+      403,
+      true,
+      "PASSWORD_SETUP_REQUIRED",
+      {
+        reason: "TEMPORARY_PASSWORD",
+        uniqueId: user.uniqueId,
+        setupToken: tokens.signPasswordSetupToken(user.id),
+        expiresInSeconds: PASSWORD_SETUP_TOKEN_SECONDS,
+      }
+    );
+  }
+  return completeLogin(user, client);
 }
 
 /** Final step of any successful authentication. Branches to 2FA when enabled. */
@@ -326,13 +371,19 @@ export async function verifyTwoFactorLogin(twoFactorToken: string, code: string,
     include: { tenant: tenantSelect },
   })) as UserWithTenant | null;
   if (!user) throw ApiError.unauthorized("Two-factor session expired. Please log in again.", "INVALID_2FA_TOKEN");
-  if (isLocked(user)) throw lockedError(user);
+  // Reaching this step needs the correct password, so pausing it cannot be abused by strangers.
+  await attempts.assertReauthAllowed(user.id, "2fa-login");
   const result = await twoFA.checkCode(user.id, code);
   if (!result.ok) {
-    const locked = await registerFailure(user, "bad_2fa_code", client);
-    if (locked) throw lockedError({ lockUntil: new Date(Date.now() + LOCK_MINUTES * 60 * 1000) });
+    const paused = await attempts.recordReauthFailure(user.id, "2fa-login");
+    await registerFailure(user, "bad_2fa_code", client);
+    if (paused) {
+      await auditThrottle([user], "2FA_LOGIN_PAUSED", { minutes: attempts.REAUTH_WINDOW_SECONDS / 60 }, client);
+      throw attempts.throttledError(attempts.REAUTH_WINDOW_SECONDS);
+    }
     throw ApiError.unauthorized("Invalid authentication code", "2FA_INVALID_CODE");
   }
+  await attempts.clearReauth(user.id, "2fa-login");
   assertTenantUsable(user);
   const res = await completeLogin(user, client, { skip2FA: true });
   return { ...res, usedBackupCode: result.usedBackupCode };
@@ -348,7 +399,7 @@ export async function refresh(refreshToken: string, client: ClientInfo = {}) {
 }
 
 export async function logout(userId: string, tenantId: string, refreshToken: string | undefined, allDevices: boolean, client: ClientInfo = {}) {
-  if (allDevices) await tokens.revokeAllForUser(userId, "logout_all");
+  if (allDevices) await tokens.revokeAllForUser(userId, "logout_all"); // also drops every live socket
   else if (refreshToken) await tokens.revokeRefreshToken(refreshToken, userId);
   await audit({
     tenantId,
@@ -365,24 +416,34 @@ export async function logout(userId: string, tenantId: string, refreshToken: str
 export const listSessions = tokens.listSessions;
 export const revokeSession = tokens.revokeSession;
 
+export async function auditSessionRevoked(userId: string, tenantId: string, sessionId: string, client: ClientInfo = {}) {
+  await audit({ tenantId, userId, action: AuditAction.LOGOUT, entityType: "User", entityId: userId, event: "SESSION_REVOKED", meta: { sessionId }, ...client });
+}
+
 // ────────────────────────────────────────────────
 // Password setup (first login) / forgot / reset
 // ────────────────────────────────────────────────
 
 async function setNewPassword(user: Pick<User, "id" | "tenantId">, newPassword: string, event: string, client: ClientInfo, actorId?: string) {
   const passwordHash = await hashPassword(newPassword);
-  await prisma.user.update({
+  const saved = await prisma.user.update({
     where: { id: user.id },
     data: {
       passwordHash,
       passwordSetupRequired: false,
+      mustChangePassword: false,
       passwordChangedAt: new Date(),
       loginAttempts: 0,
       lockUntil: null,
       isVerified: true,
     },
+    select: { uniqueId: true, email: true, phone: true },
   });
-  await tokens.revokeAllForUser(user.id, "password_changed");
+  await tokens.revokeAllForUser(user.id, "password_changed"); // sessions + live sockets
+  // The owner proved control of the account: end every pause / protected mode on it.
+  await attempts.clearAllFailures([saved.uniqueId, saved.email, saved.phone]);
+  await attempts.clearReauth(user.id, "password");
+  await attempts.clearReauth(user.id, "2fa-login");
   await audit({
     tenantId: user.tenantId,
     userId: actorId ?? user.id,
@@ -395,21 +456,37 @@ async function setNewPassword(user: Pick<User, "id" | "tenantId">, newPassword: 
   });
 }
 
-const SETUP_NOT_AVAILABLE = () =>
-  ApiError.badRequest(
-    "We couldn't start password setup for this ID. If you already set a password, log in or use 'Forgot password'. Otherwise please contact your school.",
-    "SETUP_NOT_AVAILABLE"
-  );
+const GENERIC_SETUP_MESSAGE =
+  "If this ID is waiting for its first password, a 6-digit code has been sent to the mobile number registered with the school.";
 
-/** First login: send an OTP to the phone already stored on the record. */
+/**
+ * First login: send an OTP to the phone already stored on the record.
+ *
+ * The answer is the same for every ID — existing or not, already set up or not, in cooldown or not —
+ * and never shows any part of the phone number: IDs are sequential by design, so anything else
+ * would let a stranger list a school's accounts and harvest phone-number fragments.
+ */
 export async function requestPasswordSetup(identifier: string, client: ClientInfo = {}) {
+  const response = {
+    message: GENERIC_SETUP_MESSAGE,
+    /** Kept for older clients; never revealed any more. */
+    maskedPhone: null as string | null,
+    otpLength: otp.OTP_LENGTH,
+    expiresInSeconds: Math.round(otp.OTP_TTL_MS / 1000),
+    resendAfterSeconds: Math.round(otp.OTP_RESEND_COOLDOWN_MS / 1000),
+  };
   const asId = normalizeUniqueId(identifier);
   const user = await prisma.user.findFirst({ where: { uniqueId: asId, isDeleted: false } });
-  if (!user || !user.isActive || !user.passwordSetupRequired) throw SETUP_NOT_AVAILABLE();
+  if (!user || !user.isActive || !(user.passwordSetupRequired || user.mustChangePassword)) return response;
   const phone = normalizePkPhone(user.phone);
-  if (!phone) throw SETUP_NOT_AVAILABLE();
-  const { code, expiresAt } = await otp.issueSmsOtp(user.id, OtpPurpose.PASSWORD_SETUP, phone);
-  await sendOtpSms(phone, code, "setup");
+  if (!phone) return response;
+  try {
+    const { code } = await otp.issueSmsOtp(user.id, OtpPurpose.PASSWORD_SETUP, phone);
+    await sendOtpSms(phone, code, "setup");
+  } catch (err) {
+    if (err instanceof otp.OtpCooldownError) return response; // do not leak existence
+    throw err;
+  }
   await audit({
     tenantId: user.tenantId,
     userId: user.id,
@@ -419,22 +496,38 @@ export async function requestPasswordSetup(identifier: string, client: ClientInf
     event: "PASSWORD_SETUP_OTP_SENT",
     ...client,
   });
-  return {
-    maskedPhone: maskPhone(phone),
-    expiresInSeconds: Math.round((expiresAt.getTime() - Date.now()) / 1000),
-    resendAfterSeconds: Math.round(otp.OTP_RESEND_COOLDOWN_MS / 1000),
-  };
+  return response;
 }
 
-/** First login: verify OTP, set password, log the user in. */
-export async function completePasswordSetup(identifier: string, code: string, newPassword: string, client: ClientInfo = {}) {
+/**
+ * First login: set the password and sign in. Proof is either the SMS code, or — for an account
+ * that was given a temporary password — the short-lived `setupToken` that a login with that
+ * temporary password returned.
+ */
+export async function completePasswordSetup(
+  identifier: string,
+  proof: { code?: string; setupToken?: string },
+  newPassword: string,
+  client: ClientInfo = {}
+) {
+  const invalid = () => ApiError.badRequest("Invalid or expired code", "OTP_INVALID");
   const asId = normalizeUniqueId(identifier);
   const user = (await prisma.user.findFirst({
     where: { uniqueId: asId, isDeleted: false },
     include: { tenant: tenantSelect },
   })) as UserWithTenant | null;
-  if (!user || !user.isActive || !user.passwordSetupRequired) throw ApiError.badRequest("Invalid or expired code", "OTP_INVALID");
-  await otp.verifySmsOtp(user.id, OtpPurpose.PASSWORD_SETUP, code);
+  if (proof.setupToken) {
+    const tokenUserId = tokens.verifyPasswordSetupToken(proof.setupToken);
+    if (!user || !user.isActive || !user.mustChangePassword || user.id !== tokenUserId) {
+      throw ApiError.unauthorized("This step has expired. Please sign in again with your temporary password.", "INVALID_SETUP_TOKEN");
+    }
+    if (hasUsablePassword(user) && (await bcrypt.compare(newPassword, user.passwordHash))) {
+      throw ApiError.badRequest("New password must be different from the temporary one", "PASSWORD_REUSED");
+    }
+  } else {
+    if (!user || !user.isActive || !(user.passwordSetupRequired || user.mustChangePassword) || !proof.code) throw invalid();
+    await otp.verifySmsOtp(user.id, OtpPurpose.PASSWORD_SETUP, proof.code);
+  }
   await setNewPassword(user, newPassword, "PASSWORD_SET_FIRST_LOGIN", client);
   const fresh = (await prisma.user.findFirst({ where: { id: user.id }, include: { tenant: tenantSelect } })) as UserWithTenant;
   assertTenantUsable(fresh);
@@ -499,11 +592,30 @@ export async function resetPasswordWithToken(token: string, newPassword: string,
   return { reset: true, message: "Password has been reset. Please log in with your new password." };
 }
 
+/** Wrong current password / code on an authenticated prompt: count it, pause after 5. */
+async function reauthFailed(user: Pick<User, "id" | "tenantId">, event: string, error: ApiError, client: ClientInfo): Promise<never> {
+  const paused = await attempts.recordReauthFailure(user.id, "password");
+  await audit({
+    tenantId: user.tenantId,
+    userId: user.id,
+    action: AuditAction.UPDATE,
+    entityType: "User",
+    entityId: user.id,
+    event: paused ? "REAUTH_PAUSED" : "REAUTH_FAILED",
+    severity: paused ? AuditSeverity.HIGH : AuditSeverity.LOW,
+    meta: { during: event },
+    ...client,
+  });
+  if (paused) throw attempts.throttledError(attempts.REAUTH_WINDOW_SECONDS);
+  throw error;
+}
+
 export async function changePassword(userId: string, currentPassword: string, newPassword: string, client: ClientInfo = {}) {
   const user = (await prisma.user.findFirst({ where: { id: userId }, include: { tenant: tenantSelect } })) as UserWithTenant | null;
   if (!user) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
+  await attempts.assertReauthAllowed(user.id);
   if (!(await passwordMatches(user, currentPassword))) {
-    throw ApiError.badRequest("Current password is incorrect", "WRONG_PASSWORD");
+    await reauthFailed(user, "CHANGE_PASSWORD", ApiError.badRequest("Current password is incorrect", "WRONG_PASSWORD"), client);
   }
   if (await bcrypt.compare(newPassword, user.passwordHash)) {
     throw ApiError.badRequest("New password must be different from the current one", "PASSWORD_REUSED");
@@ -522,7 +634,7 @@ export async function adminResetPassword(targetUserId: string, actor: { id: stri
   if (!user) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
   await prisma.user.update({
     where: { id: user.id },
-    data: { passwordHash: NO_PASSWORD, passwordSetupRequired: true, loginAttempts: 0, lockUntil: null, passwordChangedAt: new Date() },
+    data: { passwordHash: NO_PASSWORD, passwordSetupRequired: true, mustChangePassword: false, loginAttempts: 0, lockUntil: null, passwordChangedAt: new Date() },
   });
   await tokens.revokeAllForUser(user.id, "admin_reset");
   const phone = normalizePkPhone(user.phone);
@@ -542,13 +654,17 @@ export async function adminResetPassword(targetUserId: string, actor: { id: stri
   return { uniqueId: user.uniqueId, passwordSetupRequired: true, smsSentTo: maskPhone(phone) };
 }
 
-export async function unlockAccount(targetUserId: string, actor: { id: string; tenantId: string }) {
+export async function unlockAccount(targetUserId: string, actor: { id: string; tenantId: string }, client: ClientInfo = {}) {
   const res = await prisma.user.updateMany({
     where: { id: targetUserId, tenantId: actor.tenantId },
     data: { loginAttempts: 0, lockUntil: null },
   });
   if (res.count === 0) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
-  await audit({ tenantId: actor.tenantId, userId: actor.id, action: AuditAction.UPDATE, entityType: "User", entityId: targetUserId, event: "ACCOUNT_UNLOCKED" });
+  const target = await prisma.user.findFirst({ where: { id: targetUserId, tenantId: actor.tenantId }, select: { uniqueId: true, email: true, phone: true } });
+  if (target) await attempts.clearAllFailures([target.uniqueId, target.email, target.phone]);
+  await attempts.clearReauth(targetUserId, "password");
+  await attempts.clearReauth(targetUserId, "2fa-login");
+  await audit({ tenantId: actor.tenantId, userId: actor.id, action: AuditAction.UPDATE, entityType: "User", entityId: targetUserId, event: "ACCOUNT_UNLOCKED", severity: AuditSeverity.MEDIUM, ...client });
   return { unlocked: true };
 }
 
@@ -561,7 +677,15 @@ export async function setup2FA(userId: string) {
 }
 
 export async function enable2FA(userId: string, tenantId: string, code: string, client: ClientInfo = {}) {
-  const res = await twoFA.enable(userId, code);
+  await attempts.assertReauthAllowed(userId);
+  let res: Awaited<ReturnType<typeof twoFA.enable>>;
+  try {
+    res = await twoFA.enable(userId, code);
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "2FA_INVALID_CODE") return reauthFailed({ id: userId, tenantId }, "2FA_ENABLE", err, client);
+    throw err;
+  }
+  await attempts.clearReauth(userId);
   await audit({ tenantId, userId, action: AuditAction.UPDATE, entityType: "User", entityId: userId, event: "2FA_ENABLED", severity: AuditSeverity.MEDIUM, ...client });
   return res;
 }
@@ -570,23 +694,32 @@ export async function disable2FA(userId: string, tenantId: string, password: str
   const user = await prisma.user.findFirst({ where: { id: userId } });
   if (!user) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
   if (!user.twoFactorEnabled) throw ApiError.badRequest("Two-factor authentication is not enabled", "2FA_NOT_ENABLED");
-  if (!(await passwordMatches(user, password))) throw ApiError.badRequest("Current password is incorrect", "WRONG_PASSWORD");
+  await attempts.assertReauthAllowed(userId);
+  if (!(await passwordMatches(user, password))) {
+    await reauthFailed(user, "2FA_DISABLE", ApiError.badRequest("Current password is incorrect", "WRONG_PASSWORD"), client);
+  }
   const check = await twoFA.checkCode(userId, code);
-  if (!check.ok) throw ApiError.badRequest("Invalid authentication code", "2FA_INVALID_CODE");
+  if (!check.ok) await reauthFailed(user, "2FA_DISABLE", ApiError.badRequest("Invalid authentication code", "2FA_INVALID_CODE"), client);
+  await attempts.clearReauth(userId);
   const res = await twoFA.disable(userId);
   await audit({ tenantId, userId, action: AuditAction.UPDATE, entityType: "User", entityId: userId, event: "2FA_DISABLED", severity: AuditSeverity.HIGH, ...client });
   return res;
 }
 
-export async function regenerateBackupCodes(userId: string, code: string) {
+export async function regenerateBackupCodes(userId: string, code: string, client: ClientInfo = {}) {
   const user = await prisma.user.findFirst({ where: { id: userId } });
   if (!user?.twoFactorEnabled || !user.twoFactorSecret) {
     throw ApiError.badRequest("Two-factor authentication is not enabled", "2FA_NOT_ENABLED");
   }
-  if (!twoFA.verifyTotp(decrypt(user.twoFactorSecret), code)) {
-    throw ApiError.badRequest("Invalid authentication code", "2FA_INVALID_CODE");
+  await attempts.assertReauthAllowed(userId);
+  // Authenticator code only (a recovery code cannot mint new recovery codes); single use.
+  if (!/^\d{6}$/.test(code.trim()) || !(await twoFA.consumeTotp(userId, decrypt(user.twoFactorSecret), code.trim()))) {
+    await reauthFailed(user, "2FA_BACKUP_CODES", ApiError.badRequest("Invalid authentication code", "2FA_INVALID_CODE"), client);
   }
-  return twoFA.regenerateBackupCodes(userId);
+  await attempts.clearReauth(userId);
+  const res = await twoFA.regenerateBackupCodes(userId);
+  await audit({ tenantId: user.tenantId, userId, action: AuditAction.UPDATE, entityType: "User", entityId: userId, event: "2FA_BACKUP_CODES_REGENERATED", severity: AuditSeverity.MEDIUM, ...client });
+  return res;
 }
 
 export const twoFactorStatus = twoFA.status;

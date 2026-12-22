@@ -13,6 +13,7 @@ import { PasswordInput } from "@/components/auth/PasswordInput";
 import { Button } from "@/components/ui/button";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { rememberPasswordSetup } from "@/lib/auth/passwordSetup";
 
 export function LoginForm() {
   const { t } = useI18n();
@@ -31,7 +32,9 @@ export function LoginForm() {
 
   const go = (role: string) => {
     const owner = next ? roleForPath(next) : null;
-    router.replace(next && next.startsWith("/") && (!owner || owner === role) ? next : homeFor(role));
+    // Same-site paths only: "//evil.example" or "/\\evil.example" would leave the site.
+    const local = /^\/(?![/\\])/.test(next);
+    router.replace(next && local && (!owner || owner === role) ? next : homeFor(role));
   };
 
   useEffect(() => {
@@ -46,7 +49,13 @@ export function LoginForm() {
     if (err instanceof ApiError) {
       setFieldErrors({ ...err.fieldErrors, ...(err.fieldErrors.identifier ? { uniqueId: err.fieldErrors.identifier } : {}) });
       // New accounts (and parents) set their own password with a code sent to their phone.
-      if (err.code === "PASSWORD_SETUP_REQUIRED") return router.push(`/set-password?id=${encodeURIComponent(id.trim().toUpperCase())}`);
+      if (err.code === "PASSWORD_SETUP_REQUIRED") {
+        // A temporary password from the school: the API hands a short-lived token so the user can
+        // choose their own password right away (no SMS needed). Kept in memory only.
+        const d = (err.details ?? {}) as { setupToken?: unknown; expiresInSeconds?: unknown };
+        if (typeof d.setupToken === "string" && d.setupToken) rememberPasswordSetup(id, d.setupToken, Number(d.expiresInSeconds) || 600);
+        return router.push(`/set-password?id=${encodeURIComponent(id.trim().toUpperCase())}`);
+      }
       if (err.status === 401) return setError(t("auth.invalidCredentials"));
       if (err.status === 423 || err.status === 429) return setError(t("auth.accountLocked"));
       return setError(err.message);

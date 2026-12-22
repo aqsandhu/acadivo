@@ -197,7 +197,9 @@ describe("sessions", () => {
     expect((await request(app).post(`${API}/school-admin/users/${teacher.id}/reset-password`).set(bearer(tokenFor(principal)))).status).toBe(200);
     expect((await request(app).get(ME).set(bearer(s.token!))).status).toBe(401);
     expect((await request(app).post(`${API}/auth/refresh`).send({ refreshToken: s.res.body.data.tokens.refreshToken })).status).toBe(401);
-    expect((await loginViaApi(teacher.uniqueId)).res.status).toBe(403); // must set a new password by SMS code first
+    // the old password is dead (generic answer); the account waits for a new password by SMS code
+    expect((await loginViaApi(teacher.uniqueId)).res.status).toBe(401);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: teacher.id } })).passwordSetupRequired).toBe(true);
   });
 
   it("logout kills the access token that was used, not only the refresh token", async () => {
@@ -212,13 +214,13 @@ describe("sessions", () => {
 });
 
 describe("brute force and enumeration", () => {
-  it(`locks the account after ${MAX_FAILED_LOGINS} wrong passwords — the right password does not get in while locked`, async () => {
+  it(`pauses the guessing network after ${MAX_FAILED_LOGINS} wrong passwords — the right password does not get in while paused (policy: auth-wave3.test.ts)`, async () => {
     const u = await createUser("TEACHER");
     for (let i = 0; i < MAX_FAILED_LOGINS - 1; i++) expect((await loginViaApi(u.uniqueId, `Wrong#Pass${i}9`)).res.status).toBe(401);
-    expect((await loginViaApi(u.uniqueId, "Wrong#PassLast9")).res.status).toBe(423);
-    const locked = await loginViaApi(u.uniqueId);
-    expect([locked.res.status, locked.res.body.error.code]).toEqual([423, "ACCOUNT_LOCKED"]);
-    expect(locked.res.body.data).toBeUndefined();
+    expect((await loginViaApi(u.uniqueId, "Wrong#PassLast9")).res.status).toBe(429);
+    const paused = await loginViaApi(u.uniqueId);
+    expect([paused.res.status, paused.res.body.error.code]).toEqual([429, "TOO_MANY_ATTEMPTS"]);
+    expect(paused.res.body.data).toBeUndefined();
   });
 
   it("login gives the same answer for an unknown ID and a wrong password, in comparable time", async () => {

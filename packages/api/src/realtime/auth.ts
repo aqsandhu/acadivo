@@ -5,7 +5,8 @@
  * rejected), from `auth.token` (preferred) or an `Authorization: Bearer` header.
  * Tokens in the query string are not accepted (they end up in access logs).
  * The user must exist, be active, not deleted, belong to an active school, and
- * the token must be newer than the user's last password change.
+ * the token must be newer than the user's last password change and must not be on the logout
+ * blacklist.
  */
 import type { Socket } from "socket.io";
 import { verifyToken, TokenPayload } from "../utils/jwt";
@@ -50,6 +51,11 @@ export async function verifySession(token: string, directory: RealtimeDirectory)
   }
   if (!decoded || decoded.type !== "access" || typeof decoded.userId !== "string" || !decoded.userId) {
     throw new RealtimeAuthError(SOCKET_ERROR_CODES.AUTH_INVALID_TOKEN, "Invalid token type");
+  }
+
+  // A token ended by logout must not open (or refresh) a socket for its remaining minutes.
+  if (directory.isTokenRevoked && (await directory.isTokenRevoked(token))) {
+    throw new RealtimeAuthError(SOCKET_ERROR_CODES.AUTH_INVALID_TOKEN, "Token has been revoked");
   }
 
   let record;

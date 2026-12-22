@@ -17,6 +17,8 @@ import { ApiError } from "../utils/ApiError";
 import { prisma } from "../lib/prisma";
 import { redis } from "../config/redis";
 import { tenantStateOf, tenantBlockedError } from "../modules/super-admin/platform.helpers";
+import { continueAsUser } from "../lib/requestContext";
+import { sha256 } from "../utils/crypto";
 
 export interface AuthUser extends Omit<TokenPayload, "tenantId"> {
   /** Same value as userId. */
@@ -41,7 +43,7 @@ declare global {
 }
 
 /** Redis key helper: auth module may blacklist an access token on logout. */
-export const tokenBlacklistKey = (token: string) => `blacklist:${token}`;
+export const tokenBlacklistKey = (token: string) => `blacklist:${sha256(token)}`;
 
 function extractToken(req: Request): string | null {
   const header = req.headers.authorization;
@@ -123,7 +125,8 @@ export async function authMiddleware(req: Request, _res: Response, next: NextFun
       permissions,
       type: "access",
     };
-    next();
+    // The rest of the request runs with the caller on record (tenant guard, audit helpers).
+    continueAsUser(req, { id: user.id, role: user.role, tenantId: user.tenantId }, () => next());
   } catch (err) {
     next(err);
   }

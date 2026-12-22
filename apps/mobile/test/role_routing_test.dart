@@ -44,6 +44,9 @@ void main() {
     });
     test('principal', () {
       expect(ids('PRINCIPAL'), containsAll(['notify', 'people', 'notices', 'attendance', 'defaulters', 'performance']));
+      // Requirements §7–§9: the principal builds the timetable, sets fees/discounts, records payments and publishes results.
+      expect(ids('PRINCIPAL'),
+          containsAll(['timetable', 'fees', 'fee-collection', 'fee-structures', 'discounts', 'result-scale', 'results']));
     });
     test('administration', () {
       expect(ids('ADMIN'), containsAll(['people', 'notify', 'fee-collection', 'defaulters', 'notices', 'attendance', 'timetable']));

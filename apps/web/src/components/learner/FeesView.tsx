@@ -1,6 +1,6 @@
 "use client";
 /** Fee bills, installments and online payment for one student (student or parent). */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CreditCard, Receipt, Wallet } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
@@ -24,6 +24,32 @@ import { ReceiptButton } from "./ReceiptButton";
 
 const METHODS = ["JAZZCASH", "EASYPAYSA", "CARD"] as const;
 
+/**
+ * Until the school has a real payment gateway the API answers 501 GATEWAY_NOT_CONFIGURED.
+ * Remember that for the session so the "Pay online" button is hidden instead of failing again.
+ */
+const PAY_OFF_KEY = "acadivo.onlinePayOff";
+let payOffMemo = false;
+export function onlinePayIsOff(): boolean {
+  if (payOffMemo) return true;
+  try {
+    return typeof window !== "undefined" && window.sessionStorage.getItem(PAY_OFF_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+export function markOnlinePayOff(): void {
+  payOffMemo = true;
+  try {
+    window.sessionStorage.setItem(PAY_OFF_KEY, "1");
+  } catch {
+    /* storage blocked: the in-memory flag still works */
+  }
+}
+export function isGatewayOff(e: { status?: number; code?: string } | undefined | null): boolean {
+  return !!e && (e.code === "GATEWAY_NOT_CONFIGURED" || e.status === 501);
+}
+
 export function FeesView({ path }: { path: string }) {
   const { t, tx } = useI18n();
   const f = useFormat();
@@ -32,6 +58,8 @@ export function FeesView({ path }: { path: string }) {
   const records = asList<Rec>(q.data?.records);
   const payments = asList<Rec>(q.data?.payments);
   const [paying, setPaying] = useState<Rec | null>(null);
+  const [payOff, setPayOff] = useState(false);
+  useEffect(() => setPayOff(onlinePayIsOff()), []);
 
   if (q.error && !q.data) {
     return (
@@ -50,6 +78,11 @@ export function FeesView({ path }: { path: string }) {
         <StatCard loading={loading} tone="blue" icon={<CreditCard />} label={t("family.fees.totalBilled")} value={f.money(pickNum(sum, "totalBilled"))} />
       </StatGrid>
 
+      {payOff && (
+        <p role="status" className="rounded-xl border border-info/40 bg-info/10 p-3 text-sm text-muted-foreground">
+          {t("family.fees.onlineOff")}
+        </p>
+      )}
       <Panel title={t("family.fees.title")} bodyClassName="p-0">
         {loading ? (
           <div className="p-4">
@@ -97,7 +130,7 @@ export function FeesView({ path }: { path: string }) {
                           {t("family.fees.balance")}: <b className="ltr-nums">{f.money(balance)}</b>
                         </p>
                       )}
-                      {open && (
+                      {open && !payOff && (
                         <Button size="sm" onClick={() => setPaying(r)}>
                           <CreditCard /> {t("family.fees.payNow")}
                         </Button>
@@ -151,7 +184,7 @@ export function FeesView({ path }: { path: string }) {
           </ul>
         </Panel>
       )}
-      {paying && <PayModal record={paying} onClose={() => setPaying(null)} />}
+      {paying && <PayModal record={paying} onClose={() => { setPaying(null); setPayOff(onlinePayIsOff()); }} />}
     </div>
   );
 }
@@ -181,8 +214,12 @@ function PayModal({ record, onClose }: { record: Rec; onClose: () => void }) {
           window.location.assign(u.origin === window.location.origin ? `${u.pathname}${u.search}` : url);
         }
       },
+      onError: (e) => {
+        if (isGatewayOff(e)) markOnlinePayOff();
+      },
     }
   );
+  const gatewayOff = isGatewayOff(m.error);
   const tooMuch = Number(amount) > balance;
   return (
     <Modal
@@ -195,7 +232,7 @@ function PayModal({ record, onClose }: { record: Rec; onClose: () => void }) {
           <Button variant="outline" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button onClick={() => void m.run()} loading={m.pending} disabled={!Number(amount) || tooMuch}>
+          <Button onClick={() => void m.run()} loading={m.pending} disabled={!Number(amount) || tooMuch || gatewayOff}>
             {t("family.fees.continue")}
           </Button>
         </>
@@ -220,7 +257,7 @@ function PayModal({ record, onClose }: { record: Rec; onClose: () => void }) {
         <Field label={t("family.fees.amount")} hint={t("family.fees.amountHint")} error={tooMuch ? `≤ ${f.money(balance)}` : m.fieldErrors.amount}>
           <Input type="number" inputMode="decimal" min={1} max={balance} value={amount} onChange={(e) => setAmount(e.target.value)} />
         </Field>
-        <FormError message={m.error && !Object.keys(m.fieldErrors).length ? m.error.message : undefined} />
+        <FormError message={gatewayOff ? t("family.fees.onlineOff") : m.error && !Object.keys(m.fieldErrors).length ? m.error.message : undefined} />
       </div>
     </Modal>
   );

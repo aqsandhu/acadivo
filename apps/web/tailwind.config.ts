@@ -35,7 +35,7 @@ const config: Config = {
       },
       fontFamily: {
         sans: ["var(--font-sans)", "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "Arial", "sans-serif"],
-        urdu: ['"Noto Nastaliq Urdu"', '"Jameel Noori Nastaleeq"', "serif"],
+        urdu: ["var(--font-urdu)", '"Noto Nastaliq Urdu"', '"Jameel Noori Nastaleeq"', "serif"],
       },
       borderRadius: {
         xl: "calc(var(--radius) + 4px)",

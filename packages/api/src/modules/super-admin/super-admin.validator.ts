@@ -7,6 +7,7 @@ import { z } from "zod";
 import { isHttpUrl, HTTP_URL_MESSAGE } from "../../utils/safeUrl";
 import { SA_PERMISSIONS } from "../../middleware/superAdminPermissions";
 import { PK_PROVINCES } from "./platform.constants";
+import { partialUpdate } from "../../utils/zodPartial";
 
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
 const uuid = z.string().uuid();
@@ -131,7 +132,7 @@ const planBase = z.object({
   isActive: z.boolean().default(true),
 });
 export const createPlanSchema = planBase;
-export const updatePlanSchema = planBase.partial().refine((v) => Object.keys(v).length > 0, "Nothing to update");
+export const updatePlanSchema = partialUpdate(planBase).refine((v) => Object.keys(v).length > 0, "Nothing to update");
 
 export const assignSubscriptionSchema = z
   .object({
@@ -208,7 +209,7 @@ export const audienceFilters = z
     types: z.array(tenantType).max(3).default([]),
     roles: z.array(schoolRole).max(5).default([]),
   })
-  .default({});
+  .prefault({});
 
 export const createAnnouncementSchema = z.object({
   title: trimmed(2, 200),
@@ -249,6 +250,10 @@ export const auditQuery = z.object({
     .enum(["CREATE", "READ", "UPDATE", "DELETE", "LOGIN", "LOGOUT", "EXPORT", "IMPORT", "APPROVE", "REJECT", "SUSPEND", "ACTIVATE"])
     .optional(),
   entityType: z.string().trim().max(100).optional(),
+  entityId: z.string().trim().min(1).max(100).optional(),
+  /** Named event, e.g. LOGIN_FAILED, LOGIN_THROTTLED, PASSWORD_CHANGED, 2FA_DISABLED, USER_SEARCH. */
+  event: z.string().trim().regex(/^[A-Za-z0-9_]{2,60}$/).optional(),
+  ipAddress: z.string().trim().min(2).max(100).optional(),
   severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),

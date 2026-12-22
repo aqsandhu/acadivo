@@ -17,6 +17,7 @@ interface SpeakeasyLike {
   totp: {
     (opts: { secret: string; encoding: string; time?: number }): string;
     verify(opts: { secret: string; encoding: string; token: string; window?: number; time?: number }): boolean;
+    verifyDelta(opts: { secret: string; encoding: string; token: string; window?: number; time?: number }): { delta: number } | undefined;
   };
 }
 interface QrCodeLike {
@@ -30,9 +31,39 @@ const QRCode: QrCodeLike = require("qrcode");
 export const ISSUER = "Acadivo";
 const BACKUP_CODE_COUNT = 8;
 
+const STEP_SECONDS = 30;
+
+/**
+ * The 30-second time-step a code belongs to (previous, current or next step is accepted), or
+ * null when the code is wrong. `nowSeconds` is for tests.
+ */
+export function totpStep(base32Secret: string, code: string, nowSeconds?: number): number | null {
+  if (!/^\d{6}$/.test(code)) return null;
+  const time = nowSeconds ?? Math.floor(Date.now() / 1000);
+  const hit = speakeasy.totp.verifyDelta({ secret: base32Secret, encoding: "base32", token: code, window: 1, time });
+  if (!hit) return null;
+  return Math.floor(time / STEP_SECONDS) + hit.delta;
+}
+
+/** Pure check (no replay protection) — use `consumeTotp` for anything that grants access. */
 export function verifyTotp(base32Secret: string, code: string): boolean {
-  if (!/^\d{6}$/.test(code)) return false;
-  return speakeasy.totp.verify({ secret: base32Secret, encoding: "base32", token: code, window: 1 });
+  return totpStep(base32Secret, code) !== null;
+}
+
+/**
+ * Verify a code AND burn it: the accepted time-step is stored on the user and only a strictly
+ * newer step is accepted next time, so a code that was seen (shoulder-surfed, phished, replayed
+ * from a proxy) can never be used a second time — not even inside its 90-second validity.
+ * The update is conditional, so two simultaneous requests with the same code cannot both win.
+ */
+export async function consumeTotp(userId: string, base32Secret: string, code: string, nowSeconds?: number): Promise<boolean> {
+  const step = totpStep(base32Secret, code, nowSeconds);
+  if (step === null) return false;
+  const res = await prisma.user.updateMany({
+    where: { id: userId, OR: [{ twoFactorLastStep: null }, { twoFactorLastStep: { lt: step } }] },
+    data: { twoFactorLastStep: step },
+  });
+  return res.count === 1;
 }
 
 /** For tests / tooling: current TOTP code for a secret. */
@@ -89,7 +120,8 @@ export async function enable(userId: string, code: string) {
     throw ApiError.badRequest("Start two-factor setup first", "2FA_SETUP_REQUIRED");
   }
   const secret = decrypt(user.twoFactorTempSecret);
-  if (!verifyTotp(secret, code)) throw ApiError.badRequest("Invalid authentication code", "2FA_INVALID_CODE");
+  const step = totpStep(secret, code.trim());
+  if (step === null) throw ApiError.badRequest("Invalid authentication code", "2FA_INVALID_CODE");
   const backupCodes = generateBackupCodes();
   await prisma.user.update({
     where: { id: userId },
@@ -97,6 +129,8 @@ export async function enable(userId: string, code: string) {
       twoFactorEnabled: true,
       twoFactorSecret: encrypt(secret),
       twoFactorTempSecret: null,
+      // The confirming code is spent: it cannot be replayed at the next sign-in.
+      twoFactorLastStep: step,
       twoFactorBackupCodes: backupCodes.map(hashBackupCode),
     },
   });
@@ -111,21 +145,26 @@ export async function checkCode(userId: string, code: string): Promise<{ ok: boo
   if (!user.twoFactorEnabled || !user.twoFactorSecret) return { ok: false, usedBackupCode: false };
   const trimmed = code.trim();
   if (/^\d{6}$/.test(trimmed)) {
-    return { ok: verifyTotp(decrypt(user.twoFactorSecret), trimmed), usedBackupCode: false };
+    return { ok: await consumeTotp(userId, decrypt(user.twoFactorSecret), trimmed), usedBackupCode: false };
   }
   const hashes = Array.isArray(user.twoFactorBackupCodes) ? (user.twoFactorBackupCodes as string[]) : [];
   const h = hashBackupCode(trimmed);
   const idx = hashes.findIndex((x) => typeof x === "string" && safeEqual(x, h));
   if (idx === -1) return { ok: false, usedBackupCode: false };
   const remaining = hashes.filter((_, i) => i !== idx);
-  await prisma.user.update({ where: { id: userId }, data: { twoFactorBackupCodes: remaining } });
+  // Conditional on the list we read, so the same recovery code cannot be spent twice in parallel.
+  const burned = await prisma.user.updateMany({
+    where: { id: userId, twoFactorBackupCodes: { equals: hashes } },
+    data: { twoFactorBackupCodes: remaining },
+  });
+  if (burned.count !== 1) return { ok: false, usedBackupCode: false };
   return { ok: true, usedBackupCode: true };
 }
 
 export async function disable(userId: string) {
   await prisma.user.update({
     where: { id: userId },
-    data: { twoFactorEnabled: false, twoFactorSecret: null, twoFactorTempSecret: null, twoFactorBackupCodes: [] },
+    data: { twoFactorEnabled: false, twoFactorSecret: null, twoFactorTempSecret: null, twoFactorBackupCodes: [], twoFactorLastStep: null },
   });
   return { enabled: false };
 }

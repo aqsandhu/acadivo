@@ -66,7 +66,7 @@ export default function PrincipalDashboard() {
             <Panel title={t("school.dash.attendanceBreakdown")}>
               <DonutChart data={attData} center={f.percent(pickNum(att, "rate"))} centerLabel={t("school.reports.rate")} format={f.number} />
             </Panel>
-            <Panel title={t("nav.fees")} action={<Button asChild variant="ghost" size="sm"><Link href="/principal/reports?tab=fees">{t("common.viewAll")}</Link></Button>}>
+            <Panel title={t("nav.fees")} action={<Button asChild variant="ghost" size="sm"><Link href="/principal/fees">{t("common.viewAll")}</Link></Button>}>
               <div className="space-y-4">
                 <div className="flex items-center gap-3">
                   <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-success/10 text-success">

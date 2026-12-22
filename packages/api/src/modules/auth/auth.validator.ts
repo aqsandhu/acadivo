@@ -10,7 +10,7 @@ import { isHttpUrl, HTTP_URL_MESSAGE } from "../../utils/safeUrl";
 
 /** 8–128 chars, at least one letter and one digit. Urdu letters count as letters. */
 export const passwordSchema = z
-  .string({ required_error: "Password is required" })
+  .string({ error: (iss) => (iss.input === undefined ? "Password is required" : undefined) })
   .min(8, "Password must be at least 8 characters")
   .max(128, "Password must be at most 128 characters")
   .refine((v) => /\p{L}/u.test(v) && /\d/.test(v), "Password must contain at least one letter and one number");
@@ -32,7 +32,7 @@ function withIdentifier<T extends z.ZodRawShape>(shape: T) {
     })
     .transform((v) => {
       const { uniqueId, id, parentId, email, phone, ...rest } = v as Record<string, unknown>;
-      return { ...rest, identifier: (v.identifier ?? uniqueId ?? id ?? parentId ?? email ?? phone) as string | undefined };
+      return { ...rest, identifier: (rest.identifier ?? uniqueId ?? id ?? parentId ?? email ?? phone) as string | undefined };
     })
     .refine((v) => !!v.identifier, { message: "ID is required", path: ["identifier"] });
 }
@@ -41,8 +41,12 @@ export const loginSchema = withIdentifier({
   password: z.string().min(1, "Password is required").max(128),
 });
 
+/**
+ * Body token (mobile) — optional because the web sends the refresh token in the httpOnly
+ * `acadivo_rt` cookie instead. The controller answers 401 when neither is present.
+ */
 export const refreshSchema = z.object({
-  refreshToken: z.string().min(10, "Refresh token is required"),
+  refreshToken: z.string().min(10, "Refresh token is required").max(4000).optional(),
 });
 
 export const logoutSchema = z.object({
@@ -55,11 +59,18 @@ export const requestSetupSchema = withIdentifier({});
 export const completeSetupSchema = withIdentifier({
   otp: otpCode.optional(),
   code: otpCode.optional(),
+  /** Returned by a login with a temporary password (403 PASSWORD_SETUP_REQUIRED, error.details.setupToken). */
+  setupToken: z.string().min(20).max(1000).optional(),
   newPassword: passwordSchema.optional(),
   password: passwordSchema.optional(),
 })
-  .transform((v: Record<string, any>) => ({ identifier: v.identifier as string, code: (v.code ?? v.otp) as string, newPassword: (v.newPassword ?? v.password) as string }))
-  .refine((v) => !!v.code, { message: "Code must be 6 digits", path: ["code"] })
+  .transform((v: Record<string, any>) => ({
+    identifier: v.identifier as string,
+    code: (v.code ?? v.otp) as string | undefined,
+    setupToken: v.setupToken as string | undefined,
+    newPassword: (v.newPassword ?? v.password) as string,
+  }))
+  .refine((v) => !!v.code || !!v.setupToken, { message: "Code must be 6 digits", path: ["code"] })
   .refine((v) => !!v.newPassword, { message: "Password is required", path: ["newPassword"] });
 
 export const forgotPasswordSchema = withIdentifier({

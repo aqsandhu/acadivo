@@ -93,6 +93,7 @@ function DetailsForm() {
         <div>
           <p className="mb-1.5 text-sm font-medium">{t("common.upload")}</p>
           <FilePicker value={avatar} onChange={setAvatar} max={1} accept="image/*" kind="image" />
+          {fe.avatar && <p role="alert" className="mt-1.5 text-xs font-medium text-destructive">{fe.avatar}</p>}
         </div>
         <Button type="submit" loading={m.pending}>
           {t("common.saveChanges")}

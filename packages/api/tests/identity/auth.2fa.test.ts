@@ -14,6 +14,9 @@ beforeAll(async () => {
 });
 afterAll(disconnect);
 
+/** A used code is never accepted again (replay protection); tests "wait for the next code" this way. */
+const nextCodeWindow = (userId: string) => prisma.user.update({ where: { id: userId }, data: { twoFactorLastStep: null } });
+
 async function enable2FA(u: TUser) {
   const auth = { Authorization: `Bearer ${u.token}` };
   const setup = await request(app).post("/api/v1/auth/2fa/setup").set(auth);
@@ -24,6 +27,7 @@ async function enable2FA(u: TUser) {
   const en = await request(app).post("/api/v1/auth/2fa/enable").set(auth).send({ code: currentTotp(secret) });
   expect(en.status).toBe(200);
   expect(en.body.data.backupCodes).toHaveLength(8);
+  await nextCodeWindow(u.id);
   return { secret, backupCodes: en.body.data.backupCodes as string[] };
 }
 
@@ -103,6 +107,7 @@ describe("two-factor authentication (TOTP)", () => {
     const regen = await request(app).post("/api/v1/auth/2fa/backup-codes").set(auth).send({ code: currentTotp(secret) });
     expect(regen.status).toBe(200);
     expect(regen.body.data.backupCodes).toHaveLength(8);
+    await nextCodeWindow(u.id);
     expect((await request(app).post("/api/v1/auth/2fa/disable").set(auth).send({ password: "wrong", code: currentTotp(secret) })).status).toBe(400);
     expect((await request(app).post("/api/v1/auth/2fa/disable").set(auth).send({ password: u.password, code: "000000" })).status).toBe(400);
     const off = await request(app).post("/api/v1/auth/2fa/disable").set(auth).send({ password: u.password, code: currentTotp(secret) });

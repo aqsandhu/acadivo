@@ -163,11 +163,22 @@ export async function revokeRefreshToken(refreshToken: string, userId: string): 
   return true;
 }
 
+/**
+ * End every session of a user (logout-all, password change / reset, admin reset, deactivation).
+ * Live realtime connections are closed too — a socket must not outlive the session that opened it.
+ */
 export async function revokeAllForUser(userId: string, reason: string, exceptFamilyId?: string) {
   await prisma.refreshToken.updateMany({
     where: { userId, revokedAt: null, ...(exceptFamilyId ? { NOT: { familyId: exceptFamilyId } } : {}) },
     data: { revokedAt: new Date(), revokedReason: reason },
   });
+  try {
+    // Lazy import: realtime pulls in socket.io, which token helpers used by scripts do not need.
+    const { disconnectUser } = await import("../../realtime");
+    disconnectUser(userId, reason);
+  } catch {
+    /* realtime not running */
+  }
 }
 
 export async function listSessions(userId: string) {
@@ -208,3 +219,27 @@ export function verifyTwoFactorToken(token: string): string {
     throw ApiError.unauthorized("Two-factor session expired. Please log in again.", "INVALID_2FA_TOKEN");
   }
 }
+
+// ── Password-setup token (temporary password accepted → may choose an own password) ──
+
+function passwordSetupSecret(): string {
+  return crypto.createHash("sha256").update(`${env.JWT_ACCESS_SECRET}|acadivo-password-setup`).digest("hex");
+}
+
+/** 10 minutes, type "pwd-setup", own derived key: can never verify as an access / refresh / 2FA token. */
+export function signPasswordSetupToken(userId: string): string {
+  return jwt.sign({ userId, type: "pwd-setup" }, passwordSetupSecret(), { algorithm: JWT_ALGORITHM, expiresIn: "10m" });
+}
+
+export function verifyPasswordSetupToken(token: string): string {
+  try {
+    const decoded = jwt.verify(token, passwordSetupSecret(), { algorithms: [JWT_ALGORITHM] }) as JwtPayload & { userId?: string; type?: string };
+    if (decoded.type !== "pwd-setup" || !decoded.userId) throw new Error("bad type");
+    return decoded.userId;
+  } catch {
+    throw ApiError.unauthorized("This step has expired. Please sign in again with your temporary password.", "INVALID_SETUP_TOKEN");
+  }
+}
+
+/** Refresh-token lifetime in seconds (also the Max-Age of the web refresh cookie). */
+export const REFRESH_TTL_SECONDS = Math.floor(REFRESH_TTL_MS / 1000);

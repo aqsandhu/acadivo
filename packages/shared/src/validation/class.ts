@@ -3,6 +3,7 @@
  */
 
 import { z } from "zod";
+import { partialUpdate } from "./common";
 
 export const createClassSchema = z.object({
   name: z.string().min(1).max(100),
@@ -14,7 +15,7 @@ export const createClassSchema = z.object({
   academicYear: z.string().max(20),
 });
 
-export const updateClassSchema = createClassSchema.partial();
+export const updateClassSchema = partialUpdate(createClassSchema);
 
 export const scheduleEntrySchema = z.object({
   dayOfWeek: z.number().int().min(0).max(6),

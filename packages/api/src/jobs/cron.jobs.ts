@@ -352,14 +352,14 @@ export function startCronJobs(): number {
   }
   if (tasks.length > 0) return tasks.length;
   for (const job of JOBS) {
-    tasks.push(cron.schedule(job.schedule, () => void runLocked(job.name, job.run), { timezone: env.CRON_TIMEZONE ?? env.SCHOOL_TIMEZONE }));
+    tasks.push(cron.schedule(job.schedule, () => void runLocked(job.name, job.run), { name: job.name, timezone: env.CRON_TIMEZONE ?? env.SCHOOL_TIMEZONE }));
   }
   logger.info(`[Cron] ${tasks.length} jobs scheduled (${env.CRON_TIMEZONE ?? env.SCHOOL_TIMEZONE}): ${JOBS.map((j) => j.name).join(", ")}`);
   return tasks.length;
 }
 
 export function stopCronJobs(): void {
-  for (const t of tasks.splice(0)) t.stop();
+  for (const t of tasks.splice(0)) void t.stop();
 }
 
 /** Run one job immediately by name (admin tooling / scripts). */

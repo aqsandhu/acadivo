@@ -95,7 +95,7 @@ export const feedQuery = z.object({
 
 export const trackSchema = z
   .object({ source: z.enum(["FEED", "NOTIFICATION", "DETAIL"]).default("FEED") })
-  .default({});
+  .prefault({});
 
 export type CreateAdInput = z.infer<typeof createAdSchema>;
 export type UpdateAdInput = z.infer<typeof updateAdSchema>;

@@ -618,6 +618,90 @@ void writeFlows(String? skip) {
     expect((await saturday()).map(jId), isNot(contains(id)));
   }, skip: skip);
 
+  test('write · principal: timetable with clash, fee setup, discounts, payment, results', () async {
+    final (api, me) = await signIn(_principal);
+    expect(me.role, UserRole.principal);
+    final actions = AppActions(api: api);
+
+    // Timetable: the same class picker and period form as administration.
+    final tree = flattenClassTree((await get(api, ApiConstants.adminClasses)).list()).where((c) => c.sectionId.isNotEmpty).toList();
+    expect(tree, isNotEmpty);
+    final cs = tree.last;
+    final subjects = (await get(api, ApiConstants.adminSubjects)).list(const ['subjects']);
+    final teachers = (await get(api, ApiConstants.adminTeachers, query: {'page': 1, 'limit': 100})).list(const ['teachers']);
+    final assigned = (await get(api, ApiConstants.adminAssignments, query: {'classId': cs.classId, 'sectionId': cs.sectionId})).list(const ['assignments']);
+    expect(subjects, isNotEmpty);
+    expect(teachers, isNotEmpty);
+    expect(assigned, isNotEmpty);
+    final a = assigned.first;
+    final entry = {
+      'classId': cs.classId, 'sectionId': cs.sectionId,
+      'subjectId': jStr(a, ['subjectId', 'subject.id']), 'teacherId': jStr(a, ['teacherId', 'teacher.userId']),
+      'dayOfWeek': 6, 'periodNumber': 11, 'startTime': '17:00', 'endTime': '17:40', 'roomNumber': 'PR-11',
+    };
+    Future<List<Json>> saturday() async => (groupTimetable((await get(api, ApiConstants.timetable,
+            query: {'classId': cs.classId, 'sectionId': cs.sectionId, 'limit': 100})).data)[6] ?? const []);
+    for (final old in (await saturday()).where((p) => jInt(p, ['periodNumber']) >= 11)) {
+      await actions.deleteTimetableEntry(jId(old));
+    }
+    final created = await act('principal adds period', () => actions.saveTimetableEntry(entry));
+    final id = jStr(created, ['id', 'entry.id', 'schedule.id']);
+    expect((await saturday()).map(jId), contains(id));
+    try {
+      await actions.saveTimetableEntry({...entry, 'periodNumber': 12});
+      fail('a clashing period was accepted');
+    } on ApiException catch (e) {
+      expect(e.statusCode, 409);
+      expect(timetableClashes(e), isNotEmpty);
+    }
+    await act('principal removes period', () => actions.deleteTimetableEntry(id));
+
+    // Fee setup screens.
+    expect((await get(api, ApiConstants.feeStructures)).list(const ['structures']), isNotEmpty, reason: 'seed has fee structures');
+    await get(api, ApiConstants.feeSummary);
+    await get(api, ApiConstants.feeDiscounts);
+
+    // One student's discount, then stop it again.
+    final students = (await get(api, ApiConstants.adminStudents, query: {'limit': 100, 'sortBy': 'name', 'sortOrder': 'asc'})).list(const ['students']);
+    expect(students, isNotEmpty);
+    final d = await act('principal adds discount', () => actions.addDiscount({
+          'studentId': jId(students.last), 'type': 'PERCENTAGE', 'value': 5, 'category': 'MERIT',
+          'reason': 'Live test $stamp', 'applyToOpenRecords': false,
+        }));
+    final did = jStr(d, ['id', 'discount.id']);
+    expect(did, isNotEmpty);
+    final listed = (await get(api, ApiConstants.feeDiscounts)).list(const ['discounts']);
+    expect(listed.map(jId), contains(did));
+    await act('stop discount', () => actions.setDiscountActive(did, false));
+
+    // Sibling discount (idempotent on the server: families that already have one are skipped).
+    final sib = await act('sibling discount', () => actions.addSiblingDiscount({'type': 'PERCENTAGE', 'value': 10, 'applyToOpenRecords': false}));
+    expect(sib.containsKey('eligible'), isTrue);
+
+    // Record a payment from the principal's fee collection screen.
+    final open = (await get(api, ApiConstants.feeRecords, query: {'status': 'UNPAID', 'page': 1, 'limit': 20})).list(const ['records']);
+    if (open.isNotEmpty) {
+      final rec = open.first;
+      final balance = jNum(rec, ['balance'])!;
+      final pay = await act('principal receives payment',
+          () => actions.receivePayment(jId(rec), {'amount': (balance / 4).floor().clamp(1, balance), 'method': 'CASH', 'remarks': 'Live test'}));
+      expect(jStr(pay, ['receiptNumber', 'payment.receiptNumber']), isNotEmpty);
+    }
+
+    // Grading scheme + compile and publish results for a class that has marks.
+    await get(api, ApiConstants.gradingSchemes);
+    // The seed's second-term exams carry their term, so that term can be compiled.
+    final res = (await get(api, ApiConstants.results, query: {'limit': 1, 'term': 'SECOND'})).list(const ['results']);
+    expect(res, isNotEmpty, reason: 'seed has second-term results');
+    final r0 = res.first;
+    final scope = (classId: jStr(r0, ['classId', 'class.id']), sectionId: jStr(r0, ['sectionId', 'section.id']), year: jStr(r0, ['academicYear']));
+    final compiled = await act('compile results',
+        () => actions.compileResults(classId: scope.classId, sectionId: scope.sectionId, academicYear: scope.year, term: 'SECOND'));
+    expect(jInt(compiled, ['compiled']), greaterThan(0));
+    await act('publish results',
+        () => actions.publishResults(classId: scope.classId, sectionId: scope.sectionId, academicYear: scope.year, term: 'SECOND'));
+  }, skip: skip);
+
   test('write · super admin: plans, subscriptions, ad with picture, sub-admin permissions', () async {
     final (api, _) = await signIn('SA-0001');
     final actions = AppActions(api: api);

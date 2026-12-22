@@ -4,7 +4,7 @@ import { HOME, idFor, loginAs, logout, type Role } from "./helpers";
 /** Menu pages each role must be able to open after logging in. */
 const PAGES: Record<Role, string[]> = {
   SUPER_ADMIN: ["/super-admin/schools", "/super-admin/subscriptions", "/super-admin/ads", "/notifications"],
-  PRINCIPAL: ["/principal/reports", "/principal/send", "/principal/teachers", "/messages", "/notices"],
+  PRINCIPAL: ["/principal/reports", "/principal/send", "/principal/teachers", "/principal/timetable", "/principal/fees", "/principal/exams", "/principal/grading", "/messages", "/notices"],
   ADMIN: ["/admin/students", "/admin/classes", "/admin/timetable", "/admin/exams", "/admin/fees", "/admin/settings"],
   TEACHER: ["/teacher/attendance", "/teacher/homework", "/teacher/marks", "/teacher/questions", "/teacher/reports", "/teacher/timetable"],
   STUDENT: ["/student/homework", "/student/questions", "/student/attendance", "/student/results", "/student/fees", "/offers"],

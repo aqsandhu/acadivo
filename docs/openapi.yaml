@@ -128,17 +128,16 @@ paths:
         content:
           application/json:
             schema:
+              default: {}
               type: object
               properties:
                 source:
+                  default: FEED
                   type: string
                   enum:
                     - FEED
                     - NOTIFICATION
                     - DETAIL
-                  default: FEED
-              additionalProperties: false
-              default: {}
       responses:
         "200":
           description: Success
@@ -191,17 +190,16 @@ paths:
         content:
           application/json:
             schema:
+              default: {}
               type: object
               properties:
                 source:
+                  default: FEED
                   type: string
                   enum:
                     - FEED
                     - NOTIFICATION
                     - DETAIL
-                  default: FEED
-              additionalProperties: false
-              default: {}
       responses:
         "200":
           description: Success
@@ -254,17 +252,16 @@ paths:
         content:
           application/json:
             schema:
+              default: {}
               type: object
               properties:
                 source:
+                  default: FEED
                   type: string
                   enum:
                     - FEED
                     - NOTIFICATION
                     - DETAIL
-                  default: FEED
-              additionalProperties: false
-              default: {}
       responses:
         "200":
           description: Success
@@ -307,17 +304,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: status
           in: query
           required: false
@@ -396,29 +393,29 @@ paths:
                   minLength: 2
                   maxLength: 5000
                 mediaType:
+                  default: IMAGE
                   type: string
                   enum:
                     - IMAGE
                     - VIDEO
                     - TEXT
-                  default: IMAGE
                 imageUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 videoUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 linkUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 ctaLabel:
                   anyOf:
@@ -439,11 +436,13 @@ paths:
                   type: string
                   format: date-time
                 priority:
+                  default: 0
                   type: integer
                   minimum: 0
                   maximum: 100
-                  default: 0
                 targetRoles:
+                  default: []
+                  maxItems: 5
                   type: array
                   items:
                     type: string
@@ -453,9 +452,9 @@ paths:
                       - TEACHER
                       - PRINCIPAL
                       - ADMIN
-                  maxItems: 5
-                  default: []
                 targetProvinces:
+                  default: []
+                  maxItems: 10
                   type: array
                   items:
                     type: string
@@ -467,24 +466,24 @@ paths:
                       - Islamabad Capital Territory
                       - Gilgit-Baltistan
                       - Azad Jammu and Kashmir
-                  maxItems: 10
-                  default: []
                 targetCities:
+                  default: []
+                  maxItems: 500
                   type: array
                   items:
                     type: string
                     minLength: 1
                     maxLength: 100
-                  maxItems: 500
-                  default: []
                 targetTenantIds:
+                  default: []
+                  maxItems: 5000
                   type: array
                   items:
                     type: string
                     format: uuid
-                  maxItems: 5000
-                  default: []
                 targetSchoolTypes:
+                  default: []
+                  maxItems: 3
                   type: array
                   items:
                     type: string
@@ -492,17 +491,14 @@ paths:
                       - SCHOOL
                       - COLLEGE
                       - UNIVERSITY
-                  maxItems: 3
-                  default: []
                 publish:
-                  type: boolean
                   default: false
+                  type: boolean
               required:
                 - title
                 - description
                 - startDate
                 - endDate
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -610,20 +606,20 @@ paths:
                 imageUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 videoUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 linkUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 ctaLabel:
                   anyOf:
@@ -648,6 +644,7 @@ paths:
                   minimum: 0
                   maximum: 100
                 targetRoles:
+                  maxItems: 5
                   type: array
                   items:
                     type: string
@@ -657,8 +654,8 @@ paths:
                       - TEACHER
                       - PRINCIPAL
                       - ADMIN
-                  maxItems: 5
                 targetProvinces:
+                  maxItems: 10
                   type: array
                   items:
                     type: string
@@ -670,21 +667,21 @@ paths:
                       - Islamabad Capital Territory
                       - Gilgit-Baltistan
                       - Azad Jammu and Kashmir
-                  maxItems: 10
                 targetCities:
+                  maxItems: 500
                   type: array
                   items:
                     type: string
                     minLength: 1
                     maxLength: 100
-                  maxItems: 500
                 targetTenantIds:
+                  maxItems: 5000
                   type: array
                   items:
                     type: string
                     format: uuid
-                  maxItems: 5000
                 targetSchoolTypes:
+                  maxItems: 3
                   type: array
                   items:
                     type: string
@@ -692,8 +689,6 @@ paths:
                       - SCHOOL
                       - COLLEGE
                       - UNIVERSITY
-                  maxItems: 3
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -761,20 +756,20 @@ paths:
                 imageUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 videoUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 linkUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 ctaLabel:
                   anyOf:
@@ -799,6 +794,7 @@ paths:
                   minimum: 0
                   maximum: 100
                 targetRoles:
+                  maxItems: 5
                   type: array
                   items:
                     type: string
@@ -808,8 +804,8 @@ paths:
                       - TEACHER
                       - PRINCIPAL
                       - ADMIN
-                  maxItems: 5
                 targetProvinces:
+                  maxItems: 10
                   type: array
                   items:
                     type: string
@@ -821,21 +817,21 @@ paths:
                       - Islamabad Capital Territory
                       - Gilgit-Baltistan
                       - Azad Jammu and Kashmir
-                  maxItems: 10
                 targetCities:
+                  maxItems: 500
                   type: array
                   items:
                     type: string
                     minLength: 1
                     maxLength: 100
-                  maxItems: 500
                 targetTenantIds:
+                  maxItems: 5000
                   type: array
                   items:
                     type: string
                     format: uuid
-                  maxItems: 5000
                 targetSchoolTypes:
+                  maxItems: 3
                   type: array
                   items:
                     type: string
@@ -843,8 +839,6 @@ paths:
                       - SCHOOL
                       - COLLEGE
                       - UNIVERSITY
-                  maxItems: 3
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -940,9 +934,8 @@ paths:
               type: object
               properties:
                 renotify:
-                  type: boolean
                   default: false
-              additionalProperties: false
+                  type: boolean
       responses:
         "200":
           description: Success
@@ -1045,7 +1038,6 @@ paths:
                     - DRAFT
               required:
                 - status
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -1091,6 +1083,8 @@ paths:
               type: object
               properties:
                 targetRoles:
+                  default: []
+                  maxItems: 5
                   type: array
                   items:
                     type: string
@@ -1100,9 +1094,9 @@ paths:
                       - TEACHER
                       - PRINCIPAL
                       - ADMIN
-                  maxItems: 5
-                  default: []
                 targetProvinces:
+                  default: []
+                  maxItems: 10
                   type: array
                   items:
                     type: string
@@ -1114,24 +1108,24 @@ paths:
                       - Islamabad Capital Territory
                       - Gilgit-Baltistan
                       - Azad Jammu and Kashmir
-                  maxItems: 10
-                  default: []
                 targetCities:
+                  default: []
+                  maxItems: 500
                   type: array
                   items:
                     type: string
                     minLength: 1
                     maxLength: 100
-                  maxItems: 500
-                  default: []
                 targetTenantIds:
+                  default: []
+                  maxItems: 5000
                   type: array
                   items:
                     type: string
                     format: uuid
-                  maxItems: 5000
-                  default: []
                 targetSchoolTypes:
+                  default: []
+                  maxItems: 3
                   type: array
                   items:
                     type: string
@@ -1139,9 +1133,6 @@ paths:
                       - SCHOOL
                       - COLLEGE
                       - UNIVERSITY
-                  maxItems: 3
-                  default: []
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -1185,17 +1176,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 50
-            default: 20
       responses:
         "200":
           description: List (paginated)
@@ -1334,17 +1325,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 50
             type: integer
             minimum: 1
             maximum: 200
-            default: 50
         - name: tenantId
           in: query
           required: false
@@ -1420,7 +1411,6 @@ paths:
                     - type: string
                       maxLength: 500
                     - type: "null"
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -1480,17 +1470,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 200
-            default: 20
         - name: tenantId
           in: query
           required: false
@@ -1594,7 +1584,6 @@ paths:
                 tenantId:
                   type: string
                   format: uuid
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -1647,6 +1636,8 @@ paths:
                 date:
                   type: string
                 records:
+                  minItems: 1
+                  maxItems: 500
                   type: array
                   items:
                     type: object
@@ -1669,14 +1660,10 @@ paths:
                     required:
                       - studentId
                       - status
-                    additionalProperties: false
-                  minItems: 1
-                  maxItems: 500
               required:
                 - classId
                 - sectionId
                 - records
-              additionalProperties: false
       responses:
         "200":
           description: List
@@ -1783,6 +1770,8 @@ paths:
                 date:
                   type: string
                 records:
+                  minItems: 1
+                  maxItems: 500
                   type: array
                   items:
                     type: object
@@ -1805,14 +1794,10 @@ paths:
                     required:
                       - studentId
                       - status
-                    additionalProperties: false
-                  minItems: 1
-                  maxItems: 500
               required:
                 - classId
                 - sectionId
                 - records
-              additionalProperties: false
       responses:
         "201":
           description: List
@@ -1989,7 +1974,6 @@ paths:
                 tenantId:
                   type: string
                   format: uuid
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -2231,7 +2215,6 @@ paths:
                 - sectionId
                 - studentId
                 - status
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -2352,7 +2335,6 @@ paths:
                   maxLength: 20
               required:
                 - code
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -2409,7 +2391,6 @@ paths:
               required:
                 - password
                 - code
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -2461,7 +2442,6 @@ paths:
                   maxLength: 20
               required:
                 - code
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -2513,7 +2493,6 @@ paths:
                   maxLength: 20
               required:
                 - code
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -2632,7 +2611,6 @@ paths:
                   maxLength: 20
               required:
                 - code
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -2685,7 +2663,6 @@ paths:
               required:
                 - currentPassword
                 - newPassword
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -2748,7 +2725,6 @@ paths:
                   type: string
                   minLength: 3
                   maxLength: 254
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -2813,6 +2789,10 @@ paths:
                 code:
                   type: string
                   pattern: ^\d{6}$
+                setupToken:
+                  type: string
+                  minLength: 20
+                  maxLength: 1000
                 newPassword:
                   type: string
                   minLength: 8
@@ -2821,7 +2801,6 @@ paths:
                   type: string
                   minLength: 8
                   maxLength: 128
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -2885,7 +2864,6 @@ paths:
                   enum:
                     - sms
                     - email
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -2950,7 +2928,6 @@ paths:
                   maxLength: 128
               required:
                 - password
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -2995,9 +2972,8 @@ paths:
                 refreshToken:
                   type: string
                 allDevices:
-                  type: boolean
                   default: false
-              additionalProperties: false
+                  type: boolean
       responses:
         "200":
           description: Success
@@ -3124,14 +3100,14 @@ paths:
                 email:
                   anyOf:
                     - type: string
-                      format: email
                       maxLength: 254
+                      format: email
                     - type: "null"
                 avatar:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 language:
                   type: string
@@ -3197,14 +3173,14 @@ paths:
                 email:
                   anyOf:
                     - type: string
-                      format: email
                       maxLength: 254
+                      format: email
                     - type: "null"
                 avatar:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 language:
                   type: string
@@ -3279,7 +3255,6 @@ paths:
                   type: string
                   minLength: 3
                   maxLength: 254
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -3345,6 +3320,10 @@ paths:
                 code:
                   type: string
                   pattern: ^\d{6}$
+                setupToken:
+                  type: string
+                  minLength: 20
+                  maxLength: 1000
                 newPassword:
                   type: string
                   minLength: 8
@@ -3353,7 +3332,6 @@ paths:
                   type: string
                   minLength: 8
                   maxLength: 128
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -3391,9 +3369,7 @@ paths:
                 refreshToken:
                   type: string
                   minLength: 10
-              required:
-                - refreshToken
-              additionalProperties: false
+                  maxLength: 4000
       responses:
         "200":
           description: Success
@@ -3460,7 +3436,6 @@ paths:
                   maxLength: 128
               required:
                 - newPassword
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -3648,6 +3623,10 @@ paths:
                 code:
                   type: string
                   pattern: ^\d{6}$
+                setupToken:
+                  type: string
+                  minLength: 20
+                  maxLength: 1000
                 newPassword:
                   type: string
                   minLength: 8
@@ -3656,7 +3635,6 @@ paths:
                   type: string
                   minLength: 8
                   maxLength: 128
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -3704,7 +3682,6 @@ paths:
                   maxLength: 20
               required:
                 - code
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -3895,6 +3872,7 @@ paths:
                       format: date-time
                     - type: "null"
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
@@ -3917,15 +3895,12 @@ paths:
                     required:
                       - url
                       - name
-                    additionalProperties: false
-                  maxItems: 10
                 notify:
-                  type: boolean
                   default: true
+                  type: boolean
               required:
                 - title
                 - content
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -4048,6 +4023,7 @@ paths:
                       format: date-time
                     - type: "null"
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
@@ -4070,9 +4046,6 @@ paths:
                     required:
                       - url
                       - name
-                    additionalProperties: false
-                  maxItems: 10
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -4170,7 +4143,6 @@ paths:
                   type: boolean
               required:
                 - isPinned
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -4356,7 +4328,6 @@ paths:
                   format: uuid
               required:
                 - participantId
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -4522,10 +4493,11 @@ paths:
               type: object
               properties:
                 content:
+                  default: ""
                   type: string
                   maxLength: 5000
-                  default: ""
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
@@ -4548,8 +4520,6 @@ paths:
                     required:
                       - url
                       - name
-                    additionalProperties: false
-                  maxItems: 10
                 messageType:
                   type: string
                   enum:
@@ -4561,7 +4531,6 @@ paths:
                 replyToId:
                   type: string
                   format: uuid
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -4658,10 +4627,11 @@ paths:
                   type: string
                   format: uuid
                 content:
+                  default: ""
                   type: string
                   maxLength: 5000
-                  default: ""
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
@@ -4684,8 +4654,6 @@ paths:
                     required:
                       - url
                       - name
-                    additionalProperties: false
-                  maxItems: 10
                 messageType:
                   type: string
                   enum:
@@ -4699,7 +4667,6 @@ paths:
                   format: uuid
               required:
                 - receiverId
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -4883,13 +4850,14 @@ paths:
                     - HIGH
                     - URGENT
                 userIds:
+                  minItems: 1
+                  maxItems: 1000
                   type: array
                   items:
                     type: string
                     format: uuid
-                  minItems: 1
-                  maxItems: 1000
                 roles:
+                  minItems: 1
                   type: array
                   items:
                     type: string
@@ -4899,7 +4867,6 @@ paths:
                       - TEACHER
                       - STUDENT
                       - PARENT
-                  minItems: 1
                 classId:
                   type: string
                   format: uuid
@@ -4908,11 +4875,12 @@ paths:
                   format: uuid
                 data:
                   type: object
+                  propertyNames:
+                    type: string
                   additionalProperties: {}
               required:
                 - title
                 - body
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -5021,17 +4989,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: tenantId
           in: query
           required: false
@@ -5118,9 +5086,9 @@ paths:
                 startDate:
                   type: string
                 endDate:
-                  anyOf:
-                    - type: string
-                    - type: "null"
+                  type:
+                    - string
+                    - "null"
                 maxMarks:
                   type: integer
                   exclusiveMinimum: 0
@@ -5144,7 +5112,6 @@ paths:
                 - classId
                 - startDate
                 - maxMarks
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -5272,9 +5239,9 @@ paths:
                 startDate:
                   type: string
                 endDate:
-                  anyOf:
-                    - type: string
-                    - type: "null"
+                  type:
+                    - string
+                    - "null"
                 maxMarks:
                   type: integer
                   exclusiveMinimum: 0
@@ -5299,7 +5266,6 @@ paths:
                     - ONGOING
                     - COMPLETED
                     - CANCELLED
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -5507,7 +5473,6 @@ paths:
                     - CANCELLED
               required:
                 - status
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -5614,17 +5579,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: tenantId
           in: query
           required: false
@@ -5916,17 +5881,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 50
             type: integer
             minimum: 1
             maximum: 200
-            default: 50
         - name: tenantId
           in: query
           required: false
@@ -6074,6 +6039,7 @@ paths:
                   maximum: 10000000
                   multipleOf: 0.01
                 category:
+                  default: OTHER
                   type: string
                   enum:
                     - SIBLING
@@ -6082,7 +6048,6 @@ paths:
                     - MERIT
                     - NEED_BASED
                     - OTHER
-                  default: OTHER
                 reason:
                   anyOf:
                     - type: string
@@ -6091,16 +6056,15 @@ paths:
                 effectiveDate:
                   type: string
                 expiryDate:
-                  anyOf:
-                    - type: string
-                    - type: "null"
+                  type:
+                    - string
+                    - "null"
                 applyToOpenRecords:
                   type: boolean
               required:
                 - studentId
                 - type
                 - value
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -6158,15 +6122,14 @@ paths:
                       maxLength: 190
                     - type: "null"
                 expiryDate:
-                  anyOf:
-                    - type: string
-                    - type: "null"
+                  type:
+                    - string
+                    - "null"
                 value:
                   type: number
                   exclusiveMinimum: 0
                   maximum: 10000000
                   multipleOf: 0.01
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -6272,15 +6235,14 @@ paths:
                 effectiveDate:
                   type: string
                 expiryDate:
-                  anyOf:
-                    - type: string
-                    - type: "null"
+                  type:
+                    - string
+                    - "null"
                 applyToOpenRecords:
                   type: boolean
               required:
                 - type
                 - value
-              additionalProperties: false
       responses:
         "200":
           description: List
@@ -6364,9 +6326,8 @@ paths:
               type: object
               properties:
                 success:
-                  type: boolean
                   default: true
-              additionalProperties: false
+                  type: boolean
       responses:
         "200":
           description: Success
@@ -6423,17 +6384,15 @@ paths:
           in: query
           required: false
           schema:
-            allOf:
-              - type: string
-              - type: string
-                enum:
-                  - CASH
-                  - BANK_TRANSFER
-                  - EASYPAYSA
-                  - JAZZCASH
-                  - CHEQUE
-                  - CARD
-                  - ONLINE
+            type: string
+            enum:
+              - CASH
+              - BANK_TRANSFER
+              - EASYPAYSA
+              - JAZZCASH
+              - CHEQUE
+              - CARD
+              - ONLINE
         - name: status
           in: query
           required: false
@@ -6458,17 +6417,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 50
             type: integer
             minimum: 1
             maximum: 200
-            default: 50
         - name: tenantId
           in: query
           required: false
@@ -6723,17 +6682,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 50
             type: integer
             minimum: 1
             maximum: 200
-            default: 50
         - name: tenantId
           in: query
           required: false
@@ -6832,7 +6791,6 @@ paths:
                 - studentId
                 - feeStructureId
                 - dueDate
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -6952,7 +6910,6 @@ paths:
                     - type: string
                       maxLength: 1000
                     - type: "null"
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -7103,6 +7060,8 @@ paths:
                   minimum: 1
                   maximum: 12
                 installments:
+                  minItems: 2
+                  maxItems: 24
                   type: array
                   items:
                     type: object
@@ -7117,10 +7076,6 @@ paths:
                     required:
                       - amount
                       - dueDate
-                    additionalProperties: false
-                  minItems: 2
-                  maxItems: 24
-              additionalProperties: false
       responses:
         "201":
           description: List
@@ -7179,14 +7134,12 @@ paths:
                   maximum: 10000000
                   multipleOf: 0.01
                 method:
-                  allOf:
-                    - type: string
-                    - type: string
-                      enum:
-                        - JAZZCASH
-                        - EASYPAYSA
-                        - CARD
-                        - ONLINE
+                  type: string
+                  enum:
+                    - JAZZCASH
+                    - EASYPAYSA
+                    - CARD
+                    - ONLINE
                 installmentId:
                   anyOf:
                     - type: string
@@ -7194,7 +7147,6 @@ paths:
                     - type: "null"
               required:
                 - method
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -7252,17 +7204,15 @@ paths:
                   maximum: 10000000
                   multipleOf: 0.01
                 method:
-                  allOf:
-                    - type: string
-                    - type: string
-                      enum:
-                        - CASH
-                        - BANK_TRANSFER
-                        - EASYPAYSA
-                        - JAZZCASH
-                        - CHEQUE
-                        - CARD
-                        - ONLINE
+                  type: string
+                  enum:
+                    - CASH
+                    - BANK_TRANSFER
+                    - EASYPAYSA
+                    - JAZZCASH
+                    - CHEQUE
+                    - CARD
+                    - ONLINE
                 transactionId:
                   anyOf:
                     - type: string
@@ -7283,7 +7233,6 @@ paths:
               required:
                 - amount
                 - method
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -7339,7 +7288,6 @@ paths:
                   type: string
                   minLength: 3
                   maxLength: 500
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -7397,7 +7345,6 @@ paths:
                   maxLength: 190
               required:
                 - reason
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -7458,18 +7405,17 @@ paths:
                   type: string
                   format: uuid
                 studentIds:
+                  minItems: 1
+                  maxItems: 2000
                   type: array
                   items:
                     type: string
                     format: uuid
-                  minItems: 1
-                  maxItems: 2000
                 notify:
                   type: boolean
               required:
                 - feeStructureId
                 - dueDate
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -7520,7 +7466,6 @@ paths:
                 tenantId:
                   type: string
                   format: uuid
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -7708,7 +7653,6 @@ paths:
                 - amount
                 - frequency
                 - academicYear
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -7855,7 +7799,6 @@ paths:
                   pattern: ^\d{4}(-\d{4})?$
                 isActive:
                   type: boolean
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -8191,27 +8134,27 @@ paths:
           in: query
           required: false
           schema:
+            default: all
             type: string
             enum:
               - upcoming
               - past
               - all
-            default: all
         - name: page
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: tenantId
           in: query
           required: false
@@ -8280,14 +8223,15 @@ paths:
                   minLength: 1
                   maxLength: 10000
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
                     properties:
                       url:
                         type: string
-                        format: uri
                         maxLength: 2048
+                        format: uri
                       name:
                         type: string
                         maxLength: 255
@@ -8299,8 +8243,6 @@ paths:
                         minimum: 0
                     required:
                       - url
-                    additionalProperties: false
-                  maxItems: 10
                 dueDate:
                   type: string
                 maxMarks:
@@ -8316,7 +8258,6 @@ paths:
                 - title
                 - description
                 - dueDate
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -8420,14 +8361,15 @@ paths:
                   minLength: 1
                   maxLength: 10000
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
                     properties:
                       url:
                         type: string
-                        format: uri
                         maxLength: 2048
+                        format: uri
                       name:
                         type: string
                         maxLength: 255
@@ -8439,8 +8381,6 @@ paths:
                         minimum: 0
                     required:
                       - url
-                    additionalProperties: false
-                  maxItems: 10
                 dueDate:
                   type: string
                 maxMarks:
@@ -8454,7 +8394,6 @@ paths:
                   enum:
                     - ACTIVE
                     - CLOSED
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -8568,7 +8507,6 @@ paths:
                 studentId:
                   type: string
                   format: uuid
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -8667,14 +8605,15 @@ paths:
                   type: string
                   maxLength: 20000
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
                     properties:
                       url:
                         type: string
-                        format: uri
                         maxLength: 2048
+                        format: uri
                       name:
                         type: string
                         maxLength: 255
@@ -8686,9 +8625,6 @@ paths:
                         minimum: 0
                     required:
                       - url
-                    additionalProperties: false
-                  maxItems: 10
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -8740,27 +8676,27 @@ paths:
           in: query
           required: false
           schema:
+            default: all
             type: string
             enum:
               - upcoming
               - past
               - all
-            default: all
         - name: page
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: tenantId
           in: query
           required: false
@@ -8835,7 +8771,6 @@ paths:
                     - type: string
                       maxLength: 2000
                     - type: "null"
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -9130,17 +9065,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 50
             type: integer
             minimum: 1
             maximum: 500
-            default: 50
         - name: tenantId
           in: query
           required: false
@@ -9213,7 +9148,6 @@ paths:
                     - type: string
                       maxLength: 500
                     - type: "null"
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -9310,6 +9244,8 @@ paths:
                   type: string
                   format: uuid
                 entries:
+                  minItems: 1
+                  maxItems: 500
                   type: array
                   items:
                     type: object
@@ -9332,14 +9268,10 @@ paths:
                           - type: "null"
                     required:
                       - studentId
-                    additionalProperties: false
-                  minItems: 1
-                  maxItems: 500
               required:
                 - examId
                 - sectionId
                 - entries
-              additionalProperties: false
       responses:
         "200":
           description: List
@@ -9432,17 +9364,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 50
             type: integer
             minimum: 1
             maximum: 500
-            default: 50
         - name: tenantId
           in: query
           required: false
@@ -9505,6 +9437,8 @@ paths:
                   type: string
                   format: uuid
                 entries:
+                  minItems: 1
+                  maxItems: 500
                   type: array
                   items:
                     type: object
@@ -9527,14 +9461,10 @@ paths:
                           - type: "null"
                     required:
                       - studentId
-                    additionalProperties: false
-                  minItems: 1
-                  maxItems: 500
               required:
                 - examId
                 - sectionId
                 - entries
-              additionalProperties: false
       responses:
         "200":
           description: List
@@ -9644,7 +9574,6 @@ paths:
                 tenantId:
                   type: string
                   format: uuid
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -9799,27 +9728,27 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: unreadOnly
           in: query
           required: false
           schema:
             type: string
             enum:
+              - "0"
+              - "1"
               - "true"
               - "false"
-              - "1"
-              - "0"
         - name: type
           in: query
           required: false
@@ -10076,12 +10005,12 @@ paths:
                   minLength: 10
                   maxLength: 4096
                 platform:
+                  default: android
                   type: string
                   enum:
                     - android
                     - ios
                     - web
-                  default: android
                 deviceName:
                   type: string
                   maxLength: 120
@@ -10090,7 +10019,6 @@ paths:
                   maxLength: 40
               required:
                 - token
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -10245,6 +10173,7 @@ paths:
                 soundEnabled:
                   type: boolean
                 categories:
+                  maxItems: 8
                   type: array
                   items:
                     type: object
@@ -10282,9 +10211,6 @@ paths:
                           - type: "null"
                     required:
                       - category
-                    additionalProperties: false
-                  maxItems: 8
-              additionalProperties: false
       responses:
         "200":
           description: List
@@ -10334,6 +10260,7 @@ paths:
                 soundEnabled:
                   type: boolean
                 categories:
+                  maxItems: 8
                   type: array
                   items:
                     type: object
@@ -10371,9 +10298,6 @@ paths:
                           - type: "null"
                     required:
                       - category
-                    additionalProperties: false
-                  maxItems: 8
-              additionalProperties: false
       responses:
         "200":
           description: List
@@ -10745,6 +10669,7 @@ paths:
           in: query
           required: false
           schema:
+            default: all
             type: string
             enum:
               - all
@@ -10752,7 +10677,6 @@ paths:
               - overdue
               - submitted
               - graded
-            default: all
         - name: subjectId
           in: query
           required: false
@@ -10902,19 +10826,18 @@ paths:
                   type: string
                   format: uuid
                 reportType:
+                  default: PROGRESS
                   type: string
                   enum:
                     - PROGRESS
                     - ATTENDANCE
                     - BEHAVIOR
                     - COMPREHENSIVE
-                  default: PROGRESS
                 note:
                   type: string
                   maxLength: 1000
               required:
                 - teacherId
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -11204,17 +11127,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: search
           in: query
           required: false
@@ -11276,17 +11199,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: search
           in: query
           required: false
@@ -11366,22 +11289,23 @@ paths:
                   minLength: 1
                   maxLength: 10000
                 category:
+                  default: GENERAL
                   type: string
                   enum:
                     - GENERAL
                     - EXAM
                     - HOLIDAY
                     - EVENT
-                  default: GENERAL
                 priority:
+                  default: NORMAL
                   type: string
                   enum:
                     - LOW
                     - NORMAL
                     - HIGH
                     - URGENT
-                  default: NORMAL
                 targetAudience:
+                  default: ALL
                   type: string
                   enum:
                     - ALL
@@ -11390,7 +11314,6 @@ paths:
                     - PARENTS
                     - ADMIN
                     - CLASS
-                  default: ALL
                 targetClassId:
                   anyOf:
                     - type: string
@@ -11402,22 +11325,23 @@ paths:
                       format: uuid
                     - type: "null"
                 isPinned:
-                  type: boolean
                   default: false
+                  type: boolean
                 expiresAt:
                   anyOf:
                     - type: string
                       format: date-time
                     - type: "null"
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
                     properties:
                       url:
                         type: string
-                        format: uri
                         maxLength: 1000
+                        format: uri
                       name:
                         type: string
                         minLength: 1
@@ -11431,15 +11355,12 @@ paths:
                     required:
                       - url
                       - name
-                    additionalProperties: false
-                  maxItems: 10
                 notify:
-                  type: boolean
                   default: true
+                  type: boolean
               required:
                 - title
                 - content
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -11636,17 +11557,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: classId
           in: query
           required: false
@@ -11717,11 +11638,11 @@ paths:
               type: object
               properties:
                 studentIds:
+                  maxItems: 5000
                   type: array
                   items:
                     type: string
                     format: uuid
-                  maxItems: 5000
                 classId:
                   type: string
                   format: uuid
@@ -11730,6 +11651,10 @@ paths:
                   minLength: 2
                   maxLength: 1000
                 channels:
+                  default:
+                    - IN_APP
+                    - PUSH
+                  minItems: 1
                   type: array
                   items:
                     type: string
@@ -11737,11 +11662,6 @@ paths:
                       - IN_APP
                       - PUSH
                       - SMS
-                  minItems: 1
-                  default:
-                    - IN_APP
-                    - PUSH
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -11780,17 +11700,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: search
           in: query
           required: false
@@ -11845,18 +11765,19 @@ paths:
                   type: string
                   format: uuid
                 content:
+                  default: ""
                   type: string
                   maxLength: 5000
-                  default: ""
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
                     properties:
                       url:
                         type: string
-                        format: uri
                         maxLength: 1000
+                        format: uri
                       name:
                         type: string
                         minLength: 1
@@ -11870,11 +11791,8 @@ paths:
                     required:
                       - url
                       - name
-                    additionalProperties: false
-                  maxItems: 10
               required:
                 - receiverId
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -11920,14 +11838,15 @@ paths:
                   minLength: 1
                   maxLength: 5000
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
                     properties:
                       url:
                         type: string
-                        format: uri
                         maxLength: 1000
+                        format: uri
                       name:
                         type: string
                         minLength: 1
@@ -11941,15 +11860,15 @@ paths:
                     required:
                       - url
                       - name
-                    additionalProperties: false
-                  maxItems: 10
                 audience:
                   type: object
                   properties:
                     wholeSchool:
-                      type: boolean
                       default: false
+                      type: boolean
                     roles:
+                      default: []
+                      maxItems: 4
                       type: array
                       items:
                         type: string
@@ -11958,37 +11877,33 @@ paths:
                           - TEACHER
                           - STUDENT
                           - PARENT
-                      maxItems: 4
-                      default: []
                     classIds:
-                      type: array
-                      items:
-                        type: string
-                        format: uuid
+                      default: []
                       maxItems: 200
-                      default: []
+                      type: array
+                      items:
+                        type: string
+                        format: uuid
                     sectionIds:
-                      type: array
-                      items:
-                        type: string
-                        format: uuid
+                      default: []
                       maxItems: 500
-                      default: []
-                    userIds:
                       type: array
                       items:
                         type: string
                         format: uuid
-                      maxItems: 5000
+                    userIds:
                       default: []
+                      maxItems: 5000
+                      type: array
+                      items:
+                        type: string
+                        format: uuid
                     includeParents:
-                      type: boolean
                       default: false
-                  additionalProperties: false
+                      type: boolean
               required:
                 - content
                 - audience
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -12027,17 +11942,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: search
           in: query
           required: false
@@ -12117,22 +12032,23 @@ paths:
                   minLength: 1
                   maxLength: 10000
                 category:
+                  default: GENERAL
                   type: string
                   enum:
                     - GENERAL
                     - EXAM
                     - HOLIDAY
                     - EVENT
-                  default: GENERAL
                 priority:
+                  default: NORMAL
                   type: string
                   enum:
                     - LOW
                     - NORMAL
                     - HIGH
                     - URGENT
-                  default: NORMAL
                 targetAudience:
+                  default: ALL
                   type: string
                   enum:
                     - ALL
@@ -12141,7 +12057,6 @@ paths:
                     - PARENTS
                     - ADMIN
                     - CLASS
-                  default: ALL
                 targetClassId:
                   anyOf:
                     - type: string
@@ -12153,22 +12068,23 @@ paths:
                       format: uuid
                     - type: "null"
                 isPinned:
-                  type: boolean
                   default: false
+                  type: boolean
                 expiresAt:
                   anyOf:
                     - type: string
                       format: date-time
                     - type: "null"
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
                     properties:
                       url:
                         type: string
-                        format: uri
                         maxLength: 1000
+                        format: uri
                       name:
                         type: string
                         minLength: 1
@@ -12182,15 +12098,12 @@ paths:
                     required:
                       - url
                       - name
-                    additionalProperties: false
-                  maxItems: 10
                 notify:
-                  type: boolean
                   default: true
+                  type: boolean
               required:
                 - title
                 - content
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -12268,14 +12181,15 @@ paths:
                       format: date-time
                     - type: "null"
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
                     properties:
                       url:
                         type: string
-                        format: uri
                         maxLength: 1000
+                        format: uri
                       name:
                         type: string
                         minLength: 1
@@ -12289,9 +12203,6 @@ paths:
                     required:
                       - url
                       - name
-                    additionalProperties: false
-                  maxItems: 10
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -12370,14 +12281,15 @@ paths:
                       format: date-time
                     - type: "null"
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
                     properties:
                       url:
                         type: string
-                        format: uri
                         maxLength: 1000
+                        format: uri
                       name:
                         type: string
                         minLength: 1
@@ -12391,9 +12303,6 @@ paths:
                     required:
                       - url
                       - name
-                    additionalProperties: false
-                  maxItems: 10
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -12530,7 +12439,6 @@ paths:
                   type: boolean
               required:
                 - isPinned
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -12582,6 +12490,7 @@ paths:
                   minLength: 1
                   maxLength: 2000
                 type:
+                  default: ANNOUNCEMENT
                   type: string
                   enum:
                     - ANNOUNCEMENT
@@ -12590,16 +12499,19 @@ paths:
                     - HOMEWORK
                     - RESULT
                     - TIMETABLE_CHANGE
-                  default: ANNOUNCEMENT
                 priority:
+                  default: NORMAL
                   type: string
                   enum:
                     - LOW
                     - NORMAL
                     - HIGH
                     - URGENT
-                  default: NORMAL
                 channels:
+                  default:
+                    - IN_APP
+                    - PUSH
+                  minItems: 1
                   type: array
                   items:
                     type: string
@@ -12608,17 +12520,15 @@ paths:
                       - PUSH
                       - SMS
                       - EMAIL
-                  minItems: 1
-                  default:
-                    - IN_APP
-                    - PUSH
                 audience:
                   type: object
                   properties:
                     wholeSchool:
-                      type: boolean
                       default: false
+                      type: boolean
                     roles:
+                      default: []
+                      maxItems: 4
                       type: array
                       items:
                         type: string
@@ -12627,41 +12537,39 @@ paths:
                           - TEACHER
                           - STUDENT
                           - PARENT
-                      maxItems: 4
-                      default: []
                     classIds:
-                      type: array
-                      items:
-                        type: string
-                        format: uuid
+                      default: []
                       maxItems: 200
-                      default: []
+                      type: array
+                      items:
+                        type: string
+                        format: uuid
                     sectionIds:
-                      type: array
-                      items:
-                        type: string
-                        format: uuid
+                      default: []
                       maxItems: 500
-                      default: []
-                    userIds:
                       type: array
                       items:
                         type: string
                         format: uuid
-                      maxItems: 5000
+                    userIds:
                       default: []
+                      maxItems: 5000
+                      type: array
+                      items:
+                        type: string
+                        format: uuid
                     includeParents:
-                      type: boolean
                       default: false
-                  additionalProperties: false
+                      type: boolean
                 data:
                   type: object
+                  propertyNames:
+                    type: string
                   additionalProperties: {}
               required:
                 - title
                 - body
                 - audience
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -12706,9 +12614,11 @@ paths:
                   type: object
                   properties:
                     wholeSchool:
-                      type: boolean
                       default: false
+                      type: boolean
                     roles:
+                      default: []
+                      maxItems: 4
                       type: array
                       items:
                         type: string
@@ -12717,36 +12627,32 @@ paths:
                           - TEACHER
                           - STUDENT
                           - PARENT
-                      maxItems: 4
-                      default: []
                     classIds:
-                      type: array
-                      items:
-                        type: string
-                        format: uuid
+                      default: []
                       maxItems: 200
-                      default: []
+                      type: array
+                      items:
+                        type: string
+                        format: uuid
                     sectionIds:
-                      type: array
-                      items:
-                        type: string
-                        format: uuid
+                      default: []
                       maxItems: 500
-                      default: []
-                    userIds:
                       type: array
                       items:
                         type: string
                         format: uuid
-                      maxItems: 5000
+                    userIds:
                       default: []
+                      maxItems: 5000
+                      type: array
+                      items:
+                        type: string
+                        format: uuid
                     includeParents:
-                      type: boolean
                       default: false
-                  additionalProperties: false
+                      type: boolean
               required:
                 - audience
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -12785,17 +12691,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
       responses:
         "200":
           description: List (paginated)
@@ -12839,17 +12745,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: search
           in: query
           required: false
@@ -12965,17 +12871,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: status
           in: query
           required: false
@@ -13138,17 +13044,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: search
           in: query
           required: false
@@ -13266,17 +13172,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: search
           in: query
           required: false
@@ -13528,6 +13434,7 @@ paths:
                   minLength: 3
                   maxLength: 5000
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
@@ -13550,12 +13457,9 @@ paths:
                     required:
                       - url
                       - name
-                    additionalProperties: false
-                  maxItems: 10
               required:
                 - teacherId
                 - content
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -13693,6 +13597,7 @@ paths:
                   minLength: 1
                   maxLength: 10000
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
@@ -13715,13 +13620,10 @@ paths:
                     required:
                       - url
                       - name
-                    additionalProperties: false
-                  maxItems: 10
                 shareWithClass:
                   type: boolean
               required:
                 - answer
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -13819,7 +13721,6 @@ paths:
                   type: boolean
               required:
                 - shared
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -13897,13 +13798,13 @@ paths:
                   type: string
                   format: uuid
                 reportType:
+                  default: PROGRESS
                   type: string
                   enum:
                     - PROGRESS
                     - ATTENDANCE
                     - BEHAVIOR
                     - COMPREHENSIVE
-                  default: PROGRESS
                 behaviourRating:
                   type: integer
                   minimum: 1
@@ -13939,16 +13840,16 @@ paths:
                     - FINAL
                 subjectRemarks:
                   type: object
+                  propertyNames:
+                    type: string
+                    format: uuid
                   additionalProperties:
                     type: string
                     maxLength: 200
-                  propertyNames:
-                    format: uuid
               required:
                 - studentId
                 - behaviourRating
                 - remarks
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -14066,20 +13967,19 @@ paths:
                   type: string
                   format: uuid
                 reportType:
+                  default: PROGRESS
                   type: string
                   enum:
                     - PROGRESS
                     - ATTENDANCE
                     - BEHAVIOR
                     - COMPREHENSIVE
-                  default: PROGRESS
                 note:
                   type: string
                   maxLength: 1000
               required:
                 - studentId
                 - teacherId
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -14206,15 +14106,15 @@ paths:
                     - FINAL
                 subjectRemarks:
                   type: object
+                  propertyNames:
+                    type: string
+                    format: uuid
                   additionalProperties:
                     type: string
                     maxLength: 200
-                  propertyNames:
-                    format: uuid
               required:
                 - behaviourRating
                 - remarks
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -14370,7 +14270,6 @@ paths:
                   maxLength: 1000
               required:
                 - reason
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -14531,17 +14430,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 50
             type: integer
             minimum: 1
             maximum: 200
-            default: 50
         - name: tenantId
           in: query
           required: false
@@ -14787,7 +14686,6 @@ paths:
                     - type: string
                       maxLength: 1000
                     - type: "null"
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -14989,7 +14887,6 @@ paths:
                 - classId
                 - academicYear
                 - term
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -15075,6 +14972,8 @@ paths:
                   type: string
                   pattern: ^\d{4}(-\d{4})?$
                 grades:
+                  minItems: 2
+                  maxItems: 20
                   type: array
                   items:
                     type: object
@@ -15092,10 +14991,10 @@ paths:
                         minimum: 0
                         maximum: 100
                       gpa:
+                        default: 0
                         type: number
                         minimum: 0
                         maximum: 10
-                        default: 0
                       remarks:
                         type: string
                         maxLength: 60
@@ -15103,9 +15002,6 @@ paths:
                       - grade
                       - minPercentage
                       - maxPercentage
-                    additionalProperties: false
-                  minItems: 2
-                  maxItems: 20
                 passPercentage:
                   type: number
                   minimum: 0
@@ -15123,7 +15019,6 @@ paths:
                 - name
                 - academicYear
                 - grades
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -15181,6 +15076,8 @@ paths:
                   type: string
                   pattern: ^\d{4}(-\d{4})?$
                 grades:
+                  minItems: 2
+                  maxItems: 20
                   type: array
                   items:
                     type: object
@@ -15198,10 +15095,10 @@ paths:
                         minimum: 0
                         maximum: 100
                       gpa:
+                        default: 0
                         type: number
                         minimum: 0
                         maximum: 10
-                        default: 0
                       remarks:
                         type: string
                         maxLength: 60
@@ -15209,9 +15106,6 @@ paths:
                       - grade
                       - minPercentage
                       - maxPercentage
-                    additionalProperties: false
-                  minItems: 2
-                  maxItems: 20
                 passPercentage:
                   type: number
                   minimum: 0
@@ -15225,7 +15119,6 @@ paths:
                     - type: "null"
                 isDefault:
                   type: boolean
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -15485,7 +15378,6 @@ paths:
                 - classId
                 - academicYear
                 - term
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -15620,7 +15512,6 @@ paths:
                 - classId
                 - academicYear
                 - term
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -15660,27 +15551,27 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: status
           in: query
           required: false
           schema:
+            default: active
             type: string
             enum:
               - active
               - archived
               - all
-            default: active
         - name: category
           in: query
           required: false
@@ -15759,26 +15650,28 @@ paths:
                   minLength: 1
                   maxLength: 10000
                 category:
+                  default: GENERAL
                   type: string
                   enum:
                     - GENERAL
                     - EXAM
                     - HOLIDAY
                     - EVENT
-                  default: GENERAL
                 priority:
+                  default: NORMAL
                   type: string
                   enum:
                     - LOW
                     - NORMAL
                     - HIGH
                     - URGENT
-                  default: NORMAL
                 audience:
+                  default: ALL
                   anyOf:
                     - type: string
                       const: ALL
-                    - type: array
+                    - minItems: 1
+                      type: array
                       items:
                         type: string
                         enum:
@@ -15787,8 +15680,6 @@ paths:
                           - PARENT
                           - ADMIN
                           - PRINCIPAL
-                      minItems: 1
-                  default: ALL
                 classId:
                   type: string
                   format: uuid
@@ -15796,20 +15687,21 @@ paths:
                   type: string
                   format: uuid
                 isPinned:
-                  type: boolean
                   default: false
+                  type: boolean
                 expiresAt:
                   type: string
                   format: date-time
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
                     properties:
                       url:
                         type: string
-                        format: uri
                         maxLength: 2048
+                        format: uri
                       name:
                         type: string
                         maxLength: 200
@@ -15818,15 +15710,12 @@ paths:
                         maxLength: 100
                     required:
                       - url
-                    additionalProperties: false
-                  maxItems: 10
                 notify:
-                  type: boolean
                   default: true
+                  type: boolean
               required:
                 - title
                 - content
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -15930,7 +15819,6 @@ paths:
                     - EXAM
                     - HOLIDAY
                     - EVENT
-                  default: GENERAL
                 priority:
                   type: string
                   enum:
@@ -15938,12 +15826,12 @@ paths:
                     - NORMAL
                     - HIGH
                     - URGENT
-                  default: NORMAL
                 audience:
                   anyOf:
                     - type: string
                       const: ALL
-                    - type: array
+                    - minItems: 1
+                      type: array
                       items:
                         type: string
                         enum:
@@ -15952,8 +15840,6 @@ paths:
                           - PARENT
                           - ADMIN
                           - PRINCIPAL
-                      minItems: 1
-                  default: ALL
                 classId:
                   type: string
                   format: uuid
@@ -15962,21 +15848,21 @@ paths:
                   format: uuid
                 isPinned:
                   type: boolean
-                  default: false
                 expiresAt:
                   anyOf:
                     - type: string
                       format: date-time
                     - type: "null"
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
                     properties:
                       url:
                         type: string
-                        format: uri
                         maxLength: 2048
+                        format: uri
                       name:
                         type: string
                         maxLength: 200
@@ -15985,9 +15871,6 @@ paths:
                         maxLength: 100
                     required:
                       - url
-                    additionalProperties: false
-                  maxItems: 10
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -16052,7 +15935,6 @@ paths:
                     - EXAM
                     - HOLIDAY
                     - EVENT
-                  default: GENERAL
                 priority:
                   type: string
                   enum:
@@ -16060,12 +15942,12 @@ paths:
                     - NORMAL
                     - HIGH
                     - URGENT
-                  default: NORMAL
                 audience:
                   anyOf:
                     - type: string
                       const: ALL
-                    - type: array
+                    - minItems: 1
+                      type: array
                       items:
                         type: string
                         enum:
@@ -16074,8 +15956,6 @@ paths:
                           - PARENT
                           - ADMIN
                           - PRINCIPAL
-                      minItems: 1
-                  default: ALL
                 classId:
                   type: string
                   format: uuid
@@ -16084,21 +15964,21 @@ paths:
                   format: uuid
                 isPinned:
                   type: boolean
-                  default: false
                 expiresAt:
                   anyOf:
                     - type: string
                       format: date-time
                     - type: "null"
                 attachments:
+                  maxItems: 10
                   type: array
                   items:
                     type: object
                     properties:
                       url:
                         type: string
-                        format: uri
                         maxLength: 2048
+                        format: uri
                       name:
                         type: string
                         maxLength: 200
@@ -16107,9 +15987,6 @@ paths:
                         maxLength: 100
                     required:
                       - url
-                    additionalProperties: false
-                  maxItems: 10
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -16387,7 +16264,6 @@ paths:
                 - subjectId
                 - classId
                 - sectionId
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -16507,7 +16383,6 @@ paths:
                 - subjectId
                 - classId
                 - sectionId
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -16642,17 +16517,16 @@ paths:
                   minimum: 1
                   maximum: 500
                 sections:
+                  maxItems: 26
                   type: array
                   items:
                     type: string
                     minLength: 1
                     maxLength: 20
-                  maxItems: 26
               required:
                 - name
                 - grade
                 - academicYear
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -16761,7 +16635,6 @@ paths:
                   maximum: 500
                 isActive:
                   type: boolean
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -16831,7 +16704,6 @@ paths:
                   maximum: 500
                 isActive:
                   type: boolean
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -16937,7 +16809,6 @@ paths:
                   maxLength: 20
               required:
                 - name
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -17030,17 +16901,16 @@ paths:
                   type: string
                   format: date-time
                 notifyParents:
-                  type: boolean
                   default: true
+                  type: boolean
                 notifyStudent:
-                  type: boolean
                   default: false
+                  type: boolean
                 sms:
-                  type: boolean
                   default: false
+                  type: boolean
               required:
                 - studentId
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -17080,17 +16950,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
       responses:
         "200":
           description: List (paginated)
@@ -17145,6 +17015,7 @@ paths:
                   minLength: 1
                   maxLength: 5000
                 type:
+                  default: ANNOUNCEMENT
                   type: string
                   enum:
                     - ANNOUNCEMENT
@@ -17154,15 +17025,14 @@ paths:
                     - RESULT
                     - TIMETABLE_CHANGE
                     - MESSAGE
-                  default: ANNOUNCEMENT
                 priority:
+                  default: NORMAL
                   type: string
                   enum:
                     - LOW
                     - NORMAL
                     - HIGH
                     - URGENT
-                  default: NORMAL
                 target:
                   type: object
                   properties:
@@ -17175,11 +17045,11 @@ paths:
                         - SECTION
                         - SCHOOL
                     userIds:
+                      maxItems: 5000
                       type: array
                       items:
                         type: string
                         format: uuid
-                      maxItems: 5000
                     roles:
                       type: array
                       items:
@@ -17206,15 +17076,13 @@ paths:
                           - TEACHER
                   required:
                     - type
-                  additionalProperties: false
                 sms:
-                  type: boolean
                   default: false
+                  type: boolean
               required:
                 - title
                 - body
                 - target
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -17254,17 +17122,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: search
           in: query
           required: false
@@ -17275,12 +17143,12 @@ paths:
           in: query
           required: false
           schema:
+            default: active
             type: string
             enum:
               - active
               - inactive
               - all
-            default: active
         - name: classId
           in: query
           required: false
@@ -17297,22 +17165,22 @@ paths:
           in: query
           required: false
           schema:
+            default: createdAt
             type: string
             enum:
               - name
               - createdAt
               - uniqueId
               - rollNumber
-            default: createdAt
         - name: sortOrder
           in: query
           required: false
           schema:
+            default: desc
             type: string
             enum:
               - asc
               - desc
-            default: desc
       responses:
         "200":
           description: List (paginated)
@@ -17375,9 +17243,10 @@ paths:
                   type: string
                 email:
                   type: string
-                  format: email
                   maxLength: 254
+                  format: email
                 relation:
+                  default: FATHER
                   type: string
                   enum:
                     - FATHER
@@ -17385,7 +17254,6 @@ paths:
                     - GUARDIAN
                     - SIBLING
                     - OTHER
-                  default: FATHER
                 occupation:
                   type: string
                   maxLength: 100
@@ -17409,13 +17277,12 @@ paths:
                   minLength: 8
                   maxLength: 128
                 sendWelcomeSms:
-                  type: boolean
                   default: true
+                  type: boolean
               required:
                 - firstName
                 - phone
                 - studentId
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -17521,8 +17388,8 @@ paths:
                   type: string
                 email:
                   type: string
-                  format: email
                   maxLength: 254
+                  format: email
                 occupation:
                   type: string
                   maxLength: 100
@@ -17543,7 +17410,6 @@ paths:
                 emergencyRelation:
                   type: string
                   maxLength: 50
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -17610,8 +17476,8 @@ paths:
                   type: string
                 email:
                   type: string
-                  format: email
                   maxLength: 254
+                  format: email
                 occupation:
                   type: string
                   maxLength: 100
@@ -17632,7 +17498,6 @@ paths:
                 emergencyRelation:
                   type: string
                   maxLength: 50
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -18171,7 +18036,6 @@ paths:
               required:
                 - classId
                 - name
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -18233,7 +18097,6 @@ paths:
                   maxLength: 20
                 isActive:
                   type: boolean
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -18296,7 +18159,6 @@ paths:
                   maxLength: 20
                 isActive:
                   type: boolean
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -18396,7 +18258,6 @@ paths:
                     - type: "null"
               required:
                 - teacherId
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -18490,21 +18351,20 @@ paths:
                   required:
                     - key
                     - value
-                  additionalProperties: false
                 - type: object
                   properties:
                     settings:
                       type: object
+                      propertyNames:
+                        type: string
+                        maxLength: 100
                       additionalProperties:
                         type:
                           - string
                           - number
                           - boolean
-                      propertyNames:
-                        maxLength: 100
                   required:
                     - settings
-                  additionalProperties: false
       responses:
         "200":
           description: Success
@@ -18544,17 +18404,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: search
           in: query
           required: false
@@ -18565,12 +18425,12 @@ paths:
           in: query
           required: false
           schema:
+            default: active
             type: string
             enum:
               - active
               - inactive
               - all
-            default: active
         - name: classId
           in: query
           required: false
@@ -18587,22 +18447,22 @@ paths:
           in: query
           required: false
           schema:
+            default: createdAt
             type: string
             enum:
               - name
               - createdAt
               - uniqueId
               - rollNumber
-            default: createdAt
         - name: sortOrder
           in: query
           required: false
           schema:
+            default: desc
             type: string
             enum:
               - asc
               - desc
-            default: desc
       responses:
         "200":
           description: List (paginated)
@@ -18661,8 +18521,8 @@ paths:
                       const: ""
                 email:
                   type: string
-                  format: email
                   maxLength: 254
+                  format: email
                 phone:
                   type: string
                 cnic:
@@ -18687,8 +18547,8 @@ paths:
                   minLength: 8
                   maxLength: 128
                 sendWelcomeSms:
-                  type: boolean
                   default: true
+                  type: boolean
                 department:
                   type: string
                   maxLength: 100
@@ -18698,7 +18558,6 @@ paths:
               required:
                 - firstName
                 - phone
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -18800,8 +18659,8 @@ paths:
                       const: ""
                 email:
                   type: string
-                  format: email
                   maxLength: 254
+                  format: email
                 phone:
                   type: string
                 cnic:
@@ -18827,7 +18686,6 @@ paths:
                 joiningDate:
                   type: string
                   format: date-time
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -18890,8 +18748,8 @@ paths:
                       const: ""
                 email:
                   type: string
-                  format: email
                   maxLength: 254
+                  format: email
                 phone:
                   type: string
                 cnic:
@@ -18917,7 +18775,6 @@ paths:
                 joiningDate:
                   type: string
                   format: date-time
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -18959,17 +18816,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: search
           in: query
           required: false
@@ -18980,12 +18837,12 @@ paths:
           in: query
           required: false
           schema:
+            default: active
             type: string
             enum:
               - active
               - inactive
               - all
-            default: active
         - name: classId
           in: query
           required: false
@@ -19002,22 +18859,22 @@ paths:
           in: query
           required: false
           schema:
+            default: createdAt
             type: string
             enum:
               - name
               - createdAt
               - uniqueId
               - rollNumber
-            default: createdAt
         - name: sortOrder
           in: query
           required: false
           schema:
+            default: desc
             type: string
             enum:
               - asc
               - desc
-            default: desc
       responses:
         "200":
           description: List (paginated)
@@ -19076,8 +18933,8 @@ paths:
                       const: ""
                 email:
                   type: string
-                  format: email
                   maxLength: 254
+                  format: email
                 phone:
                   type: string
                 bForm:
@@ -19152,9 +19009,10 @@ paths:
                       type: string
                     email:
                       type: string
-                      format: email
                       maxLength: 254
+                      format: email
                     relation:
+                      default: FATHER
                       type: string
                       enum:
                         - FATHER
@@ -19162,7 +19020,6 @@ paths:
                         - GUARDIAN
                         - SIBLING
                         - OTHER
-                      default: FATHER
                     occupation:
                       type: string
                       maxLength: 100
@@ -19181,18 +19038,16 @@ paths:
                   required:
                     - firstName
                     - phone
-                  additionalProperties: false
                 existingParentId:
                   type: string
                   maxLength: 60
                 sendWelcomeSms:
-                  type: boolean
                   default: true
+                  type: boolean
               required:
                 - firstName
                 - classId
                 - sectionId
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -19294,8 +19149,8 @@ paths:
                       const: ""
                 email:
                   type: string
-                  format: email
                   maxLength: 254
+                  format: email
                 phone:
                   type: string
                 bForm:
@@ -19350,7 +19205,6 @@ paths:
                     - GRADUATED
                     - TRANSFERRED
                     - SUSPENDED
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -19413,8 +19267,8 @@ paths:
                       const: ""
                 email:
                   type: string
-                  format: email
                   maxLength: 254
+                  format: email
                 phone:
                   type: string
                 bForm:
@@ -19469,7 +19323,6 @@ paths:
                     - GRADUATED
                     - TRANSFERRED
                     - SUSPENDED
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -19589,9 +19442,10 @@ paths:
                       type: string
                     email:
                       type: string
-                      format: email
                       maxLength: 254
+                      format: email
                     relation:
+                      default: FATHER
                       type: string
                       enum:
                         - FATHER
@@ -19599,7 +19453,6 @@ paths:
                         - GUARDIAN
                         - SIBLING
                         - OTHER
-                      default: FATHER
                     occupation:
                       type: string
                       maxLength: 100
@@ -19618,7 +19471,6 @@ paths:
                   required:
                     - firstName
                     - phone
-                  additionalProperties: false
                 relation:
                   type: string
                   enum:
@@ -19629,7 +19481,6 @@ paths:
                     - OTHER
                 isPrimary:
                   type: boolean
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -19771,7 +19622,6 @@ paths:
               required:
                 - name
                 - code
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -19837,7 +19687,6 @@ paths:
                   maximum: 20
                 isActive:
                   type: boolean
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -19904,7 +19753,6 @@ paths:
                   maximum: 20
                 isActive:
                   type: boolean
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -20047,17 +19895,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: search
           in: query
           required: false
@@ -20068,12 +19916,12 @@ paths:
           in: query
           required: false
           schema:
+            default: active
             type: string
             enum:
               - active
               - inactive
               - all
-            default: active
         - name: classId
           in: query
           required: false
@@ -20090,22 +19938,22 @@ paths:
           in: query
           required: false
           schema:
+            default: createdAt
             type: string
             enum:
               - name
               - createdAt
               - uniqueId
               - rollNumber
-            default: createdAt
         - name: sortOrder
           in: query
           required: false
           schema:
+            default: desc
             type: string
             enum:
               - asc
               - desc
-            default: desc
       responses:
         "200":
           description: List (paginated)
@@ -20164,8 +20012,8 @@ paths:
                       const: ""
                 email:
                   type: string
-                  format: email
                   maxLength: 254
+                  format: email
                 phone:
                   type: string
                 cnic:
@@ -20190,8 +20038,8 @@ paths:
                   minLength: 8
                   maxLength: 128
                 sendWelcomeSms:
-                  type: boolean
                   default: true
+                  type: boolean
                 employeeId:
                   type: string
                   maxLength: 50
@@ -20218,7 +20066,6 @@ paths:
               required:
                 - firstName
                 - phone
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -20320,8 +20167,8 @@ paths:
                       const: ""
                 email:
                   type: string
-                  format: email
                   maxLength: 254
+                  format: email
                 phone:
                   type: string
                 cnic:
@@ -20371,7 +20218,6 @@ paths:
                     - ON_LEAVE
                     - RESIGNED
                     - SUSPENDED
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -20434,8 +20280,8 @@ paths:
                       const: ""
                 email:
                   type: string
-                  format: email
                   maxLength: 254
+                  format: email
                 phone:
                   type: string
                 cnic:
@@ -20485,7 +20331,6 @@ paths:
                     - ON_LEAVE
                     - RESIGNED
                     - SUSPENDED
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -20867,6 +20712,7 @@ paths:
           in: query
           required: false
           schema:
+            default: all
             type: string
             enum:
               - all
@@ -20874,7 +20720,6 @@ paths:
               - overdue
               - submitted
               - graded
-            default: all
         - name: subjectId
           in: query
           required: false
@@ -21042,8 +20887,8 @@ paths:
                   maxLength: 100
                 avatar:
                   type: string
-                  format: uri
                   maxLength: 2048
+                  format: uri
               additionalProperties: false
       responses:
         "200":
@@ -21284,6 +21129,7 @@ paths:
                     - pattern: "[a-z]"
                     - pattern: "[0-9]"
                 permissions:
+                  minItems: 1
                   type: array
                   items:
                     type: string
@@ -21296,7 +21142,6 @@ paths:
                       - USERS_DATA_VIEW
                       - SUPER_ADMINS_MANAGE
                       - AUDIT_VIEW
-                  minItems: 1
               required:
                 - firstName
                 - lastName
@@ -21304,7 +21149,6 @@ paths:
                 - phone
                 - password
                 - permissions
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -21369,7 +21213,6 @@ paths:
                       - AUDIT_VIEW
               required:
                 - permissions
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -21425,7 +21268,6 @@ paths:
                   type: boolean
               required:
                 - isActive
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -21468,17 +21310,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: status
           in: query
           required: false
@@ -21557,29 +21399,29 @@ paths:
                   minLength: 2
                   maxLength: 5000
                 mediaType:
+                  default: IMAGE
                   type: string
                   enum:
                     - IMAGE
                     - VIDEO
                     - TEXT
-                  default: IMAGE
                 imageUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 videoUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 linkUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 ctaLabel:
                   anyOf:
@@ -21600,11 +21442,13 @@ paths:
                   type: string
                   format: date-time
                 priority:
+                  default: 0
                   type: integer
                   minimum: 0
                   maximum: 100
-                  default: 0
                 targetRoles:
+                  default: []
+                  maxItems: 5
                   type: array
                   items:
                     type: string
@@ -21614,9 +21458,9 @@ paths:
                       - TEACHER
                       - PRINCIPAL
                       - ADMIN
-                  maxItems: 5
-                  default: []
                 targetProvinces:
+                  default: []
+                  maxItems: 10
                   type: array
                   items:
                     type: string
@@ -21628,24 +21472,24 @@ paths:
                       - Islamabad Capital Territory
                       - Gilgit-Baltistan
                       - Azad Jammu and Kashmir
-                  maxItems: 10
-                  default: []
                 targetCities:
+                  default: []
+                  maxItems: 500
                   type: array
                   items:
                     type: string
                     minLength: 1
                     maxLength: 100
-                  maxItems: 500
-                  default: []
                 targetTenantIds:
+                  default: []
+                  maxItems: 5000
                   type: array
                   items:
                     type: string
                     format: uuid
-                  maxItems: 5000
-                  default: []
                 targetSchoolTypes:
+                  default: []
+                  maxItems: 3
                   type: array
                   items:
                     type: string
@@ -21653,17 +21497,14 @@ paths:
                       - SCHOOL
                       - COLLEGE
                       - UNIVERSITY
-                  maxItems: 3
-                  default: []
                 publish:
-                  type: boolean
                   default: false
+                  type: boolean
               required:
                 - title
                 - description
                 - startDate
                 - endDate
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -21771,20 +21612,20 @@ paths:
                 imageUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 videoUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 linkUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 ctaLabel:
                   anyOf:
@@ -21809,6 +21650,7 @@ paths:
                   minimum: 0
                   maximum: 100
                 targetRoles:
+                  maxItems: 5
                   type: array
                   items:
                     type: string
@@ -21818,8 +21660,8 @@ paths:
                       - TEACHER
                       - PRINCIPAL
                       - ADMIN
-                  maxItems: 5
                 targetProvinces:
+                  maxItems: 10
                   type: array
                   items:
                     type: string
@@ -21831,21 +21673,21 @@ paths:
                       - Islamabad Capital Territory
                       - Gilgit-Baltistan
                       - Azad Jammu and Kashmir
-                  maxItems: 10
                 targetCities:
+                  maxItems: 500
                   type: array
                   items:
                     type: string
                     minLength: 1
                     maxLength: 100
-                  maxItems: 500
                 targetTenantIds:
+                  maxItems: 5000
                   type: array
                   items:
                     type: string
                     format: uuid
-                  maxItems: 5000
                 targetSchoolTypes:
+                  maxItems: 3
                   type: array
                   items:
                     type: string
@@ -21853,8 +21695,6 @@ paths:
                       - SCHOOL
                       - COLLEGE
                       - UNIVERSITY
-                  maxItems: 3
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -21922,20 +21762,20 @@ paths:
                 imageUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 videoUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 linkUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 ctaLabel:
                   anyOf:
@@ -21960,6 +21800,7 @@ paths:
                   minimum: 0
                   maximum: 100
                 targetRoles:
+                  maxItems: 5
                   type: array
                   items:
                     type: string
@@ -21969,8 +21810,8 @@ paths:
                       - TEACHER
                       - PRINCIPAL
                       - ADMIN
-                  maxItems: 5
                 targetProvinces:
+                  maxItems: 10
                   type: array
                   items:
                     type: string
@@ -21982,21 +21823,21 @@ paths:
                       - Islamabad Capital Territory
                       - Gilgit-Baltistan
                       - Azad Jammu and Kashmir
-                  maxItems: 10
                 targetCities:
+                  maxItems: 500
                   type: array
                   items:
                     type: string
                     minLength: 1
                     maxLength: 100
-                  maxItems: 500
                 targetTenantIds:
+                  maxItems: 5000
                   type: array
                   items:
                     type: string
                     format: uuid
-                  maxItems: 5000
                 targetSchoolTypes:
+                  maxItems: 3
                   type: array
                   items:
                     type: string
@@ -22004,8 +21845,6 @@ paths:
                       - SCHOOL
                       - COLLEGE
                       - UNIVERSITY
-                  maxItems: 3
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -22101,9 +21940,8 @@ paths:
               type: object
               properties:
                 renotify:
-                  type: boolean
                   default: false
-              additionalProperties: false
+                  type: boolean
       responses:
         "200":
           description: Success
@@ -22206,7 +22044,6 @@ paths:
                     - DRAFT
               required:
                 - status
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -22252,6 +22089,8 @@ paths:
               type: object
               properties:
                 targetRoles:
+                  default: []
+                  maxItems: 5
                   type: array
                   items:
                     type: string
@@ -22261,9 +22100,9 @@ paths:
                       - TEACHER
                       - PRINCIPAL
                       - ADMIN
-                  maxItems: 5
-                  default: []
                 targetProvinces:
+                  default: []
+                  maxItems: 10
                   type: array
                   items:
                     type: string
@@ -22275,24 +22114,24 @@ paths:
                       - Islamabad Capital Territory
                       - Gilgit-Baltistan
                       - Azad Jammu and Kashmir
-                  maxItems: 10
-                  default: []
                 targetCities:
+                  default: []
+                  maxItems: 500
                   type: array
                   items:
                     type: string
                     minLength: 1
                     maxLength: 100
-                  maxItems: 500
-                  default: []
                 targetTenantIds:
+                  default: []
+                  maxItems: 5000
                   type: array
                   items:
                     type: string
                     format: uuid
-                  maxItems: 5000
-                  default: []
                 targetSchoolTypes:
+                  default: []
+                  maxItems: 3
                   type: array
                   items:
                     type: string
@@ -22300,9 +22139,6 @@ paths:
                       - SCHOOL
                       - COLLEGE
                       - UNIVERSITY
-                  maxItems: 3
-                  default: []
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -22408,17 +22244,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
       responses:
         "200":
           description: List (paginated)
@@ -22474,14 +22310,18 @@ paths:
                   minLength: 2
                   maxLength: 5000
                 priority:
+                  default: NORMAL
                   type: string
                   enum:
                     - LOW
                     - NORMAL
                     - HIGH
                     - URGENT
-                  default: NORMAL
                 channels:
+                  default:
+                    - IN_APP
+                    - PUSH
+                  minItems: 1
                   type: array
                   items:
                     type: string
@@ -22490,29 +22330,28 @@ paths:
                       - PUSH
                       - SMS
                       - EMAIL
-                  minItems: 1
-                  default:
-                    - IN_APP
-                    - PUSH
                 filters:
+                  default: {}
                   type: object
                   properties:
                     tenantIds:
+                      default: []
+                      maxItems: 5000
                       type: array
                       items:
                         type: string
                         format: uuid
-                      maxItems: 5000
-                      default: []
                     cities:
+                      default: []
+                      maxItems: 500
                       type: array
                       items:
                         type: string
                         minLength: 1
                         maxLength: 100
-                      maxItems: 500
-                      default: []
                     provinces:
+                      default: []
+                      maxItems: 10
                       type: array
                       items:
                         type: string
@@ -22524,9 +22363,9 @@ paths:
                           - Islamabad Capital Territory
                           - Gilgit-Baltistan
                           - Azad Jammu and Kashmir
-                      maxItems: 10
-                      default: []
                     types:
+                      default: []
+                      maxItems: 3
                       type: array
                       items:
                         type: string
@@ -22534,9 +22373,9 @@ paths:
                           - SCHOOL
                           - COLLEGE
                           - UNIVERSITY
-                      maxItems: 3
-                      default: []
                     roles:
+                      default: []
+                      maxItems: 5
                       type: array
                       items:
                         type: string
@@ -22546,25 +22385,20 @@ paths:
                           - TEACHER
                           - STUDENT
                           - PARENT
-                      maxItems: 5
-                      default: []
-                  additionalProperties: false
-                  default: {}
                 postToNoticeboard:
-                  type: boolean
                   default: false
+                  type: boolean
                 category:
+                  default: GENERAL
                   type: string
                   enum:
                     - GENERAL
                     - EXAM
                     - HOLIDAY
                     - EVENT
-                  default: GENERAL
               required:
                 - title
                 - body
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -22608,24 +22442,27 @@ paths:
               type: object
               properties:
                 filters:
+                  default: {}
                   type: object
                   properties:
                     tenantIds:
+                      default: []
+                      maxItems: 5000
                       type: array
                       items:
                         type: string
                         format: uuid
-                      maxItems: 5000
-                      default: []
                     cities:
+                      default: []
+                      maxItems: 500
                       type: array
                       items:
                         type: string
                         minLength: 1
                         maxLength: 100
-                      maxItems: 500
-                      default: []
                     provinces:
+                      default: []
+                      maxItems: 10
                       type: array
                       items:
                         type: string
@@ -22637,9 +22474,9 @@ paths:
                           - Islamabad Capital Territory
                           - Gilgit-Baltistan
                           - Azad Jammu and Kashmir
-                      maxItems: 10
-                      default: []
                     types:
+                      default: []
+                      maxItems: 3
                       type: array
                       items:
                         type: string
@@ -22647,9 +22484,9 @@ paths:
                           - SCHOOL
                           - COLLEGE
                           - UNIVERSITY
-                      maxItems: 3
-                      default: []
                     roles:
+                      default: []
+                      maxItems: 5
                       type: array
                       items:
                         type: string
@@ -22659,11 +22496,6 @@ paths:
                           - TEACHER
                           - STUDENT
                           - PARENT
-                      maxItems: 5
-                      default: []
-                  additionalProperties: false
-                  default: {}
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -22704,17 +22536,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: tenantId
           in: query
           required: false
@@ -22750,6 +22582,26 @@ paths:
           required: false
           schema:
             type: string
+            maxLength: 100
+        - name: entityId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: event
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_]{2,60}$
+        - name: ipAddress
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 2
             maxLength: 100
         - name: severity
           in: query
@@ -22990,21 +22842,21 @@ paths:
                   minimum: 0
                   maximum: 10000000
                 features:
+                  default: []
+                  maxItems: 100
                   type: array
                   items:
                     type: string
                     minLength: 1
                     maxLength: 100
-                  maxItems: 100
-                  default: []
                 sortOrder:
+                  default: 0
                   type: integer
                   minimum: 0
                   maximum: 1000
-                  default: 0
                 isActive:
-                  type: boolean
                   default: true
+                  type: boolean
               required:
                 - name
                 - tier
@@ -23014,7 +22866,6 @@ paths:
                 - maxTeachers
                 - maxStorageMb
                 - smsQuotaMonthly
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -23104,22 +22955,18 @@ paths:
                   minimum: 0
                   maximum: 10000000
                 features:
+                  maxItems: 100
                   type: array
                   items:
                     type: string
                     minLength: 1
                     maxLength: 100
-                  maxItems: 100
-                  default: []
                 sortOrder:
                   type: integer
                   minimum: 0
                   maximum: 1000
-                  default: 0
                 isActive:
                   type: boolean
-                  default: true
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -23210,22 +23057,18 @@ paths:
                   minimum: 0
                   maximum: 10000000
                 features:
+                  maxItems: 100
                   type: array
                   items:
                     type: string
                     minLength: 1
                     maxLength: 100
-                  maxItems: 100
-                  default: []
                 sortOrder:
                   type: integer
                   minimum: 0
                   maximum: 1000
-                  default: 0
                 isActive:
                   type: boolean
-                  default: true
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -23316,17 +23159,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: search
           in: query
           required: false
@@ -23383,22 +23226,22 @@ paths:
           in: query
           required: false
           schema:
+            default: createdAt
             type: string
             enum:
               - createdAt
               - name
               - code
               - city
-            default: createdAt
         - name: sortOrder
           in: query
           required: false
           schema:
+            default: desc
             type: string
             enum:
               - asc
               - desc
-            default: desc
       responses:
         "200":
           description: List (paginated)
@@ -23488,8 +23331,8 @@ paths:
                   pattern: ^[A-Z0-9]{3,12}$
                 logoUrl:
                   type: string
-                  format: uri
                   maxLength: 1000
+                  format: uri
                 planId:
                   type: string
                   format: uuid
@@ -23501,11 +23344,11 @@ paths:
                     - STANDARD
                     - PREMIUM
                 billingCycle:
+                  default: YEARLY
                   type: string
                   enum:
                     - MONTHLY
                     - YEARLY
-                  default: YEARLY
                 trialDays:
                   type: integer
                   minimum: 0
@@ -23514,11 +23357,11 @@ paths:
                   type: object
                   properties:
                     role:
+                      default: PRINCIPAL
                       type: string
                       enum:
                         - PRINCIPAL
                         - ADMIN
-                      default: PRINCIPAL
                     firstName:
                       type: string
                       minLength: 1
@@ -23549,7 +23392,6 @@ paths:
                     - lastName
                     - email
                     - phone
-                  additionalProperties: false
               required:
                 - name
                 - type
@@ -23559,7 +23401,6 @@ paths:
                 - phone
                 - email
                 - admin
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -23695,8 +23536,8 @@ paths:
                 logoUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 maxStudents:
                   type: integer
@@ -23714,7 +23555,6 @@ paths:
                   type: integer
                   minimum: 0
                   maximum: 10000000
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -23808,8 +23648,8 @@ paths:
                 logoUrl:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 1000
+                      format: uri
                     - type: "null"
                 maxStudents:
                   type: integer
@@ -23827,7 +23667,6 @@ paths:
                   type: integer
                   minimum: 0
                   maximum: 10000000
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -23876,14 +23715,13 @@ paths:
         content:
           application/json:
             schema:
+              default: {}
               type: object
               properties:
                 reason:
                   type: string
                   minLength: 2
                   maxLength: 500
-              additionalProperties: false
-              default: {}
       responses:
         "200":
           description: Success
@@ -23980,11 +23818,11 @@ paths:
               type: object
               properties:
                 role:
+                  default: PRINCIPAL
                   type: string
                   enum:
                     - PRINCIPAL
                     - ADMIN
-                  default: PRINCIPAL
                 firstName:
                   type: string
                   minLength: 1
@@ -24015,7 +23853,6 @@ paths:
                 - lastName
                 - email
                 - phone
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -24122,11 +23959,10 @@ paths:
                   minLength: 2
                   maxLength: 500
                 notify:
-                  type: boolean
                   default: true
+                  type: boolean
               required:
                 - status
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -24188,11 +24024,10 @@ paths:
                   minLength: 2
                   maxLength: 500
                 notify:
-                  type: boolean
                   default: true
+                  type: boolean
               required:
                 - status
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -24255,11 +24090,11 @@ paths:
                     - STANDARD
                     - PREMIUM
                 billingCycle:
+                  default: YEARLY
                   type: string
                   enum:
                     - MONTHLY
                     - YEARLY
-                  default: YEARLY
                 durationMonths:
                   type: integer
                   minimum: 1
@@ -24271,11 +24106,11 @@ paths:
                   type: string
                   format: date-time
                 status:
+                  default: ACTIVE
                   type: string
                   enum:
                     - ACTIVE
                     - TRIAL
-                  default: ACTIVE
                 amountPaid:
                   type: number
                   minimum: 0
@@ -24284,12 +24119,11 @@ paths:
                   minLength: 1
                   maxLength: 50
                 autoRenew:
-                  type: boolean
                   default: false
+                  type: boolean
                 force:
-                  type: boolean
                   default: false
-              additionalProperties: false
+                  type: boolean
       responses:
         "201":
           description: Success
@@ -24457,6 +24291,7 @@ paths:
                   type: string
                   maxLength: 5000
                 category:
+                  default: GENERAL
                   type: string
                   enum:
                     - GENERAL
@@ -24464,11 +24299,9 @@ paths:
                     - FEE
                     - COMMUNICATION
                     - NOTIFICATION
-                  default: GENERAL
               required:
                 - key
                 - value
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -24553,17 +24386,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: status
           in: query
           required: false
@@ -24670,7 +24503,6 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 50
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -24740,7 +24572,6 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 50
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -24816,17 +24647,17 @@ paths:
           in: query
           required: false
           schema:
+            default: 1
             type: integer
             minimum: 1
-            default: 1
         - name: limit
           in: query
           required: false
           schema:
+            default: 20
             type: integer
             minimum: 1
             maximum: 100
-            default: 20
         - name: q
           in: query
           required: false
@@ -25185,25 +25016,24 @@ paths:
                   type: string
                   format: uuid
                 studentIds:
+                  minItems: 1
+                  maxItems: 500
                   type: array
                   items:
                     type: string
                     format: uuid
-                  minItems: 1
-                  maxItems: 500
                 includeParents:
                   type: boolean
                 userIds:
+                  minItems: 1
+                  maxItems: 1000
                   type: array
                   items:
                     type: string
                     format: uuid
-                  minItems: 1
-                  maxItems: 1000
               required:
                 - title
                 - body
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -25470,7 +25300,6 @@ paths:
                 - periodNumber
                 - startTime
                 - endTime
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -25554,7 +25383,6 @@ paths:
                 academicYear:
                   type: string
                   pattern: ^\d{4}(-\d{4})?$
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -25643,12 +25471,14 @@ paths:
               type: object
               properties:
                 mode:
+                  default: append
                   type: string
                   enum:
                     - append
                     - replace
-                  default: append
                 entries:
+                  minItems: 1
+                  maxItems: 500
                   type: array
                   items:
                     type: object
@@ -25696,12 +25526,8 @@ paths:
                       - periodNumber
                       - startTime
                       - endTime
-                    additionalProperties: false
-                  minItems: 1
-                  maxItems: 500
               required:
                 - entries
-              additionalProperties: false
       responses:
         "200":
           description: List
@@ -25792,7 +25618,6 @@ paths:
                 - periodNumber
                 - startTime
                 - endTime
-              additionalProperties: false
       responses:
         "200":
           description: Success
@@ -26192,7 +26017,6 @@ paths:
                 - periodNumber
                 - startTime
                 - endTime
-              additionalProperties: false
       responses:
         "201":
           description: Success
@@ -26237,12 +26061,14 @@ paths:
               type: object
               properties:
                 mode:
+                  default: append
                   type: string
                   enum:
                     - append
                     - replace
-                  default: append
                 entries:
+                  minItems: 1
+                  maxItems: 500
                   type: array
                   items:
                     type: object
@@ -26290,12 +26116,8 @@ paths:
                       - periodNumber
                       - startTime
                       - endTime
-                    additionalProperties: false
-                  minItems: 1
-                  maxItems: 500
               required:
                 - entries
-              additionalProperties: false
       responses:
         "200":
           description: List
@@ -26713,8 +26535,8 @@ paths:
                 avatar:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 500
+                      format: uri
                     - type: "null"
                 gender:
                   anyOf:
@@ -26809,8 +26631,8 @@ paths:
                 avatar:
                   anyOf:
                     - type: string
-                      format: uri
                       maxLength: 500
+                      format: uri
                     - type: "null"
                 gender:
                   anyOf:
@@ -26946,14 +26768,15 @@ paths:
                   type: boolean
                 extra:
                   type: object
+                  propertyNames:
+                    type: string
+                    maxLength: 60
                   additionalProperties:
                     anyOf:
                       - type: string
                         maxLength: 500
                       - type: number
                       - type: boolean
-                  propertyNames:
-                    maxLength: 60
               additionalProperties: false
       responses:
         "200":
@@ -27016,14 +26839,15 @@ paths:
                   type: boolean
                 extra:
                   type: object
+                  propertyNames:
+                    type: string
+                    maxLength: 60
                   additionalProperties:
                     anyOf:
                       - type: string
                         maxLength: 500
                       - type: number
                       - type: boolean
-                  propertyNames:
-                    maxLength: 60
               additionalProperties: false
       responses:
         "200":

@@ -4,6 +4,7 @@
  * Tokens the provider reports as invalid are deleted automatically.
  */
 
+import { signFileUrls } from "../utils/fileUrl";
 import { prisma } from "../lib/prisma";
 import { logger } from "../utils/logger";
 import { getPushProvider, PushMessage, PushResult } from "./providers/push.provider";
@@ -93,7 +94,8 @@ export async function sendPushToUsers(userIds: string[], payload: PushPayload): 
     const message: PushMessage = {
       title: payload.title,
       body: payload.body,
-      data: toStringMap(payload.data),
+      // Private file links (e.g. an ad banner) are signed for the moment of delivery.
+      data: toStringMap(signFileUrls(payload.data, "internal")),
       sound: payload.sound,
       priority: payload.priority,
     };

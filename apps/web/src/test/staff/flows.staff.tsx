@@ -195,6 +195,111 @@ describe("staff flows against the live API", () => {
     await waitText(/already has|already taken/i, dialog());
   });
 
+  it("principal builds the timetable: a double-booked teacher is refused with the reason; whole-school day view", async () => {
+    await signIn(PRN);
+    const classes = await call<Array<{ id: string; name: string; sections: Array<{ id: string; name: string }> }>>(PRN, "GET", "/school-admin/classes");
+    const c5 = classes.data.find((c) => c.name === "Class 5")!;
+    const c8 = classes.data.find((c) => c.name === "Class 8")!;
+    const tt = await call<{ entries: Array<Record<string, unknown>> }>(PRN, "GET", `/timetable?classId=${c5.id}&sectionId=${c5.sections[0]!.id}`);
+    const busy = tt.data.entries.find((e) => e.dayOfWeek === 1 && e.periodNumber === 1);
+    expect(busy, "seeded Monday period 1 for Class 5-A").toBeTruthy();
+
+    const { default: Page } = await import("@/app/(app)/principal/timetable/page");
+    const r = await renderPage(Page, { path: "/principal/timetable" });
+    fireEvent.change(within(r.container).getByLabelText(tr("common.class")), { target: { value: c8.id } });
+    await settle();
+    const addMon = within(r.container).getAllByRole("button", { name: new RegExp(`^${esc(tr("classroom.timetable.addPeriod"))} — ${esc(tr("enums.day.1"))}`) });
+    await click(r.container, addMon[0]!.getAttribute("aria-label")!);
+    const d = dialog();
+    fireEvent.change(within(d).getByLabelText(tr("common.subject")), { target: { value: String(busy!.subjectId) } });
+    fireEvent.change(within(d).getByLabelText(tr("common.teacher")), { target: { value: String(busy!.teacherId) } });
+    fill(d, "classroom.timetable.start", String(busy!.startTime));
+    fill(d, "classroom.timetable.end", String(busy!.endTime));
+    await click(d, tr("common.save"));
+    await waitText(new RegExp(esc(tr("classroom.timetable.clashBlocked"))), dialog());
+    await waitText(/already has|already taken/i, dialog());
+    await click(dialog(), tr("common.cancel"));
+
+    // Whole school: every class-section as a row for the chosen day, Class 5-A's Monday period 1 filled in.
+    await act(async () => {
+      fireEvent.click(within(r.container).getByRole("tab", { name: tr("classroom.timetable.wholeSchool") }));
+    });
+    await settle();
+    await waitText(new RegExp(`Class 5 – ${esc(c5.sections[0]!.name)}`), r.container);
+    const table = within(r.container).getByRole("table");
+    expect(within(table).getAllByRole("row").length).toBeGreaterThan(c5.sections.length);
+    expect(table.textContent).toContain(String((busy!.subject as { name: string }).name));
+  });
+
+  it("principal records a fee payment and applies the sibling discount from the fees page", async () => {
+    await signIn(PRN);
+    const before = await call<Array<{ id: string; balance: number; paidAmount: number }>>(PRN, "GET", "/fee/records?page=1&limit=25&status=OVERDUE");
+    expect(before.data.length, "seed has overdue fee records").toBeGreaterThan(0);
+    const target = before.data[0]!;
+
+    const { default: Page } = await import("@/app/(app)/principal/fees/page");
+    const r = await renderPage(Page, { path: "/principal/fees" });
+    await act(async () => {
+      fireEvent.click(within(r.container).getByRole("tab", { name: tr("school.fees.records") }));
+    });
+    await settle();
+    fireEvent.change(within(r.container).getByLabelText(tr("common.status")), { target: { value: "OVERDUE" } });
+    await settle();
+    await waitFor(() => expect(within(r.container).getAllByRole("button", { name: new RegExp(esc(tr("school.fees.recordPayment"))) }).length).toBeGreaterThan(0), { timeout: 15_000 });
+    await click(r.container, new RegExp(esc(tr("school.fees.recordPayment"))), 0);
+    const d = dialog();
+    fill(d, "common.amount", "100");
+    fill(d, "common.remarks", `Principal live test ${RUN}`);
+    await click(d, new RegExp(esc(tr("school.fees.recordPayment"))));
+    await waitFor(async () => {
+      const after = await call<{ id: string; balance: number; paidAmount: number }>(PRN, "GET", `/fee/records/${target.id}`);
+      expect(Number(after.data.paidAmount)).toBe(Number(target.paidAmount) + 100);
+    }, { timeout: 15_000 });
+
+    await act(async () => {
+      fireEvent.click(within(r.container).getByRole("tab", { name: tr("school.fees.discounts") }));
+    });
+    await settle();
+    await click(r.container, new RegExp(esc(tr("school.fees.siblingDiscount"))));
+    const sd = dialog();
+    fill(sd, "school.fees.value", "10");
+    const apply = within(sd).getByRole("checkbox") as HTMLInputElement;
+    if (apply.checked) fireEvent.click(apply); // keep the seeded bills as they are
+    await click(sd, tr("common.save"));
+    await waitFor(() => expect(screen.queryAllByRole("dialog").length).toBe(0), { timeout: 15_000 });
+    const sib = await call<Array<{ category: string }>>(PRN, "GET", "/fee/discounts?category=SIBLING");
+    expect(sib.status).toBe(200);
+  });
+
+  it("administration edits a teacher: lists hide the CNIC, the form loads it, an empty CNIC keeps the stored one", async () => {
+    await signIn(ADM);
+    const q = "/school-admin/teachers?page=1&limit=25&status=active&sortBy=name&sortOrder=asc";
+    const list = await call<Array<{ id: string; uniqueId: string; cnic: string | null }>>(ADM, "GET", q);
+    const t0 = list.data[0]!;
+    const cnic = `35202-${String(Date.now()).slice(-7)}-3`;
+    expect((await call(ADM, "PATCH", `/school-admin/teachers/${t0.id}`, { cnic })).status).toBe(200);
+    const again = await call<Array<{ id: string; cnic: string | null; cnicMasked: string | null }>>(ADM, "GET", q);
+    const row = again.data.find((x) => x.id === t0.id)!;
+    expect(row.cnic).toBeNull();
+    expect(row.cnicMasked).toBeTruthy();
+
+    const { default: Page } = await import("@/app/(app)/admin/teachers/page");
+    const r = await renderPage(Page, { path: "/admin/teachers" });
+    await waitText(new RegExp(esc(t0.uniqueId)), r.container);
+    const tr0 = within(r.container).getAllByText(t0.uniqueId).map((el) => el.closest("tr")).find(Boolean)!;
+    await click(tr0 as HTMLElement, new RegExp(esc(tr("common.edit"))));
+    await waitFor(() => expect(screen.queryByText(tr("common.loadingRecord"))).toBeNull(), { timeout: 15_000 });
+    const d = dialog();
+    const input = within(d).getByLabelText(new RegExp(`^${esc(tr("common.cnic"))}`)) as HTMLInputElement;
+    expect(input.value.replace(/\D/g, "")).toBe(cnic.replace(/\D/g, ""));
+    fireEvent.change(input, { target: { value: "" } });
+    await waitText(new RegExp(esc(String(row.cnicMasked))), d);
+    await click(d, tr("common.save"));
+    await waitFor(() => expect(screen.queryAllByRole("dialog").length).toBe(0), { timeout: 15_000 });
+    const one = await call<{ cnic: string | null }>(ADM, "GET", `/school-admin/teachers/${t0.id}`);
+    expect(String(one.data.cnic).replace(/\D/g, "")).toBe(cnic.replace(/\D/g, ""));
+  });
+
   it("administration resets a teacher's password → teacher sets a new one with the SMS code", async () => {
     if (!LOG) return;
     await signIn(ADM);
@@ -207,6 +312,8 @@ describe("staff flows against the live API", () => {
 
     const { OtpPasswordFlow } = await import("@/components/auth/OtpPasswordFlow");
     window.history.replaceState(null, "", `/set-password?id=${target.uniqueId}`);
+    // Signed out (as on a fresh device): no access token in memory, no role hint.
+    (await import("@/lib/api/tokens")).tokenStore.clear();
     localStorage.clear();
     const r = await renderPage(() => <OtpPasswordFlow mode="setup" />, { path: "/set-password", shell: false });
     expect((within(r.container).getByLabelText(new RegExp(`^${esc(tr("auth.idLabel"))}`)) as HTMLInputElement).value).toBe(target.uniqueId);

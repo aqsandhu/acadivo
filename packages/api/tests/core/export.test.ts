@@ -1,6 +1,23 @@
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { app, request, prisma, loginAs, createUser, createClassWithSection, Session } from "../helpers";
-import { toCSV, neutraliseFormula } from "../../src/utils/export";
+import { toCSV, toXLSX, neutraliseFormula } from "../../src/utils/export";
+
+/** First sheet of an .xlsx buffer → objects keyed by the header row. */
+async function readXlsx(buf: Buffer): Promise<{ name: string; rows: Record<string, unknown>[]; formulas: number }> {
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(buf as unknown as ArrayBuffer);
+  const sheet = book.worksheets[0];
+  const header = (sheet.getRow(1).values as unknown[]).slice(1).map(String);
+  const rows: Record<string, unknown>[] = [];
+  let formulas = 0;
+  sheet.eachRow((row, n) => {
+    row.eachCell((c) => {
+      if (c.type === ExcelJS.ValueType.Formula) formulas++;
+    });
+    if (n > 1) rows.push(Object.fromEntries(header.map((h, i) => [h, row.getCell(i + 1).value])));
+  });
+  return { name: sheet.name, rows, formulas };
+}
 
 describe("export", () => {
   let admin: Session;
@@ -72,8 +89,7 @@ describe("export", () => {
     });
     expect(xlsx.status).toBe(200);
     expect(xlsx.headers["content-type"]).toContain("spreadsheetml");
-    const book = XLSX.read(xlsx.body as Buffer, { type: "buffer" });
-    const rows = XLSX.utils.sheet_to_json<Record<string, string>>(book.Sheets[book.SheetNames[0]]);
+    const { rows } = await readXlsx(xlsx.body as Buffer);
     expect(rows).toHaveLength(1);
     expect(rows[0]["Name"]).toBe("Imran Raza");
     expect(rows[0]["Children"]).toContain("Class 7");
@@ -122,5 +138,31 @@ describe("export", () => {
     expect(neutraliseFormula("+923001234567")).toBe("+923001234567");
     expect(neutraliseFormula("+SUM(A1)")).toBe("'+SUM(A1)");
     expect(toCSV([{ key: "a", header: "A" }, { key: "b", header: "B" }], [{ a: 'say "hi"', b: null }, { a: "x\ny", b: 3 }])).toBe('A,B\r\n"say ""hi""",\r\n"x\ny",3');
+  });
+
+  it("XLSX writer: typed cells, Urdu text, no formulas, formula-looking text neutralised, safe sheet name", async () => {
+    const cols = [
+      { key: "name", header: "Name" },
+      { key: "fee", header: "Fee" },
+      { key: "paid", header: "Paid" },
+      { key: "date", header: "Date" },
+      { key: "note", header: "Note" },
+    ];
+    const buf = await toXLSX(
+      cols,
+      [
+        { name: "علی رضا", fee: 1500, paid: true, date: new Date("2026-03-15T10:00:00Z"), note: "=HYPERLINK(\"http://evil\")" },
+        { name: "Sana", fee: { toNumber: () => 99.5 }, paid: false, date: null, note: "@SUM(A1)" },
+      ],
+      "Fee/Records: 2026 [Term 1] and a very long name"
+    );
+    expect(buf.subarray(0, 2).toString()).toBe("PK");
+    const { name, rows, formulas } = await readXlsx(buf);
+    expect(name).toBe("Fee Records  2026  Term 1  and");
+    expect(formulas).toBe(0);
+    expect(rows).toEqual([
+      { Name: "علی رضا", Fee: 1500, Paid: true, Date: "2026-03-15", Note: "'=HYPERLINK(\"http://evil\")" },
+      { Name: "Sana", Fee: 99.5, Paid: false, Date: null, Note: "'@SUM(A1)" },
+    ]);
   });
 });

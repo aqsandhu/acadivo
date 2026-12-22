@@ -50,24 +50,28 @@ import { sanitizeBody } from "./middleware/sanitize";
 import { enforceHTTPS } from "./middleware/httpsEnforcement";
 import { auditTrail } from "./middleware/auditLog";
 import { superAdminTenantDataGuard } from "./middleware/superAdminPermissions";
-import { uploadRoot } from "./utils/upload";
+import { serveUpload, signFileUrlsInResponses, stripFileSignatures } from "./modules/upload/file.routes";
+import { explicitOrigins, isAllowedOrigin } from "./modules/auth/auth.cookies";
 import { mountApiDocs } from "./docs/apiDocs";
+import { requestContextMiddleware } from "./lib/requestContext";
 
 export const API_V1 = "/api/v1";
 
-/** Origins allowed by CORS: WEB_URL + CORS_ORIGINS (comma separated). "*" allows any. */
+/**
+ * Origins allowed by CORS: WEB_URL + CORS_ORIGINS (comma separated), plus localhost outside
+ * production. Always an explicit list: the API answers with credentials (the httpOnly refresh
+ * cookie), and "any origin + credentials" would let every website act with a visitor's session —
+ * so a "*" entry is ignored (production refuses to boot with one).
+ */
 export function allowedOrigins(): string[] {
-  return [env.WEB_URL, ...(env.CORS_ORIGINS ?? "").split(",")].map((s) => s.trim().replace(/\/$/, "")).filter(Boolean);
+  return explicitOrigins();
 }
 
 export function corsOptions(): CorsOptions {
-  const origins = allowedOrigins();
-  const any = origins.includes("*");
   return {
     origin(origin, callback) {
       // Mobile apps, curl and same-origin requests send no Origin header.
-      if (!origin || any || origins.includes(origin.replace(/\/$/, ""))) return callback(null, true);
-      if (env.NODE_ENV !== "production" && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return callback(null, true);
+      if (!origin || isAllowedOrigin(origin)) return callback(null, true);
       callback(null, false);
     },
     credentials: true,
@@ -84,6 +88,9 @@ export function createApp() {
   // Real client IPs behind nginx / a load balancer (rate limits, audit logs). See TRUST_PROXY.
   const trustProxy = trustProxySetting(env.TRUST_PROXY, env.NODE_ENV);
   if (trustProxy !== false) app.set("trust proxy", trustProxy);
+
+  // Per-request context (tenant guard in lib/prisma, audit helpers).
+  app.use(requestContextMiddleware);
 
   // ── Security headers, CORS, HTTPS ──
   app.use(
@@ -112,30 +119,22 @@ export function createApp() {
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: true, limit: "1mb" }));
   app.use(sanitizeBody);
+  // Private files: sign file links on the way out, store them unsigned on the way in.
+  app.use(signFileUrlsInResponses);
+  app.use(stripFileSignatures);
 
   // ── Rate limit everything ──
   app.use(generalLimiter);
 
-  // ── Public: liveness, root, locally stored uploads ──
+  // ── Public: liveness, root; uploaded files ──
   app.get("/health", (_req, res) => {
     res.status(200).json({ status: "ok", service: "acadivo-api", timestamp: new Date().toISOString() });
   });
   app.get("/", (_req, res) => {
     res.json({ success: true, message: "Acadivo API", data: { version: process.env.npm_package_version || "0.1.0", docs: `${API_V1}/health` } });
   });
-  app.use(
-    "/uploads",
-    express.static(uploadRoot(), {
-      index: false,
-      dotfiles: "deny",
-      maxAge: "7d",
-      setHeaders: (res, filePath) => {
-        res.setHeader("X-Content-Type-Options", "nosniff");
-        // Only images render inline; documents always download.
-        if (!/\.(jpe?g|png|gif|webp)$/i.test(filePath)) res.setHeader("Content-Disposition", "attachment");
-      },
-    })
-  );
+  // Uploaded files: private by default (signed link or bearer token), `public/` assets open.
+  app.use("/uploads", serveUpload);
 
   // ── Audit trail for successful state-changing requests ──
   app.use(API_V1, auditTrail());

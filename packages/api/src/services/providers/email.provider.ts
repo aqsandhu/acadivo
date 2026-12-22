@@ -5,7 +5,8 @@
  * SendGrid is used through its SMTP relay (no extra SDK): user "apikey", password = SENDGRID_API_KEY.
  */
 
-import nodemailer, { Transporter, SendMailOptions } from "nodemailer";
+import nodemailer from "nodemailer";
+import type { Transporter, SendMailOptions } from "nodemailer";
 import { logger } from "../../utils/logger";
 
 export interface EmailMessage {
@@ -45,10 +46,22 @@ export class MockEmailProvider implements EmailProvider {
   }
 }
 
+/** Sender as an address object (Nodemailer 11 refuses malformed address strings). */
+export interface EmailSender {
+  name: string;
+  address: string;
+}
+
+/** Display names may not carry quotes, angle brackets or line breaks into the From header. */
+export function senderFrom(name: string | undefined, address: string | undefined): EmailSender {
+  const clean = (name || "Acadivo").replace(/[\r\n"<>\\]/g, " ").replace(/\s+/g, " ").trim() || "Acadivo";
+  return { name: clean, address: (address || "noreply@acadivo.com").trim() };
+}
+
 export class SmtpEmailProvider implements EmailProvider {
   private transporter: Transporter;
 
-  constructor(readonly name: string, options: { host: string; port: number; user?: string; pass?: string }, private from: string) {
+  constructor(readonly name: string, options: { host: string; port: number; user?: string; pass?: string }, private from: EmailSender) {
     this.transporter = nodemailer.createTransport({
       host: options.host,
       port: options.port,
@@ -74,7 +87,7 @@ export function getEmailProvider(): EmailProvider {
   if (provider) return provider;
   const e = process.env;
   const mode = e.NODE_ENV === "test" ? "mock" : (e.EMAIL_PROVIDER || "mock").toLowerCase();
-  const from = `"${e.FROM_NAME || "Acadivo"}" <${e.FROM_EMAIL || "noreply@acadivo.com"}>`;
+  const from = senderFrom(e.FROM_NAME, e.FROM_EMAIL);
 
   if (mode === "smtp") {
     if (e.SMTP_HOST) {

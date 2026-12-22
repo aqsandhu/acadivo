@@ -454,6 +454,10 @@ model User {
   twoFactorBackupCodes  Json?
   /// True when the account was created without a password (parent/user must set it via SMS OTP)
   passwordSetupRequired Boolean     @default(false)
+  /// True while the password is one somebody else chose (temporary / admin-set): sign-in is refused until the user sets their own
+  mustChangePassword    Boolean     @default(false)
+  /// Last accepted TOTP time-step (30 s counter) — a code can never be used twice
+  twoFactorLastStep     Int?
   /// HMAC of normalized CNIC/B-Form (cnic itself is stored encrypted) for lookups
   cnicHash              String?
   lastLoginAt           DateTime?

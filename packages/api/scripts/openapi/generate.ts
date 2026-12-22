@@ -23,7 +23,7 @@ process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || "openapi-gene
 process.env.JWT_RESET_SECRET = process.env.JWT_RESET_SECRET || "openapi-generator";
 
 import YAML from "yaml";
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { z } from "zod";
 import { installRouteTags, collectRoutes, RouteInfo } from "./route-inspector";
 import { schemas, responseRules, deprecatedPaths, tagInfo, ROLES } from "./components";
 
@@ -33,7 +33,20 @@ const API_V1 = "/api/v1";
 // ── Zod → JSON Schema ──────────────────────────
 
 function toJsonSchema(zod: any): any {
-  const js: any = zodToJsonSchema(zod, { target: "jsonSchema7", $refStrategy: "none", effectStrategy: "input" });
+  // Zod 4's native converter. io "input" documents what a client sends (pre-transform,
+  // defaults make a field optional); anything not representable (transforms, dates) becomes {}.
+  const js: any = z.toJSONSchema(zod, { target: "draft-2020-12", io: "input", unrepresentable: "any", reused: "inline", cycles: "ref",
+    override: (ctx) => {
+      // Dates travel as ISO strings in JSON.
+      const def = (ctx.zodSchema as any)._zod?.def;
+      if (def?.type === "date") Object.assign(ctx.jsonSchema, { type: "string", format: "date-time" });
+      // `z.string().transform(normalise).pipe(z.enum([...]))`: the input is any string, but list
+      // the values the normalised string must match (as zod-to-json-schema's allOf did).
+      if (def?.type === "pipe" && def.out?._zod?.def?.type === "enum" && ctx.jsonSchema.type === "string" && !ctx.jsonSchema.enum) {
+        ctx.jsonSchema.enum = Object.values(def.out._zod.def.entries);
+      }
+    },
+  });
   delete js.$schema;
   return clean(js);
 }
@@ -52,16 +65,21 @@ function clean(node: any): any {
     node = { ...node, exclusiveMaximum: node.maximum };
     delete node.maximum;
   }
+  // Zod 4 spells out the regex behind a format (uuid, email, …) and the safe-integer bounds of
+  // .int(); the format / integer type already say that, so keep the spec readable.
+  const FORMATS_WITH_BUILTIN_PATTERN = ["uuid", "email", "uri", "date-time", "date", "time", "duration", "ipv4", "ipv6", "cidrv4", "cidrv6", "base64", "base64url", "cuid", "cuid2", "ulid", "emoji", "e164", "nanoid", "guid"];
   for (const [k, v] of Object.entries(node)) {
     if (v === undefined) continue;
+    if (k === "pattern" && typeof node.format === "string" && FORMATS_WITH_BUILTIN_PATTERN.includes(node.format)) continue;
+    if ((k === "maximum" && v === Number.MAX_SAFE_INTEGER) || (k === "minimum" && v === Number.MIN_SAFE_INTEGER)) continue;
     out[k] = clean(v);
   }
   return out;
 }
 
 function isWrapped(zod: any): boolean {
-  const shape = zod?._def?.shape?.();
-  return !!shape && ("body" in shape || "query" in shape || "params" in shape) && Object.keys(shape).every((k) => ["body", "query", "params"].includes(k));
+  const shape = zod?.shape;
+  return !!shape && typeof shape === "object" && ("body" in shape || "query" in shape || "params" in shape) && Object.keys(shape).every((k) => ["body", "query", "params"].includes(k));
 }
 
 interface Split {
@@ -75,7 +93,7 @@ function splitValidators(route: RouteInfo): Split {
   for (const v of route.validators) {
     if (!v.schema || typeof v.schema.safeParse !== "function") continue;
     if (isWrapped(v.schema)) {
-      const shape = v.schema._def.shape();
+      const shape = v.schema.shape;
       for (const k of ["body", "query", "params"] as const) if (shape[k]) s[k] = toJsonSchema(shape[k]);
     } else {
       s[v.source] = toJsonSchema(v.schema);

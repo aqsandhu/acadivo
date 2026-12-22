@@ -1,8 +1,14 @@
 /**
  * The one HTTP client for the Acadivo API.
  *  - base URL from NEXT_PUBLIC_API_URL (default http://localhost:5000/api/v1)
- *  - attaches the bearer access token
- *  - on 401 refreshes once with the refresh token (single flight) and retries
+ *  - attaches the in-memory bearer access token (see tokens.ts — nothing is stored on disk)
+ *  - credentials: "include" so the API's HttpOnly refresh cookie (`acadivo_rt`, Path=/api/v1/auth)
+ *    is set at sign-in and sent to /auth/refresh and /auth/logout; the API's CORS allows
+ *    credentials for the web origin only
+ *  - every request carries `X-Requested-With: acadivo-web` (the API requires it for a
+ *    cookie-based refresh — a CSRF guard, since a plain cross-site form cannot send it)
+ *  - on 401 refreshes once (single flight in this tab, Web Lock across tabs so two tabs never
+ *    present the same rotating refresh token) and retries; 401 AUTH_TOKEN_REVOKED signs out
  *  - unwraps { success, data, meta } and throws ApiError with field details
  */
 import { tokenStore } from "./tokens";
@@ -20,6 +26,10 @@ export function apiOrigin(): string {
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+const REFRESH_TIMEOUT_MS = 20_000;
+
+/** Header the API requires on cookie-based refresh (CSRF guard). */
+export const WEB_CLIENT_HEADER = { "X-Requested-With": "acadivo-web" } as const;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -76,14 +86,20 @@ export interface RequestOptions {
   headers?: Record<string, string>;
 }
 
-let refreshPromise: Promise<boolean> | null = null;
-type Listener = () => void;
+/** Why a session ended without the user pressing "Sign out". */
+export type SessionEndReason = "expired" | "revoked";
+type Listener = (reason: SessionEndReason) => void;
 const sessionExpiredListeners = new Set<Listener>();
 
-/** Called when the refresh token is no longer valid — the app logs the user out. */
+/** Called when the session can no longer be used (refresh refused, or token revoked) — the app signs out. */
 export function onSessionExpired(fn: Listener): () => void {
   sessionExpiredListeners.add(fn);
   return () => sessionExpiredListeners.delete(fn);
+}
+
+function endSession(reason: SessionEndReason) {
+  tokenStore.clear();
+  sessionExpiredListeners.forEach((fn) => fn(reason));
 }
 
 export function buildUrl(path: string, query?: Record<string, unknown>): string {
@@ -99,38 +115,67 @@ export function buildUrl(path: string, query?: Record<string, unknown>): string 
   return qs ? `${url}${url.includes("?") ? "&" : "?"}${qs}` : url;
 }
 
-export async function refreshTokens(): Promise<boolean> {
-  const refreshToken = tokenStore.getRefresh();
-  if (!refreshToken) return false;
+/** ok: new access token in memory · invalid: no usable session · network: could not reach the API. */
+export type RefreshResult = "ok" | "invalid" | "network";
+
+let refreshPromise: Promise<RefreshResult> | null = null;
+
+/**
+ * Serialise refreshes across tabs. The API rotates the refresh token on every use and treats a
+ * second use of an old one as theft (whole session revoked) — two tabs refreshing at once with
+ * the same cookie would sign the user out. Inside the lock the browser already holds the newest
+ * cookie from the previous tab's refresh.
+ */
+function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (locks && typeof locks.request === "function") return locks.request("acadivo-auth-refresh", fn) as Promise<T>;
+  return fn();
+}
+
+async function doRefresh(): Promise<RefreshResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json", Accept: "application/json", ...WEB_CLIENT_HEADER },
+      body: "{}",
+      signal: controller.signal,
+    });
+    if (res.status >= 500 || res.status === 429 || res.status === 408) return "network";
+    if (!res.ok) return "invalid";
+    const json = (await res.json()) as ApiEnvelope<{ tokens?: Partial<Tokens>; accessToken?: string }>;
+    const access = json.data?.tokens?.accessToken ?? json.data?.accessToken;
+    if (!access) return "invalid";
+    tokenStore.setAccess(access);
+    return "ok";
+  } catch {
+    return "network";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Get a new access token from the HttpOnly refresh cookie (single flight per tab). */
+export function refreshSession(): Promise<RefreshResult> {
   if (!refreshPromise) {
-    refreshPromise = (async () => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ refreshToken }),
-        });
-        if (!res.ok) return false;
-        const json = (await res.json()) as ApiEnvelope<{ tokens?: Partial<Tokens>; accessToken?: string; refreshToken?: string }>;
-        const t = json.data?.tokens ?? json.data;
-        const access = t?.accessToken;
-        if (!access) return false;
-        tokenStore.setTokens(access, t?.refreshToken ?? refreshToken);
-        return true;
-      } catch {
-        return false;
-      } finally {
-        setTimeout(() => {
-          refreshPromise = null;
-        }, 0);
-      }
-    })();
+    refreshPromise = withRefreshLock(doRefresh).finally(() => {
+      setTimeout(() => {
+        refreshPromise = null;
+      }, 0);
+    });
   }
   return refreshPromise;
 }
 
+/** Boolean form of refreshSession (socket hand-over, older callers). */
+export async function refreshTokens(): Promise<boolean> {
+  return (await refreshSession()) === "ok";
+}
+
 async function rawRequest(method: Method, path: string, opts: RequestOptions): Promise<Response> {
-  const headers: Record<string, string> = { Accept: "application/json", ...(opts.headers ?? {}) };
+  const headers: Record<string, string> = { Accept: "application/json", ...WEB_CLIENT_HEADER, ...(opts.headers ?? {}) };
   const token = tokenStore.getAccess();
   if (token) headers.Authorization = `Bearer ${token}`;
 
@@ -147,7 +192,7 @@ async function rawRequest(method: Method, path: string, opts: RequestOptions): P
   const onAbort = () => controller.abort();
   opts.signal?.addEventListener("abort", onAbort);
   try {
-    return await fetch(buildUrl(path, opts.query), { method, headers, body, signal: controller.signal });
+    return await fetch(buildUrl(path, opts.query), { method, headers, body, signal: controller.signal, credentials: "include" });
   } catch (err) {
     if (opts.signal?.aborted) throw err;
     throw new ApiError(
@@ -174,18 +219,39 @@ async function parseError(res: Response): Promise<ApiError> {
   return new ApiError(message, res.status, code, details);
 }
 
-export async function request<T>(method: Method, path: string, opts: RequestOptions = {}): Promise<ApiResult<T>> {
-  let res = await rawRequest(method, path, opts);
-
-  if (res.status === 401 && !opts.skipAuthRefresh && tokenStore.getRefresh()) {
-    const ok = await refreshTokens();
-    if (ok) {
-      res = await rawRequest(method, path, opts);
-    } else {
-      tokenStore.clear();
-      sessionExpiredListeners.forEach((fn) => fn());
-    }
+async function errorCodeOf(res: Response): Promise<string | undefined> {
+  try {
+    const json = (await res.clone().json()) as ApiEnvelope<unknown>;
+    return json?.error?.code;
+  } catch {
+    return undefined;
   }
+}
+
+/**
+ * Send, and on 401: sign out if the token was revoked; otherwise refresh once and retry.
+ * A refresh that fails for network reasons keeps the session (slow / dropped mobile internet
+ * must not sign people out) and surfaces as a network error.
+ */
+async function send(method: Method, path: string, opts: RequestOptions): Promise<Response> {
+  const res = await rawRequest(method, path, opts);
+  if (res.status !== 401 || opts.skipAuthRefresh) return res;
+  if (!tokenStore.getAccess() && !tokenStore.hasSessionHint()) return res;
+  if ((await errorCodeOf(res)) === "AUTH_TOKEN_REVOKED") {
+    endSession("revoked");
+    return res;
+  }
+  const outcome = await refreshSession();
+  if (outcome === "ok") return rawRequest(method, path, opts);
+  if (outcome === "invalid") {
+    endSession("expired");
+    return res;
+  }
+  throw new ApiError("Network error — please check your internet connection", 0, "NETWORK_ERROR");
+}
+
+export async function request<T>(method: Method, path: string, opts: RequestOptions = {}): Promise<ApiResult<T>> {
+  const res = await send(method, path, opts);
 
   if (!res.ok) throw await parseError(res);
   if (res.status === 204) return { data: undefined as T };
@@ -208,8 +274,7 @@ export async function request<T>(method: Method, path: string, opts: RequestOpti
 
 /** Download a binary file (PDF, CSV export) with auth, and save it in the browser. */
 export async function downloadFile(path: string, filename: string, query?: Record<string, unknown>): Promise<void> {
-  let res = await rawRequest("GET", path, { query, timeoutMs: 120_000 });
-  if (res.status === 401 && (await refreshTokens())) res = await rawRequest("GET", path, { query, timeoutMs: 120_000 });
+  const res = await send("GET", path, { query, timeoutMs: 120_000 });
   if (!res.ok) throw await parseError(res);
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);

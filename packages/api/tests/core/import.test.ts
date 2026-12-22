@@ -1,6 +1,14 @@
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { app, request, prisma, loginAs, createClassWithSection, Session } from "../helpers";
-import { parseCSV, parseDate, templateCSV } from "../../src/modules/import/import.service";
+import { parseCSV, parseDate, parseSpreadsheet, parseImportInput, templateCSV } from "../../src/modules/import/import.service";
+
+/** Build a real .xlsx file in memory (first sheet = rows). */
+async function xlsxFile(rows: unknown[][], sheetName = "Sheet1"): Promise<Buffer> {
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet(sheetName);
+  for (const r of rows) sheet.addRow(r);
+  return Buffer.from((await book.xlsx.writeBuffer()) as ArrayBuffer);
+}
 
 describe("import", () => {
   let admin: Session;
@@ -78,14 +86,14 @@ describe("import", () => {
   });
 
   it("imports teachers from an uploaded XLSX file with a default password", async () => {
-    const sheet = XLSX.utils.aoa_to_sheet([
-      ["firstName", "lastName", "phone", "email", "gender", "qualifications", "specialization", "experience"],
-      ["Ayesha", "Khan", "03211112222", "ayesha@example.test", "FEMALE", "M.Sc", "Mathematics", "6"],
-      ["Kashif", "Ali", "bad-phone", "", "MALE", "", "Physics", "3"],
-    ]);
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, sheet, "Teachers");
-    const file = XLSX.write(book, { type: "buffer", bookType: "xlsx" }) as Buffer;
+    const file = await xlsxFile(
+      [
+        ["firstName", "lastName", "phone", "email", "gender", "qualifications", "specialization", "experience"],
+        ["Ayesha", "Khan", "03211112222", "ayesha@example.test", "FEMALE", "M.Sc", "Mathematics", 6],
+        ["Kashif", "Ali", "bad-phone", "", "MALE", "", "Physics", "3"],
+      ],
+      "Teachers"
+    );
 
     const res = await request(app)
       .post("/api/v1/import/teachers")
@@ -150,5 +158,41 @@ describe("import", () => {
     expect((parseDate("15-03-2014") as Date).toISOString().slice(0, 10)).toBe("2014-03-15");
     expect(parseDate("31/02/2014")).toBe("invalid");
     expect(parseDate("")).toBeNull();
+  });
+
+  it("CSV parser: BOM, CRLF, escaped quotes, ragged rows, blank lines; malformed CSV is a 400", () => {
+    const rows = parseCSV('\uFEFFFirst Name,Phone,City\r\n"Ali ""Ace""",03001234567\r\n\r\nSana,03111234567,Lahore,extra\r\n');
+    expect(rows).toEqual([
+      { firstName: 'Ali "Ace"', phone: "03001234567", city: "" },
+      { firstName: "Sana", phone: "03111234567", city: "Lahore" },
+    ]);
+    expect(() => parseCSV('a,b\n"open,1')).toThrow(expect.objectContaining({ statusCode: 400, code: "IMPORT_BAD_FILE" }));
+  });
+
+  it("XLSX reader: numbers, dates, formulas, rich text, leading blank row and Urdu text", async () => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet("Students");
+    sheet.addRow([]);
+    sheet.addRow(["First Name", "Roll No", "DOB", "Fee", "Address"]);
+    sheet.addRow(["علی", 7, new Date(Date.UTC(2014, 2, 15)), { formula: "1000+500", result: 1500 }, { richText: [{ text: "House 1, " }, { text: "Lahore", font: { bold: true } }] }]);
+    sheet.addRow([]);
+    const buf = Buffer.from((await book.xlsx.writeBuffer()) as ArrayBuffer);
+    const rows = await parseSpreadsheet(buf);
+    expect(rows).toEqual([{ firstName: "علی", rollNumber: "7", dateOfBirth: "2014-03-15", Fee: "1500", address: "House 1, Lahore" }]);
+  });
+
+  it("detects the file type from its bytes: CSV labelled as Excel works, .xls and broken .xlsx are refused", async () => {
+    const csvAsExcel = await parseImportInput({ file: { buffer: Buffer.from("firstName,phone\nAli,03001234567"), originalname: "list.csv", mimetype: "application/vnd.ms-excel" } });
+    expect(csvAsExcel).toEqual([{ firstName: "Ali", phone: "03001234567" }]);
+    const xlsx = await parseImportInput({ file: { buffer: await xlsxFile([["firstName"], ["Sana"]]), originalname: "upload", mimetype: "application/octet-stream" } });
+    expect(xlsx).toEqual([{ firstName: "Sana" }]);
+    const ole = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(64)]);
+    await expect(parseImportInput({ file: { buffer: ole, originalname: "old.xls", mimetype: "application/vnd.ms-excel" } })).rejects.toMatchObject({ statusCode: 400, code: "IMPORT_BAD_FILE" });
+    const broken = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from("not really a zip")]);
+    await expect(parseImportInput({ file: { buffer: broken, originalname: "x.xlsx", mimetype: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" } })).rejects.toMatchObject({ statusCode: 400, code: "IMPORT_BAD_FILE" });
+
+    const res = await request(app).post("/api/v1/import/students").set(admin.auth).attach("file", ole, { filename: "old.xls", contentType: "application/vnd.ms-excel" });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("IMPORT_BAD_FILE");
   });
 });

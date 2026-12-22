@@ -70,7 +70,7 @@ export function useClasses() {
 
 export function useSubjects() {
   const { user } = useAuth();
-  const q = useApi<unknown>(user && user.role === "ADMIN" ? E.schoolAdmin.subjects : null, { limit: 100 });
+  const q = useApi<unknown>(user && (user.role === "ADMIN" || user.role === "PRINCIPAL") ? E.schoolAdmin.subjects : null, { limit: 100 });
   const subjects = asList<Rec>(q.data, "subjects");
   return { ...q, subjects, subjectOptions: subjects.map((s) => ({ value: String(s.id), label: `${s.name}${s.code ? ` (${s.code})` : ""}` })) as Option[] };
 }

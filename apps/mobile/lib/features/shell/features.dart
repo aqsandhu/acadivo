@@ -21,6 +21,7 @@ import '../common/json_report.dart';
 import '../common/widgets.dart';
 import '../compose/compose_notification.dart';
 import '../fees/fee_admin.dart';
+import '../fees/fee_setup.dart';
 import '../fees/fees_screen.dart';
 import '../homework/homework_screens.dart';
 import '../notices/noticeboard.dart';
@@ -28,6 +29,7 @@ import '../people/people_screens.dart';
 import '../qa/qa_screens.dart';
 import '../reports/report_screens.dart';
 import '../results/marks_entry.dart';
+import '../results/results_admin.dart';
 import '../results/results_screen.dart';
 import '../superadmin/plans_screens.dart';
 import '../superadmin/super_screens.dart';
@@ -69,6 +71,45 @@ Widget _needsChild(BuildContext context) => Scaffold(
 /// sub-permissions they hold (`null` = owner / everything).
 /// Marks a super-admin feature only the platform owner sees.
 const ownerOnly = 'OWNER_ONLY';
+
+/// Principal + administration: pick a class, see its week, tap to add or change a period.
+/// The server refuses clashes; the editor shows why.
+Feature _schoolTimetable() => Feature(
+    'timetable',
+    trKey('Timetable'),
+    Icons.calendar_month_outlined,
+    _pink,
+    (c) => ClassPickerScreen(
+          title: c.tr('Timetable'),
+          path: ApiConstants.adminClasses,
+          schoolTree: true,
+          onPick: (c2, cs) => push(
+              c2,
+              TimetableScreen(
+                path: ApiConstants.timetable,
+                query: {'classId': cs.classId, 'sectionId': cs.sectionId, 'limit': 100},
+                title: cs.label,
+                onAdd: (c3, day, reload) async {
+                  if (await push<bool>(c3, PeriodFormScreen(classSection: cs, initialDay: day)) == true) reload();
+                },
+                onEdit: (c3, period, reload) async {
+                  if (await push<bool>(c3, PeriodFormScreen(classSection: cs, entry: period)) == true) reload();
+                },
+              )),
+        ));
+
+/// Principal + administration: compile and publish a class's term results.
+Feature _resultsFeature() => Feature(
+    'results',
+    trKey('Compile results'),
+    Icons.emoji_events_outlined,
+    _violet,
+    (c) => ClassPickerScreen(
+          title: c.tr('Compile results'),
+          path: ApiConstants.adminClasses,
+          schoolTree: true,
+          onPick: (c2, cs) => push(c2, ResultsPublishScreen(classSection: cs)),
+        ));
 
 List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions}) {
   switch (user.role) {
@@ -175,6 +216,14 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
         Feature('performance', trKey('Academic performance'), Icons.insights_outlined, _violet,
             (c) => ReportPage(title: c.tr('Academic performance'), path: ApiConstants.principalAcademicReport)),
         Feature('fees', trKey('Fee summary'), Icons.payments_outlined, AppTheme.seed, (_) => const FeeSummaryScreen()),
+        Feature('fee-collection', trKey('Fee collection'), Icons.point_of_sale_outlined, AppTheme.success,
+            (_) => const FeeRecordsScreen()),
+        Feature('fee-structures', trKey('Fee structures'), Icons.request_quote_outlined, _sky,
+            (_) => const FeeStructuresScreen()),
+        Feature('discounts', trKey('Discounts'), Icons.percent_rounded, _orange, (_) => const FeeDiscountsScreen()),
+        _schoolTimetable(),
+        Feature('result-scale', trKey('Grading scheme'), Icons.rule_rounded, AppTheme.info, (_) => const GradingSchemesScreen()),
+        _resultsFeature(),
         Feature('teacher-activity', trKey('Teacher activity'), Icons.co_present_outlined, _pink,
             (c) => ReportPage(title: c.tr('Teacher activity'), path: ApiConstants.principalTeacherActivity)),
       ];
@@ -196,36 +245,19 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
         Feature('fee-collection', trKey('Fee collection'), Icons.payments_outlined, AppTheme.seed, (_) => const FeeRecordsScreen()),
         Feature('defaulters', trKey('Fee defaulters'), Icons.money_off_csred_outlined, AppTheme.warning,
             (_) => const FeeDefaultersScreen()),
+        Feature('fee-structures', trKey('Fee structures'), Icons.request_quote_outlined, _sky,
+            (_) => const FeeStructuresScreen()),
+        Feature('discounts', trKey('Discounts'), Icons.percent_rounded, _orange, (_) => const FeeDiscountsScreen()),
         Feature('notices', trKey('Noticeboard'), Icons.campaign_outlined, AppTheme.danger, (_) => const NoticeboardScreen()),
         Feature('attendance', trKey('School attendance'), Icons.fact_check_outlined, AppTheme.success,
             (c) => ReportPage(title: c.tr('School attendance'), path: ApiConstants.adminAttendanceReport)),
-        Feature(
-            'timetable',
-            trKey('Timetable'),
-            Icons.calendar_month_outlined,
-            _pink,
-            (c) => ClassPickerScreen(
-                  title: c.tr('Timetable'),
-                  path: ApiConstants.adminClasses,
-                  schoolTree: true,
-                  onPick: (c2, cs) => push(
-                      c2,
-                      TimetableScreen(
-                        path: ApiConstants.timetable,
-                        query: {'classId': cs.classId, 'sectionId': cs.sectionId, 'limit': 100},
-                        title: cs.label,
-                        onAdd: (c3, day, reload) async {
-                          if (await push<bool>(c3, PeriodFormScreen(classSection: cs, initialDay: day)) == true) reload();
-                        },
-                        onEdit: (c3, period, reload) async {
-                          if (await push<bool>(c3, PeriodFormScreen(classSection: cs, entry: period)) == true) reload();
-                        },
-                      )),
-                )),
+        _schoolTimetable(),
         Feature('performance', trKey('Academic performance'), Icons.insights_outlined, _violet,
             (c) => ReportPage(title: c.tr('Academic performance'), path: ApiConstants.adminPerformanceReport)),
         Feature('teacher-activity', trKey('Teacher activity'), Icons.co_present_outlined, AppTheme.info,
             (c) => ReportPage(title: c.tr('Teacher activity'), path: ApiConstants.adminTeacherActivity)),
+        Feature('result-scale', trKey('Grading scheme'), Icons.rule_rounded, AppTheme.seed, (_) => const GradingSchemesScreen()),
+        _resultsFeature(),
       ];
 
     case UserRole.superAdmin:

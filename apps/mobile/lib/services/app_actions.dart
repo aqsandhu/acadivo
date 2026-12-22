@@ -268,6 +268,37 @@ class AppActions {
 
   Future<void> remindAllDefaulters() => api.post(ApiConstants.feeRemindersSend, body: const <String, dynamic>{});
 
+  /// One student's discount. [values]: studentId, type (PERCENTAGE|FIXED), value, category, reason?, applyToOpenRecords?.
+  Future<Json> addDiscount(Json values) async => (await api.post(ApiConstants.feeDiscounts, body: values)).map;
+
+  /// Sibling discount for every younger child of a family. [values]: type, value, applyToOpenRecords?.
+  Future<Json> addSiblingDiscount(Json values) async => (await api.post(ApiConstants.feeSiblingDiscount, body: values)).map;
+
+  Future<void> setDiscountActive(String id, bool active) => api.put(ApiConstants.feeDiscount(id), body: {'isActive': active});
+
+  // ── Results (principal + administration) ───────────────────────────────
+  Future<void> setDefaultGradingScheme(String id) => api.put(ApiConstants.gradingSchemeDefault(id));
+
+  /// Builds results for one class (and section) from the entered marks; returns `{compiled, ...}`.
+  Future<Json> compileResults({required String classId, String? sectionId, required String academicYear, required String term}) async =>
+      (await api.post(ApiConstants.resultsCompile, body: {
+        'classId': classId,
+        if (sectionId != null && sectionId.isNotEmpty) 'sectionId': sectionId,
+        'academicYear': academicYear,
+        'term': term,
+      }))
+          .map;
+
+  /// Publishes (or hides again) compiled results; students and parents are notified on publish.
+  Future<void> publishResults(
+          {required String classId, String? sectionId, required String academicYear, required String term, bool publish = true}) =>
+      api.post(publish ? ApiConstants.resultsPublish : ApiConstants.resultsUnpublish, body: {
+        'classId': classId,
+        if (sectionId != null && sectionId.isNotEmpty) 'sectionId': sectionId,
+        'academicYear': academicYear,
+        'term': term,
+      });
+
   // ── Timetable (administration) ─────────────────────────────────────────
   /// [values]: classId, sectionId, subjectId, teacherId, dayOfWeek, periodNumber, startTime, endTime, roomNumber?.
   /// A clash (teacher or class already busy) comes back as a 409 [ApiException].

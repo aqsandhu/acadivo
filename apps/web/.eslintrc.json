@@ -1,8 +1,0 @@
-{
-  "root": true,
-  "extends": ["next/core-web-vitals"],
-  "rules": {
-    "react-hooks/exhaustive-deps": "warn"
-  },
-  "ignorePatterns": [".next/", "node_modules/", "e2e/", "*.config.js", "*.config.ts"]
-}

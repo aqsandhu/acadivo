@@ -20,7 +20,7 @@ export const createNotificationSchema = z.object({
     "ADVERTISEMENT",
   ]),
   category: z.enum(["ATTENDANCE", "HOMEWORK", "FEE", "RESULT", "MESSAGE", "ANNOUNCEMENT", "SYSTEM", "EVENT"]),
-  data: z.record(z.unknown()).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
   relatedId: z.string().optional(),
   link: z.string().url().optional(),
 });
@@ -36,7 +36,7 @@ export const notificationPreferenceSchema = z.object({
     sms: z.boolean().default(false),
     inApp: z.boolean().default(true),
   }),
-  categories: z.record(z.boolean()).optional(),
+  categories: z.record(z.string(), z.boolean()).optional(),
   quietHoursStart: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/).optional(),
   quietHoursEnd: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/).optional(),
 });

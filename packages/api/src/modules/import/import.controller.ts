@@ -21,7 +21,7 @@ type Importer = (tenantId: string, rows: ImportService.RawRow[], defaultPassword
 function handler(entity: ImportService.ImportEntity, importer: Importer) {
   return asyncHandler(async (req: Request, res: Response) => {
     const tenantId = tenantOf(req);
-    const rows = ImportService.parseImportInput({ file: req.file, csv: typeof req.body?.csv === "string" ? req.body.csv : undefined });
+    const rows = await ImportService.parseImportInput({ file: req.file, csv: typeof req.body?.csv === "string" ? req.body.csv : undefined });
     const defaultPassword = typeof req.body?.defaultPassword === "string" && req.body.defaultPassword ? req.body.defaultPassword : undefined;
     const result = await importer(tenantId, rows, defaultPassword, req.user!.id);
 

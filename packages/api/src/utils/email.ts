@@ -3,7 +3,7 @@
  * @description Nodemailer + SendGrid email helper with template functions.
  */
 
-import nodemailer from "nodemailer";
+import type { SendMailOptions } from "nodemailer";
 import { env } from "../config/env";
 import { logger } from "./logger";
 import { getEmailProvider } from "../services/providers/email.provider";
@@ -14,7 +14,7 @@ export interface EmailOptions {
   subject: string;
   text?: string;
   html?: string;
-  attachments?: nodemailer.SendMailOptions["attachments"];
+  attachments?: SendMailOptions["attachments"];
 }
 
 /**

@@ -52,7 +52,7 @@ export const sendNotificationSchema = z.object({
   priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]).default("NORMAL"),
   channels: z.array(z.enum(["IN_APP", "PUSH", "SMS", "EMAIL"])).min(1).default(["IN_APP", "PUSH"]),
   audience: audienceSchema,
-  data: z.record(z.unknown()).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const audiencePreviewSchema = z.object({ audience: audienceSchema });

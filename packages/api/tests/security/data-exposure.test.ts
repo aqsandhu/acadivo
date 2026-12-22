@@ -301,9 +301,9 @@ describe("file uploads", () => {
     expect(res.status).toBe(201);
     expect(fs.existsSync("/tmp/pwned.png")).toBe(before);
     const url: string = res.body.data.url;
-    expect(url).toMatch(new RegExp(`/uploads/acadivo/${user.tenant.id}/images/\\d+_[a-f0-9]{24}\\.png$`));
+    expect(url).toMatch(new RegExp(`/uploads/acadivo/${user.tenant.id}/images/\\d+_[a-f0-9]{32}\\.png\\?exp=\\d+&sig=[\\w-]+$`));
     expect(url).not.toContain("pwned");
-    const rel = url.slice(url.indexOf("/uploads/") + "/uploads/".length);
+    const rel = url.slice(url.indexOf("/uploads/") + "/uploads/".length).split("?")[0];
     const onDisk = path.resolve(uploadRoot(), rel);
     expect(onDisk.startsWith(uploadRoot() + path.sep)).toBe(true);
     expect(fs.existsSync(onDisk)).toBe(true);
@@ -312,7 +312,7 @@ describe("file uploads", () => {
       const r = await post("image", png, name, "image/png");
       // a NUL byte makes the multipart header itself invalid → clean 400, never a crash
       expect([name.slice(0, 20), r.status]).toEqual([name.slice(0, 20), name.includes("\u0000") ? 400 : 201]);
-      if (r.status === 201) expect(r.body.data.url).toMatch(/\/images\/\d+_[a-f0-9]{24}\.png$/);
+      if (r.status === 201) expect(r.body.data.url.split("?")[0]).toMatch(/\/images\/\d+_[a-f0-9]{32}\.png$/);
     }
   });
 
@@ -417,13 +417,17 @@ describe("security headers, CORS and transport", () => {
     }
   });
 
-  it("request bodies are bounded and the API sets no cookies (bearer tokens only → no CSRF surface)", async () => {
+  it("request bodies are bounded; the only cookie is the httpOnly refresh cookie, which authenticates nothing but /auth/refresh", async () => {
     const huge = await request(app).post(`${API}/auth/login`).send({ uniqueId: "x", password: "y", pad: "x".repeat(1_100_000) });
     expect(huge.status).toBe(413);
     const u = await createUser("TEACHER");
     const login = await request(app).post(`${API}/auth/login`).send({ uniqueId: u.uniqueId, password: "Test@12345" });
     expect(login.status).toBe(200);
-    expect(login.headers["set-cookie"]).toBeUndefined();
+    // exactly one cookie: the web refresh cookie (CSRF rules: tests/security/web-cookie.test.ts)
+    const cookies = login.headers["set-cookie"] as unknown as string[];
+    expect(cookies).toHaveLength(1);
+    expect(cookies[0]).toMatch(/^acadivo_rt=[^;]+; Max-Age=\d+; Path=\/api\/v1\/auth; Expires=[^;]+; HttpOnly; SameSite=Lax$/);
+    expect((await request(app).get(`${API}/users/me`).set("Cookie", cookies[0].split(";")[0])).status).toBe(401);
     // a session cookie alone authenticates nothing
     const viaCookie = await request(app).get(`${API}/users/me`).set("Cookie", `token=${login.body.data.tokens.accessToken}; accessToken=${login.body.data.tokens.accessToken}`);
     expect(viaCookie.status).toBe(401);

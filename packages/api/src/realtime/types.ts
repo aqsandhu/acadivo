@@ -52,6 +52,8 @@ export interface RealtimeDirectory {
   markMessagesRead(readerId: string, tenantId: string, messageIds: string[], readAt: Date): Promise<ReadMessageRow[]>;
   persistLastSeen(userId: string, at: Date): Promise<void>;
   loadLastSeen(userIds: string[]): Promise<Map<string, Date | null>>;
+  /** True when this access token was revoked by logout (the API's token blacklist). */
+  isTokenRevoked?(token: string): Promise<boolean>;
 }
 
 /** Decides whether two users may see each other's typing/presence (i.e. may chat). */

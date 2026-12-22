@@ -184,7 +184,7 @@ function Thread({ conversationId, conversation, onBack }: { conversationId: stri
   const [online, setOnline] = useState<boolean | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const typingTimer = useRef<ReturnType<typeof setTimeout>>();
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastTypingSent = useRef(0);
 
   const meta = useApi<Rec>(conversation ? null : E.communication.conversation(conversationId));

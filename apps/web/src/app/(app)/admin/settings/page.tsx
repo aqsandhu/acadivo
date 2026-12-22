@@ -28,7 +28,7 @@ interface Known {
 }
 
 /** Setting keys as the API stores them (snake_case, same as the seed). */
-const GROUPS: { title: TKey; icon: JSX.Element; items: Known[] }[] = [
+const GROUPS: { title: TKey; icon: React.JSX.Element; items: Known[] }[] = [
   {
     title: "school.settings.groupAcademic",
     icon: <CalendarDays className="h-4 w-4" />,

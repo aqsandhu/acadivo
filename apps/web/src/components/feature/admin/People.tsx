@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 
@@ -146,6 +147,8 @@ export function AdminPeople({ kind }: { kind: Kind }) {
     });
   columns.push(
     { key: "phone", header: t("common.phone"), cell: (r) => <span className="ltr-nums">{String(r.phone ?? "—")}</span>, mobileHidden: true },
+    // Lists carry only the masked number (security review F6); the full one is loaded when editing.
+    { key: "cnic", header: kind === "STUDENT" ? t("school.people.bForm") : t("common.cnic"), cell: (r) => <span className="font-mono text-xs ltr-nums">{String(r.cnicMasked ?? "—")}</span>, mobileHidden: true },
     {
       key: "status",
       header: t("common.status"),
@@ -257,9 +260,19 @@ export function AdminPeople({ kind }: { kind: Kind }) {
         caption={meta.title}
       />
       <p className="mt-2 text-xs text-muted-foreground">{q.meta ? t("common.showing", { count: f.number(q.meta.total) }) : ""}</p>
-      {edit !== undefined && kind === "TEACHER" && <TeacherForm person={edit} onClose={() => setEdit(undefined)} onCreated={setCreds} />}
-      {edit !== undefined && kind === "STUDENT" && <StudentForm person={edit} onClose={() => setEdit(undefined)} onCreated={setCreds} />}
-      {edit !== undefined && kind === "PARENT" && <ParentForm person={edit} onClose={() => setEdit(undefined)} onCreated={setCreds} />}
+      {edit !== undefined && (
+        <EditLoader kind={kind} row={edit} onClose={() => setEdit(undefined)}>
+          {(person) =>
+            kind === "TEACHER" ? (
+              <TeacherForm person={person} onClose={() => setEdit(undefined)} onCreated={setCreds} />
+            ) : kind === "STUDENT" ? (
+              <StudentForm person={person} onClose={() => setEdit(undefined)} onCreated={setCreds} />
+            ) : (
+              <ParentForm person={person} onClose={() => setEdit(undefined)} onCreated={setCreds} />
+            )
+          }
+        </EditLoader>
+      )}
       {link && <LinkParentModal student={link} onClose={() => setLink(null)} onCreated={setCreds} />}
       {creds && (
         <Modal open onOpenChange={(o) => !o && setCreds(null)} title={t("common.generatedIds")} footer={<Button onClick={() => setCreds(null)}>{t("common.close")}</Button>}>
@@ -289,6 +302,34 @@ function MenuItem({ children, icon, onSelect, href, danger }: { children: ReactN
 }
 
 /* ─────────────── Shared bits ─────────────── */
+
+const onePath: Record<Kind, (id: string) => string> = { TEACHER: E.schoolAdmin.teacher, STUDENT: E.schoolAdmin.student, PARENT: E.schoolAdmin.parent };
+
+/**
+ * Lists carry `cnic: null` + `cnicMasked` only. Before editing, load the single record (which has the full
+ * CNIC / B-Form) so the form starts from the stored values. If that fails the form still opens from the row;
+ * an empty CNIC is never sent, so the stored number is kept.
+ */
+function EditLoader({ kind, row, onClose, children }: { kind: Kind; row: Rec | null; onClose: () => void; children: (person: Rec | null) => ReactNode }) {
+  const { t } = useI18n();
+  const q = useApi<Rec>(row?.id ? onePath[kind](String(row.id)) : null);
+  if (!row) return <>{children(null)}</>;
+  if (q.initialLoading)
+    return (
+      <Modal open onOpenChange={(o) => !o && onClose()} title={t("common.loadingRecord")}>
+        <Spinner />
+      </Modal>
+    );
+  const full = q.data && typeof q.data === "object" ? q.data : {};
+  return <>{children({ ...row, ...full, cnicMasked: full.cnicMasked ?? row.cnicMasked })}</>;
+}
+
+/** Hint under a CNIC / B-Form field: the masked number on file, kept when the field is left empty. */
+function cnicHint(t: ReturnType<typeof useI18n>["t"], person: Rec | null, value: string): string | undefined {
+  const masked = person?.cnicMasked;
+  if (!person || !masked || value) return undefined;
+  return t("common.cnicKeepHint", { masked: String(masked) });
+}
 
 type SetFn = (k: string) => (e: { target: { value: string } }) => void;
 
@@ -435,8 +476,8 @@ function TeacherForm({ person, onClose, onCreated }: { person: Rec | null; onClo
         <FormError message={m.error?.message} />
         <PersonFields form={form} set={set} fe={fe} withPassword={!person} />
         <FormGrid cols={3}>
-          <Field label={t("common.cnic")} optional error={fe.cnic}>
-            <Input value={form.cnic} onChange={set("cnic")} placeholder="35202-1234567-1" className="ltr-nums" />
+          <Field label={t("common.cnic")} optional error={fe.cnic} hint={cnicHint(t, person, form.cnic)}>
+            <Input value={form.cnic} onChange={set("cnic")} placeholder={String(person?.cnicMasked ?? "35202-1234567-1")} className="ltr-nums" />
           </Field>
           <Field label={t("school.people.employeeId")} optional>
             <Input value={form.employeeId} onChange={set("employeeId")} />
@@ -584,8 +625,8 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
           </FormGrid>
           <PersonFields form={form} set={set} fe={fe} withPassword={!person} phoneOptional />
           <FormGrid cols={3}>
-            <Field label={t("school.people.bForm")} optional error={fe.bForm}>
-              <Input value={form.bForm} onChange={set("bForm")} placeholder="35202-1234567-1" className="ltr-nums" />
+            <Field label={t("school.people.bForm")} optional error={fe.bForm} hint={cnicHint(t, person, form.bForm)}>
+              <Input value={form.bForm} onChange={set("bForm")} placeholder={String(person?.cnicMasked ?? "35202-1234567-1")} className="ltr-nums" />
             </Field>
             <Field label={t("school.people.admissionNo")} optional>
               <Input value={form.admissionNumber} onChange={set("admissionNumber")} />
@@ -752,8 +793,8 @@ function ParentForm({ person, onClose, onCreated }: { person: Rec | null; onClos
         )}
         <PersonFields form={form} set={set} fe={m.fieldErrors} withPassword={!person} />
         <FormGrid>
-          <Field label={t("common.cnic")} optional error={m.fieldErrors.cnic}>
-            <Input value={form.cnic} onChange={set("cnic")} className="ltr-nums" />
+          <Field label={t("common.cnic")} optional error={m.fieldErrors.cnic} hint={cnicHint(t, person, form.cnic)}>
+            <Input value={form.cnic} onChange={set("cnic")} placeholder={person?.cnicMasked ? String(person.cnicMasked) : undefined} className="ltr-nums" />
           </Field>
           <Field label={t("school.people.occupation")} optional>
             <Input value={form.occupation} onChange={set("occupation")} />

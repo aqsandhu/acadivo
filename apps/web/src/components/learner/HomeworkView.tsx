@@ -9,7 +9,7 @@ import { asList, fullName, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { cn } from "@/lib/utils";
+import { cn, fieldErrorUnder } from "@/lib/utils";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
@@ -185,6 +185,7 @@ function HomeworkModal({ hw, canSubmit, onClose }: { hw: Rec; canSubmit?: boolea
               <Textarea rows={6} maxLength={20000} placeholder={t("classroom.homework.answerPlaceholder")} value={text} onChange={(e) => setText(e.target.value)} />
             </Field>
             <FilePicker value={files} onChange={setFiles} max={5} />
+            {fieldErrorUnder(m.fieldErrors, "attachments") && <p role="alert" className="text-xs font-medium text-destructive">{fieldErrorUnder(m.fieldErrors, "attachments")}</p>}
             <FormError message={m.error && !Object.keys(m.fieldErrors).length ? m.error.message : undefined} />
           </>
         )}

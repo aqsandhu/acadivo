@@ -24,6 +24,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { fieldErrorUnder } from "@/lib/utils";
 
 type Tab = "OPEN" | "ANSWERED" | "CLOSED" | "ALL";
 
@@ -195,6 +196,7 @@ function QuestionModal({ id, onClose }: { id: string; onClose: () => void }) {
                 <Textarea rows={5} maxLength={5000} value={answer} onChange={(e) => setAnswer(e.target.value)} autoFocus />
               </Field>
               <FilePicker value={files} onChange={setFiles} max={3} />
+              {fieldErrorUnder(send.fieldErrors, "attachments") && <p role="alert" className="text-xs font-medium text-destructive">{fieldErrorUnder(send.fieldErrors, "attachments")}</p>}
               <label className="flex items-start gap-3 rounded-xl border p-3">
                 <Switch checked={share} onCheckedChange={setShare} aria-label={t("classroom.qa.shareWithClass")} />
                 <span>

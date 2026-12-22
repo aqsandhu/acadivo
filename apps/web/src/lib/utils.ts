@@ -76,3 +76,15 @@ export function compact<T extends Record<string, unknown>>(obj: T): Partial<T> {
   }
   return out as Partial<T>;
 }
+
+/** First API field error for a field or any of its children (e.g. "attachments.0.url" for "attachments"). */
+export function fieldErrorUnder(fe: Record<string, string>, field: string): string | undefined {
+  if (fe[field]) return fe[field];
+  const key = Object.keys(fe).find((k) => k.startsWith(`${field}.`) || k.startsWith(`${field}[`));
+  return key ? fe[key] : undefined;
+}
+
+/** Link fields accept only plain http(s) URLs (the API refuses javascript:, data: and the like). */
+export function isHttpUrl(v: string): boolean {
+  return /^https?:\/\/[^\s"'<>\\]+$/i.test(v.trim());
+}

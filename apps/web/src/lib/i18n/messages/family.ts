@@ -63,6 +63,7 @@ export const family = {
     nextDue: ["Next due: {name} on {date}", "اگلی ادائیگی: {name}، {date}"],
     payNow: ["Pay online", "آن لائن ادا کریں"],
     payTitle: ["Pay fee online", "فیس آن لائن ادا کریں"],
+    onlineOff: ["Online payment is not available yet. Please pay at the school office or by bank, and keep your receipt.", "آن لائن ادائیگی ابھی دستیاب نہیں۔ براہِ کرم اسکول کے دفتر یا بینک کے ذریعے فیس جمع کرائیں اور رسید سنبھال کر رکھیں۔"],
     method: ["Pay with", "ادائیگی کا طریقہ"],
     amount: ["Amount (Rs)", "رقم (روپے)"],
     amountHint: ["You can pay part of the bill. Leave as is to pay the full balance.", "آپ بل کا کچھ حصہ بھی ادا کر سکتے ہیں۔ پوری رقم کے لیے ایسے ہی رہنے دیں۔"],

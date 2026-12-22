@@ -9,6 +9,7 @@ import { z } from "zod";
 import { isHttpUrl, HTTP_URL_MESSAGE } from "../../utils/safeUrl";
 import { isValidPkPhone, normalizeCnic } from "../auth/identity.utils";
 import { passwordSchema } from "../auth/auth.validator";
+import { partialUpdate } from "../../utils/zodPartial";
 
 const name = z
   .string()
@@ -242,7 +243,7 @@ export const createAnnouncementSchema = z.object({
   attachments: z.array(z.object({ url: z.string().url().max(2048).refine(isHttpUrl, HTTP_URL_MESSAGE), name: z.string().max(200).optional(), type: z.string().max(100).optional() })).max(10).optional(),
   notify: z.boolean().default(true),
 });
-export const updateAnnouncementSchema = createAnnouncementSchema.omit({ notify: true }).partial().extend({
+export const updateAnnouncementSchema = partialUpdate(createAnnouncementSchema.omit({ notify: true })).extend({
   expiresAt: z.union([dateStr, z.null()]).optional(),
 });
 export const announcementListQuery = z.object({

@@ -13,7 +13,8 @@
  */
 
 import crypto from "crypto";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
+import { parse as parseCsvMatrix } from "csv-parse/sync";
 import { ParentRelation, Prisma, UserGender } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
@@ -44,44 +45,6 @@ export type ImportEntity = "students" | "teachers" | "parents";
 export type RawRow = Record<string, string>;
 
 // ── Parsing ──────────────────────────────────────
-
-function parseCSVLine(line: string): string[] {
-  const out: string[] = [];
-  let cur = "";
-  let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (quoted) {
-      if (ch === '"' && line[i + 1] === '"') {
-        cur += '"';
-        i++;
-      } else if (ch === '"') quoted = false;
-      else cur += ch;
-    } else if (ch === '"') quoted = true;
-    else if (ch === ",") {
-      out.push(cur);
-      cur = "";
-    } else cur += ch;
-  }
-  out.push(cur);
-  return out.map((v) => v.trim());
-}
-
-/** Split CSV text into records, honouring quoted fields that contain newlines. */
-function splitRecords(text: string): string[] {
-  const records: string[] = [];
-  let cur = "";
-  let quoted = false;
-  for (const ch of text.replace(/\r\n?/g, "\n")) {
-    if (ch === '"') quoted = !quoted;
-    if (ch === "\n" && !quoted) {
-      records.push(cur);
-      cur = "";
-    } else cur += ch;
-  }
-  if (cur) records.push(cur);
-  return records.filter((r) => r.trim() !== "");
-}
 
 /** Header aliases → canonical column keys ("Roll No", "roll_number" → rollNumber). */
 const ALIASES: Record<string, string> = {
@@ -120,24 +83,97 @@ function rowsFromMatrix(matrix: string[][]): RawRow[] {
     .map((r) => Object.fromEntries(headers.map((h, i) => [h, String(r[i] ?? "").trim()])));
 }
 
+/**
+ * CSV text → rows (RFC 4180 via csv-parse: quoted commas, quotes and newlines, CRLF/LF, BOM).
+ * Records are read as plain arrays (no `columns` option) and mapped to our own canonical keys.
+ */
 export function parseCSV(csvText: string): RawRow[] {
-  return rowsFromMatrix(splitRecords(csvText).map(parseCSVLine));
+  let matrix: string[][];
+  try {
+    matrix = parseCsvMatrix(csvText, {
+      bom: true,
+      trim: true,
+      skip_empty_lines: true,
+      relax_column_count: true,
+      relax_quotes: true,
+    }) as string[][];
+  } catch (err) {
+    const msg = (err as Error).message?.split("\n")[0] ?? "invalid CSV";
+    throw ApiError.badRequest(`Could not read the CSV file: ${msg}`, "IMPORT_BAD_FILE");
+  }
+  return rowsFromMatrix(matrix);
 }
 
-export function parseSpreadsheet(buffer: Buffer): RawRow[] {
-  const book = XLSX.read(buffer, { type: "buffer", cellDates: false });
-  const sheet = book.Sheets[book.SheetNames[0]];
+/** Text shown in a spreadsheet cell (formulas → their cached result, dates → YYYY-MM-DD, rich text → plain). */
+function cellText(cell: ExcelJS.Cell): string {
+  const v = cell.value as ExcelJS.CellValue;
+  if (v === null || v === undefined) return "";
+  if (v instanceof Date) return v.toISOString().split("T")[0];
+  if (typeof v === "object") {
+    if ("richText" in v && Array.isArray(v.richText)) return v.richText.map((t) => t.text).join("");
+    if ("formula" in v || "sharedFormula" in v) {
+      const r = (v as ExcelJS.CellFormulaValue).result;
+      if (r instanceof Date) return r.toISOString().split("T")[0];
+      return r === undefined || r === null || typeof r === "object" ? "" : String(r);
+    }
+    if ("hyperlink" in v) return String((v as ExcelJS.CellHyperlinkValue).text ?? "");
+    if ("error" in v) return "";
+  }
+  return String(cell.text ?? v);
+}
+
+const MAX_SHEET_BYTES = 10 * 1024 * 1024;
+const MAX_SHEET_COLUMNS = 100;
+
+/** First worksheet of an .xlsx file → rows. Legacy binary .xls is not supported (ask for .xlsx/.csv). */
+export async function parseSpreadsheet(buffer: Buffer): Promise<RawRow[]> {
+  const book = new ExcelJS.Workbook();
+  try {
+    await book.xlsx.load(buffer as unknown as ArrayBuffer);
+  } catch {
+    throw ApiError.badRequest("Could not read the spreadsheet. Save it as .xlsx (Excel Workbook) or .csv and try again.", "IMPORT_BAD_FILE");
+  }
+  const sheet = book.worksheets[0];
   if (!sheet) return [];
-  const matrix = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, raw: false, defval: "" });
-  return rowsFromMatrix(matrix.map((r) => r.map((c) => String(c ?? ""))));
+  if (sheet.actualRowCount > MAX_IMPORT_ROWS + 1) {
+    throw ApiError.badRequest(`Too many rows (${sheet.actualRowCount - 1}). Import at most ${MAX_IMPORT_ROWS} rows at a time.`, "IMPORT_TOO_LARGE");
+  }
+  const matrix: string[][] = [];
+  const width = Math.min(sheet.columnCount, MAX_SHEET_COLUMNS);
+  sheet.eachRow({ includeEmpty: true }, (row, rowNumber) => {
+    const cells: string[] = [];
+    for (let c = 1; c <= width; c++) cells.push(cellText(row.getCell(c)));
+    matrix[rowNumber - 1] = cells;
+  });
+  for (let i = 0; i < matrix.length; i++) if (!matrix[i]) matrix[i] = [];
+  // The header row must be the first non-empty row.
+  while (matrix.length && matrix[0].every((c) => c.trim() === "")) matrix.shift();
+  return rowsFromMatrix(matrix);
 }
 
-/** Accepts an uploaded file (CSV / XLSX / XLS) or raw CSV text. */
-export function parseImportInput(input: { file?: { buffer: Buffer; originalname: string; mimetype: string }; csv?: string }): RawRow[] {
+
+/** .xlsx files are ZIP archives ("PK\x03\x04"); legacy .xls files are OLE2 compound documents. */
+function fileKind(buf: Buffer): "xlsx" | "xls" | "text" {
+  if (buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) return "xlsx";
+  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))) return "xls";
+  return "text";
+}
+
+/** Accepts an uploaded file (CSV / XLSX) or raw CSV text. */
+export async function parseImportInput(input: { file?: { buffer: Buffer; originalname: string; mimetype: string }; csv?: string }): Promise<RawRow[]> {
   let rows: RawRow[];
   if (input.file) {
-    const isSheet = /\.(xlsx|xls)$/i.test(input.file.originalname) || /spreadsheet|ms-excel/.test(input.file.mimetype);
-    rows = isSheet ? parseSpreadsheet(input.file.buffer) : parseCSV(input.file.buffer.toString("utf8"));
+    // Decide by the file's own bytes (browsers on Windows label .csv as application/vnd.ms-excel).
+    const kind = fileKind(input.file.buffer);
+    if (kind === "xls") {
+      throw ApiError.badRequest("Old Excel (.xls) files are not supported. Save the file as .xlsx or .csv and try again.", "IMPORT_BAD_FILE");
+    }
+    if (kind === "xlsx") {
+      if (input.file.buffer.length > MAX_SHEET_BYTES) throw ApiError.badRequest("The spreadsheet is too large (max 10 MB).", "IMPORT_TOO_LARGE");
+      rows = await parseSpreadsheet(input.file.buffer);
+    } else {
+      rows = parseCSV(input.file.buffer.toString("utf8"));
+    }
   } else if (input.csv && input.csv.trim()) {
     rows = parseCSV(input.csv);
   } else {
@@ -212,13 +248,14 @@ async function loadTenant(tenantId: string) {
   return tenant;
 }
 
-async function credentials(defaultPassword?: string): Promise<{ passwordHash: string; passwordSetupRequired: boolean }> {
+async function credentials(defaultPassword?: string): Promise<{ passwordHash: string; passwordSetupRequired: boolean; mustChangePassword: boolean }> {
   if (defaultPassword) {
     if (defaultPassword.length < 8) throw ApiError.badRequest("Default password must be at least 8 characters", "WEAK_PASSWORD");
-    return { passwordHash: await hashPassword(defaultPassword), passwordSetupRequired: false };
+    // A shared default password is temporary: each user must replace it at first sign-in.
+    return { passwordHash: await hashPassword(defaultPassword), passwordSetupRequired: false, mustChangePassword: true };
   }
   // Nobody knows this secret: the account can only be opened through the OTP password-setup flow.
-  return { passwordHash: await hashPassword(crypto.randomBytes(32).toString("hex")), passwordSetupRequired: true };
+  return { passwordHash: await hashPassword(crypto.randomBytes(32).toString("hex")), passwordSetupRequired: true, mustChangePassword: false };
 }
 
 function emptyResult(total: number): ImportResult {

@@ -145,18 +145,22 @@ export const HOME = { TEACHER: "/teacher", STUDENT: "/student", PARENT: "/parent
 
 /**
  * Sign a browser context in without typing (the login form is covered by
- * WEB-ADMIN's specs): put the API tokens where the web app keeps them.
+ * WEB-ADMIN's specs): give the browser the session the way the API does —
+ * the HttpOnly refresh cookie (Path=/api/v1/auth) plus the role routing hint.
+ * The app restores the in-memory access token with POST /auth/refresh on load.
  */
 export async function signInContext(browser: Browser, uniqueId: string, opts: { locale?: "en" | "ur"; theme?: "light" | "dark"; viewport?: { width: number; height: number } } = {}): Promise<{ ctx: BrowserContext; page: Page; session: Session }> {
   const session = await apiLogin(uniqueId);
   const ctx = await browser.newContext({ viewport: opts.viewport, colorScheme: opts.theme === "dark" ? "dark" : "light" });
+  const api = new URL(API_URL);
+  await ctx.addCookies([
+    { name: "acadivo_rt", value: session.refreshToken, domain: api.hostname, path: "/api/v1/auth", httpOnly: true, sameSite: "Lax", secure: api.protocol === "https:" },
+    { name: "acadivo_role", value: String(session.user.role), url: process.env.WEB_URL || "http://localhost:3000" },
+  ]);
   await ctx.addInitScript(
-    ([access, refresh, user, locale, theme]) => {
+    ([locale, theme]) => {
       try {
         if (!sessionStorage.getItem("__e2e_seeded")) {
-          localStorage.setItem("acadivo.accessToken", access);
-          localStorage.setItem("acadivo.refreshToken", refresh);
-          localStorage.setItem("acadivo.user", user);
           if (locale) localStorage.setItem("acadivo.locale", locale);
           if (theme) localStorage.setItem("theme", theme);
           sessionStorage.setItem("__e2e_seeded", "1");
@@ -165,7 +169,7 @@ export async function signInContext(browser: Browser, uniqueId: string, opts: { 
         /* storage blocked */
       }
     },
-    [session.token, session.refreshToken, JSON.stringify(session.user), opts.locale ?? "", opts.theme ?? ""] as const
+    [opts.locale ?? "", opts.theme ?? ""] as const
   );
   const page = await ctx.newPage();
   return { ctx, page, session };

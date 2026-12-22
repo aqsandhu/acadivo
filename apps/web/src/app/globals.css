@@ -99,7 +99,7 @@
 
   /* Urdu: Nastaliq needs more vertical room */
   html[lang="ur"] body {
-    font-family: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", var(--font-sans);
+    font-family: var(--font-urdu, "Noto Nastaliq Urdu"), "Jameel Noori Nastaleeq", var(--font-sans);
     line-height: 2.1;
   }
   html[lang="ur"] h1,

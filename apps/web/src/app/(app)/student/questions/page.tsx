@@ -24,6 +24,7 @@ import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { fieldErrorUnder } from "@/lib/utils";
 
 type Tab = "mine" | "feed";
 
@@ -222,6 +223,7 @@ function AskModal({ onClose }: { onClose: () => void }) {
             <Textarea rows={5} maxLength={5000} placeholder={t("classroom.qa.questionPlaceholder")} value={content} onChange={(e) => setContent(e.target.value)} />
           </Field>
           <FilePicker value={files} onChange={setFiles} max={3} />
+          {fieldErrorUnder(m.fieldErrors, "attachments") && <p role="alert" className="text-xs font-medium text-destructive">{fieldErrorUnder(m.fieldErrors, "attachments")}</p>}
           <FormError message={m.error && !Object.keys(m.fieldErrors).length ? m.error.message : undefined} />
         </div>
       )}

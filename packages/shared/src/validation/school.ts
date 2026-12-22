@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { partialUpdate } from "./common";
 
 export const createSchoolSchema = z.object({
   name: z.string().min(2).max(200),
@@ -17,7 +18,7 @@ export const createSchoolSchema = z.object({
   subscriptionPlan: z.enum(["FREE", "BASIC", "STANDARD", "PREMIUM"]).default("FREE"),
 });
 
-export const updateSchoolSchema = createSchoolSchema.partial();
+export const updateSchoolSchema = partialUpdate(createSchoolSchema);
 
 export const schoolSettingsSchema = z.object({
   timezone: z.string().default("Asia/Karachi"),

@@ -8,12 +8,13 @@ import { Request, Response, NextFunction, RequestHandler } from "express";
 import { ZodError, ZodTypeAny } from "zod";
 import { validationResult, ValidationChain } from "express-validator";
 import { ApiError } from "../utils/ApiError";
+import "../utils/zodErrors";
 
 type Source = "body" | "query" | "params";
 
 export function formatZodErrors(error: ZodError): Record<string, string[]> {
   const result: Record<string, string[]> = {};
-  error.errors.forEach((e) => {
+  error.issues.forEach((e) => {
     const path = e.path.join(".") || "root";
     if (!result[path]) result[path] = [];
     result[path].push(e.message);
@@ -32,7 +33,7 @@ function zodHandler(schema: ZodTypeAny, source: Source, code: string): RequestHa
   return (req: Request, _res: Response, next: NextFunction) => {
     const target: any = (req as any)[source];
     // Support schemas that wrap { body, query, params }
-    const shape = (schema as any)?._def?.shape?.();
+    const shape = (schema as any)?.shape;
     const wrapped = shape && ("body" in shape || "query" in shape || "params" in shape) && !(source in (target ?? {}));
     const input = wrapped ? { body: req.body, query: req.query, params: req.params } : target;
     const parsed = schema.safeParse(input);

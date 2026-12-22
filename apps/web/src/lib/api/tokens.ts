@@ -1,66 +1,61 @@
 /**
- * Session storage for the access/refresh tokens and the signed-in user.
- * Tokens live in localStorage (the API is on another origin and uses
- * bearer auth). A tiny non-secret cookie with the role lets the Next.js
- * middleware send people to the right area before any JS runs.
+ * Where the web session lives.
+ *
+ *  - Access token: in memory only (this module). Never in localStorage / sessionStorage, so an
+ *    XSS bug or a shared computer cannot lift a stored token. A page load restores it by calling
+ *    POST /auth/refresh, which reads the HttpOnly `acadivo_rt` cookie the API set at sign-in.
+ *  - Refresh token: only in that HttpOnly cookie (Path=/api/v1/auth). Script never sees it.
+ *  - `acadivo_role` cookie: NOT a secret and never trusted for authorization. It only lets the
+ *    Next.js proxy send people to the right area before any JS runs, and tells this tab whether a
+ *    session restore is worth a request.
  */
-import type { SessionUser } from "./types";
 
-const ACCESS = "acadivo.accessToken";
-const REFRESH = "acadivo.refreshToken";
-const USER = "acadivo.user";
 export const ROLE_COOKIE = "acadivo_role";
+
+/** Keys older builds kept in localStorage; removed on start so no token lingers on the device. */
+const LEGACY_KEYS = ["acadivo.accessToken", "acadivo.refreshToken", "acadivo.user"];
 
 const hasWindow = () => typeof window !== "undefined";
 
-function safeGet(key: string): string | null {
-  if (!hasWindow()) return null;
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
+let accessToken: string | null = null;
 
-function safeSet(key: string, value: string | null) {
+function writeRoleCookie(role: string | null) {
   if (!hasWindow()) return;
-  try {
-    if (value === null) window.localStorage.removeItem(key);
-    else window.localStorage.setItem(key, value);
-  } catch {
-    /* storage disabled — session lasts for this page only */
-  }
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = role
+    ? `${ROLE_COOKIE}=${encodeURIComponent(role)}; Path=/; Max-Age=${60 * 60 * 24 * 30}; SameSite=Lax${secure}`
+    : `${ROLE_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
 }
 
 export const tokenStore = {
-  getAccess: () => safeGet(ACCESS),
-  getRefresh: () => safeGet(REFRESH),
-  setTokens(access: string, refresh?: string | null) {
-    safeSet(ACCESS, access);
-    if (refresh !== undefined) safeSet(REFRESH, refresh);
+  getAccess: (): string | null => accessToken,
+  setAccess(token: string | null) {
+    accessToken = token || null;
   },
-  getUser(): SessionUser | null {
-    const raw = safeGet(USER);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as SessionUser;
-    } catch {
-      return null;
-    }
+  /** Kept for callers/tests that pass a pair: only the access token is kept (in memory). */
+  setTokens(access: string, _refresh?: string | null) {
+    accessToken = access || null;
   },
-  setUser(user: SessionUser | null) {
-    safeSet(USER, user ? JSON.stringify(user) : null);
-    if (!hasWindow()) return;
-    const secure = window.location.protocol === "https:" ? "; Secure" : "";
-    if (user) {
-      document.cookie = `${ROLE_COOKIE}=${encodeURIComponent(user.role)}; Path=/; Max-Age=${60 * 60 * 24 * 30}; SameSite=Lax${secure}`;
-    } else {
-      document.cookie = `${ROLE_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
-    }
+  /** Routing hint for the proxy (see top of file). */
+  setRoleHint(role: string | null) {
+    writeRoleCookie(role);
+  },
+  /** True when this browser signed in before (role hint present) — worth trying a cookie refresh. */
+  hasSessionHint(): boolean {
+    if (!hasWindow()) return false;
+    return document.cookie.split(";").some((c) => c.trim().startsWith(`${ROLE_COOKIE}=`) && c.trim().length > ROLE_COOKIE.length + 1);
   },
   clear() {
-    safeSet(ACCESS, null);
-    safeSet(REFRESH, null);
-    this.setUser(null);
+    accessToken = null;
+    writeRoleCookie(null);
+  },
+  /** Remove tokens that older builds stored in localStorage. */
+  purgeLegacyStorage() {
+    if (!hasWindow()) return;
+    try {
+      for (const k of LEGACY_KEYS) window.localStorage.removeItem(k);
+    } catch {
+      /* storage disabled */
+    }
   },
 };

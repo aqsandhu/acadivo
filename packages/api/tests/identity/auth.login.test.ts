@@ -72,17 +72,21 @@ describe("POST /auth/login", () => {
     expect(res.body.error.code).toBe("VALIDATION_ERROR");
   });
 
-  it("locks the account after 5 failed attempts, even for the right password", async () => {
+  it("pauses the guessing network after 5 failed attempts, even for the right password — the account itself is never locked", async () => {
     const t = await createUser(school, "TEACHER");
     for (let i = 0; i < 4; i++) expect((await login({ identifier: t.uniqueId, password: "bad-pass-1" })).status).toBe(401);
     const fifth = await login({ identifier: t.uniqueId, password: "bad-pass-1" });
-    expect(fifth.status).toBe(423);
-    expect(fifth.body.error.code).toBe("ACCOUNT_LOCKED");
+    expect(fifth.status).toBe(429);
+    expect(fifth.body.error.code).toBe("TOO_MANY_ATTEMPTS");
+    expect(fifth.body.error.details.retryAfterSeconds).toBe(60);
     const right = await login({ identifier: t.uniqueId, password: t.password });
-    expect(right.status).toBe(423);
-    expect(await prisma.auditLog.count({ where: { entityId: t.id, newValues: { path: ["event"], equals: "ACCOUNT_LOCKED" } } })).toBe(1);
-    // Lock expires
-    await prisma.user.update({ where: { id: t.id }, data: { lockUntil: new Date(Date.now() - 1000) } });
+    expect(right.status).toBe(429);
+    expect(await prisma.auditLog.count({ where: { entityId: t.id, newValues: { path: ["event"], equals: "LOGIN_THROTTLED" } } })).toBe(1);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: t.id } })).lockUntil).toBeNull();
+    // The pause runs out (see tests/security/auth-wave3.test.ts for the full policy)
+    const { redis } = await import("../../src/config/redis");
+    const keys = await redis.keys("la:b:*");
+    if (keys.length) await redis.del(...keys);
     expect((await login({ identifier: t.uniqueId, password: t.password })).status).toBe(200);
   });
 
@@ -117,11 +121,12 @@ describe("POST /auth/login", () => {
     expect(r4.status).toBe(401);
   });
 
-  it("tells users without a password to use first-login", async () => {
+  it("answers an ID without a password like any wrong login (no enumeration) and points to first-login in the message", async () => {
     const p = await createUser(school, "PARENT", { password: null });
     const res = await login({ identifier: p.uniqueId, password: "anything1" });
-    expect(res.status).toBe(403);
-    expect(res.body.error.code).toBe("PASSWORD_SETUP_REQUIRED");
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe("INVALID_CREDENTIALS");
+    expect(res.body.message).toMatch(/First login/);
   });
 });
 

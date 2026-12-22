@@ -156,3 +156,14 @@ describe('Input Validation Schemas', () => {
     });
   });
 });
+
+describe('Update schemas (Zod 4: no defaults inside partial)', () => {
+  it('leave fields the client did not send absent', async () => {
+    const v = await import('../src/validation');
+    expect(v.updateClassSchema.parse({ name: 'Class 6' })).toEqual({ name: 'Class 6' });
+    expect(v.updateSchoolSchema.parse({})).toEqual({});
+    expect(v.updateUserSchema.parse({})).toEqual({});
+    expect(v.updateAdSchema.parse({})).toEqual({});
+    expect(v.partialUpdate(v.paginationSchema).parse({})).toEqual({});
+  });
+});

@@ -37,6 +37,7 @@ describe("request", () => {
     await new Promise((r) => setTimeout(r, 5));
     vi.stubGlobal("fetch", fetchMock);
     window.localStorage.clear();
+    tokenStore.clear();
   });
   afterEach(() => {
     fetchMock.mockReset();
@@ -44,14 +45,15 @@ describe("request", () => {
   });
 
   it("unwraps { success, data, meta } and sends the bearer token", async () => {
-    tokenStore.setTokens("access-1", "refresh-1");
+    tokenStore.setAccess("access-1");
     fetchMock.mockResolvedValueOnce(json(200, { success: true, message: "ok", data: [{ id: 1 }], meta: { page: 1, limit: 20, total: 1, totalPages: 1 } }));
     const res = await api.get<Array<{ id: number }>>("/homework", { page: 1 });
     expect(res.data).toEqual([{ id: 1 }]);
     expect(res.meta?.total).toBe(1);
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe(`${API_BASE_URL}/homework?page=1`);
-    expect((init as RequestInit).headers).toMatchObject({ Authorization: "Bearer access-1" });
+    expect((init as RequestInit).headers).toMatchObject({ Authorization: "Bearer access-1", "X-Requested-With": "acadivo-web" });
+    expect((init as RequestInit).credentials).toBe("include");
   });
 
   it("lifts meta from inside data when the envelope has none", async () => {
@@ -80,33 +82,77 @@ describe("request", () => {
     expect(e.fieldErrors).toEqual({ title: "Title is required" });
   });
 
-  it("refreshes once on 401 and retries with the new token", async () => {
-    tokenStore.setTokens("old", "refresh-1");
+  it("refreshes once on 401 from the HttpOnly cookie and retries with the new token", async () => {
+    tokenStore.setAccess("old");
     fetchMock
-      .mockResolvedValueOnce(json(401, { success: false, message: "Token expired", error: { code: "TOKEN_EXPIRED" } }))
-      .mockResolvedValueOnce(json(200, { success: true, data: { tokens: { accessToken: "new", refreshToken: "refresh-2" } } }))
+      .mockResolvedValueOnce(json(401, { success: false, message: "Token expired", error: { code: "AUTH_TOKEN_EXPIRED" } }))
+      .mockResolvedValueOnce(json(200, { success: true, data: { tokens: { accessToken: "new", refreshToken: "ignored" } } }))
       .mockResolvedValueOnce(json(200, { success: true, data: { ok: true } }));
     const res = await api.get<{ ok: boolean }>("/auth/me");
     expect(res.data.ok).toBe(true);
-    expect(fetchMock.mock.calls[1]![0]).toBe(`${API_BASE_URL}/auth/refresh`);
-    expect(JSON.parse(String((fetchMock.mock.calls[1]![1] as RequestInit).body))).toEqual({ refreshToken: "refresh-1" });
+    const [refreshUrl, refreshInit] = fetchMock.mock.calls[1]! as [string, RequestInit];
+    expect(refreshUrl).toBe(`${API_BASE_URL}/auth/refresh`);
+    // No token in the body: the API reads the cookie, guarded by the custom header.
+    expect(JSON.parse(String(refreshInit.body))).toEqual({});
+    expect(refreshInit.credentials).toBe("include");
+    expect(refreshInit.headers).toMatchObject({ "X-Requested-With": "acadivo-web" });
     expect((fetchMock.mock.calls[2]![1] as RequestInit).headers).toMatchObject({ Authorization: "Bearer new" });
-    expect(tokenStore.getRefresh()).toBe("refresh-2");
+    expect(tokenStore.getAccess()).toBe("new");
   });
 
-  it("clears the session and notifies when the refresh fails", async () => {
-    tokenStore.setTokens("old", "refresh-1");
+  it("never writes a token to web storage", async () => {
+    tokenStore.setAccess("old");
+    fetchMock
+      .mockResolvedValueOnce(json(401, { success: false, message: "Token expired" }))
+      .mockResolvedValueOnce(json(200, { success: true, data: { tokens: { accessToken: "new", refreshToken: "r2" } } }))
+      .mockResolvedValueOnce(json(200, { success: true, data: {} }));
+    await api.get("/x");
+    const stored = [window.localStorage, window.sessionStorage].flatMap((st) => Array.from({ length: st.length }, (_, i) => `${st.key(i)}=${st.getItem(st.key(i)!)}`));
+    expect(stored.join(" ")).not.toMatch(/new|r2|old/);
+  });
+
+  it("clears the session and notifies when the refresh is refused", async () => {
+    tokenStore.setAccess("old");
     const expired = vi.fn();
     const off = onSessionExpired(expired);
     fetchMock.mockResolvedValueOnce(json(401, { success: false, message: "Unauthorized" })).mockResolvedValueOnce(json(401, { success: false, message: "Invalid refresh token" }));
     await expect(api.get("/teacher/dashboard")).rejects.toMatchObject({ status: 401 });
-    expect(expired).toHaveBeenCalledTimes(1);
+    expect(expired).toHaveBeenCalledWith("expired");
     expect(tokenStore.getAccess()).toBeNull();
     off();
   });
 
+  it("signs out at once on 401 AUTH_TOKEN_REVOKED (no refresh attempt)", async () => {
+    tokenStore.setAccess("old");
+    const expired = vi.fn();
+    const off = onSessionExpired(expired);
+    fetchMock.mockResolvedValueOnce(json(401, { success: false, message: "Token has been revoked", error: { code: "AUTH_TOKEN_REVOKED" } }));
+    await expect(api.get("/teacher/dashboard")).rejects.toMatchObject({ status: 401, code: "AUTH_TOKEN_REVOKED" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(expired).toHaveBeenCalledWith("revoked");
+    expect(tokenStore.getAccess()).toBeNull();
+    off();
+  });
+
+  it("keeps the session when the refresh only failed for network reasons", async () => {
+    tokenStore.setAccess("old");
+    const expired = vi.fn();
+    const off = onSessionExpired(expired);
+    fetchMock.mockResolvedValueOnce(json(401, { success: false, message: "Token expired" })).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(api.get("/teacher/dashboard")).rejects.toMatchObject({ code: "NETWORK_ERROR" });
+    expect(expired).not.toHaveBeenCalled();
+    expect(tokenStore.getAccess()).toBe("old");
+    off();
+  });
+
+  it("does not try a refresh when nobody is signed in", async () => {
+    fetchMock.mockResolvedValueOnce(json(401, { success: false, message: "Authentication required" }));
+    await expect(api.get("/auth/me")).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("does not refresh for auth calls that opt out", async () => {
-    tokenStore.setTokens("old", "refresh-1");
+    tokenStore.setAccess("old");
     fetchMock.mockResolvedValueOnce(json(401, { success: false, message: "Wrong ID or password" }));
     await expect(api.post("/auth/login", {}, { skipAuthRefresh: true })).rejects.toMatchObject({ message: "Wrong ID or password" });
     expect(fetchMock).toHaveBeenCalledTimes(1);

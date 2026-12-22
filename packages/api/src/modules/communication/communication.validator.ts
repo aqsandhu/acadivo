@@ -119,7 +119,7 @@ export const notifySchema = z
     roles: z.array(z.enum(["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"])).min(1).optional(),
     classId: uuid.optional(),
     sectionId: uuid.optional(),
-    data: z.record(z.unknown()).optional(),
+    data: z.record(z.string(), z.unknown()).optional(),
   })
   .refine((v) => !!v.userIds || !!v.roles, {
     message: "Provide userIds (individual) or roles (group)",

@@ -24,6 +24,8 @@ import { prismaDirectory } from "./directory";
 import { rooms, SOCKET_ERROR_CODES, SOCKET_EVENTS, SOCKET_PATH } from "./events";
 import { defaultInteractionPolicy } from "./policy";
 import { MemoryPresenceStore, PresenceStore, RedisPresenceStore } from "./presence";
+import { sha256 } from "../utils/crypto";
+import { signFileUrls } from "../utils/fileUrl";
 import {
   DirectoryUser,
   InteractionPolicy,
@@ -46,6 +48,8 @@ export type { RealtimeUser, RealtimeOptions, PresenceInfo, ReadMessageRow, Socke
 interface SocketData {
   user: RealtimeUser;
   expiresAt: number | null;
+  /** SHA-256 of the access token that authenticated this socket (logout closes exactly these). */
+  tokenHash: string;
 }
 
 interface RuntimeState {
@@ -155,7 +159,7 @@ export function initRealtime(server: http.Server, options: RealtimeOptions = {})
     if (!token) return next(new RealtimeAuthError(SOCKET_ERROR_CODES.AUTH_NO_TOKEN, "Authentication token required"));
     try {
       const session = await verifySession(token, runtime.directory);
-      socket.data = { user: session.user, expiresAt: session.expiresAt } satisfies SocketData;
+      socket.data = { user: session.user, expiresAt: session.expiresAt, tokenHash: sha256(token) } satisfies SocketData;
       next();
     } catch (err) {
       if (err instanceof RealtimeAuthError) {
@@ -217,7 +221,8 @@ export function getIO(): Server | null {
 function safeEmit(target: string | string[], event: string, payload: unknown): void {
   if (!io) return;
   try {
-    io.to(target).emit(event, payload);
+    // Private file links inside a payload (attachments, avatars) are signed like in REST responses.
+    io.to(target).emit(event, signFileUrls(payload, "internal"));
   } catch (err) {
     logger.warn(`[realtime] emit ${event} failed: ${(err as Error)?.message}`);
   }
@@ -283,6 +288,27 @@ export function disconnectUser(userId: string, reason = "revoked"): void {
   } catch (err) {
     logger.warn(`[realtime] disconnectUser failed: ${(err as Error)?.message}`);
   }
+}
+
+/**
+ * Close the sockets that were authenticated with one specific access token (single-device
+ * logout). Works across nodes through the adapter.
+ */
+export async function disconnectUserSession(userId: string, tokenHash: string, reason = "logout"): Promise<number> {
+  if (!io || !userId || !tokenHash) return 0;
+  let closed = 0;
+  try {
+    const sockets = await io.in(rooms.user(userId)).fetchSockets();
+    for (const s of sockets) {
+      if ((s.data as Partial<SocketData>)?.tokenHash !== tokenHash) continue;
+      s.emit(SOCKET_EVENTS.SESSION_REVOKED, { reason });
+      s.disconnect(true);
+      closed++;
+    }
+  } catch (err) {
+    logger.warn(`[realtime] disconnectUserSession failed: ${(err as Error)?.message}`);
+  }
+  return closed;
 }
 
 /** Presence of the given users (online flag + last seen). Empty when realtime is off. */
@@ -466,9 +492,11 @@ function onConnection(instance: Server, runtime: RuntimeState, socket: Socket): 
     const token = (payload as { token?: unknown } | undefined)?.token;
     if (typeof token !== "string" || !token) return invalid();
     try {
-      const session = await verifySession(token.replace(/^Bearer\s+/i, ""), runtime.directory);
+      const fresh = token.replace(/^Bearer\s+/i, "");
+      const session = await verifySession(fresh, runtime.directory);
       if (session.user.userId !== user.userId) return { ok: false, error: SOCKET_ERROR_CODES.FORBIDDEN };
       dataOf(socket).expiresAt = session.expiresAt;
+      dataOf(socket).tokenHash = sha256(fresh);
       scheduleExpiry(runtime, socket);
       return { ok: true, expiresAt: session.expiresAt ? new Date(session.expiresAt).toISOString() : null };
     } catch (err) {

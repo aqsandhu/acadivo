@@ -14,6 +14,7 @@ import { FilePicker, toAttachments, type Attachment } from "@/components/ui/file
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { fieldErrorUnder } from "@/lib/utils";
 
 function toLocalInput(v?: unknown): string {
   const d = v ? new Date(String(v)) : (() => {
@@ -106,6 +107,7 @@ export function HomeworkForm({ homework, onClose }: { homework?: Rec | null; onC
         <div>
           <p className="mb-1.5 text-sm font-medium">{t("classroom.homework.attachments")}</p>
           <FilePicker value={files} onChange={setFiles} max={5} />
+          {fieldErrorUnder(fe, "attachments") && <p role="alert" className="mt-1.5 text-xs font-medium text-destructive">{fieldErrorUnder(fe, "attachments")}</p>}
         </div>
         <FormError message={m.error && !Object.keys(fe).length ? m.error.message : undefined} />
       </div>

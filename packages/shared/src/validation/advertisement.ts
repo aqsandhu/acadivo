@@ -3,6 +3,7 @@
  */
 
 import { z } from "zod";
+import { partialUpdate } from "./common";
 
 export const adBaseSchema = z.object({
   title: z.string().min(2).max(200),
@@ -26,8 +27,7 @@ export const createAdSchema = adBaseSchema.refine(
   endNotBeforeStart
 );
 
-export const updateAdSchema = adBaseSchema
-  .partial()
+export const updateAdSchema = partialUpdate(adBaseSchema)
   .refine(
     (data) => !data.startDate || !data.endDate || data.endDate >= data.startDate,
     endNotBeforeStart

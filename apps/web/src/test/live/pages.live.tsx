@@ -11,6 +11,7 @@ import { Providers } from "@/components/Providers";
 import { AppShell } from "@/components/layout/AppShell";
 import { ChildProvider } from "@/components/learner/ChildContext";
 import { clearApiCache } from "@/lib/api/hooks";
+import { tokenStore } from "@/lib/api/tokens";
 import { nav } from "./setup";
 
 import TeacherHome from "@/app/(app)/teacher/page";
@@ -68,9 +69,9 @@ const BROKEN = /\bundefined\b|\bNaN\b|\[object Object\]|Invalid Date|\bnull\b/;
 
 async function renderPage(role: Role, path: string, Page: ComponentType, locale: "en" | "ur", wrap?: (n: ReactNode) => ReactNode) {
   const s = sessions[role]!;
-  localStorage.setItem("acadivo.accessToken", s.tokens.accessToken);
-  localStorage.setItem("acadivo.refreshToken", s.tokens.refreshToken);
-  localStorage.setItem("acadivo.user", JSON.stringify(s.user));
+  // Same as the app after sign-in: access token in memory only (never in storage).
+  tokenStore.setAccess(s.tokens.accessToken);
+  tokenStore.setRoleHint(String(s.user.role));
   localStorage.setItem("acadivo.locale", locale);
   nav.pathname = path.split("?")[0]!;
   nav.search = new URLSearchParams(path.split("?")[1] ?? "");

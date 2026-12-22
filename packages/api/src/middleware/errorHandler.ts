@@ -13,6 +13,7 @@ import { ZodError } from "zod";
 import { Prisma } from "@prisma/client";
 import { ApiError } from "../utils/ApiError";
 import { logger } from "../utils/logger";
+import "../utils/zodErrors";
 
 interface NormalizedError {
   status: number;
@@ -53,7 +54,7 @@ export function normalizeError(err: any): NormalizedError {
   }
   if (err instanceof ZodError) {
     const details: Record<string, string[]> = {};
-    for (const issue of err.errors) (details[issue.path.join(".") || "root"] ||= []).push(issue.message);
+    for (const issue of err.issues) (details[issue.path.join(".") || "root"] ||= []).push(issue.message);
     return { status: 400, message: "Validation failed", code: "VALIDATION_ERROR", details };
   }
   if (err instanceof Prisma.PrismaClientKnownRequestError) return fromPrisma(err);

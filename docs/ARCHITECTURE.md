@@ -197,11 +197,21 @@ Ads are never requested or shown on daily-work pages. Impressions and clicks are
 
 ## Web app (apps/web)
 
-Next.js 14 App Router. `src/middleware.ts` redirects signed-out users to `/login` and keeps each role
+Next.js 16 App Router (React 19). `src/proxy.ts` (Next 16's name for middleware) sets a strict
+per-request nonce Content-Security-Policy (`src/lib/security/csp.ts`) and, using the non-secret
+`acadivo_role` cookie only as a routing hint, redirects signed-out users to `/login` and keeps each role
 in its own area (`/super-admin`, `/principal`, `/admin`, `/teacher`, `/student`, `/parent`); shared
 pages: `/messages`, `/notices`, `/notifications`, `/offers`, `/profile`. All API paths live in
 `src/lib/api/endpoints.ts`. Real access control is always the API's. English/Urdu (RTL) toggle and
 dark mode in the header.
+
+Web session: the access token lives in memory only (never localStorage/sessionStorage); the refresh
+token is the API's HttpOnly `acadivo_rt` cookie (Path=/api/v1/auth, SameSite=Lax). On page load the
+app calls `POST /auth/refresh` (credentials included, header `X-Requested-With: acadivo-web`) to
+restore the session; refreshes are serialised across tabs with a Web Lock (the API revokes a session
+when a rotated refresh token is reused), sign-out is broadcast to other tabs, and `401
+AUTH_TOKEN_REVOKED` signs the tab out. Web and API should share a site (e.g. app.example.pk +
+api.example.pk) so the SameSite=Lax cookie is sent.
 
 ## Mobile app (apps/mobile)
 

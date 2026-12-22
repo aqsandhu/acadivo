@@ -93,6 +93,7 @@ export const auth = {
   sendCode: ["Send code", "کوڈ بھیجیں"],
   codeSent: ["We sent a 6-digit code to {phone}.", "ہم نے {phone} پر 6 ہندسوں کا کوڈ بھیج دیا ہے۔"],
   codeAlreadySent: ["A code was sent to your phone a moment ago. Enter it below, or ask for a new one when the timer ends.", "چند لمحے پہلے آپ کے فون پر کوڈ بھیجا جا چکا ہے۔ وہی نیچے درج کریں، یا وقت ختم ہونے پر نیا کوڈ منگوائیں۔"],
+  tempPasswordNotice: ["You signed in with a temporary password. Choose your own password to continue.", "آپ نے عارضی پاس ورڈ سے لاگ ان کیا ہے۔ آگے بڑھنے کے لیے اپنا پاس ورڈ منتخب کریں۔"],
   codeSentGeneric: ["We sent a 6-digit code to your phone on record.", "آپ کے فون پر 6 ہندسوں کا کوڈ بھیج دیا گیا ہے۔"],
   resendCode: ["Send the code again", "کوڈ دوبارہ بھیجیں"],
   resendIn: ["You can resend in {s}s", "{s} سیکنڈ بعد دوبارہ بھیج سکتے ہیں"],

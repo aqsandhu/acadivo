@@ -28,8 +28,9 @@ describe("first login: set password with SMS OTP to the stored phone", () => {
     const parent = await createUser(school, "PARENT", { password: null });
     const req1 = await post("/first-login/request-otp", { identifier: parent.uniqueId });
     expect(req1.status).toBe(200);
-    expect(req1.body.data.maskedPhone).toMatch(/^03\d{2}\*+\d{2}$/);
-    expect(req1.body.data.maskedPhone.slice(-2)).toBe(parent.phone.slice(-2));
+    // No part of the phone number is shown before the code proves who is asking (wave 3, item 6).
+    expect(req1.body.data.maskedPhone).toBeNull();
+    expect(JSON.stringify(req1.body)).not.toContain(parent.phone.slice(-2) + '"');
     expect(req1.body.data.expiresInSeconds).toBeGreaterThan(250);
 
     const code = lastOtpFor(parent.phone);
@@ -64,10 +65,13 @@ describe("first login: set password with SMS OTP to the stored phone", () => {
     const withPw = await createUser(school, "TEACHER");
     const a = await post("/first-login/request-otp", { identifier: `PRT-${school.code}-9998` });
     const b = await post("/first-login/request-otp", { identifier: withPw.uniqueId });
-    expect(a.status).toBe(400);
-    expect(b.status).toBe(400);
-    expect(a.body.error.code).toBe("SETUP_NOT_AVAILABLE");
+    const pending = await createUser(school, "PARENT", { password: null });
+    const c = await post("/first-login/request-otp", { identifier: pending.uniqueId });
+    // One answer for unknown, already-set-up and pending IDs.
+    expect(a.status).toBe(200);
     expect(b.body).toEqual(a.body);
+    expect(c.body).toEqual(a.body);
+    expect(lastOtpFor(withPw.phone)).toBeNull();
   });
 
   it("enforces wrong-code attempts, expiry and resend cooldown", async () => {
@@ -76,11 +80,12 @@ describe("first login: set password with SMS OTP to the stored phone", () => {
     const code = lastOtpFor(parent.phone) as string;
     const wrong = code === "000000" ? "111111" : "000000";
 
-    // Resend too soon → 429 with retryAfterSeconds
+    // Resend too soon → the same generic answer (a 429 would reveal that the ID exists), but no new code
     const again = await post("/first-login/request-otp", { identifier: parent.uniqueId });
-    expect(again.status).toBe(429);
-    expect(again.body.error.code).toBe("OTP_COOLDOWN");
-    expect(again.body.error.details.retryAfterSeconds).toBeGreaterThan(0);
+    expect(again.status).toBe(200);
+    expect(again.body.data.resendAfterSeconds).toBeGreaterThan(0);
+    expect(await prisma.otpCode.count({ where: { userId: parent.id } })).toBe(1);
+    expect(lastOtpFor(parent.phone)).toBe(code);
 
     for (let i = 0; i < 4; i++) {
       const r = await post("/first-login/set-password", { identifier: parent.uniqueId, code: wrong, newPassword: "Passw0rd99" });
@@ -107,7 +112,9 @@ describe("first login: set password with SMS OTP to the stored phone", () => {
       expect((await post("/first-login/request-otp", { identifier: parent.uniqueId })).status).toBe(200);
     }
     await age(parent.id, 2 * 60 * 1000);
-    expect((await post("/first-login/request-otp", { identifier: parent.uniqueId })).status).toBe(429);
+    // Sixth request: same generic answer, but nothing is sent.
+    expect((await post("/first-login/request-otp", { identifier: parent.uniqueId })).status).toBe(200);
+    expect(await prisma.otpCode.count({ where: { userId: parent.id } })).toBe(5);
   });
 
   it("rejects weak passwords", async () => {

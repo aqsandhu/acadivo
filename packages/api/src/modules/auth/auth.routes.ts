@@ -5,9 +5,12 @@
  * Public:
  *   POST /login                         { identifier | uniqueId | email | phone, password }
  *   POST /2fa/verify                    { twoFactorToken, code }  (TOTP or recovery code)
- *   POST /refresh                       { refreshToken }          (rotation + reuse detection)
- *   POST /first-login/request-otp       { identifier }            (SMS OTP to stored phone)
- *   POST /first-login/set-password      { identifier, code, newPassword } → logs in
+ *   POST /refresh                       { refreshToken } or the httpOnly `acadivo_rt` cookie
+ *                                       (+ X-Requested-With: acadivo-web and an allowed Origin) — rotation + reuse detection
+ *   POST /first-login/request-otp       { identifier }            (SMS OTP to stored phone; one answer for every ID)
+ *   POST /first-login/set-password      { identifier, code | setupToken, newPassword } → logs in
+ *                                       (setupToken = from a login with a temporary password)
+ * Every response that issues tokens also sets the web refresh cookie (see auth.cookies.ts).
  *   POST /forgot-password               { identifier, channel? }  (generic response)
  *   POST /reset-password                { identifier, code, newPassword } | { token, newPassword }
  * Authenticated (any role):

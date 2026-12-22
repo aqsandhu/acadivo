@@ -7,6 +7,7 @@
  *   - suggestSchoolCode                                            (LHR001, KHI004, …)
  */
 
+import { getRequestContext } from "../../lib/requestContext";
 import { NextFunction, Request, Response } from "express";
 import { AuditAction, AuditSeverity, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
@@ -270,20 +271,22 @@ export interface AuditInput {
 /** Best-effort audit write; never throws into the request. */
 export async function writeAudit(a: AuditInput): Promise<void> {
   try {
-    const tenantId = a.tenantId ?? a.req?.user?.tenantId;
+    // Fall back to the request context so no call site can forget actor / network / device.
+    const ctx = getRequestContext();
+    const tenantId = a.tenantId ?? a.req?.user?.tenantId ?? ctx?.user?.tenantId;
     if (!tenantId) return;
     await prisma.auditLog.create({
       data: {
         tenantId,
-        userId: a.userId ?? a.req?.user?.userId ?? null,
+        userId: a.userId ?? a.req?.user?.userId ?? ctx?.user?.id ?? null,
         action: a.action,
         entityType: a.entityType,
         entityId: a.entityId,
         oldValues: a.oldValues === undefined ? undefined : (JSON.parse(JSON.stringify(a.oldValues)) as Prisma.InputJsonValue),
         newValues: a.newValues === undefined ? undefined : (JSON.parse(JSON.stringify(a.newValues)) as Prisma.InputJsonValue),
         severity: a.severity ?? "MEDIUM",
-        ipAddress: a.req?.ip ?? null,
-        userAgent: (a.req?.headers["user-agent"] as string | undefined) ?? null,
+        ipAddress: (a.req?.ip ?? ctx?.ip ?? null)?.slice(0, 100) ?? null,
+        userAgent: ((a.req?.headers["user-agent"] as string | undefined) ?? ctx?.userAgent ?? null)?.slice(0, 500) ?? null,
       },
     });
   } catch (err: any) {

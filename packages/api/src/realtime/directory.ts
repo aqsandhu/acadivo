@@ -4,6 +4,17 @@
 import { prisma } from "../lib/prisma";
 import { logger } from "../utils/logger";
 import { AuthUserRecord, DirectoryUser, ReadMessageRow, RealtimeDirectory } from "./types";
+import { redis } from "../config/redis";
+import { sha256 } from "../utils/crypto";
+
+/** Same key the HTTP auth middleware checks (middleware/auth `tokenBlacklistKey`). */
+async function isTokenRevoked(token: string): Promise<boolean> {
+  try {
+    return Boolean(await redis.get(`blacklist:${sha256(token)}`));
+  } catch {
+    return false; // store unavailable: the token still expires within minutes
+  }
+}
 
 const LOOKUP_TTL_MS = 60 * 1000;
 const LOOKUP_MAX = 20_000;
@@ -124,4 +135,5 @@ export const prismaDirectory: RealtimeDirectory = {
   markMessagesRead,
   persistLastSeen,
   loadLastSeen,
+  isTokenRevoked,
 };

@@ -2,9 +2,13 @@
  * @file src/utils/upload.ts
  * @description File uploads: multer (memory) + a storage provider.
  *   - STORAGE_DRIVER=s3: any S3-compatible bucket (AWS S3, DigitalOcean Spaces …), "uploads/" prefix.
- *   - Cloudinary when CLOUDINARY_* variables are set (and the driver is not s3).
- *   - Local disk otherwise (UPLOAD_DIR, served by the API under /uploads) so development,
- *     tests and small deployments work without any external account.
+ *   - Local disk otherwise (UPLOAD_DIR) so development, tests and small deployments work without
+ *     any external account.
+ *   - Cloudinary (when CLOUDINARY_* is set and the driver is not s3) only ever receives PUBLIC
+ *     files: it has no private delivery in this setup.
+ * Files are PRIVATE by default (homework, chat attachments, photos, documents): their URL is the
+ * API's `/uploads/<key>` route, which needs a short-lived signature (utils/fileUrl). Only an
+ * explicit `visibility: "public"` upload (school logo, ad banner) gets a world-readable URL.
  * Files are validated by MIME type AND by their leading bytes (a renamed .exe is rejected).
  */
 
@@ -14,7 +18,7 @@ import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
 import { env } from "../config/env";
 import { ApiError } from "./ApiError";
-import { getStorage } from "../services/storage";
+import { getStorage, PUBLIC_PREFIX } from "../services/storage";
 
 export type UploadFile = Express.Multer.File;
 
@@ -105,10 +109,14 @@ export function assertValidFile(file: UploadFile, allowed: string[] = ALLOWED_MI
 
 // ── Storage providers ────────────────────────────
 export interface StoredFile {
+  /** Canonical URL to store. Private files: unsigned — the API signs it whenever it is sent to a client. */
   url: string;
   key: string;
   provider: "cloudinary" | "local" | "s3";
+  visibility: FileVisibility;
 }
+
+export type FileVisibility = "private" | "public";
 
 export function cloudinaryConfigured(): boolean {
   return Boolean(env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET) && env.NODE_ENV !== "test";
@@ -131,11 +139,12 @@ export function uploadRoot(): string {
 const safeSegment = (s: string) => s.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 60) || "general";
 
 /** Local disk or S3-compatible bucket, through the shared storage service ("uploads" area). */
-async function storeObject(file: UploadFile, folder: string): Promise<StoredFile> {
+async function storeObject(file: UploadFile, folder: string, visibility: FileVisibility): Promise<StoredFile> {
   const ext = EXT_BY_MIME[file.mimetype] || "bin";
   const dir = folder.split("/").map(safeSegment).join("/");
-  const name = `${Date.now()}_${crypto.randomBytes(12).toString("hex")}.${ext}`;
-  const key = `${dir}/${name}`;
+  // 128 random bits; the timestamp only keeps listings ordered.
+  const name = `${Date.now()}_${crypto.randomBytes(16).toString("hex")}.${ext}`;
+  const key = `${visibility === "public" ? PUBLIC_PREFIX : ""}${dir}/${name}`;
   const store = getStorage("uploads");
   try {
     await store.put(key, file.buffer, {
@@ -146,7 +155,7 @@ async function storeObject(file: UploadFile, folder: string): Promise<StoredFile
   } catch {
     throw new ApiError("File storage failed", 502, true, "STORAGE_ERROR");
   }
-  return { url: store.url(key)!, key, provider: store.driver };
+  return { url: store.url(key)!, key, provider: store.driver, visibility };
 }
 
 function storeCloudinary(file: UploadFile, folder: string): Promise<StoredFile> {
@@ -159,18 +168,23 @@ function storeCloudinary(file: UploadFile, folder: string): Promise<StoredFile> 
       },
       (error, result) => {
         if (error || !result) reject(new ApiError("File storage failed", 502, true, "STORAGE_ERROR"));
-        else resolve({ url: result.secure_url, key: result.public_id, provider: "cloudinary" });
+        else resolve({ url: result.secure_url, key: result.public_id, provider: "cloudinary", visibility: "public" });
       }
     );
     stream.end(file.buffer);
   });
 }
 
-/** Validate and store one file; returns its public URL. */
-export async function storeFile(file: UploadFile, folder = "acadivo/general", allowed: string[] = ALLOWED_MIMES): Promise<StoredFile> {
+/** Validate and store one file (private unless `visibility` says otherwise); returns its canonical URL. */
+export async function storeFile(
+  file: UploadFile,
+  folder = "acadivo/general",
+  allowed: string[] = ALLOWED_MIMES,
+  visibility: FileVisibility = "private"
+): Promise<StoredFile> {
   assertValidFile(file, allowed);
-  if (env.STORAGE_DRIVER !== "s3" && cloudinaryConfigured()) return storeCloudinary(file, folder);
-  return storeObject(file, folder);
+  if (visibility === "public" && env.STORAGE_DRIVER !== "s3" && cloudinaryConfigured()) return storeCloudinary(file, folder);
+  return storeObject(file, folder, visibility);
 }
 
 /** Store a generated buffer (e.g. a PDF report) and return its URL. */

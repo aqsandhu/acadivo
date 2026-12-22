@@ -1,0 +1,311 @@
+"use client";
+
+import { useState } from "react";
+import { AlertTriangle, CalendarDays, Plus, Printer, Trash2 } from "lucide-react";
+import { api } from "@/lib/api/client";
+import { E } from "@/lib/api/endpoints";
+import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
+import { asList, pickNum, pickStr } from "@/lib/api/normalize";
+import type { Rec } from "@/lib/api/types";
+import { useClasses, useSubjects, useTeachersList } from "@/lib/hooks/school";
+import { useI18n } from "@/lib/i18n/I18nProvider";
+import { currentAcademicYear } from "@/lib/utils";
+import { normalizeEntries, TimetableGrid } from "@/components/feature/TimetableGrid";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/dialog";
+import { Field, FormError, FormGrid } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { PageHeader } from "@/components/ui/page-header";
+import { Select } from "@/components/ui/select";
+import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
+import { useConfirm } from "@/components/ui/confirm";
+import { Tabs } from "@/components/ui/tabs";
+import { useToast } from "@/components/ui/toaster";
+
+type View = "class" | "school";
+const WEEK = [1, 2, 3, 4, 5, 6];
+
+/**
+ * Timetable builder shared by administration and the principal.
+ * "By class": one section's week. "Whole school": every section for one day.
+ * Saving is refused by the API on a clash; the clash lines are shown in the form.
+ */
+export function TimetableBuilder() {
+  const { t } = useI18n();
+  const { classOptions, sectionsOf } = useClasses();
+  const [view, setView] = useState<View>("class");
+  const [classId, setClassId] = useState("");
+  const [sectionId, setSectionId] = useState("");
+  const [edit, setEdit] = useState<{ entry: Rec; classId: string; sectionId: string } | null>(null);
+  const q = useApi<unknown>(view === "class" && classId && sectionId ? E.timetable.list : null, { classId, sectionId });
+  const conflicts = useApi<Rec>(E.timetable.conflicts);
+  const entries = normalizeEntries(q.data);
+  const issues = asList<Rec>(conflicts.data?.issues);
+
+  return (
+    <div className="page-container">
+      <PageHeader
+        icon={<CalendarDays />}
+        title={t("classroom.timetable.title")}
+        description={view === "class" ? t("classroom.timetable.builderSub") : t("classroom.timetable.wholeSchoolSub")}
+        actions={
+          <Button variant="outline" onClick={() => window.print()} className="no-print">
+            <Printer /> {t("classroom.timetable.print")}
+          </Button>
+        }
+      />
+      <Tabs
+        className="mb-4 no-print"
+        value={view}
+        onChange={setView}
+        items={[
+          { value: "class", label: t("classroom.timetable.byClass") },
+          { value: "school", label: t("classroom.timetable.wholeSchool") },
+        ]}
+      />
+      {issues.length > 0 && (
+        <div className="mb-5 rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm no-print">
+          <p className="mb-1 flex items-center gap-2 font-semibold text-warning">
+            <AlertTriangle className="h-4 w-4" /> {t("classroom.timetable.conflicts")} ({pickNum(conflicts.data, "total") || issues.length})
+          </p>
+          <ul className="list-inside list-disc text-muted-foreground">
+            {issues.slice(0, 5).map((i, n) => (
+              <li key={n}>{String(i.message ?? i.type ?? "")}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {view === "class" ? (
+        <>
+          <div className="mb-5 grid grid-cols-2 gap-3 no-print sm:max-w-md">
+            <Select aria-label={t("common.class")} value={classId} onChange={(e) => { setClassId(e.target.value); setSectionId(sectionsOf(e.target.value)[0]?.value ?? ""); }} options={classOptions} placeholder={t("common.selectClass")} />
+            <Select aria-label={t("common.section")} value={sectionId} onChange={(e) => setSectionId(e.target.value)} options={sectionsOf(classId)} placeholder={t("common.selectSection")} disabled={!classId} />
+          </div>
+          <div className="surface p-3 sm:p-5">
+            {!classId || !sectionId ? (
+              <EmptyState icon={<CalendarDays className="h-7 w-7" />} title={t("classroom.timetable.pickClass")} />
+            ) : q.initialLoading ? (
+              <Spinner />
+            ) : q.error && !q.data ? (
+              <ErrorState error={q.error} onRetry={() => void q.reload()} />
+            ) : (
+              <TimetableGrid
+                entries={entries}
+                onAdd={(dayOfWeek, periodNumber) => {
+                  const prev = entries.filter((e) => Number(e.periodNumber) === periodNumber)[0];
+                  setEdit({ entry: { dayOfWeek, periodNumber, startTime: prev?.startTime ?? "", endTime: prev?.endTime ?? "" }, classId, sectionId });
+                }}
+                onEdit={(entry) => setEdit({ entry, classId, sectionId })}
+              />
+            )}
+          </div>
+        </>
+      ) : (
+        <WholeSchool onEdit={(entry, cid, sid) => setEdit({ entry, classId: cid, sectionId: sid })} />
+      )}
+      {edit && <EntryForm entry={edit.entry} classId={edit.classId} sectionId={edit.sectionId} onClose={() => setEdit(null)} />}
+    </div>
+  );
+}
+
+/** One day, every class-section: rows are sections, columns are periods. */
+function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, sectionId: string) => void }) {
+  const { t, tx } = useI18n();
+  const { classes, initialLoading: classesLoading } = useClasses();
+  const today = new Date().getDay();
+  const [day, setDay] = useState(WEEK.includes(today) ? today : 1);
+  const q = useApi<unknown>(E.timetable.list, { dayOfWeek: day });
+  const entries = normalizeEntries(q.data);
+  const rows = classes.flatMap((c) => c.sections.map((s) => ({ classId: c.id, sectionId: s.id, label: `${c.name} – ${s.name}` })));
+  const periods = Array.from({ length: Math.max(8, ...entries.map((e) => Number(e.periodNumber) || 0)) }, (_, i) => i + 1);
+  const at = (sid: string, p: number) => entries.find((e) => String(e.sectionId ?? e.section?.id) === sid && Number(e.periodNumber) === p);
+  const timeOf = (p: number) => {
+    const e = entries.find((x) => Number(x.periodNumber) === p);
+    return e ? `${e.startTime}–${e.endTime}` : "";
+  };
+  return (
+    <div className="surface p-3 sm:p-5">
+      <div className="mb-4 flex flex-wrap gap-1 no-print" role="group" aria-label={t("classroom.timetable.day")}>
+        {WEEK.map((d) => (
+          <Button key={d} size="sm" variant={d === day ? "default" : "outline"} aria-pressed={d === day} onClick={() => setDay(d)}>
+            {tx(`enums.day.${d}`)}
+          </Button>
+        ))}
+      </div>
+      {classesLoading || q.initialLoading ? (
+        <Spinner />
+      ) : q.error && !q.data ? (
+        <ErrorState error={q.error} onRetry={() => void q.reload()} />
+      ) : rows.length === 0 ? (
+        <EmptyState icon={<CalendarDays className="h-7 w-7" />} title={t("classroom.timetable.noSections")} />
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] border-separate border-spacing-1 text-sm" aria-label={`${t("classroom.timetable.wholeSchool")} — ${tx(`enums.day.${day}`)}`}>
+            <thead>
+              <tr>
+                <th scope="col" className="sticky start-0 z-10 bg-card px-2 py-1 text-start text-xs font-semibold text-muted-foreground">{t("classroom.timetable.classSection")}</th>
+                {periods.map((p) => (
+                  <th key={p} scope="col" className="px-1 py-1 text-center text-xs font-semibold text-muted-foreground">
+                    {t("classroom.timetable.period", { n: p })}
+                    <span className="block font-normal ltr-nums">{timeOf(p)}</span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.sectionId}>
+                  <th scope="row" className="sticky start-0 z-10 whitespace-nowrap bg-card px-2 text-start font-medium">{r.label}</th>
+                  {periods.map((p) => {
+                    const e = at(r.sectionId, p);
+                    return (
+                      <td key={p} className="p-0 align-top">
+                        {e ? (
+                          <button type="button" onClick={() => onEdit(e, r.classId, r.sectionId)} className="h-full min-h-[56px] w-full rounded-lg border bg-primary/5 p-1.5 text-start transition hover:border-primary">
+                            <span className="block truncate text-xs font-semibold">{pickStr(e, "subject.name")}</span>
+                            <span className="block truncate text-[11px] text-muted-foreground">{pickStr(e, "teacher.name")}</span>
+                            {e.roomNumber ? <span className="block truncate text-[11px] text-muted-foreground">{String(e.roomNumber)}</span> : null}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onEdit({ dayOfWeek: day, periodNumber: p, startTime: entries.find((x) => Number(x.periodNumber) === p)?.startTime ?? "", endTime: entries.find((x) => Number(x.periodNumber) === p)?.endTime ?? "" }, r.classId, r.sectionId)}
+                            className="flex min-h-[56px] w-full items-center justify-center rounded-lg border border-dashed text-muted-foreground transition hover:border-primary hover:bg-primary/5 hover:text-primary no-print"
+                            aria-label={`${t("classroom.timetable.addPeriod")} — ${r.label} · ${tx(`enums.day.${day}`)} ${p}`}
+                          >
+                            <Plus className="h-4 w-4" />
+                          </button>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EntryForm({ entry, classId, sectionId, onClose }: { entry: Rec; classId: string; sectionId: string; onClose: () => void }) {
+  const { t, tx } = useI18n();
+  const toast = useToast();
+  const { subjectOptions } = useSubjects();
+  const { teacherOptions } = useTeachersList();
+  const isNew = !entry.id;
+  const [form, setForm] = useState({
+    subjectId: String(entry.subjectId ?? ""),
+    teacherId: String(entry.teacherId ?? entry.teacher?.id ?? ""),
+    dayOfWeek: String(entry.dayOfWeek ?? 1),
+    periodNumber: String(entry.periodNumber ?? 1),
+    startTime: String(entry.startTime ?? "08:00"),
+    endTime: String(entry.endTime ?? "08:40"),
+    roomNumber: String(entry.roomNumber ?? ""),
+  });
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+  const body = () => ({
+    classId,
+    sectionId,
+    subjectId: form.subjectId,
+    teacherId: form.teacherId,
+    dayOfWeek: Number(form.dayOfWeek),
+    periodNumber: Number(form.periodNumber),
+    startTime: form.startTime,
+    endTime: form.endTime,
+    roomNumber: form.roomNumber || null,
+    academicYear: currentAcademicYear(),
+  });
+  const done = (msg: string) => {
+    toast.success(msg);
+    invalidate(E.timetable.list, E.timetable.conflicts);
+    onClose();
+  };
+  const save = useMutation(() => (isNew ? api.post<Rec>(E.timetable.list, body()) : api.put<Rec>(E.timetable.entry(String(entry.id)), body())), {
+    onSuccess: ({ data }) => {
+      const warnings = asList<string>(data?.warnings);
+      if (warnings.length) toast.info(t("classroom.timetable.warnings"), warnings.map(String).join(" · "));
+      done(t("common.savedOk"));
+    },
+  });
+  const del = useMutation(() => api.delete(E.timetable.entry(String(entry.id))), { onSuccess: () => done(t("common.deletedOk")) });
+  const { confirm, dialog } = useConfirm();
+  const fe = save.fieldErrors;
+  const clashes = clashMessages(save.error?.details);
+  return (
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={isNew ? t("classroom.timetable.addPeriod") : t("classroom.timetable.editPeriod")}
+      footer={
+        <>
+          {!isNew && (
+            <Button variant="ghost" className="text-destructive sm:me-auto" loading={del.pending} onClick={async () => { if (await confirm({ title: t("common.confirmDelete"), danger: true, confirmLabel: t("common.delete") })) void del.run(); }}>
+              <Trash2 /> {t("common.delete")}
+            </Button>
+          )}
+          <Button variant="outline" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button loading={save.pending} disabled={!form.subjectId || !form.teacherId} onClick={() => void save.run()}>
+            {t("common.save")}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <FormError message={save.error?.message ?? del.error?.message} />
+        {dialog}
+        {clashes.length > 0 && (
+          <ul className="space-y-1.5 rounded-lg bg-destructive/10 p-3 text-sm text-destructive" role="alert">
+            <li className="font-semibold">{t("classroom.timetable.clashBlocked")}</li>
+            {clashes.map((c, i) => (
+              <li key={i} className="flex gap-2">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                <span>{c}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <FormGrid>
+          <Field label={t("common.subject")} error={fe.subjectId}>
+            <Select value={form.subjectId} onChange={set("subjectId")} options={subjectOptions} placeholder={t("common.selectSubject")} />
+          </Field>
+          <Field label={t("common.teacher")} error={fe.teacherId}>
+            <Select value={form.teacherId} onChange={set("teacherId")} options={teacherOptions} placeholder={t("common.selectTeacher")} />
+          </Field>
+          <Field label={t("classroom.timetable.day")}>
+            <Select value={form.dayOfWeek} onChange={set("dayOfWeek")} options={[1, 2, 3, 4, 5, 6, 0].map((d) => ({ value: String(d), label: tx(`enums.day.${d}`) }))} />
+          </Field>
+          <Field label={t("classroom.timetable.periodNo")} error={fe.periodNumber}>
+            <Input type="number" min={0} max={20} value={form.periodNumber} onChange={set("periodNumber")} />
+          </Field>
+          <Field label={t("classroom.timetable.start")} error={fe.startTime}>
+            <Input type="time" value={form.startTime} onChange={set("startTime")} />
+          </Field>
+          <Field label={t("classroom.timetable.end")} error={fe.endTime}>
+            <Input type="time" value={form.endTime} onChange={set("endTime")} />
+          </Field>
+          <Field label={t("classroom.timetable.room")} optional>
+            <Input value={form.roomNumber} onChange={set("roomNumber")} />
+          </Field>
+        </FormGrid>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Clash details from the API: { clashes: [{ message }] } or { "entries.0": ["TEACHER_BUSY: …", …] }.
+ * Returns readable lines without the internal code prefix.
+ */
+function clashMessages(details: unknown): string[] {
+  if (!details || typeof details !== "object") return [];
+  const d = details as Rec;
+  const raw: unknown[] = Array.isArray(d.clashes) ? (d.clashes as unknown[]) : Object.values(d).flatMap((v) => (Array.isArray(v) ? v : []));
+  return raw
+    .map((c) => (typeof c === "string" ? c : String((c as Rec)?.message ?? (c as Rec)?.type ?? "")))
+    .map((m) => m.replace(/^[A-Z_]+:\s*/, ""))
+    .filter(Boolean);
+}

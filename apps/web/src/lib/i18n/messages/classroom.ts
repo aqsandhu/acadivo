@@ -28,6 +28,12 @@ export const classroom = {
     noConflicts: ["No clashes", "کوئی ٹکراؤ نہیں"],
     warnings: ["Please check", "براہِ کرم دیکھیں"],
     weeklyPeriods: ["{n} periods a week", "ہفتے میں {n} پیریڈ"],
+    byClass: ["By class", "کلاس کے لحاظ سے"],
+    wholeSchool: ["Whole school", "پورا اسکول"],
+    wholeSchoolSub: ["Every class and section for one day. Tap a slot to add or change a period.", "ایک دن کے لیے تمام کلاسیں اور سیکشن۔ پیریڈ شامل یا تبدیل کرنے کے لیے خانے پر ٹیپ کریں۔"],
+    classSection: ["Class – section", "کلاس – سیکشن"],
+    noSections: ["No classes or sections yet. Add them under Classes & sections first.", "ابھی کوئی کلاس یا سیکشن نہیں۔ پہلے کلاسیں اور سیکشن شامل کریں۔"],
+    clashBlocked: ["This period clashes with another one, so it was not saved:", "یہ پیریڈ کسی دوسرے پیریڈ سے ٹکراتا ہے، اس لیے محفوظ نہیں ہوا:"],
     print: ["Print", "پرنٹ"],
   },
   tdash: {

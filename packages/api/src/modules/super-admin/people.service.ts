@@ -73,6 +73,16 @@ export async function searchUsers(q: SearchUsersQuery) {
       take: q.limit,
     }),
   ]);
+  // Platform staff looking through people's data across schools is itself a recorded event.
+  // The search text is not stored (it can be a name, phone or CNIC) — only which filters were used.
+  await writeAudit({
+    tenantId: q.tenantId ?? undefined,
+    action: "READ",
+    entityType: "UserSearch",
+    entityId: q.tenantId ?? "-",
+    newValues: { event: "USER_SEARCH", filters: Object.keys(q).filter((k) => !["page", "limit"].includes(k) && (q as Record<string, unknown>)[k] !== undefined), role: q.role, results: total, page: q.page },
+    severity: "LOW",
+  });
   return { items, total };
 }
 
@@ -218,6 +228,8 @@ export async function createSuperAdmin(input: CreateSuperAdminInput, actor: Supe
         uniqueId,
         email: input.email,
         passwordHash: await hashPassword(input.password),
+        // Set by another administrator: must be replaced at first sign-in.
+        mustChangePassword: true,
         role: "SUPER_ADMIN",
         tenantId: actorTenantId,
         firstName: input.firstName,
@@ -271,6 +283,10 @@ export async function listAuditLogs(q: AuditQuery) {
   if (q.action) where.action = q.action;
   if (q.severity) where.severity = q.severity;
   if (q.entityType) where.entityType = { equals: q.entityType, mode: "insensitive" };
+  if (q.entityId) where.entityId = q.entityId;
+  if (q.ipAddress) where.ipAddress = q.ipAddress;
+  // Named security events (LOGIN_FAILED, PASSWORD_CHANGED, 2FA_DISABLED, USER_SEARCH …) live in newValues.
+  if (q.event) where.OR = [{ newValues: { path: ["event"], equals: q.event } }, { newValues: { path: ["_action"], equals: q.event } }];
   if (q.from || q.to) where.createdAt = { gte: q.from, lte: q.to };
   const [total, items] = await Promise.all([
     prisma.auditLog.count({ where }),

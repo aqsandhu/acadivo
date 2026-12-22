@@ -10,6 +10,18 @@ import { ApiError } from "../../utils/ApiError";
 import * as service from "./auth.service";
 import { redis } from "../../config/redis";
 import { tokenBlacklistKey } from "../../middleware/auth";
+import { assertCookieRequestTrusted, clearRefreshCookie, mayIssueCookie, readRefreshCookie, setRefreshCookie } from "./auth.cookies";
+import { sha256 } from "../../utils/crypto";
+
+/**
+ * Every response that hands out tokens also sets the httpOnly web cookie (see auth.cookies) and
+ * tells the file-URL signer whose response this is (the caller is not `req.user` yet).
+ */
+function issued<T extends { tokens?: { refreshToken: string }; user?: { tenantId?: string | null; role?: string } }>(res: Response, result: T): T {
+  if (result.tokens?.refreshToken && mayIssueCookie(res.req)) setRefreshCookie(res, result.tokens.refreshToken);
+  if (result.user) res.locals.fileViewer = { tenantId: result.user.tenantId, role: result.user.role };
+  return result;
+}
 
 function client(req: Request): service.ClientInfo {
   return { ipAddress: req.ip, userAgent: req.get("user-agent") ?? undefined };
@@ -25,12 +37,14 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
   if (result.requires2FA) {
     return ApiResponse.success(res, result, "Enter the 6-digit code from your authenticator app");
   }
+  issued(res, result);
   return ApiResponse.success(res, { user: result.user, tokens: result.tokens, requires2FA: false }, "Login successful");
 });
 
 export const verify2FALogin = asyncHandler(async (req: Request, res: Response) => {
   const result = await service.verifyTwoFactorLogin(req.body.twoFactorToken, req.body.code, client(req));
   if (result.requires2FA) throw ApiError.internal("Unexpected 2FA state");
+  issued(res, result);
   return ApiResponse.success(
     res,
     { user: result.user, tokens: result.tokens, usedBackupCode: result.usedBackupCode },
@@ -39,7 +53,22 @@ export const verify2FALogin = asyncHandler(async (req: Request, res: Response) =
 });
 
 export const refresh = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.refresh(req.body.refreshToken, client(req));
+  // Body token (mobile) wins; otherwise the httpOnly cookie (web), which needs the CSRF checks.
+  let token: string | null = typeof req.body?.refreshToken === "string" && req.body.refreshToken ? req.body.refreshToken : null;
+  if (!token) {
+    token = readRefreshCookie(req);
+    if (!token) throw ApiError.unauthorized("Refresh token is required", "INVALID_REFRESH_TOKEN");
+    assertCookieRequestTrusted(req);
+  }
+  let result: Awaited<ReturnType<typeof service.refresh>>;
+  try {
+    result = await service.refresh(token, client(req));
+  } catch (err) {
+    // A dead token must not linger in the browser.
+    if (err instanceof ApiError && err.statusCode === 401) clearRefreshCookie(res);
+    throw err;
+  }
+  issued(res, result);
   return ApiResponse.success(res, result, "Token refreshed");
 });
 
@@ -58,12 +87,22 @@ async function revokeCurrentAccessToken(req: Request): Promise<void> {
   } catch {
     /* store unavailable: the refresh token is revoked anyway and the access token is short-lived */
   }
+  // Realtime connections opened with this token go down with it.
+  try {
+    const { disconnectUserSession } = await import("../../realtime");
+    if (req.user) await disconnectUserSession(req.user.userId ?? req.user.id, sha256(token), "logout");
+  } catch {
+    /* realtime not running */
+  }
 }
 
 export const logout = asyncHandler(async (req: Request, res: Response) => {
   const u = me(req);
-  const result = await service.logout(u.id, u.tenantId, req.body?.refreshToken, !!req.body?.allDevices, client(req));
+  // The web sends no body token: its session is the one in the cookie.
+  const refreshToken = req.body?.refreshToken || readRefreshCookie(req) || undefined;
+  const result = await service.logout(u.id, u.tenantId, refreshToken, !!req.body?.allDevices, client(req));
   await revokeCurrentAccessToken(req);
+  clearRefreshCookie(res);
   return ApiResponse.success(res, result, "Logged out");
 });
 
@@ -71,17 +110,24 @@ export const logoutAll = asyncHandler(async (req: Request, res: Response) => {
   const u = me(req);
   const result = await service.logout(u.id, u.tenantId, undefined, true, client(req));
   await revokeCurrentAccessToken(req);
+  clearRefreshCookie(res);
   return ApiResponse.success(res, result, "Logged out from all devices");
 });
 
 export const requestPasswordSetup = asyncHandler(async (req: Request, res: Response) => {
   const result = await service.requestPasswordSetup(req.body.identifier, client(req));
-  return ApiResponse.success(res, result, `A 6-digit code has been sent to ${result.maskedPhone}`);
+  return ApiResponse.success(res, result, result.message);
 });
 
 export const completePasswordSetup = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.completePasswordSetup(req.body.identifier, req.body.code, req.body.newPassword, client(req));
+  const result = await service.completePasswordSetup(
+    req.body.identifier,
+    { code: req.body.code, setupToken: req.body.setupToken },
+    req.body.newPassword,
+    client(req)
+  );
   if (result.requires2FA) return ApiResponse.success(res, result, "Password set. Enter your authentication code.");
+  issued(res, result);
   return ApiResponse.success(res, { user: result.user, tokens: result.tokens, requires2FA: false }, "Password set successfully");
 });
 
@@ -101,6 +147,7 @@ export const resetPassword = asyncHandler(async (req: Request, res: Response) =>
 export const changePassword = asyncHandler(async (req: Request, res: Response) => {
   const u = me(req);
   const result = await service.changePassword(u.id, req.body.currentPassword, req.body.newPassword, client(req));
+  issued(res, result);
   return ApiResponse.success(res, result, "Password changed. Other devices have been signed out.");
 });
 
@@ -138,7 +185,7 @@ export const twoFactorStatus = asyncHandler(async (req: Request, res: Response) 
 
 export const regenerateBackupCodes = asyncHandler(async (req: Request, res: Response) => {
   const u = me(req);
-  return ApiResponse.success(res, await service.regenerateBackupCodes(u.id, req.body.code), "New recovery codes generated");
+  return ApiResponse.success(res, await service.regenerateBackupCodes(u.id, req.body.code, client(req)), "New recovery codes generated");
 });
 
 export const listSessions = asyncHandler(async (req: Request, res: Response) => {
@@ -150,5 +197,6 @@ export const revokeSession = asyncHandler(async (req: Request, res: Response) =>
   const u = me(req);
   const ok = await service.revokeSession(u.id, req.params.id);
   if (!ok) throw ApiError.notFound("Session not found", "SESSION_NOT_FOUND");
+  await service.auditSessionRevoked(u.id, u.tenantId, req.params.id, client(req));
   return ApiResponse.success(res, { revoked: true }, "Session signed out");
 });

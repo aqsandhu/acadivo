@@ -112,7 +112,9 @@ describe("teachers", () => {
     const inactive = await request(app).get(`${base}/teachers?status=inactive`).set(as(admin));
     expect(inactive.body.data.map((x: { id: string }) => x.id)).toContain(created.id);
     expect((await request(app).post(`${base}/users/${created.id}/activate`).set(as(admin))).status).toBe(200);
-    expect((await request(app).post("/api/v1/auth/login").send({ identifier: created.uniqueId, password: "Initial123" })).status).toBe(200);
+    // Active again. The password the school chose is temporary: it opens the "set your own password" step.
+    const back = await request(app).post("/api/v1/auth/login").send({ identifier: created.uniqueId, password: "Initial123" });
+    expect([back.status, back.body.error.code, back.body.error.details.reason]).toEqual([403, "PASSWORD_SETUP_REQUIRED", "TEMPORARY_PASSWORD"]);
   });
 
   it("enforces the plan's teacher limit", async () => {
@@ -287,8 +289,10 @@ describe("account actions", () => {
     expect(res.status).toBe(200);
     expect(res.body.data.passwordSetupRequired).toBe(true);
     expect((await request(app).post("/api/v1/auth/refresh").send({ refreshToken: tokens.refreshToken })).status).toBe(401);
+    // The old password is dead; the answer is the generic one (first-login is offered on the login screen).
     const login = await request(app).post("/api/v1/auth/login").send({ identifier: t.uniqueId, password: t.password });
-    expect(login.body.error.code).toBe("PASSWORD_SETUP_REQUIRED");
+    expect(login.body.error.code).toBe("INVALID_CREDENTIALS");
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: t.id } })).passwordSetupRequired).toBe(true);
     expect(lastSmsTo(t.phone)).toContain(t.uniqueId);
   });
 

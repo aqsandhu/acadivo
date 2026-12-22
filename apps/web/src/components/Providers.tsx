@@ -9,9 +9,9 @@ import { RealtimeProvider } from "@/lib/realtime/RealtimeProvider";
 import { NotificationsProvider } from "@/lib/realtime/NotificationsProvider";
 import { ToastProvider } from "@/components/ui/toaster";
 
-export function Providers({ children, locale }: { children: ReactNode; locale: Locale }) {
+export function Providers({ children, locale, nonce }: { children: ReactNode; locale: Locale; nonce?: string }) {
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange nonce={nonce}>
       <I18nProvider initialLocale={locale}>
         <ToastProvider>
           <AuthProvider>

@@ -1,7 +1,23 @@
 import type { Metadata, Viewport } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { Noto_Nastaliq_Urdu } from "next/font/google";
 import { Providers } from "@/components/Providers";
+import { NONCE_HEADER } from "@/lib/security/csp";
 import "./globals.css";
+
+/**
+ * Urdu Nastaliq, self-hosted by next/font (no Google request from the browser, so the CSP
+ * stays font-src 'self'). preload:false + the font only being used under html[lang="ur"]
+ * means English users never download it.
+ */
+const urdu = Noto_Nastaliq_Urdu({
+  subsets: ["arabic"],
+  weight: ["400", "600", "700"],
+  display: "swap",
+  preload: false,
+  variable: "--font-urdu",
+  fallback: ["Jameel Noori Nastaleeq", "serif"],
+});
 
 export const metadata: Metadata = {
   title: { default: "Acadivo", template: "%s · Acadivo" },
@@ -20,23 +36,16 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  const locale = cookies().get("acadivo_locale")?.value === "ur" ? "ur" : "en";
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);
+  const locale = cookieStore.get("acadivo_locale")?.value === "ur" ? "ur" : "en";
+  const nonce = headerStore.get(NONCE_HEADER) ?? undefined;
   return (
-    <html lang={locale} dir={locale === "ur" ? "rtl" : "ltr"} suppressHydrationWarning>
-      <head>
-        {locale === "ur" && (
-          <>
-            <link rel="preconnect" href="https://fonts.googleapis.com" />
-            <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-            {/* Loaded only for Urdu, from the root layout (app router), so it applies to every page. */}
-            {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-            <link id="acadivo-urdu-font" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" />
-          </>
-        )}
-      </head>
+    <html lang={locale} dir={locale === "ur" ? "rtl" : "ltr"} className={urdu.variable} suppressHydrationWarning>
       <body>
-        <Providers locale={locale}>{children}</Providers>
+        <Providers locale={locale} nonce={nonce}>
+          {children}
+        </Providers>
       </body>
     </html>
   );

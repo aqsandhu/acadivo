@@ -9,6 +9,7 @@
 import { AuditAction, AuditSeverity, Prisma, PrismaClient } from "@prisma/client";
 import { prisma as defaultPrisma } from "../lib/prisma";
 import { logger } from "../utils/logger";
+import { contextClient } from "../lib/requestContext";
 
 export interface AuditLogData {
   tenantId: string;
@@ -88,6 +89,7 @@ function buildRow(data: AuditLogData): Prisma.AuditLogUncheckedCreateInput {
   const action = normalizeAuditAction(String(data.action));
   const label = String(data.action);
   const newValues = label.toUpperCase() !== action ? { ...(data.newValues ?? {}), _action: label } : data.newValues;
+  const fromRequest = contextClient();
   const severity: AuditSeverity = data.severity ?? (action === "DELETE" || action === "SUSPEND" ? "HIGH" : action === "READ" ? "LOW" : "MEDIUM");
   return {
     tenantId: data.tenantId,
@@ -97,8 +99,8 @@ function buildRow(data: AuditLogData): Prisma.AuditLogUncheckedCreateInput {
     entityId: data.entityId || "-",
     oldValues: toJson(data.oldValues),
     newValues: toJson(newValues),
-    ipAddress: data.ipAddress || null,
-    userAgent: data.userAgent ? String(data.userAgent).slice(0, 500) : null,
+    ipAddress: (data.ipAddress || fromRequest.ipAddress || null)?.slice(0, 100) ?? null,
+    userAgent: data.userAgent || fromRequest.userAgent ? String(data.userAgent || fromRequest.userAgent).slice(0, 500) : null,
     severity,
   };
 }

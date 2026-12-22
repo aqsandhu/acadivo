@@ -2,7 +2,7 @@
 # Acadivo — CI
 #   api     typecheck + jest (real PostgreSQL service) + build
 #   shared  vitest; socket (optional standalone realtime node) jest
-#   web     typecheck + vitest + next build
+#   web     typecheck + lint + vitest + next build
 #   mobile  flutter analyze + flutter test
 #   docker  API and web images build (no push)
 # Runs on every push and pull request. Nothing is deployed from here.
@@ -165,6 +165,10 @@ jobs:
       - name: Typecheck
         working-directory: apps/web
         run: npx tsc --noEmit
+
+      - name: Lint (ESLint 9 flat config)
+        working-directory: apps/web
+        run: npm run lint
 
       - name: Unit tests (vitest)
         working-directory: apps/web

@@ -34,6 +34,10 @@ const PAGES: Array<{ who: string; path: string; load: () => Promise<Mod>; params
   { who: PRN, path: "/principal/teachers", load: () => import("@/app/(app)/principal/teachers/page") },
   { who: PRN, path: "/principal/students", load: () => import("@/app/(app)/principal/students/page") },
   { who: PRN, path: "/principal/parents", load: () => import("@/app/(app)/principal/parents/page") },
+  { who: PRN, path: "/principal/timetable", load: () => import("@/app/(app)/principal/timetable/page") },
+  { who: PRN, path: "/principal/fees", load: () => import("@/app/(app)/principal/fees/page") },
+  { who: PRN, path: "/principal/exams", load: () => import("@/app/(app)/principal/exams/page") },
+  { who: PRN, path: "/principal/grading", load: () => import("@/app/(app)/principal/grading/page") },
   { who: PRN, path: "/notices", load: () => import("@/app/(app)/notices/page") },
   { who: PRN, path: "/messages", load: () => import("@/app/(app)/messages/page") },
   { who: ADM, path: "/admin", load: () => import("@/app/(app)/admin/page") },
@@ -78,7 +82,7 @@ describe("staff pages render against the live API", () => {
           const problems = [
             ...textProblems(r.container),
             ...failures.map((f) => `API ${f.status} ${f.method} ${f.url} ${f.body}`),
-            ...errors.filter((e) => !/act\(|not wrapped in act|ReactDOMTestUtils|socket/i.test(e)).map((e) => `console.error: ${e}`),
+            ...errors.filter((e) => !/act\(|not wrapped in act|ReactDOMTestUtils|socket|Encountered a script tag/i.test(e)).map((e) => `console.error: ${e}`),
           ];
           if (process.env.LIVE_DUMP) console.log(`\n==== ${p.path} [${locale}]\n${(r.container.textContent ?? "").slice(0, 3000)}`);
           expect(problems, problems.join("\n")).toEqual([]);

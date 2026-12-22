@@ -102,7 +102,7 @@ router.get(
       { key: "admissionDate", header: "Admission Date", value: (s) => s.admissionDate },
     ];
     audit(req, tenantId, "Student", students.length);
-    sendExport(res, { name: "students", format: parseFormat(q.format), columns, data: students });
+    await sendExport(res, { name: "students", format: parseFormat(q.format), columns, data: students });
   })
 );
 
@@ -137,7 +137,7 @@ router.get(
       { key: "active", header: "Active", value: (t) => (t.user.isActive ? "Yes" : "No") },
     ];
     audit(req, tenantId, "Teacher", teachers.length);
-    sendExport(res, { name: "teachers", format: parseFormat(req.query.format), columns, data: teachers });
+    await sendExport(res, { name: "teachers", format: parseFormat(req.query.format), columns, data: teachers });
   })
 );
 
@@ -169,7 +169,7 @@ router.get(
       { key: "active", header: "Active", value: (p) => (p.user.isActive ? "Yes" : "No") },
     ];
     audit(req, tenantId, "Parent", parents.length);
-    sendExport(res, { name: "parents", format: parseFormat(req.query.format), columns, data: parents });
+    await sendExport(res, { name: "parents", format: parseFormat(req.query.format), columns, data: parents });
   })
 );
 
@@ -208,7 +208,7 @@ router.get(
       { key: "remarks", header: "Remarks", value: (r) => r.remarks },
     ];
     audit(req, tenantId, "Attendance", records.length);
-    sendExport(res, { name: "attendance", format: parseFormat(q.format), columns, data: records });
+    await sendExport(res, { name: "attendance", format: parseFormat(q.format), columns, data: records });
   })
 );
 
@@ -250,7 +250,7 @@ const feeExport = asyncHandler(async (req: Request, res: Response) => {
     { key: "receipt", header: "Receipt No", value: (r) => r.receiptNumber },
   ];
   audit(req, tenantId, "FeeRecord", records.length);
-  sendExport(res, { name: "fee_records", format: parseFormat(q.format), columns, data: records });
+  await sendExport(res, { name: "fee_records", format: parseFormat(q.format), columns, data: records });
 });
 router.get("/fee", feeExport);
 router.get("/fees", feeExport);
@@ -295,7 +295,7 @@ router.get(
       { key: "published", header: "Published", value: (r) => (r.isPublished ? "Yes" : "No") },
     ];
     audit(req, tenantId, "Result", results.length);
-    sendExport(res, { name: "results", format: parseFormat(q.format), columns, data: results });
+    await sendExport(res, { name: "results", format: parseFormat(q.format), columns, data: results });
   })
 );
 

@@ -1,8 +1,8 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { api, ApiError, onSessionExpired } from "@/lib/api/client";
+import { api, ApiError, onSessionExpired, refreshSession, type RefreshResult } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { clearApiCache } from "@/lib/api/hooks";
 import { tokenStore } from "@/lib/api/tokens";
@@ -26,6 +26,40 @@ interface AuthValue {
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
+
+/** Tabs tell each other about sign-in / sign-out (same origin only). */
+const AUTH_CHANNEL = "acadivo-auth";
+type AuthBroadcast = { type: "logout" } | { type: "login"; userId: string };
+
+function openChannel(): BroadcastChannel | null {
+  try {
+    return typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(AUTH_CHANNEL) : null;
+  } catch {
+    return null;
+  }
+}
+
+function broadcast(msg: AuthBroadcast) {
+  const ch = openChannel();
+  if (!ch) return;
+  try {
+    ch.postMessage(msg);
+  } finally {
+    ch.close();
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Restore the session from the refresh cookie; retries a dropped connection twice (slow mobile internet). */
+async function restoreAccessToken(): Promise<RefreshResult> {
+  let outcome = await refreshSession();
+  for (let i = 0; outcome === "network" && i < 2; i++) {
+    await sleep(1500 * (i + 1));
+    outcome = await refreshSession();
+  }
+  return outcome;
+}
 
 /** Normalise the user object from the login / me responses. */
 export function toSessionUser(raw: Rec | null | undefined): SessionUser | null {
@@ -68,10 +102,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const tokens = readTokens(data);
     const u = toSessionUser(data?.user as Rec);
     if (!tokens || !u) throw new ApiError("Unexpected login response", 500, "BAD_RESPONSE");
-    tokenStore.setTokens(tokens.accessToken, tokens.refreshToken || null);
-    tokenStore.setUser(u);
+    // Only the access token is kept, in memory; the refresh token arrives as an HttpOnly cookie.
+    tokenStore.setAccess(tokens.accessToken);
+    tokenStore.setRoleHint(u.role);
     setUser(u);
     setStatus("authenticated");
+    broadcast({ type: "login", userId: u.id });
     return u;
   }, []);
 
@@ -83,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // /auth/me carries no super-admin permission list: keep the one loaded separately.
         setUser((prev) => {
           const u = fresh.permissions == null && prev?.id === fresh.id ? ({ ...fresh, permissions: prev.permissions, isOwner: prev.isOwner } as SessionUser) : fresh;
-          tokenStore.setUser(u);
+          tokenStore.setRoleHint(u.role);
           return u;
         });
       }
@@ -96,37 +132,111 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  useEffect(() => {
-    const stored = tokenStore.getUser();
-    if (stored && tokenStore.getAccess()) {
-      setUser(stored);
-      setStatus("authenticated");
-      void refreshUser();
-    } else {
-      setStatus("anonymous");
+  /** Load the signed-in user; false when the token is not accepted. */
+  const loadMe = useCallback(async (): Promise<SessionUser | null> => {
+    try {
+      const { data } = await api.get<Rec>(E.auth.me);
+      return toSessionUser(data);
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) return null;
+      throw err;
     }
-  }, [refreshUser]);
+  }, []);
 
-  const logout = useCallback(
-    async (opts?: { expired?: boolean }) => {
-      const refreshToken = tokenStore.getRefresh();
-      if (refreshToken && !opts?.expired) {
-        try {
-          await api.post(E.auth.logout, { refreshToken }, { skipAuthRefresh: true });
-        } catch {
-          /* logging out locally anyway */
+  // Page load: the access token only lives in memory, so restore it from the HttpOnly refresh
+  // cookie (one request), then load the user. A visitor who never signed in on this browser
+  // (no role hint) skips the request entirely.
+  useEffect(() => {
+    let cancelled = false;
+    tokenStore.purgeLegacyStorage();
+    void (async () => {
+      try {
+        if (!tokenStore.getAccess()) {
+          if (!tokenStore.hasSessionHint()) {
+            if (!cancelled) setStatus("anonymous");
+            return;
+          }
+          const outcome = await restoreAccessToken();
+          if (outcome !== "ok") {
+            // "network": keep the hint so the next load tries again; "invalid": the session is over.
+            if (outcome === "invalid") tokenStore.clear();
+            if (!cancelled) setStatus("anonymous");
+            return;
+          }
         }
+        const u = await loadMe();
+        if (cancelled) return;
+        if (!u) {
+          tokenStore.clear();
+          setStatus("anonymous");
+          return;
+        }
+        tokenStore.setRoleHint(u.role);
+        setUser(u);
+        setStatus("authenticated");
+      } catch {
+        if (!cancelled) setStatus("anonymous");
       }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadMe]);
+
+  /** Forget the session in this tab (memory, caches, role hint) and go to the sign-in page. */
+  const endLocally = useCallback(
+    (reason: "user" | "expired") => {
       tokenStore.clear();
       clearApiCache();
       setUser(null);
       setStatus("anonymous");
-      router.replace(opts?.expired ? "/login?expired=1" : "/login");
+      router.replace(reason === "expired" ? "/login?expired=1" : "/login");
     },
     [router]
   );
 
+  const loggingOut = useRef(false);
+  const logout = useCallback(
+    async (opts?: { expired?: boolean }) => {
+      // One sign-out at a time: the API's own "session revoked" socket event and 401s that
+      // arrive while a sign-out is running must not turn it into "session expired".
+      if (loggingOut.current) return;
+      loggingOut.current = true;
+      try {
+        if (!opts?.expired && tokenStore.getAccess()) {
+          // The API revokes the refresh cookie's session, blacklists this access token and clears
+          // the cookie. If the access token has just expired, refresh once and try again.
+          const post = () => api.post(E.auth.logout, {}, { skipAuthRefresh: true });
+          try {
+            await post();
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 401 && err.code !== "AUTH_TOKEN_REVOKED" && (await refreshSession()) === "ok") {
+              await post().catch(() => undefined);
+            }
+          }
+        }
+        endLocally(opts?.expired ? "expired" : "user");
+        broadcast({ type: "logout" });
+      } finally {
+        loggingOut.current = false;
+      }
+    },
+    [endLocally]
+  );
+
   useEffect(() => onSessionExpired(() => void logout({ expired: true })), [logout]);
+
+  // Other tabs: sign out here when one signs out; reload when another account signs in.
+  useEffect(() => {
+    const ch = openChannel();
+    if (!ch) return;
+    ch.onmessage = (ev: MessageEvent<AuthBroadcast>) => {
+      const msg = ev.data;
+      if (msg?.type === "logout" && tokenStore.getAccess()) endLocally("user");
+      else if (msg?.type === "login" && user && msg.userId !== user.id) window.location.reload();
+    };
+    return () => ch.close();
+  }, [endLocally, user]);
 
   const login = useCallback(
     async (identifier: string, password: string): Promise<LoginOutcome> => {
@@ -154,9 +264,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const updateUser = useCallback((patch: Partial<SessionUser>) => {
     setUser((prev) => {
       if (!prev) return prev;
-      const next = { ...prev, ...patch } as SessionUser;
-      tokenStore.setUser(next);
-      return next;
+      return { ...prev, ...patch } as SessionUser;
     });
   }, []);
 

@@ -24,10 +24,15 @@ describe("upload", () => {
     const url: string = res.body.data.url;
     expect(url).toContain(`/uploads/acadivo/${teacher.tenant.id}/images/`);
 
-    const key = url.split("/uploads/")[1];
+    // Uploads are private: the URL carries a short-lived signature (tests/security/private-files.test.ts).
+    expect(res.body.data.visibility).toBe("private");
+    const signed = url.split("/uploads/")[1];
+    const key = signed.split("?")[0];
+    expect(signed).toMatch(/\?exp=\d+&sig=[\w-]+$/);
     expect(fs.existsSync(path.join(uploadRoot(), key))).toBe(true);
 
-    const served = await request(app).get(`/uploads/${key}`);
+    expect((await request(app).get(`/uploads/${key}`)).status).toBe(403);
+    const served = await request(app).get(`/uploads/${signed}`);
     expect(served.status).toBe(200);
     expect(served.headers["content-type"]).toBe("image/png");
     expect(served.headers["x-content-type-options"]).toBe("nosniff");

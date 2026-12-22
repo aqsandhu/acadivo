@@ -101,15 +101,30 @@ describe("S3-compatible driver (mocked client)", () => {
     expect(c.objects.size).toBe(0);
   });
 
-  it("public uploads: optional public-read ACL and URLs for Spaces, CDN and AWS", async () => {
+  it("public assets (keys under public/): optional public-read ACL and URLs for Spaces, CDN and AWS", async () => {
     const c = fakeClient();
     const spaces = new S3Storage("uploads", c, { ...settings, uploadAcl: "public-read" });
-    await spaces.put("avatars/a.png", PDF, { contentType: "image/png" });
-    expect(c.calls[0].input).toMatchObject({ Key: "prod/uploads/avatars/a.png", ACL: "public-read", CacheControl: "public, max-age=604800" });
-    expect(spaces.url("avatars/a.png")).toBe("https://acadivo-files.sgp1.digitaloceanspaces.com/prod/uploads/avatars/a.png");
-    expect(new S3Storage("uploads", c, { ...settings, forcePathStyle: true }).url("x.png")).toBe("https://sgp1.digitaloceanspaces.com/acadivo-files/prod/uploads/x.png");
-    expect(new S3Storage("uploads", c, { ...settings, publicUrl: "https://cdn.acadivo.pk/" }).url("x.png")).toBe("https://cdn.acadivo.pk/prod/uploads/x.png");
-    expect(new S3Storage("uploads", c, { bucket: "b", region: "ap-south-1" }).url("x.png")).toBe("https://b.s3.ap-south-1.amazonaws.com/uploads/x.png");
+    await spaces.put("public/logos/a.png", PDF, { contentType: "image/png" });
+    expect(c.calls[0].input).toMatchObject({ Key: "prod/uploads/public/logos/a.png", ACL: "public-read", CacheControl: "public, max-age=604800" });
+    expect(spaces.url("public/logos/a.png")).toBe("https://acadivo-files.sgp1.digitaloceanspaces.com/prod/uploads/public/logos/a.png");
+    expect(new S3Storage("uploads", c, { ...settings, forcePathStyle: true }).url("public/x.png")).toBe("https://sgp1.digitaloceanspaces.com/acadivo-files/prod/uploads/public/x.png");
+    expect(new S3Storage("uploads", c, { ...settings, publicUrl: "https://cdn.acadivo.pk/" }).url("public/x.png")).toBe("https://cdn.acadivo.pk/prod/uploads/public/x.png");
+    expect(new S3Storage("uploads", c, { bucket: "b", region: "ap-south-1" }).url("public/x.png")).toBe("https://b.s3.ap-south-1.amazonaws.com/uploads/public/x.png");
+  });
+
+  it("everything else in uploads is private: no ACL, no-store, addressed through the API, presigned GET for delivery", async () => {
+    const c = fakeClient();
+    const s = new S3Storage("uploads", c, { ...settings, uploadAcl: "public-read", apiUrl: "https://api.acadivo.pk/", credentials: { accessKeyId: "AKIDEXAMPLE", secretAccessKey: "secret" } });
+    await s.put("acadivo/t1/files/a.pdf", PDF, { contentType: "application/pdf" });
+    expect(c.calls[0].input).toMatchObject({ Key: "prod/uploads/acadivo/t1/files/a.pdf", CacheControl: "private, no-store" });
+    expect(c.calls[0].input.ACL).toBeUndefined();
+    expect(s.url("acadivo/t1/files/a.pdf")).toBe("https://api.acadivo.pk/uploads/acadivo/t1/files/a.pdf");
+    const link = new URL(s.signedGetUrl("acadivo/t1/files/a.pdf", 60)!);
+    expect(link.origin + link.pathname).toBe("https://acadivo-files.sgp1.digitaloceanspaces.com/prod/uploads/acadivo/t1/files/a.pdf");
+    expect(link.searchParams.get("X-Amz-Expires")).toBe("60");
+    expect(link.searchParams.get("X-Amz-Signature")).toMatch(/^[a-f0-9]{64}$/);
+    // without static keys (IAM role) there is nothing to presign with → the API streams the object instead
+    expect(new S3Storage("uploads", c, settings).signedGetUrl("acadivo/t1/files/a.pdf", 60)).toBeNull();
   });
 
   it("rejects unsafe keys before calling S3, and other errors propagate", async () => {

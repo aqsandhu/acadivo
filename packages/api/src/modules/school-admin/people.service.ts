@@ -74,8 +74,9 @@ async function assertEmailFree(db: Tx | typeof prisma, tenantId: string, email: 
 
 async function credentialFields(password: string | undefined) {
   return password
-    ? { passwordHash: await hashPassword(password), passwordSetupRequired: false }
-    : { passwordHash: NO_PASSWORD, passwordSetupRequired: true };
+    ? // A password the school chose is temporary: the user must replace it at first sign-in.
+      { passwordHash: await hashPassword(password), passwordSetupRequired: false, mustChangePassword: true }
+    : { passwordHash: NO_PASSWORD, passwordSetupRequired: true, mustChangePassword: false };
 }
 
 function userCreateData(
@@ -84,7 +85,7 @@ function userCreateData(
   uniqueId: string,
   p: PersonInput,
   phone: string,
-  creds: { passwordHash: string; passwordSetupRequired: boolean },
+  creds: { passwordHash: string; passwordSetupRequired: boolean; mustChangePassword?: boolean },
   actorId: string
 ): Prisma.UserUncheckedCreateInput {
   const { cnic, cnicHash } = protectCnic(p.cnic);
@@ -849,7 +850,7 @@ export async function createParent(actor: Actor, input: ParentInput & { studentI
   }
   const res = await linkParent(actor, student.id, { parent: input, relation: input.relation, isPrimary: student.parents.length === 0 });
   if (input.password) {
-    await prisma.user.update({ where: { id: res.linkedParent.id }, data: { passwordHash: await hashPassword(input.password), passwordSetupRequired: false } });
+    await prisma.user.update({ where: { id: res.linkedParent.id }, data: { passwordHash: await hashPassword(input.password), passwordSetupRequired: false, mustChangePassword: true } });
   }
   return getParent(actor, res.linkedParent.id);
 }

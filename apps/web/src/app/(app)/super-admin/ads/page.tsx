@@ -10,7 +10,7 @@ import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { PK_MAJOR_CITIES, PK_PROVINCES, provinceKey } from "@/lib/pakistan";
-import { cn, dateInputToISO, isoToDateInput, todayISODate } from "@/lib/utils";
+import { cn, dateInputToISO, isoToDateInput, todayISODate, isHttpUrl } from "@/lib/utils";
 import { AreaChart, BarChart } from "@/components/charts/charts";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -313,12 +313,12 @@ function AdForm({ ad, onClose }: { ad: Rec | null; onClose: () => void }) {
             </Field>
           )}
           {form.mediaType === "VIDEO" && (
-            <Field label={t("platform.ads.videoUrl")} error={fe.videoUrl}>
+            <Field label={t("platform.ads.videoUrl")} error={fe.videoUrl ?? (form.videoUrl && !isHttpUrl(form.videoUrl) ? t("common.httpUrlOnly") : undefined)}>
               <Input type="url" value={form.videoUrl} onChange={set("videoUrl")} placeholder="https://" />
             </Field>
           )}
           <FormGrid>
-            <Field label={t("platform.ads.linkUrl")} optional error={fe.linkUrl}>
+            <Field label={t("platform.ads.linkUrl")} optional error={fe.linkUrl ?? (form.linkUrl && !isHttpUrl(form.linkUrl) ? t("common.httpUrlOnly") : undefined)}>
               <Input type="url" value={form.linkUrl} onChange={set("linkUrl")} placeholder="https://" />
             </Field>
             <Field label={t("platform.ads.cta")} optional error={fe.ctaLabel}>

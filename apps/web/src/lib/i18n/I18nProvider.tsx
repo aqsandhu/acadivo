@@ -18,7 +18,6 @@ interface I18nValue {
 }
 
 const STORAGE_KEY = "acadivo.locale";
-const URDU_FONT_ID = "acadivo-urdu-font";
 
 export function translate(locale: Locale, key: string, vars?: Record<string, string | number>): string {
   const pair = lookup(messages as unknown as Tree, key);
@@ -31,16 +30,6 @@ function humanise(v: string): string {
     .replace(/_/g, " ")
     .toLowerCase()
     .replace(/^\w/, (c) => c.toUpperCase());
-}
-
-/** Load the Nastaliq font only when Urdu is used (keeps first load light). */
-function ensureUrduFont() {
-  if (typeof document === "undefined" || document.getElementById(URDU_FONT_ID)) return;
-  const link = document.createElement("link");
-  link.id = URDU_FONT_ID;
-  link.rel = "stylesheet";
-  link.href = "https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap";
-  document.head.appendChild(link);
 }
 
 const I18nContext = createContext<I18nValue | null>(null);
@@ -61,7 +50,8 @@ export function I18nProvider({ children, initialLocale = "en" }: { children: Rea
     const el = document.documentElement;
     el.lang = locale === "ur" ? "ur" : "en";
     el.dir = locale === "ur" ? "rtl" : "ltr";
-    if (locale === "ur") ensureUrduFont();
+    // The Nastaliq font (next/font, self-hosted) is only used under html[lang="ur"], so the
+    // browser downloads it the first time Urdu is switched on — never for English users.
   }, [locale]);
 
   const setLocale = useCallback((l: Locale) => {

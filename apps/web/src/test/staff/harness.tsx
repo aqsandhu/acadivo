@@ -10,6 +10,7 @@ import { Providers } from "@/components/Providers";
 import { AppShell } from "@/components/layout/AppShell";
 import type { Locale } from "@/lib/i18n/core";
 import { clearApiCache } from "@/lib/api/hooks";
+import { tokenStore } from "@/lib/api/tokens";
 
 export const API = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5101/api/v1").replace(/\/+$/, "");
 export const PASSWORD = process.env.LIVE_PASSWORD || "Acadivo@123";
@@ -51,7 +52,20 @@ export async function apiLogin(uniqueId: string, password = PASSWORD) {
   const hit = tokenCache.get(uniqueId);
   if (hit) return hit;
   const res = await realFetch(`${API}/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uniqueId, password }) });
-  const json = (await res.json()) as { data?: { user: Record<string, unknown>; tokens: { accessToken: string; refreshToken: string } } };
+  let json = (await res.json()) as {
+    data?: { user: Record<string, unknown>; tokens: { accessToken: string; refreshToken: string } };
+    error?: { code?: string; details?: { setupToken?: string } };
+  };
+  // A temporary password (new team member): choose a password with the login's setup token,
+  // as the set-password page does, and continue signed in.
+  if (json.error?.code === "PASSWORD_SETUP_REQUIRED" && json.error.details?.setupToken) {
+    const set = await realFetch(`${API}/auth/first-login/set-password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier: uniqueId, setupToken: json.error.details.setupToken, newPassword: `${password}x` }),
+    });
+    json = (await set.json()) as typeof json;
+  }
   if (!json.data?.tokens) throw new Error(`login failed for ${uniqueId}: ${JSON.stringify(json)}`);
   const out = { ...json.data.tokens, user: json.data.user };
   tokenCache.set(uniqueId, out);
@@ -66,11 +80,11 @@ export async function call<T = unknown>(uniqueId: string, method: string, path: 
   return { status: res.status, data: json.data as T, json };
 }
 
+/** Start a session like the app does after sign-in: access token in memory, role hint cookie. */
 export async function signIn(uniqueId: string) {
   const s = await apiLogin(uniqueId);
-  localStorage.setItem("acadivo.accessToken", s.accessToken);
-  localStorage.setItem("acadivo.refreshToken", s.refreshToken);
-  localStorage.setItem("acadivo.user", JSON.stringify({ ...s.user, name: `${s.user.firstName} ${s.user.lastName}` }));
+  tokenStore.setAccess(s.accessToken);
+  tokenStore.setRoleHint(String(s.user.role));
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

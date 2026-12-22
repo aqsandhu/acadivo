@@ -101,6 +101,18 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/principal/parents", label: "nav.parents", icon: UsersRound },
       ],
     },
+    {
+      label: "nav.groupAcademics",
+      items: [
+        { href: "/principal/timetable", label: "nav.timetable", icon: CalendarDays },
+        { href: "/principal/exams", label: "nav.exams", icon: Trophy },
+        { href: "/principal/grading", label: "nav.grading", icon: Sigma },
+      ],
+    },
+    {
+      label: "nav.groupFinance",
+      items: [{ href: "/principal/fees", label: "nav.fees", icon: Wallet, mobile: true }],
+    },
     common("/principal"),
   ],
   ADMIN: [

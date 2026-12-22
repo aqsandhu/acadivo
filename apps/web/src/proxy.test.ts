@@ -1,0 +1,122 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { proxy, routeFor } from "./proxy";
+import { buildCsp, createNonce, originOf, parseOrigins } from "@/lib/security/csp";
+
+function req(path: string, role?: string) {
+  const headers = new Headers();
+  if (role) headers.set("cookie", `acadivo_role=${role}`);
+  return new NextRequest(new URL(path, "http://localhost:3000"), { headers });
+}
+
+function directives(csp: string): Record<string, string[]> {
+  return Object.fromEntries(
+    csp
+      .split(";")
+      .map((d) => d.trim().split(/\s+/))
+      .filter((p) => p[0])
+      .map(([k, ...v]) => [k!, v])
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("proxy security headers", () => {
+  it("sends a nonce-based CSP and the security headers on a page", () => {
+    const res = proxy(req("/teacher", "TEACHER"));
+    const csp = res.headers.get("content-security-policy")!;
+    expect(csp).toBeTruthy();
+    const d = directives(csp);
+    const nonce = d["script-src"]!.find((s) => s.startsWith("'nonce-"))!;
+    expect(nonce).toMatch(/^'nonce-[A-Za-z0-9+/=]{20,}'$/);
+    expect(d["script-src"]).toContain("'strict-dynamic'");
+    expect(d["script-src"]).not.toContain("'unsafe-inline'");
+    expect(d["default-src"]).toEqual(["'self'"]);
+    expect(d["frame-ancestors"]).toEqual(["'none'"]);
+    expect(d["object-src"]).toEqual(["'none'"]);
+    expect(d["base-uri"]).toEqual(["'self'"]);
+    expect(d["form-action"]).toEqual(["'self'"]);
+    expect(d["font-src"]).toContain("'self'");
+    expect(d["img-src"]).toEqual(expect.arrayContaining(["'self'", "data:", "blob:", "http://localhost:5000"]));
+    expect(d["connect-src"]).toEqual(expect.arrayContaining(["'self'", "http://localhost:5000", "ws://localhost:5000"]));
+
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+    expect(res.headers.get("permissions-policy")).toContain("camera=()");
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+
+    // The nonce is handed to Next.js (request CSP header) and to the layout (x-nonce).
+    expect(res.headers.get("x-middleware-request-x-nonce")).toBe(nonce.slice(7, -1));
+    expect(res.headers.get("x-middleware-request-content-security-policy")).toBe(csp);
+  });
+
+  it("uses a fresh nonce on every request", () => {
+    const a = proxy(req("/login")).headers.get("content-security-policy");
+    const b = proxy(req("/login")).headers.get("content-security-policy");
+    expect(a).not.toBe(b);
+  });
+
+  it("keeps the headers on redirects", () => {
+    const res = proxy(req("/principal"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("http://localhost:3000/login?next=%2Fprincipal");
+    expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it("allows the API origin from NEXT_PUBLIC_API_URL and upgrades requests on https in production", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.acadivo.pk/api/v1");
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_ORIGINS", "https://cdn.acadivo.pk, not a url");
+    vi.stubEnv("NODE_ENV", "production");
+    const d = directives(proxy(req("/login")).headers.get("content-security-policy")!);
+    expect(d["connect-src"]).toEqual(["'self'", "https://api.acadivo.pk", "wss://api.acadivo.pk"]);
+    expect(d["img-src"]).toContain("https://cdn.acadivo.pk");
+    expect(d["script-src"]).not.toContain("'unsafe-eval'");
+    expect(d["upgrade-insecure-requests"]).toEqual([]);
+  });
+
+  it("adds only what React Fast Refresh needs in development", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const d = directives(proxy(req("/login")).headers.get("content-security-policy")!);
+    expect(d["script-src"]).toContain("'unsafe-eval'");
+    expect(d["connect-src"]).toContain("ws://localhost:*");
+    expect(d["upgrade-insecure-requests"]).toBeUndefined();
+  });
+});
+
+describe("proxy routing (role cookie is only a routing hint)", () => {
+  it("sends signed-out visitors to the login page", () => {
+    expect(routeFor("/", undefined)).toBe("/login");
+    expect(routeFor("/teacher/marks", undefined)).toBe("/login?next=%2Fteacher%2Fmarks");
+    expect(routeFor("/messages", undefined)).toBe("/login?next=%2Fmessages");
+    expect(routeFor("/login", undefined)).toBeNull();
+  });
+  it("sends people to their own area", () => {
+    expect(routeFor("/", "PARENT")).toBe("/parent");
+    expect(routeFor("/super-admin/schools", "TEACHER")).toBe("/teacher");
+    expect(routeFor("/teacher/marks", "TEACHER")).toBeNull();
+    expect(routeFor("/messages", "STUDENT")).toBeNull();
+  });
+  it("treats an unknown role value as signed out", () => {
+    expect(routeFor("/admin", "HACKER")).toBe("/login?next=%2Fadmin");
+  });
+});
+
+describe("csp helpers", () => {
+  it("makes 128-bit base64 nonces", () => {
+    const n = createNonce();
+    expect(atob(n)).toHaveLength(16);
+    expect(createNonce()).not.toBe(n);
+  });
+  it("parses origins and ignores relative API URLs", () => {
+    expect(originOf("https://api.acadivo.pk/api/v1")).toBe("https://api.acadivo.pk");
+    expect(originOf("/api/v1")).toBeNull();
+    expect(originOf("javascript:alert(1)")).toBeNull();
+    expect(parseOrigins("https://a.pk/x, ftp://b.pk  https://c.pk")).toEqual(["https://a.pk", "https://c.pk"]);
+    const d = buildCsp({ nonce: "abc", apiUrl: "/api/v1" });
+    expect(d).toContain("connect-src 'self';");
+  });
+});

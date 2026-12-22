@@ -152,6 +152,8 @@ async function createAccountTx(
       uniqueId,
       email: input.email,
       passwordHash: await hashPassword(input.password ?? temporaryPassword!),
+      // Chosen by platform staff (or generated): the holder must replace it at first sign-in.
+      mustChangePassword: true,
       role,
       tenantId: tenant.id,
       firstName: input.firstName,
@@ -367,5 +369,6 @@ export async function listSchoolAccounts(tenantId: string) {
     select: ADMIN_SELECT,
     orderBy: { createdAt: "asc" },
   });
+  await writeAudit({ tenantId, action: "READ", entityType: "SchoolAccounts", entityId: tenantId, newValues: { event: "SCHOOL_ACCOUNTS_VIEWED", results: users.length }, severity: "LOW" });
   return users.map((u) => safeUser(u));
 }

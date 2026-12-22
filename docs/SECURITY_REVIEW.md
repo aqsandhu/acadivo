@@ -13,6 +13,9 @@ that touches identity numbers, results, fees or private messages was treated as 
 | Low | 14 | 9 | 5 |
 | **Total** | **25** | **17** | **8** |
 
+**Update after wave 3 (section 7):** six of the eight open items are fixed; the two left (dependencies, web token
+storage + CSP) are owned by the API-DEPS and WEB-PLATFORM agents.
+
 - The authorization model built in wave 1 held up: **no unauthenticated route, no cross-tenant read or write, and no
   cross-family read or write was found** by the automated sweeps (roughly 9,000 requests across 423 routes).
 - The serious problems were elsewhere: fees could be marked paid without money on a live server, a limited platform
@@ -87,7 +90,7 @@ school-data mounts), `src/utils/jwt.ts` (algorithm pin), new `src/utils/safeUrl.
 - **Privilege rules.** Administration staff cannot create, edit, reset or deactivate administration or principal
   accounts; a sub-admin cannot grant what it lacks, touch the owner or change itself.
 - **Passwords and sessions.** bcrypt cost 12; 8+ characters with a letter and a digit; lockout after 5 failures for
-  15 minutes; refresh tokens stored hashed, rotated, reuse kills the session family, concurrent rotation is single-winner;
+  15 minutes (wave 3: replaced by per-network progressive delays, see W5); refresh tokens stored hashed, rotated, reuse kills the session family, concurrent rotation is single-winner;
   password change, admin reset and deactivation revoke everything; role and tenant always read from the database.
 - **Enumeration.** Login gives one answer for unknown id and wrong password, with a dummy hash comparison to equalise
   timing; forgot-password gives one answer for known, unknown and throttled.
@@ -100,7 +103,8 @@ school-data mounts), `src/utils/jwt.ts` (algorithm pin), new `src/utils/safeUrl.
 - **Web.** No `dangerouslySetInnerHTML`; the role cookie only steers navigation, the API decides access.
 - **Headers / transport.** helmet with `default-src 'none'`, frame denial, no-referrer; CORS reflects configured origins
   only; production refuses to boot with weak, placeholder or reused secrets, a wildcard CORS origin or non-https URLs;
-  HTTP is redirected or refused and HTTPS responses carry a one-year HSTS; no cookies, so no CSRF surface.
+  HTTP is redirected or refused and HTTPS responses carry a one-year HSTS; no cookies, so no CSRF surface (wave 3: one httpOnly refresh cookie
+  with a header + Origin CSRF defence, see W2).
 - **Mobile.** Tokens in `flutter_secure_storage`; cleartext traffic and backups disabled in the manifest.
 
 ## 5. Open items
@@ -108,13 +112,13 @@ school-data mounts), `src/utils/jwt.ts` (algorithm pin), new `src/utils/safeUrl.
 | # | Sev. | Issue | Why it is not fixed here | Recommended action |
 |---|---|---|---|---|
 | O1 | **High** | **Vulnerable dependencies.** `npm audit --omit=dev`: 24 at the repo root (2 critical, 17 high, 5 moderate); 18 in `packages/api` (1 critical, 14 high, 3 moderate). | Every available fix is a **major** version jump (no safe in-range upgrade exists), and `package.json` / the lockfile are shared with agents building in parallel. | See the table below. Do it as one dedicated step with a full build + test run. |
-| O2 | Medium | **Uploaded files are readable by anyone who has the URL** (no login). Names carry 96 random bits, so they cannot be guessed, but a forwarded link to a homework submission or chat attachment keeps working forever. | Needs a design decision (signed, expiring URLs on S3; or an authenticated download route) and changes in web and mobile. | Serve private categories through an authenticated route or short-lived signed URLs; keep only logos, avatars and ad banners public. |
-| O3 | Medium | **Web tokens live in `localStorage` and the web app has no Content-Security-Policy.** Any script injection in the web app could steal a session. F3 closed the known injection path; a CSP would contain the next one. | A working CSP for Next.js needs nonces and testing against every page; `security/csp.conf` for nginx exists but is commented out. | Enable a nonce-based CSP (`script-src 'self' 'nonce-…'`, `connect-src` API + socket origin, `frame-ancestors 'none'`). |
-| O4 | Low | First-login endpoints tell whether an ID exists and awaits password setup (and show the masked phone); login answers `PASSWORD_SETUP_REQUIRED` and `ACCOUNT_LOCKED`. IDs are sequential by design. | This is the first-login flow the requirements ask for. It is rate-limited per IP and per account. | Accept, or move the hint behind the OTP step. |
-| O5 | Low | A TOTP code can be replayed inside its 90-second window; change-password, 2FA-disable and backup-code regeneration have no per-account attempt counter (general rate limit only). | Small, needs a last-used-step column. | Store the last accepted TOTP step; count failures on these three endpoints like login. |
-| O6 | Low | Socket connections do not consult the logout blacklist (a logged-out token can still open a socket until it expires, at most 15 minutes). | `src/realtime` is outside this agent's files. | Check `tokenBlacklistKey` in `realtime/auth.ts`. |
-| O7 | Low | Lockout can be used to lock a known ID out for 15 minutes. | Standard trade-off; administration can unlock. | Accept. |
-| O8 | Low | Rows created before F5 may still hold a clear-text CNIC (reads cope with both forms). | Data migration. | One-off script: for every `cnic NOT LIKE 'enc:v1:%'`, write `protectCnic(cnic)`. |
+| O2 | ~~Medium~~ **fixed (wave 3)** | **Uploaded files are readable by anyone who has the URL** (no login). Names carry 96 random bits, so they cannot be guessed, but a forwarded link to a homework submission or chat attachment keeps working forever. | Needs a design decision (signed, expiring URLs on S3; or an authenticated download route) and changes in web and mobile. | **Fixed — W1.** Private by default, signed 15-minute links, public only by opt-in. |
+| O3 | Medium (API part done in wave 3: httpOnly refresh cookie — W2; the web switch-over and the CSP belong to WEB-PLATFORM) | **Web tokens live in `localStorage` and the web app has no Content-Security-Policy.** Any script injection in the web app could steal a session. F3 closed the known injection path; a CSP would contain the next one. | A working CSP for Next.js needs nonces and testing against every page; `security/csp.conf` for nginx exists but is commented out. | Enable a nonce-based CSP (`script-src 'self' 'nonce-…'`, `connect-src` API + socket origin, `frame-ancestors 'none'`). |
+| O4 | ~~Low~~ **fixed (wave 3)** | First-login endpoints tell whether an ID exists and awaits password setup (and show the masked phone); login answers `PASSWORD_SETUP_REQUIRED` and `ACCOUNT_LOCKED`. IDs are sequential by design. | This is the first-login flow the requirements ask for. It is rate-limited per IP and per account. | **Fixed — W6.** One answer for every ID; no phone digits; login no longer says `PASSWORD_SETUP_REQUIRED` / `ACCOUNT_LOCKED` for an ID alone. |
+| O5 | ~~Low~~ **fixed (wave 3)** | A TOTP code can be replayed inside its 90-second window; change-password, 2FA-disable and backup-code regeneration have no per-account attempt counter (general rate limit only). | Small, needs a last-used-step column. | **Fixed — W4.** Last-used TOTP step stored; per-user attempt counters with a 15-minute pause. |
+| O6 | ~~Low~~ **fixed (wave 3)** | Socket connections do not consult the logout blacklist (a logged-out token can still open a socket until it expires, at most 15 minutes). | `src/realtime` is outside this agent's files. | **Fixed — W3.** Blacklist checked at handshake and on `auth:refresh`; live sockets closed on logout / logout-all / password change / deactivation. |
+| O7 | ~~Low~~ **fixed (wave 3)** | Lockout can be used to lock a known ID out for 15 minutes. | Standard trade-off; administration can unlock. | **Fixed — W5.** Accounts are never locked; only the guessing network is paused, with protected mode against distributed guessing. |
+| O8 | ~~Low~~ **fixed (wave 3)** | Rows created before F5 may still hold a clear-text CNIC (reads cope with both forms). | Data migration. | **Fixed — W8.** `npm run backfill:cnic` (idempotent, tested). **Run it once on production** after taking a backup. |
 
 ### O1 in detail
 
@@ -123,10 +127,10 @@ school-data mounts), `src/utils/jwt.ts` (algorithm pin), new `src/utils/safeUrl.
 | `next` 14.2.35 (web) | critical | 16.5.3 (major) | DoS / request-handling advisories. Biggest item; needs a web regression pass. |
 | `react-pdf` → `pdfjs-dist`, `canvas`, `tar` (web) | critical/high | `react-pdf` 11 (major) | `tar` is the second critical; only reached at install time. |
 | `puppeteer` 22 (api) → `@puppeteer/browsers`, `extract-zip`, `basic-ftp`, `proxy-agent`, `chromium-bidi` … | high ×10 | **remove it** | Only `src/utils/pdf.ts` imports it and nothing imports that file (all PDFs use pdfkit). It also launches Chromium with `--no-sandbox`. `npm uninstall puppeteer -w @acadivo/api` and delete the file → ten highs gone. |
-| `xlsx` 0.18.5 (api) | high | none on npm | Prototype pollution + ReDoS when parsing a hostile sheet. Reached only by `/import/*` (administration, size-limited). Replace with `exceljs`, or the patched SheetJS build. |
-| `nodemailer` 6 (api) | high | 10.x (major) | Address-parsing and SMTP-injection advisories. Recipients are stored, validated e-mail addresses, which limits exposure. |
-| `zod` 3 (api) | high | 4.x (major) | Memory exhaustion on oversized collections; mitigated by the 1 MB body limit and array caps in the schemas. |
-| `csv-parse`, `node-cron` → `uuid`, `i18next`, `i18next-http-backend` | moderate | majors | Low exposure. |
+| `xlsx` 0.18.5 (api) | high | **Done:** removed | Replaced by `exceljs` 4.4 (import reads .xlsx, export writes .xlsx; formula-looking text still neutralised; legacy .xls is refused with a clear 400). `exceljs`'s own `uuid`/`unzipper` are pinned to fixed versions through root `overrides`. |
+| `nodemailer` 6 (api) | high | **Done:** 11.0.1 | Sender passed as an address object; `FROM_NAME` cannot inject header text. |
+| `zod` 3 (api) | high | **Done:** 4.6.7 (api + shared) | Zod 3 message wording kept (`src/utils/zodErrors.ts`) so the clients' translations still match; OpenAPI uses native `z.toJSONSchema`. |
+| `csv-parse`, `node-cron` → `uuid`, `i18next`, `i18next-http-backend` | moderate | **Done (api):** `csv-parse` 7.0.3 (now the import CSV parser), `node-cron` 4.6.0 (no `uuid`) | `i18next` items are web. |
 
 ## 6. Notes for the other agents
 
@@ -139,3 +143,69 @@ school-data mounts), `src/utils/jwt.ts` (algorithm pin), new `src/utils/safeUrl.
 - **DOCS / deployment:** production needs a real payment gateway before online fee payment works; until then the API
   answers `501 GATEWAY_NOT_CONFIGURED` and the apps should hide the "pay online" button on that code.
 - **Everyone:** a new route needs a line in `tests/security/route-matrix.data.ts`.
+
+---
+
+## 7. Wave 3 — hardening (API-SEC, 2026-12-22)
+
+Six of the eight open items are closed (O2, O4, O5, O6, O7, O8); O1 (dependencies) and the web half of O3 are being
+done by the API-DEPS and WEB-PLATFORM agents in the same wave. Four further measures were added (W2, W7, W9, W10) and
+three new findings turned up while doing the work (N1–N3, all fixed).
+
+| After wave 3 | Found | Fixed | Open |
+|---|---|---|---|
+| Wave-2 findings | 25 | 23 | 2 (O1 dependencies → API-DEPS, O3 web storage + CSP → WEB-PLATFORM) |
+| New in wave 3 | 3 | 3 | 0 |
+
+Tests: 7 new suites in `packages/api/tests/security/` — **73 tests** (`auth-wave3` 18, `tenant-guard` 23,
+`private-files` 10, `web-cookie` 10, `audit-coverage` 6, `sessions-realtime` 4, `cnic-backfill` 2); six older suites
+were updated to the new behaviour. They run with the normal `npm test`: 66 suites / 635 tests, all passing, with the
+tenant guard in throwing mode.
+
+### What changed
+
+| # | Closes | Change | Where | Tests |
+|---|---|---|---|---|
+| W1 | O2 | **Uploaded files are private by default.** The stored address `<API_URL>/uploads/<key>` opens nothing by itself. Every JSON response and every realtime / push payload has its private file links rewritten to `…?exp=<unix>&sig=<HMAC-SHA256(key, exp)>`, valid 15 minutes (`FILE_URL_TTL_SECONDS`; links are aligned to a 5-minute grid so browsers can cache). Links are only signed for viewers of the school that owns the file (key = `acadivo/<tenantId>/…`; platform staff: any; platform content `acadivo/platform/…`: everyone). Signatures are stripped from request bodies, so the database only holds the canonical address. The file route also accepts a Bearer token + same-school check (mobile). Only keys under `public/` (opt-in: `?visibility=public`, images only, SUPER_ADMIN / PRINCIPAL / ADMIN) are world-readable. **S3:** private objects get no ACL and `private, no-store`; the API link redirects to a 60-second SigV4-presigned GET (own implementation, verified against AWS's published test vector), or streams the object when only an IAM role is available. Cloudinary now only ever receives public assets. Existing files need no migration: their stored URLs are the canonical form and simply stop being public. | `utils/fileUrl.ts`, `modules/upload/file.routes.ts`, `modules/upload/upload.routes.ts`, `utils/upload.ts`, `services/storage/{index,s3Presign}.ts`, `app.ts`, `realtime/index.ts`, `services/push.service.ts` | `private-files`, `core/upload`, `services/storage` |
+| W2 | O3 (API half) | **httpOnly refresh cookie for the web.** `acadivo_rt`; `HttpOnly; Secure` (production) `; SameSite=Lax; Path=/api/v1/auth; Max-Age=<refresh lifetime>`; set by login, 2FA verify, first-login set-password, change-password and refresh; cleared by logout, logout-all and a failed refresh. `POST /auth/refresh` takes the token from the body **or** the cookie (body wins). **CSRF defence chosen: custom header + Origin check** — a cookie-based refresh must carry `X-Requested-With: acadivo-web` *and* an `Origin` that is `WEB_URL` / in `CORS_ORIGINS`; otherwise `403 CSRF_CHECK_FAILED`. (A double-submit token was not used: the header + origin pair needs no second cookie readable by script and no server state, and it is enforced twice — by the CORS preflight and by the handler.) CORS: `credentials: true`, explicit origins only; a `*` entry is now ignored everywhere. Body tokens are unchanged for mobile. | `modules/auth/auth.cookies.ts`, `auth.controller.ts`, `app.ts`; documented in `packages/api/README.md` → "Web auth cookie" | `web-cookie` |
+| W3 | O6 | **Sockets follow the session.** The logout blacklist is checked at the handshake and on `auth:refresh`. Logout closes the sockets opened with that access token (other devices stay); logout-all, password change / reset, admin reset and deactivation close every socket of the user (`session:revoked { reason }` is emitted first). The blacklist key now stores a SHA-256 of the token instead of the token. | `realtime/{auth,index,directory}.ts`, `auth/token.service.ts`, `auth.controller.ts`, `middleware/auth.ts` | `sessions-realtime` |
+| W4 | O5 | **TOTP replay + attempt counters.** The last accepted 30-second step is stored (`User.twoFactorLastStep`) and only a strictly newer one is accepted — atomically, so parallel requests cannot both win; the code that confirms 2FA setup is spent too. Recovery codes are burned with a conditional update. Change-password, 2FA enable / disable / recovery-code regeneration share a per-user counter, the 2FA step of sign-in has its own: 5 wrong answers → `429 TOO_MANY_ATTEMPTS` for 15 minutes (audited, owner notified for the sign-in step). | `auth/2fa.service.ts`, `auth/attempts.service.ts`, `auth.service.ts` | `auth-wave3` › two-factor |
+| W5 | O7 | **Lockout abuse.** An account is never locked by failed sign-ins any more. (1) Per ID + network: 5 free failures, then the *pair* waits 1 → 2 → 4 → 8 → 15 minutes per further failure. (2) Per ID across networks: 20 failures in an hour → "protected mode" for the rest of the hour: only networks with a successful sign-in to that account in the last 30 days are accepted; "Forgot password" (SMS code) always works and ends it; an administrator's unlock clears everything. (3) Per network across IDs: the existing rate limiter. 200 guesses from one network test 4 passwords. After 5 failures the owner gets one in-app notice per hour. Counters are keyed by the identifier as typed, so unknown IDs are throttled identically. Trade-off, accepted: during protected mode the real owner on a *new* network must use the SMS code. | `auth/attempts.service.ts`, `auth.service.ts` | `auth-wave3` › lockout abuse |
+| W6 | O4 | **Uniform answers.** Login: unknown ID, wrong password and "no password yet" → the same `401 INVALID_CREDENTIALS` ("…First time here? Use First login / Set password"), throttled identically. `first-login/request-otp`: always `200` with the same text, `maskedPhone: null`, also during cooldown / hourly limit; an SMS goes out only for a real, pending account. Design choice: the masked phone is not shown at all before the code is verified (IDs are sequential, so even two digits per ID would be a harvestable list); both apps already have a "First login" entry on the login screen, so nobody depends on the old hint. | `auth.service.ts`, `auth.controller.ts` | `auth-wave3` › no account enumeration, `identity/auth.otp` |
+| W7 | new | **Temporary passwords must be replaced.** `User.mustChangePassword` is set whenever somebody else chose the password (platform onboarding incl. generated temporary passwords, sub-admin creation, school-created teacher / student / staff / parent with a password, bulk import with a default password). Such a password never opens a session: login answers the existing `403 PASSWORD_SETUP_REQUIRED` (so current clients go to their set-password screen) with `error.details = { reason: "TEMPORARY_PASSWORD", setupToken, expiresInSeconds: 600 }`. The user finishes either with `POST /auth/first-login/set-password { identifier, setupToken, newPassword }` (no SMS needed — works before an SMS provider is connected) or with the unchanged SMS-code flow. Admin *resets* already put the account back into the SMS-code state and still do. | `auth.service.ts`, `token.service.ts`, `auth.validator.ts`, `super-admin/{schools,people}.service.ts`, `school-admin/people.service.ts`, `import/import.service.ts` | `auth-wave3` › temporary passwords |
+| W8 | O8 | **CNIC backfill.** `npm run backfill:cnic [-- --dry-run] [-- --tenant=<id>]` encrypts clear-text CNIC / B-Form values and fills `cnicHash`; includes soft-deleted users; idempotent; leaves values it cannot decrypt untouched and reports them. | `scripts/backfill-cnic.ts` | `cnic-backfill` |
+| W9 | new | **Tenant guard (defense in depth).** A per-request context (AsyncLocalStorage) records the authenticated user; a Prisma middleware inspects every `findMany` / `updateMany` / `deleteMany` on a model with a `tenantId` column. If the caller is not SUPER_ADMIN and the `where` neither names `tenantId` (at any depth, incl. relation filters) nor pins the rows by id / foreign-key equality or `in` list, it **throws in development and test** and **logs `TENANT_GUARD_VIOLATION` (once per query shape) in production** (`TENANT_GUARD=throw|log|off`). The whole suite — including the wave-2 sweeps of all 423 routes for every role — runs with the guard throwing and produces zero violations. Reviewed exceptions use `withoutTenantGuard()` (none needed so far). This is not row-level security; PostgreSQL RLS was deliberately **not** implemented (the owner is still deciding the database-isolation design). | `lib/requestContext.ts`, `lib/prisma.ts`, `middleware/auth.ts`, `app.ts` | `tenant-guard` |
+| W10 | new | **Audit coverage.** Now recorded with actor, school, IP and user agent: sign-in success **and failure** (`LOGIN_FAILED`), `LOGIN_THROTTLED`, `ACCOUNT_PROTECTED_MODE`, `LOGIN_FAILURES_REPEATED`, `TEMP_PASSWORD_ACCEPTED`, logout / logout-all, `SESSION_REVOKED`, password set / changed / reset (self, SMS, e-mail, admin), `ACCOUNT_UNLOCKED`, 2FA enabled / disabled / recovery codes regenerated, `REAUTH_FAILED` / `REAUTH_PAUSED`, `2FA_LOGIN_PAUSED`, user (de)activation, exports, platform staff viewing a user profile, **searching users** (`USER_SEARCH` — filters only, never the search text) and **listing a school's accounts**, school status changes, platform permission / status changes. All audit helpers now fall back to the request context for IP and user agent, so no call site can omit them. `GET /super-admin/audit-logs` gained `event`, `entityId` and `ipAddress` filters (besides tenantId, userId, action, entityType, severity, from, to). | `auth/auth.audit.ts`, `services/audit.service.ts`, `super-admin/{platform.helpers,people.service,schools.service,super-admin.validator}.ts` | `audit-coverage` |
+
+### New findings in wave 3 (all fixed)
+
+| # | Sev. | Issue | Fix | Test |
+|---|---|---|---|---|
+| N1 | Low | **Login CSRF**, introduced by the cookie itself: a hostile page could post *its own* credentials to `/auth/login` from a victim's browser (the API parses form bodies) and plant a session cookie for the attacker's account. | The cookie is only issued when the request has no `Origin` (apps, servers) or an allowed one; the JSON body still carries the tokens. | `web-cookie` › login |
+| N2 | Low | A recovery code could be spent twice by two simultaneous requests (read → compare → write). | Conditional update on the list that was read. | `auth-wave3` › recovery code |
+| N3 | Low | The logout blacklist used the raw access token as the Redis key (tokens readable by anyone with Redis access until they expire). | Key is the token's SHA-256. | `sessions-realtime`, `middleware/auth` |
+
+### Response / flow changes the apps must know
+
+| Area | Before | Now | Who must act |
+|---|---|---|---|
+| Too many failed sign-ins | `423 ACCOUNT_LOCKED` | `429 TOO_MANY_ATTEMPTS`, `error.details.retryAfterSeconds` | Web / mobile: show the message (both already show `message`; the web OTP screen already maps 429). |
+| Login for an ID without a password | `403 PASSWORD_SETUP_REQUIRED` | `401 INVALID_CREDENTIALS` (message points to "First login") | None required — the first-login entry on the login screen is the path. The automatic redirect no longer triggers for these accounts. |
+| Login with a temporary password | session | `403 PASSWORD_SETUP_REQUIRED` + `details.setupToken` | Works with today's clients through the SMS-code screen. Better: pass `setupToken` instead of `code` to `first-login/set-password` and skip the SMS step. |
+| `first-login/request-otp` | `maskedPhone: "0300*****12"`, `400 SETUP_NOT_AVAILABLE`, `429 OTP_COOLDOWN` | always `200`, `maskedPhone: null`, generic `message` | Web / mobile: show `data.message` instead of the phone hint (both handle `null`). |
+| 2FA | a code could be reused within 90 s | each code works once; wait for the next code after using one | — |
+| File URLs | permanent public URL | signed URL (`?exp&sig`), ~15 min; `POST /upload/*` adds `visibility`, `urlExpiresInSeconds` | Render what the API returns; send it back unchanged; do not cache URLs for long (mobile may use the unsigned URL + Bearer header). Logos / ad banners that should be public: upload with `?visibility=public`. |
+| Refresh | body token | body token **or** `acadivo_rt` cookie (+ `X-Requested-With: acadivo-web`, allowed `Origin`) | WEB-PLATFORM. |
+| CORS | `*` in `CORS_ORIGINS` allowed any origin (non-production) | `*` ignored; explicit origins (+ localhost outside production) | Deployment: list every web origin. |
+| Sockets | survived logout | closed on logout / logout-all / password change / deactivation (`session:revoked`) | Clients reconnect with a fresh token as they already do on `auth:expired`. |
+
+### Operational notes
+
+- Schema: two additive columns on `User` — `mustChangePassword Boolean @default(false)`, `twoFactorLastStep Int?` (applied with `prisma db push`; the lead adds them to the formal migration).
+- Run `npm run backfill:cnic -- --dry-run`, then `npm run backfill:cnic`, once per environment (same `ENCRYPTION_KEY` as the API).
+- S3: keep the bucket private. `S3_UPLOAD_ACL=public-read` now applies to `uploads/public/*` only. Presigned delivery needs static keys; with an IAM role the API streams private files itself.
+- New optional env: `FILE_URL_TTL_SECONDS`, `FILE_URL_SECRET`, `TENANT_GUARD` (`/.env.example`).
+- Accounts that were given an administrator-chosen password **before** this wave are not flagged `mustChangePassword` (nothing in the data tells them apart); new ones are.
+- Throttle counters live in Redis (in-process fallback on a single node): with several API nodes, Redis is required for them to be shared.
+- Not done on purpose: PostgreSQL row-level security (owner's pending decision); a school-level audit-log screen for principals (the trail is complete, but only the platform can read it today).
+

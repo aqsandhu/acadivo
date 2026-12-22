@@ -84,7 +84,7 @@ export const resetUserPassword = asyncHandler(async (req: Request, res: Response
 export const unlockUser = asyncHandler(async (req: Request, res: Response) => {
   const a = actor(req);
   const target = await people.getUserForAction(a, req.params.id);
-  return ok(res, await authService.unlockAccount(target.id, a), "Account unlocked");
+  return ok(res, await authService.unlockAccount(target.id, a, { ipAddress: a.ipAddress, userAgent: a.userAgent }), "Account unlocked");
 });
 
 // ── Classes / sections / subjects / assignments ──

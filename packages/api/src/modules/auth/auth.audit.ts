@@ -7,6 +7,7 @@
 import { AuditAction, AuditSeverity, LoginStatus } from "@prisma/client";
 import { prisma } from "../../config/database";
 import { logger } from "../../utils/logger";
+import { contextClient } from "../../lib/requestContext";
 
 export interface AuditInput {
   tenantId: string;
@@ -22,6 +23,9 @@ export interface AuditInput {
 }
 
 export async function audit(input: AuditInput): Promise<void> {
+  // Callers that do not thread the request through still get network + device on the record.
+  const fromRequest = contextClient();
+  input = { ...input, ipAddress: input.ipAddress ?? fromRequest.ipAddress, userAgent: input.userAgent ?? fromRequest.userAgent };
   try {
     await prisma.auditLog.create({
       data: {

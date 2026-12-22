@@ -3,7 +3,7 @@
  */
 
 import { z } from "zod";
-import { emailSchema, phoneSchema, paginationSchema } from "./common";
+import { emailSchema, phoneSchema, paginationSchema, partialUpdate } from "./common";
 import { cnicOptionalSchema } from "./pakistan";
 
 export const createUserSchema = z.object({
@@ -17,7 +17,7 @@ export const createUserSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
-export const updateUserSchema = createUserSchema.partial().omit({ email: true });
+export const updateUserSchema = partialUpdate(createUserSchema).omit({ email: true });
 
 export const updateProfileSchema = z.object({
   firstName: z.string().min(2).max(100).optional(),

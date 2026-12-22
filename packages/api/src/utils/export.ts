@@ -1,11 +1,11 @@
 /**
  * @file src/utils/export.ts
  * @description Tabular export helpers: CSV (Excel-friendly UTF-8 with BOM, so Urdu text opens
- * correctly) and XLSX. Cells that could be read as formulas are neutralised (CSV injection).
+ * correctly) and XLSX (exceljs). Cells that could be read as formulas are neutralised (CSV injection).
  */
 
 import { Response } from "express";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 
 export interface ExportColumn<T = Record<string, unknown>> {
   key: string;
@@ -46,13 +46,23 @@ export function toCSV<T>(columns: ExportColumn<T>[], data: T[]): string {
   return lines.join("\r\n");
 }
 
-export function toXLSX<T>(columns: ExportColumn<T>[], data: T[], sheetName = "Sheet1"): Buffer {
-  const rows = toRows(columns, data).map((r) => r.map((v) => (typeof v === "string" ? neutraliseFormula(v) : v)));
-  const sheet = XLSX.utils.aoa_to_sheet([columns.map((c) => c.header), ...rows]);
-  sheet["!cols"] = columns.map((c) => ({ wch: Math.max(12, c.header.length + 2) }));
-  const book = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book, sheet, sheetName.slice(0, 31));
-  return XLSX.write(book, { type: "buffer", bookType: "xlsx" }) as Buffer;
+/**
+ * Build an .xlsx workbook. Every value is written as a plain value (never a formula); strings that
+ * look like formulas are still prefixed with an apostrophe so a re-export to CSV stays safe.
+ */
+export async function toXLSX<T>(columns: ExportColumn<T>[], data: T[], sheetName = "Sheet1"): Promise<Buffer> {
+  const book = new ExcelJS.Workbook();
+  book.creator = "Acadivo";
+  book.created = new Date();
+  const safeName = sheetName.replace(/[\\/?*[\]:]/g, " ").trim().slice(0, 31).trim() || "Sheet1";
+  const sheet = book.addWorksheet(safeName, { views: [{ state: "frozen", ySplit: 1 }] });
+  sheet.columns = columns.map((c) => ({ header: neutraliseFormula(c.header), key: c.key, width: Math.max(12, c.header.length + 2) }));
+  sheet.getRow(1).font = { bold: true };
+  for (const row of toRows(columns, data)) {
+    sheet.addRow(row.map((v) => (v === "" ? null : typeof v === "string" ? neutraliseFormula(v) : v)));
+  }
+  const out = await book.xlsx.writeBuffer();
+  return Buffer.from(out as ArrayBuffer);
 }
 
 export type ExportFormat = "csv" | "xlsx" | "json";
@@ -63,7 +73,7 @@ export function parseFormat(v: unknown): ExportFormat {
 }
 
 /** Send a table as a CSV / XLSX download (or JSON rows for in-app previews). */
-export function sendExport<T>(res: Response, opts: { name: string; format: ExportFormat; columns: ExportColumn<T>[]; data: T[] }): void {
+export async function sendExport<T>(res: Response, opts: { name: string; format: ExportFormat; columns: ExportColumn<T>[]; data: T[] }): Promise<void> {
   const stamp = new Date().toISOString().split("T")[0];
   const filename = `${opts.name}_${stamp}`;
   if (opts.format === "json") {
@@ -73,9 +83,10 @@ export function sendExport<T>(res: Response, opts: { name: string; format: Expor
     return;
   }
   if (opts.format === "xlsx") {
+    const file = await toXLSX(opts.columns, opts.data, opts.name);
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}.xlsx"`);
-    res.status(200).send(toXLSX(opts.columns, opts.data, opts.name));
+    res.status(200).send(file);
     return;
   }
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
