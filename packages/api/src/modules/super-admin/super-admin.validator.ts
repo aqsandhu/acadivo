@@ -1,106 +1,279 @@
 /**
  * @file src/modules/super-admin/super-admin.validator.ts
- * @description Joi validators for super-admin endpoints.
+ * @description Zod schemas for every super-admin endpoint.
  */
 
-import Joi from "joi";
-import {
-  TenantStatus,
-  TenantType,
-  SubscriptionPlan,
-  UserRole,
-  AdStatus,
-  AdTargetAudience,
-} from "@prisma/client";
+import { z } from "zod";
+import { SA_PERMISSIONS } from "../../middleware/superAdminPermissions";
+import { PK_PROVINCES } from "./platform.constants";
 
-const passwordRules = Joi.string()
-  .min(8)
+const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
+const uuid = z.string().uuid();
+const phone = z
+  .string()
+  .trim()
+  .regex(/^\+?[0-9\-\s]{7,20}$/, "Invalid phone number");
+const password = z
+  .string()
+  .min(8, "Password must be at least 8 characters")
   .max(128)
-  .pattern(/[A-Z]/, "uppercase")
-  .pattern(/[a-z]/, "lowercase")
-  .pattern(/[0-9]/, "number")
-  .required();
+  .regex(/[A-Z]/, "Password needs an uppercase letter")
+  .regex(/[a-z]/, "Password needs a lowercase letter")
+  .regex(/[0-9]/, "Password needs a number");
+const bool = z.preprocess((v) => (v === "true" ? true : v === "false" ? false : v), z.boolean());
+const page = z.coerce.number().int().min(1).default(1);
+const limit = z.coerce.number().int().min(1).max(100).default(20);
 
-export const onboardSchoolValidator = Joi.object({
-  name: Joi.string().min(2).max(200).required(),
-  code: Joi.string().min(2).max(50).required(),
-  type: Joi.string().valid(...Object.values(TenantType)).required(),
-  city: Joi.string().min(2).max(100).required(),
-  address: Joi.string().min(5).max(500).required(),
-  phone: Joi.string().min(7).max(20).required(),
-  email: Joi.string().email().required(),
-  principalFirstName: Joi.string().min(2).max(100).required(),
-  principalLastName: Joi.string().min(2).max(100).required(),
-  principalEmail: Joi.string().email().required(),
-  principalPhone: Joi.string().min(7).max(20).required(),
-  principalPassword: passwordRules,
-  subscriptionPlan: Joi.string().valid(...Object.values(SubscriptionPlan)).required(),
-  maxTeachers: Joi.number().integer().min(1).optional(),
-  maxStudents: Joi.number().integer().min(1).optional(),
+export const tenantType = z.enum(["SCHOOL", "COLLEGE", "UNIVERSITY"]);
+export const province = z.enum(PK_PROVINCES);
+export const tier = z.enum(["FREE", "BASIC", "STANDARD", "PREMIUM"]);
+export const schoolRole = z.enum(["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"]);
+export const channel = z.enum(["IN_APP", "PUSH", "SMS", "EMAIL"]);
+export const permission = z.enum(SA_PERMISSIONS);
+
+export const idParam = z.object({ id: uuid });
+
+// ── Schools ──
+
+const accountSchema = z.object({
+  role: z.enum(["PRINCIPAL", "ADMIN"]).default("PRINCIPAL"),
+  firstName: trimmed(1, 100),
+  lastName: trimmed(1, 100),
+  email: z.string().trim().toLowerCase().email(),
+  phone,
+  cnic: z.string().trim().regex(/^\d{5}-?\d{7}-?\d$/, "CNIC must be 13 digits (e.g. 35202-1234567-1)").optional(),
+  password: password.optional(),
 });
 
-export const updateSchoolValidator = Joi.object({
-  name: Joi.string().min(2).max(200).optional(),
-  city: Joi.string().min(2).max(100).optional(),
-  address: Joi.string().min(5).max(500).optional(),
-  phone: Joi.string().min(7).max(20).optional(),
-  email: Joi.string().email().optional(),
-  subscriptionPlan: Joi.string().valid(...Object.values(SubscriptionPlan)).optional(),
-  maxTeachers: Joi.number().integer().min(1).optional(),
-  maxStudents: Joi.number().integer().min(1).optional(),
+export const onboardSchoolSchema = z.object({
+  name: trimmed(2, 200),
+  type: tenantType,
+  city: trimmed(2, 100),
+  province,
+  address: trimmed(5, 500),
+  phone,
+  email: z.string().trim().toLowerCase().email(),
+  contactPerson: trimmed(2, 150).optional(),
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9]{3,12}$/, "School code must be 3-12 letters/digits, e.g. LHR001")
+    .optional(),
+  logoUrl: z.string().url().max(1000).optional(),
+  planId: uuid.optional(),
+  plan: tier.optional(),
+  billingCycle: z.enum(["MONTHLY", "YEARLY"]).default("YEARLY"),
+  trialDays: z.coerce.number().int().min(0).max(90).optional(),
+  admin: accountSchema,
 });
 
-export const updateSchoolStatusValidator = Joi.object({
-  status: Joi.string().valid(...Object.values(TenantStatus)).required(),
+export const updateSchoolSchema = z
+  .object({
+    name: trimmed(2, 200),
+    type: tenantType,
+    city: trimmed(2, 100),
+    province,
+    address: trimmed(5, 500),
+    phone,
+    email: z.string().trim().toLowerCase().email(),
+    contactPerson: trimmed(2, 150).nullable(),
+    logoUrl: z.string().url().max(1000).nullable(),
+    maxStudents: z.coerce.number().int().min(1).max(1_000_000),
+    maxTeachers: z.coerce.number().int().min(1).max(100_000),
+    maxStorageMb: z.coerce.number().int().min(1).max(10_000_000),
+    smsQuotaMonthly: z.coerce.number().int().min(0).max(10_000_000),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+
+export const schoolStatusSchema = z.object({
+  status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED"]),
+  reason: trimmed(2, 500).optional(),
+  notify: z.boolean().default(true),
 });
 
-export const updateSubscriptionValidator = Joi.object({
-  plan: Joi.string().valid(...Object.values(SubscriptionPlan)).optional(),
-  status: Joi.string().valid("ACTIVE", "TRIAL", "EXPIRED", "CANCELLED").optional(),
-  maxTeachers: Joi.number().integer().min(1).optional(),
-  maxStudents: Joi.number().integer().min(1).optional(),
-  endDate: Joi.date().optional(),
+export const deleteSchoolSchema = z.object({ reason: trimmed(2, 500).optional() }).default({});
+
+export const listSchoolsQuery = z.object({
+  page,
+  limit,
+  search: z.string().trim().max(200).optional(),
+  status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED", "PENDING"]).optional(),
+  type: tenantType.optional(),
+  city: z.string().trim().max(100).optional(),
+  province: z.string().trim().max(100).optional(),
+  plan: tier.optional(),
+  includeDeleted: bool.optional(),
+  sortBy: z.enum(["createdAt", "name", "code", "city"]).default("createdAt"),
+  sortOrder: z.enum(["asc", "desc"]).default("desc"),
 });
 
-export const listUsersValidator = Joi.object({
-  role: Joi.string().valid(...Object.values(UserRole)).optional(),
-  tenantId: Joi.string().uuid().optional(),
-  search: Joi.string().max(200).optional(),
-  page: Joi.number().integer().min(1).default(1),
-  limit: Joi.number().integer().min(1).max(100).default(20),
+export const suggestCodeQuery = z.object({ city: trimmed(2, 100) });
+
+export const createSchoolAccountSchema = accountSchema;
+
+// ── Plans & subscriptions ──
+
+const planBase = z.object({
+  name: trimmed(2, 100),
+  tier,
+  description: trimmed(0, 1000).optional(),
+  priceMonthly: z.coerce.number().min(0).max(10_000_000),
+  priceYearly: z.coerce.number().min(0).max(100_000_000),
+  maxStudents: z.coerce.number().int().min(1).max(1_000_000),
+  maxTeachers: z.coerce.number().int().min(1).max(100_000),
+  maxStorageMb: z.coerce.number().int().min(1).max(10_000_000),
+  smsQuotaMonthly: z.coerce.number().int().min(0).max(10_000_000),
+  features: z.array(trimmed(1, 100)).max(100).default([]),
+  sortOrder: z.coerce.number().int().min(0).max(1000).default(0),
+  isActive: z.boolean().default(true),
+});
+export const createPlanSchema = planBase;
+export const updatePlanSchema = planBase.partial().refine((v) => Object.keys(v).length > 0, "Nothing to update");
+
+export const assignSubscriptionSchema = z
+  .object({
+    planId: uuid.optional(),
+    plan: tier.optional(),
+    billingCycle: z.enum(["MONTHLY", "YEARLY"]).default("YEARLY"),
+    durationMonths: z.coerce.number().int().min(1).max(60).optional(),
+    startDate: z.coerce.date().optional(),
+    endDate: z.coerce.date().optional(),
+    status: z.enum(["ACTIVE", "TRIAL"]).default("ACTIVE"),
+    amountPaid: z.coerce.number().min(0).optional(),
+    paymentMethod: trimmed(1, 50).optional(),
+    autoRenew: z.boolean().default(false),
+    force: z.boolean().default(false),
+  })
+  .refine((v) => v.planId || v.plan, { message: "planId or plan is required", path: ["planId"] })
+  .refine((v) => !v.startDate || !v.endDate || v.endDate > v.startDate, { message: "endDate must be after startDate", path: ["endDate"] });
+
+export const updateSubscriptionSchema = z
+  .object({
+    status: z.enum(["ACTIVE", "TRIAL", "EXPIRED", "CANCELLED"]),
+    endDate: z.coerce.date(),
+    autoRenew: z.boolean(),
+    amountPaid: z.coerce.number().min(0),
+    paymentMethod: trimmed(1, 50),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+
+export const listSubscriptionsQuery = z.object({
+  page,
+  limit,
+  status: z.enum(["ACTIVE", "TRIAL", "EXPIRED", "CANCELLED"]).optional(),
+  plan: tier.optional(),
+  tenantId: uuid.optional(),
+  expiringWithinDays: z.coerce.number().int().min(0).max(365).optional(),
 });
 
-export const createAnnouncementValidator = Joi.object({
-  title: Joi.string().min(2).max(200).required(),
-  content: Joi.string().min(5).max(5000).required(),
-  priority: Joi.string().valid("LOW", "NORMAL", "HIGH", "URGENT").default("NORMAL"),
+export const listPlansQuery = z.object({ includeInactive: bool.optional() });
+
+// ── Analytics ──
+
+export const analyticsQuery = z
+  .object({
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+    period: z.enum(["7d", "30d", "90d", "1y"]).optional(),
+    groupBy: z.enum(["day", "week", "month"]).optional(),
+  })
+  .refine((v) => !v.from || !v.to || v.from <= v.to, { message: "from must be before to", path: ["from"] });
+
+// ── Users data ──
+
+export const searchUsersQuery = z.object({
+  page,
+  limit,
+  q: z.string().trim().max(200).optional(),
+  uniqueId: z.string().trim().max(50).optional(),
+  phone: z.string().trim().max(30).optional(),
+  role: z.enum(["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"]).optional(),
+  tenantId: uuid.optional(),
+  schoolCode: z.string().trim().max(20).optional(),
+  city: z.string().trim().max(100).optional(),
+  isActive: bool.optional(),
 });
 
-export const createAdValidator = Joi.object({
-  title: Joi.string().min(2).max(200).required(),
-  description: Joi.string().min(5).max(1000).required(),
-  targetAudience: Joi.string().valid(...Object.values(AdTargetAudience)).required(),
-  linkUrl: Joi.string().uri().max(500).optional(),
-  startDate: Joi.date().optional(),
-  endDate: Joi.date().optional(),
-  maxImpressions: Joi.number().integer().min(1).optional(),
-  maxClicks: Joi.number().integer().min(1).optional(),
+// ── Announcements ──
+
+export const audienceFilters = z
+  .object({
+    tenantIds: z.array(uuid).max(5000).default([]),
+    cities: z.array(trimmed(1, 100)).max(500).default([]),
+    provinces: z.array(province).max(10).default([]),
+    types: z.array(tenantType).max(3).default([]),
+    roles: z.array(schoolRole).max(5).default([]),
+  })
+  .default({});
+
+export const createAnnouncementSchema = z.object({
+  title: trimmed(2, 200),
+  body: trimmed(2, 5000),
+  priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]).default("NORMAL"),
+  channels: z.array(channel).min(1).default(["IN_APP", "PUSH"]),
+  filters: audienceFilters,
+  postToNoticeboard: z.boolean().default(false),
+  category: z.enum(["GENERAL", "EXAM", "HOLIDAY", "EVENT"]).default("GENERAL"),
 });
 
-export const updateAdValidator = Joi.object({
-  title: Joi.string().min(2).max(200).optional(),
-  description: Joi.string().min(5).max(1000).optional(),
-  targetAudience: Joi.string().valid(...Object.values(AdTargetAudience)).optional(),
-  linkUrl: Joi.string().uri().max(500).optional(),
-  startDate: Joi.date().optional(),
-  endDate: Joi.date().optional(),
-  maxImpressions: Joi.number().integer().min(1).optional(),
-  maxClicks: Joi.number().integer().min(1).optional(),
-  status: Joi.string().valid(...Object.values(AdStatus)).optional(),
+export const audiencePreviewSchema = z.object({ filters: audienceFilters });
+
+export const listBroadcastsQuery = z.object({ page, limit });
+
+// ── Super admins ──
+
+export const createSuperAdminSchema = z.object({
+  firstName: trimmed(1, 100),
+  lastName: trimmed(1, 100),
+  email: z.string().trim().toLowerCase().email(),
+  phone,
+  password,
+  permissions: z.array(permission).min(1, "Give at least one permission"),
 });
 
-export const updateSystemSettingValidator = Joi.object({
-  key: Joi.string().min(1).max(100).required(),
-  value: Joi.string().max(2000).required(),
-  category: Joi.string().valid("GENERAL", "ACADEMIC", "FEE", "COMMUNICATION", "NOTIFICATION").default("GENERAL"),
+export const updatePermissionsSchema = z.object({ permissions: z.array(permission) });
+export const superAdminStatusSchema = z.object({ isActive: z.boolean() });
+
+// ── Audit ──
+
+export const auditQuery = z.object({
+  page,
+  limit,
+  tenantId: uuid.optional(),
+  userId: uuid.optional(),
+  action: z
+    .enum(["CREATE", "READ", "UPDATE", "DELETE", "LOGIN", "LOGOUT", "EXPORT", "IMPORT", "APPROVE", "REJECT", "SUSPEND", "ACTIVATE"])
+    .optional(),
+  entityType: z.string().trim().max(100).optional(),
+  severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
 });
+
+export type OnboardSchoolInput = z.infer<typeof onboardSchoolSchema>;
+export type UpdateSchoolInput = z.infer<typeof updateSchoolSchema>;
+export type ListSchoolsQuery = z.infer<typeof listSchoolsQuery>;
+export type SchoolAccountInput = z.infer<typeof createSchoolAccountSchema>;
+export type CreatePlanInput = z.infer<typeof createPlanSchema>;
+export type UpdatePlanInput = z.infer<typeof updatePlanSchema>;
+export type AssignSubscriptionInput = z.infer<typeof assignSubscriptionSchema>;
+export type UpdateSubscriptionInput = z.infer<typeof updateSubscriptionSchema>;
+export type ListSubscriptionsQuery = z.infer<typeof listSubscriptionsQuery>;
+export type AnalyticsQuery = z.infer<typeof analyticsQuery>;
+export type SearchUsersQuery = z.infer<typeof searchUsersQuery>;
+export type AudienceFilters = z.infer<typeof audienceFilters>;
+export type CreateAnnouncementInput = z.infer<typeof createAnnouncementSchema>;
+export type CreateSuperAdminInput = z.infer<typeof createSuperAdminSchema>;
+export type AuditQuery = z.infer<typeof auditQuery>;
+
+// ── Platform settings ──
+
+export const settingSchema = z.object({
+  key: z.string().trim().regex(/^[a-zA-Z0-9_.-]{1,100}$/, "Key may contain letters, digits, _ . -"),
+  value: z.string().max(5000),
+  category: z.enum(["GENERAL", "ACADEMIC", "FEE", "COMMUNICATION", "NOTIFICATION"]).default("GENERAL"),
+});
+export const settingKeyParam = z.object({ key: z.string().regex(/^[a-zA-Z0-9_.-]{1,100}$/) });

@@ -1,112 +1,161 @@
-// ═══════════════════════════════════════════════════
-// Shared Audit Logging Service
-// ═══════════════════════════════════════════════════
+/**
+ * @file src/services/audit.service.ts
+ * @description Audit trail. `recordAudit()` is the main entry (never throws); the older
+ * `createAuditLog(prisma, data)` signature is kept. Free-form action names such as
+ * "USER_CREATED" or "DELETE_STUDENT" are mapped onto the AuditAction enum and the original
+ * label is preserved in `newValues._action`.
+ */
 
-import { PrismaClient } from '@prisma/client';
+import { AuditAction, AuditSeverity, Prisma, PrismaClient } from "@prisma/client";
+import { prisma as defaultPrisma } from "../lib/prisma";
+import { logger } from "../utils/logger";
 
 export interface AuditLogData {
   tenantId: string;
-  userId?: string;
-  action: string;
+  userId?: string | null;
+  action: AuditAction | string;
   entityType: string;
-  entityId: string;
-  oldValues?: Record<string, unknown>;
-  newValues?: Record<string, unknown>;
-  ipAddress?: string;
+  entityId?: string | null;
+  oldValues?: Record<string, unknown> | null;
+  newValues?: Record<string, unknown> | null;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+  severity?: AuditSeverity;
 }
 
-// ── Create an audit log entry ──
+const ENUM_VALUES = new Set<string>(Object.values(AuditAction));
 
-export async function createAuditLog(
-  prisma: PrismaClient,
-  data: AuditLogData
-) {
-  return prisma.auditLog.create({
-    data: {
-      tenantId: data.tenantId,
-      userId: data.userId || null,
-      action: data.action,
-      entityType: data.entityType,
-      entityId: data.entityId,
-      oldValues: data.oldValues ? JSON.parse(JSON.stringify(data.oldValues)) : undefined,
-      newValues: data.newValues ? JSON.parse(JSON.stringify(data.newValues)) : undefined,
-      ipAddress: data.ipAddress || null,
-    },
-  });
+const KEYWORDS: Array<[RegExp, AuditAction]> = [
+  [/LOGOUT|SIGN_?OUT/, "LOGOUT"],
+  [/LOGIN|SIGN_?IN/, "LOGIN"],
+  [/EXPORT|DOWNLOAD/, "EXPORT"],
+  [/IMPORT|UPLOAD/, "IMPORT"],
+  [/APPROVE|PUBLISH/, "APPROVE"],
+  [/REJECT|DECLINE/, "REJECT"],
+  [/SUSPEND|DEACTIVAT|DISABLE|BLOCK|LOCK/, "SUSPEND"],
+  [/ACTIVAT|ENABLE|RESTORE|UNLOCK/, "ACTIVATE"],
+  [/DELETE|REMOVE|DESTROY/, "DELETE"],
+  [/CREATE|ADD|REGISTER|GENERATE|ASSIGN|SEND/, "CREATE"],
+  [/READ|VIEW|LIST|GET/, "READ"],
+  [/UPDATE|EDIT|CHANGE|RESET|MARK|SET|PAY/, "UPDATE"],
+];
+
+/** Map any action label onto the AuditAction enum. */
+export function normalizeAuditAction(action: string): AuditAction {
+  const upper = String(action || "").toUpperCase().replace(/[\s-]+/g, "_");
+  if (ENUM_VALUES.has(upper)) return upper as AuditAction;
+  for (const [re, mapped] of KEYWORDS) if (re.test(upper)) return mapped;
+  return "UPDATE";
 }
 
-// ── Batch audit logs ──
-
-export async function createAuditLogs(
-  prisma: PrismaClient,
-  entries: AuditLogData[]
-) {
-  return prisma.$transaction(
-    entries.map((entry) =>
-      prisma.auditLog.create({
-        data: {
-          tenantId: entry.tenantId,
-          userId: entry.userId || null,
-          action: entry.action,
-          entityType: entry.entityType,
-          entityId: entry.entityId,
-          oldValues: entry.oldValues ? JSON.parse(JSON.stringify(entry.oldValues)) : undefined,
-          newValues: entry.newValues ? JSON.parse(JSON.stringify(entry.newValues)) : undefined,
-          ipAddress: entry.ipAddress || null,
-        },
-      })
-    )
-  );
-}
-
-// ── Query audit logs for tenant ──
-
-export async function getAuditLogs(
-  prisma: PrismaClient,
-  tenantId: string,
-  options?: {
-    userId?: string;
-    entityType?: string;
-    entityId?: string;
-    action?: string;
-    page?: number;
-    limit?: number;
-    from?: Date;
-    to?: Date;
+export function actionFromMethod(method: string): AuditAction {
+  switch (method.toUpperCase()) {
+    case "POST":
+      return "CREATE";
+    case "DELETE":
+      return "DELETE";
+    case "GET":
+    case "HEAD":
+      return "READ";
+    default:
+      return "UPDATE";
   }
-) {
-  const {
-    userId,
-    entityType,
-    entityId,
+}
+
+const SECRET_KEYS = /pass(word)?|token|secret|otp|cnic|authorization|cookie/i;
+
+/** Remove secrets and cap size before values are written to the audit trail. */
+export function redactForAudit(value: unknown, depth = 0): unknown {
+  if (value === null || value === undefined) return value;
+  if (depth > 5) return "[truncated]";
+  if (typeof value === "string") return value.length > 500 ? `${value.slice(0, 500)}…` : value;
+  if (typeof value !== "object") return value;
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.slice(0, 50).map((v) => redactForAudit(v, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    out[k] = SECRET_KEYS.test(k) ? "[redacted]" : redactForAudit(v, depth + 1);
+  }
+  return out;
+}
+
+function toJson(v: Record<string, unknown> | null | undefined): Prisma.InputJsonValue | undefined {
+  if (v === null || v === undefined) return undefined;
+  return JSON.parse(JSON.stringify(redactForAudit(v))) as Prisma.InputJsonValue;
+}
+
+function buildRow(data: AuditLogData): Prisma.AuditLogUncheckedCreateInput {
+  const action = normalizeAuditAction(String(data.action));
+  const label = String(data.action);
+  const newValues = label.toUpperCase() !== action ? { ...(data.newValues ?? {}), _action: label } : data.newValues;
+  const severity: AuditSeverity = data.severity ?? (action === "DELETE" || action === "SUSPEND" ? "HIGH" : action === "READ" ? "LOW" : "MEDIUM");
+  return {
+    tenantId: data.tenantId,
+    userId: data.userId || null,
     action,
-    page = 1,
-    limit = 20,
-    from,
-    to,
-  } = options || {};
+    entityType: data.entityType,
+    entityId: data.entityId || "-",
+    oldValues: toJson(data.oldValues),
+    newValues: toJson(newValues),
+    ipAddress: data.ipAddress || null,
+    userAgent: data.userAgent ? String(data.userAgent).slice(0, 500) : null,
+    severity,
+  };
+}
 
-  const where: Record<string, unknown> = { tenantId };
-  if (userId) where.userId = userId;
-  if (entityType) where.entityType = entityType;
-  if (entityId) where.entityId = entityId;
-  if (action) where.action = action;
-  if (from || to) {
-    where.createdAt = {};
-    if (from) (where.createdAt as Record<string, Date>).gte = from;
-    if (to) (where.createdAt as Record<string, Date>).lte = to;
+export async function createAuditLog(prisma: PrismaClient | Prisma.TransactionClient, data: AuditLogData) {
+  return prisma.auditLog.create({ data: buildRow(data) });
+}
+
+export async function createAuditLogs(prisma: PrismaClient, entries: AuditLogData[]) {
+  if (entries.length === 0) return { count: 0 };
+  return prisma.auditLog.createMany({ data: entries.map(buildRow) });
+}
+
+/** Fire-and-forget audit write: logs failures, never throws. */
+export async function recordAudit(data: AuditLogData): Promise<void> {
+  try {
+    await defaultPrisma.auditLog.create({ data: buildRow(data) });
+  } catch (err: any) {
+    logger.error(`[Audit] failed to record ${data.action} ${data.entityType}: ${err.message}`);
   }
+}
 
+export interface AuditQuery {
+  userId?: string;
+  entityType?: string;
+  entityId?: string;
+  action?: string;
+  severity?: AuditSeverity;
+  page?: number;
+  limit?: number;
+  from?: Date;
+  to?: Date;
+}
+
+export async function getAuditLogs(prisma: PrismaClient, tenantId: string | null, options: AuditQuery = {}) {
+  const page = Math.max(1, options.page ?? 1);
+  const limit = Math.min(100, Math.max(1, options.limit ?? 20));
+  const where: Prisma.AuditLogWhereInput = {
+    ...(tenantId ? { tenantId } : {}),
+    ...(options.userId ? { userId: options.userId } : {}),
+    ...(options.entityType ? { entityType: options.entityType } : {}),
+    ...(options.entityId ? { entityId: options.entityId } : {}),
+    ...(options.action ? { action: normalizeAuditAction(options.action) } : {}),
+    ...(options.severity ? { severity: options.severity } : {}),
+    ...(options.from || options.to
+      ? { createdAt: { ...(options.from ? { gte: options.from } : {}), ...(options.to ? { lte: options.to } : {}) } }
+      : {}),
+  };
   const [logs, total] = await Promise.all([
     prisma.auditLog.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: "desc" },
       skip: (page - 1) * limit,
       take: limit,
-      include: { user: { select: { firstName: true, lastName: true, role: true } } },
+      include: { user: { select: { firstName: true, lastName: true, role: true, uniqueId: true } } },
     }),
     prisma.auditLog.count({ where }),
   ]);
-
-  return { logs, total };
+  return { logs, total, page, limit };
 }

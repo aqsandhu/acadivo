@@ -1,25 +1,6 @@
 /**
- * @file src/types/express.d.ts
- * @description Global type augmentation for Express Request to include `user` property.
+ * The Express `Request.user` / `Request.resolvedTenantId` augmentation lives in
+ * src/middleware/auth.ts (a real module, so ts-node and jest always load it).
+ * This file is intentionally empty to avoid duplicate declarations.
  */
-
-import { TokenPayload } from "../utils/jwt";
-
-declare global {
-  namespace Express {
-    interface Request {
-      user?: TokenPayload & {
-        /** Alias of userId (kept for code that reads req.user.id) */
-        id: string;
-        userId: string;
-        role: string;
-        tenantId: string | null;
-        uniqueId: string;
-      };
-      /** Resolved tenantId from user context or headers (set by tenantGuard) */
-      resolvedTenantId?: string;
-    }
-  }
-}
-
 export {};

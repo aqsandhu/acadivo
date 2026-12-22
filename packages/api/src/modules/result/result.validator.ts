@@ -1,28 +1,70 @@
-import { body, param } from "express-validator";
+/**
+ * @file src/modules/result/result.validator.ts
+ * @description Zod validators for results and grading schemes.
+ */
 
-export const compileResult = [
-  body("studentId").notEmpty().isUUID(),
-  body("classId").notEmpty().isUUID(),
-  body("sectionId").notEmpty().isUUID(),
-  body("academicYear").notEmpty().isString(),
-  body("term").notEmpty().isIn(["FIRST", "SECOND", "THIRD", "FINAL"]),
-  body("teacherRemarks").optional().trim(),
-  body("principalRemarks").optional().trim(),
-];
+import { z } from "zod";
+import { gradeBandSchema } from "../academic-common/grading";
 
-export const updateResult = [
-  body("teacherRemarks").optional().trim(),
-  body("principalRemarks").optional().trim(),
-  body("status").optional().isIn(["PASS", "FAIL", "PROMOTED"]),
-];
+const uuid = z.string().uuid();
+const year = z.string().regex(/^\d{4}(-\d{4})?$/, "Use e.g. 2026-2027");
+export const term = z.enum(["FIRST", "SECOND", "THIRD", "FINAL"]);
 
-export const createGradingScheme = [
-  body("name").notEmpty().trim().isLength({ max: 100 }),
-  body("grades").isArray({ min: 1 }).withMessage("At least one grade range is required"),
-  body("grades.*.grade").notEmpty().isString(),
-  body("grades.*.minPercentage").isFloat({ min: 0, max: 100 }),
-  body("grades.*.maxPercentage").isFloat({ min: 0, max: 100 }),
-  body("grades.*.gpa").optional().isFloat(),
-  body("academicYear").notEmpty().isString(),
-  body("isDefault").optional().isBoolean(),
-];
+export const termScopeSchema = z.object({
+  classId: uuid,
+  sectionId: uuid.optional(),
+  academicYear: year,
+  term,
+  tenantId: uuid.optional(),
+});
+
+export const listQuery = z.object({
+  classId: uuid.optional(),
+  sectionId: uuid.optional(),
+  academicYear: year.optional(),
+  term: term.optional(),
+  status: z.enum(["PASS", "FAIL", "PROMOTED", "ABSENT", "INCOMPLETE"]).optional(),
+  isPublished: z.enum(["true", "false"]).transform((v) => v === "true").optional(),
+  studentId: uuid.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  tenantId: uuid.optional(),
+});
+
+export const studentQuery = z.object({ academicYear: year.optional(), term: term.optional(), tenantId: uuid.optional() });
+export const rankingsQuery = z.object({ academicYear: year, term, sectionId: uuid.optional(), tenantId: uuid.optional() });
+export const analyticsQuery = z.object({ academicYear: year.optional(), term: term.optional(), classId: uuid.optional(), tenantId: uuid.optional() });
+
+export const remarksSchema = z
+  .object({
+    teacherRemarks: z.string().trim().max(1000).nullable().optional(),
+    principalRemarks: z.string().trim().max(1000).nullable().optional(),
+  })
+  .refine((b) => b.teacherRemarks !== undefined || b.principalRemarks !== undefined, { message: "Nothing to update" });
+
+export const createSchemeSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  academicYear: year,
+  grades: z.array(gradeBandSchema).min(2).max(20),
+  passPercentage: z.number().min(0).max(100).optional(),
+  requirePassInEachSubject: z.boolean().optional(),
+  description: z.string().trim().max(500).nullable().optional(),
+  isDefault: z.boolean().optional(),
+});
+
+export const updateSchemeSchema = z
+  .object({
+    name: z.string().trim().min(2).max(100).optional(),
+    academicYear: year.optional(),
+    grades: z.array(gradeBandSchema).min(2).max(20).optional(),
+    passPercentage: z.number().min(0).max(100).optional(),
+    requirePassInEachSubject: z.boolean().optional(),
+    description: z.string().trim().max(500).nullable().optional(),
+    isDefault: z.boolean().optional(),
+  })
+  .refine((b) => Object.keys(b).length > 0, { message: "Nothing to update" });
+
+export const activeSchemeQuery = z.object({ academicYear: year.optional(), tenantId: uuid.optional() });
+export const idParam = z.object({ id: uuid });
+export const studentIdParam = z.object({ studentId: uuid });
+export const classIdParam = z.object({ classId: uuid });

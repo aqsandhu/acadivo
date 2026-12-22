@@ -1,86 +1,62 @@
+// ═══════════════════════════════════════════════
+// Fee Routes — mounted at /api/v1/fee
+// ═══════════════════════════════════════════════
+
 import { Router } from "express";
 import { authenticate, authorize } from "../../middleware/auth";
-import { validateRequest } from "../../middleware/validateRequest";
-import * as controller from "./fee.controller";
-import * as validator from "./fee.validator";
+import { validate } from "../../middleware/validate";
+import * as C from "./fee.controller";
+import * as V from "./fee.validator";
 
 const router = Router();
+const STAFF = ["PRINCIPAL", "ADMIN", "SUPER_ADMIN"];
+const VIEWERS = [...STAFF, "STUDENT", "PARENT"]; // teachers have no fee access
+const PAYERS = ["STUDENT", "PARENT"];
 
 router.use(authenticate);
 
-// ── Fee Structures ────────────────────────────
-router.get("/structures", controller.getFeeStructures);
-router.get("/structures/:id", controller.getFeeStructureById);
-router.post(
-  "/structures",
-  authorize("PRINCIPAL", "ADMIN"),
-  validator.createFeeStructure,
-  validateRequest,
-  controller.createFeeStructure
-);
-router.put(
-  "/structures/:id",
-  authorize("PRINCIPAL", "ADMIN"),
-  validator.updateFeeStructure,
-  validateRequest,
-  controller.updateFeeStructure
-);
-router.delete("/structures/:id", authorize("PRINCIPAL", "ADMIN"), controller.deactivateFeeStructure);
+// Fee structures (heads × frequency)
+router.get("/structures", authorize(...VIEWERS), validate(V.structureQuery, "query"), C.listStructures);
+router.post("/structures", authorize(...STAFF), validate(V.createStructureSchema), C.createStructure);
+router.get("/structures/:id", authorize(...STAFF), validate(V.idParam, "params"), C.getStructure);
+router.put("/structures/:id", authorize(...STAFF), validate(V.idParam, "params"), validate(V.updateStructureSchema), C.updateStructure);
+router.delete("/structures/:id", authorize(...STAFF), validate(V.idParam, "params"), C.deleteStructure);
 
-// ── Fee Records ───────────────────────────────
-router.get("/records", controller.getFeeRecords);
-router.get("/records/:id", controller.getFeeRecordById);
-router.post(
-  "/records",
-  authorize("PRINCIPAL", "ADMIN"),
-  validator.createFeeRecord,
-  validateRequest,
-  controller.createFeeRecord
-);
-router.put(
-  "/records/:id",
-  authorize("PRINCIPAL", "ADMIN"),
-  validator.updateFeeRecord,
-  validateRequest,
-  controller.updateFeeRecord
-);
-router.post(
-  "/records/:id/pay",
-  authorize("PRINCIPAL", "ADMIN"),
-  validator.recordPayment,
-  validateRequest,
-  controller.recordPayment
-);
+// Student fee page
+router.get("/my", authorize(...PAYERS), C.my);
+router.get("/student/:studentId", authorize(...VIEWERS), validate(V.studentIdParam, "params"), C.studentFees);
 
-// ── Defaulters & Summary ──────────────────────
-router.get("/defaulters", authorize("PRINCIPAL", "ADMIN"), controller.getDefaulters);
-router.get("/summary", authorize("PRINCIPAL", "ADMIN"), controller.getFeeSummary);
+// Reports
+router.get("/defaulters", authorize(...STAFF), validate(V.defaultersQuery, "query"), C.defaulters);
+router.get("/summary", authorize(...STAFF), validate(V.summaryQuery, "query"), C.summary);
+router.post("/reminders/send", authorize(...STAFF), validate(V.sendRemindersSchema), C.sendReminders);
 
-// ── Installments ──────────────────────────────
-router.post(
-  "/records/:id/installments",
-  authorize("PRINCIPAL", "ADMIN"),
-  validator.createInstallments,
-  validateRequest,
-  controller.createInstallments
-);
-router.get("/records/:id/installments", controller.getInstallments);
+// Discounts
+router.get("/discounts", authorize(...VIEWERS), validate(V.discountQuery, "query"), C.listDiscounts);
+router.post("/discounts", authorize(...STAFF), validate(V.discountSchema), C.createDiscount);
+router.post("/discounts/sibling", authorize(...STAFF), validate(V.siblingDiscountSchema), C.siblingDiscount);
+router.put("/discounts/:id", authorize(...STAFF), validate(V.idParam, "params"), validate(V.updateDiscountSchema), C.updateDiscount);
+router.delete("/discounts/:id", authorize(...STAFF), validate(V.idParam, "params"), C.deleteDiscount);
 
-// ── Qist (Installment Plan) ───────────────────
-router.post(
-  "/installments/plan",
-  authorize("PRINCIPAL", "ADMIN"),
-  validator.createInstallmentPlan,
-  validateRequest,
-  controller.createInstallmentPlan
-);
-router.post(
-  "/installments/pay",
-  authorize("PRINCIPAL", "ADMIN", "PARENT"),
-  validator.payInstallment,
-  validateRequest,
-  controller.payInstallment
-);
-router.get("/installments/summary/:studentId", controller.getInstallmentSummary);
+// Payments & receipts
+router.get("/payments", authorize(...VIEWERS), validate(V.paymentQuery, "query"), C.listPayments);
+router.get("/payments/:paymentId", authorize(...VIEWERS), validate(V.paymentIdParam, "params"), C.getOnline);
+router.get("/payments/:paymentId/receipt", authorize(...VIEWERS), validate(V.paymentIdParam, "params"), C.receipt);
+router.get("/payments/:paymentId/receipt.pdf", authorize(...VIEWERS), validate(V.paymentIdParam, "params"), C.receiptPdf);
+router.post("/online/:paymentId/confirm", authorize(...PAYERS), validate(V.paymentIdParam, "params"), validate(V.mockConfirmSchema), C.confirmMock);
+
+// Fee records
+router.post("/records/generate", authorize(...STAFF), validate(V.generateSchema), C.generate);
+router.get("/records", authorize(...VIEWERS), validate(V.recordQuery, "query"), C.listRecords);
+router.post("/records", authorize(...STAFF), validate(V.createRecordSchema), C.createRecord);
+router.get("/records/:id", authorize(...VIEWERS), validate(V.idParam, "params"), C.getRecord);
+router.put("/records/:id", authorize(...STAFF), validate(V.idParam, "params"), validate(V.updateRecordSchema), C.updateRecord);
+router.delete("/records/:id", authorize(...STAFF), validate(V.idParam, "params"), C.deleteRecord);
+router.post("/records/:id/waive", authorize(...STAFF), validate(V.idParam, "params"), validate(V.waiveSchema), C.waive);
+router.post("/records/:id/remind", authorize(...STAFF), validate(V.idParam, "params"), validate(V.remindSchema), C.remind);
+router.get("/records/:id/installments", authorize(...VIEWERS), validate(V.idParam, "params"), C.listInstallments);
+router.post("/records/:id/installments", authorize(...STAFF), validate(V.idParam, "params"), validate(V.installmentPlanSchema), C.createInstallments);
+router.post("/records/:id/payments", authorize(...STAFF), validate(V.idParam, "params"), validate(V.paymentSchema), C.recordPayment);
+router.post("/records/:id/pay-online", authorize(...PAYERS), validate(V.idParam, "params"), validate(V.onlinePaySchema), C.payOnline);
 
 export default router;

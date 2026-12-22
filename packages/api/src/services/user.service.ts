@@ -3,6 +3,7 @@
 // ═══════════════════════════════════════════════════
 
 import { PrismaClient, User, UserRole, Prisma } from '@prisma/client';
+import { generateUniqueId as generateId } from '../utils/idGenerator';
 
 export interface CreateUserData {
   email: string;
@@ -36,81 +37,23 @@ export interface UpdateUserData {
   isActive?: boolean;
 }
 
-// ── Atomic ID generation ──
+// ── ID generation ──
+// IDs come from utils/idGenerator (ROLE-SCHOOLCODE-NNNN, race-safe counter). This wrapper keeps the
+// older `(prisma, role, tenantId, schoolCode?)` signature used by existing call sites.
 
-const ROLE_PREFIX: Record<string, string> = {
-  SUPER_ADMIN: 'SA',
-  PRINCIPAL: 'PR',
-  ADMIN: 'AD',
-  TEACHER: 'TC',
-  STUDENT: 'ACD',
-  PARENT: 'ACD',
-};
-
-/**
- * Atomically generate the next unique ID using a sequence counter.
- * Uses Prisma transaction with raw query to prevent race conditions.
- * Format: PREFIX-SCHOOLCODE-### (e.g., ACD-SCH001-001)
- * Student and Parent share the same ID prefix and sequence (ACD).
- */
 export async function generateUniqueId(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   role: UserRole,
   tenantId: string,
   schoolCode?: string
 ): Promise<string> {
-  const prefix = ROLE_PREFIX[role] || 'USR';
-  const code = schoolCode || tenantId.slice(0, 6).toUpperCase();
-
-  // STUDENT and PARENT share the same ACD prefix and sequence
-  const isSharedRole = role === 'STUDENT' || role === 'PARENT';
-
-  return prisma.$transaction(async (tx) => {
-    // Acquire advisory lock for this tenant+role combination
-    const lockId = isSharedRole ? `uid_${tenantId}_ACD` : `uid_${tenantId}_${role}`;
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockId}))`;
-
-    // Count existing users with this role in this tenant (excluding soft-deleted)
-    let count = 0;
-    if (isSharedRole) {
-      // Count BOTH students and parents for shared ACD sequence
-      const [studentCount, parentCount] = await Promise.all([
-        tx.student.count({ where: { tenantId, status: 'ACTIVE' } }),
-        tx.parent.count({ where: { tenantId, user: { isActive: true } } }),
-      ]);
-      count = studentCount + parentCount;
-    } else {
-      switch (role) {
-        case 'TEACHER':
-          count = await tx.teacher.count({ where: { tenantId, user: { isActive: true } } });
-          break;
-        case 'ADMIN':
-          count = await tx.schoolAdmin.count({ where: { tenantId, user: { isActive: true } } });
-          break;
-        case 'PRINCIPAL':
-          count = await tx.principal.count({ where: { tenantId, user: { isActive: true } } });
-          break;
-        default:
-          count = await tx.user.count({ where: { tenantId, role, isActive: true } });
-      }
-    }
-
-    // Atomically increment a sequence stored in Redis for extra safety
-    let seq = count + 1;
-    try {
-      const { redis } = require('../../config/redis');
-      const redisKey = isSharedRole ? `seq:${tenantId}:ACD` : `seq:${tenantId}:${role}`;
-      const redisSeq = await redis.incr(redisKey);
-      if (redisSeq > seq) seq = redisSeq;
-      else await redis.set(redisKey, seq);
-    } catch {
-      // Redis unavailable, fall back to count-based
-    }
-
-    return `${prefix}-${code}-${String(seq).padStart(3, '0')}`;
-  }, {
-    isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-  });
+  let code = schoolCode;
+  if (!code && role !== 'SUPER_ADMIN') {
+    const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { code: true } });
+    if (!tenant) throw new Error('Tenant not found');
+    code = tenant.code;
+  }
+  return generateId(prisma, { role, tenantId, schoolCode: code });
 }
 
 // ── Create User ──
@@ -196,6 +139,7 @@ export async function listUsers(
       { firstName: { contains: search, mode: 'insensitive' } },
       { lastName: { contains: search, mode: 'insensitive' } },
       { email: { contains: search, mode: 'insensitive' } },
+      { phone: { contains: search } },
       { uniqueId: { contains: search, mode: 'insensitive' } },
     ];
   }

@@ -5,34 +5,80 @@
 
 import { z } from "zod";
 
-export const createHomeworkValidator = z.object({
-  title: z.string().min(2).max(200),
-  description: z.string().min(1),
-  subjectId: z.string().uuid(),
-  classId: z.string().uuid(),
-  sectionId: z.string().uuid(),
-  dueDate: z.string().datetime(),
-  attachments: z.array(z.any()).optional(),
-  maxMarks: z.number().int().min(1).optional(),
+const uuid = z.string().uuid();
+
+export const attachmentSchema = z.object({
+  url: z
+    .string()
+    .url()
+    .max(2048)
+    .refine((u) => /^https?:\/\//i.test(u), "Attachment URL must be http(s) (use /api/v1/upload first)"),
+  name: z.string().trim().max(255).optional(),
+  mimeType: z.string().trim().max(120).optional(),
+  size: z.number().int().nonnegative().optional(),
 });
 
-export const updateHomeworkValidator = z.object({
-  title: z.string().min(2).max(200).optional(),
-  description: z.string().optional(),
-  dueDate: z.string().datetime().optional(),
-  attachments: z.array(z.any()).optional(),
-  maxMarks: z.number().int().min(1).optional(),
-  isActive: z.boolean().optional(),
-  status: z.enum(["PENDING", "ACTIVE", "CLOSED", "ARCHIVED"]).optional(),
+const deadline = z.string().refine((v) => !isNaN(Date.parse(v)), "Invalid deadline (ISO date-time)");
+
+export const createHomeworkSchema = z.object({
+  classId: uuid,
+  sectionId: uuid,
+  subjectId: uuid,
+  title: z.string().trim().min(2).max(200),
+  description: z.string().trim().min(1).max(10000),
+  attachments: z.array(attachmentSchema).max(10).optional(),
+  dueDate: deadline,
+  maxMarks: z.number().int().positive().max(1000).nullable().optional(),
 });
 
-export const submitHomeworkValidator = z.object({
-  submissionText: z.string().optional(),
-  attachments: z.array(z.any()).optional(),
+export const updateHomeworkSchema = z
+  .object({
+    title: z.string().trim().min(2).max(200).optional(),
+    description: z.string().trim().min(1).max(10000).optional(),
+    attachments: z.array(attachmentSchema).max(10).optional(),
+    dueDate: deadline.optional(),
+    maxMarks: z.number().int().positive().max(1000).nullable().optional(),
+    status: z.enum(["ACTIVE", "CLOSED"]).optional(),
+  })
+  .refine((b) => Object.keys(b).length > 0, { message: "Nothing to update" });
+
+export const submitHomeworkSchema = z
+  .object({
+    submissionText: z.string().trim().max(20000).optional(),
+    attachments: z.array(attachmentSchema).max(10).optional(),
+  })
+  .refine((b) => (b.submissionText && b.submissionText.length > 0) || (b.attachments && b.attachments.length > 0), {
+    message: "Write an answer or attach at least one file",
+  });
+
+export const gradeSchema = z.object({
+  marks: z.number().min(0).max(1000).int().nullable().optional(),
+  feedback: z.string().trim().max(2000).nullable().optional(),
 });
 
-export const gradeSubmissionValidator = z.object({
-  submissionId: z.string().uuid(),
-  marks: z.number().int().min(0),
-  feedback: z.string().optional(),
+export const legacyGradeSchema = gradeSchema.extend({
+  submissionId: uuid.optional(),
+  studentId: uuid.optional(),
+}).refine((b) => b.submissionId || b.studentId, { message: "submissionId or studentId is required" });
+
+export const listQuery = z.object({
+  classId: uuid.optional(),
+  sectionId: uuid.optional(),
+  subjectId: uuid.optional(),
+  studentId: uuid.optional(),
+  status: z.enum(["upcoming", "past", "all"]).default("all"),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  tenantId: uuid.optional(),
 });
+
+export const studentListQuery = z.object({
+  status: z.enum(["upcoming", "past", "all"]).default("all"),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  tenantId: uuid.optional(),
+});
+
+export const idParam = z.object({ id: uuid });
+export const studentIdParam = z.object({ studentId: uuid });
+export const submissionIdParam = z.object({ submissionId: uuid });

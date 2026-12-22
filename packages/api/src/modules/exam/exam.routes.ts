@@ -1,41 +1,27 @@
 // ═══════════════════════════════════════════════
-// Exam Routes — All exam management endpoints
+// Exam Routes — mounted at /api/v1/exams
 // ═══════════════════════════════════════════════
 
 import { Router } from "express";
 import { authenticate, authorize } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
-import * as Controller from "./exam.controller";
+import * as C from "./exam.controller";
 import * as V from "./exam.validator";
 
 const router = Router();
+const ALL = ["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"];
+const STAFF = ["PRINCIPAL", "ADMIN", "SUPER_ADMIN"];
 
 router.use(authenticate);
 
-// ── Student Exam View ──
-router.get("/my-exams", Controller.getStudentExams);
-router.get("/my-results", Controller.getStudentExamResults);
-
-// ── Exam CRUD (Admin/Principal) ──
-router.get("/", Controller.getExams);
-router.get("/:id", Controller.getExamById);
-router.post("/", authorize("PRINCIPAL", "ADMIN"), validate(V.createExamValidator), Controller.createExam);
-router.put("/:id", authorize("PRINCIPAL", "ADMIN"), validate(V.updateExamValidator), Controller.updateExam);
-router.delete("/:id", authorize("PRINCIPAL", "ADMIN"), Controller.deleteExam);
-
-// ── Exam Schedule ──
-router.get("/:examId/schedule", Controller.getExamSchedule);
-router.post("/:examId/schedule", authorize("PRINCIPAL", "ADMIN"), validate(V.examScheduleValidator), Controller.addExamSchedule);
-router.put("/:examId/schedule/:scheduleId", authorize("PRINCIPAL", "ADMIN"), validate(V.updateExamScheduleValidator), Controller.updateExamSchedule);
-router.delete("/:examId/schedule/:scheduleId", authorize("PRINCIPAL", "ADMIN"), Controller.deleteExamSchedule);
-
-// ── Exam Results ──
-router.get("/:examId/results", authorize("PRINCIPAL", "ADMIN", "TEACHER"), Controller.getExamResults);
-router.post("/:examId/results/:scheduleId", authorize("PRINCIPAL", "ADMIN", "TEACHER"), validate(V.examResultValidator), Controller.addExamResult);
-router.post("/:examId/results/:scheduleId/bulk", authorize("PRINCIPAL", "ADMIN", "TEACHER"), validate(V.bulkExamResultsValidator), Controller.addBulkExamResults);
-router.delete("/:examId/results/:resultId", authorize("PRINCIPAL", "ADMIN"), Controller.deleteExamResult);
-
-// ── Exam Statistics ──
-router.get("/:examId/statistics", authorize("PRINCIPAL", "ADMIN"), Controller.getExamStatistics);
+router.get("/", authorize(...ALL), validate(V.listQuery, "query"), C.list);
+router.get("/my-exams", authorize("STUDENT", "PARENT"), validate(V.listQuery, "query"), C.list); // legacy alias
+router.post("/", authorize(...STAFF), validate(V.createExamSchema), C.create);
+router.get("/:id", authorize(...ALL), validate(V.idParam, "params"), C.get);
+router.put("/:id", authorize(...STAFF), validate(V.idParam, "params"), validate(V.updateExamSchema), C.update);
+router.patch("/:id/status", authorize(...STAFF), validate(V.idParam, "params"), validate(V.statusSchema), C.update);
+router.delete("/:id", authorize(...STAFF), validate(V.idParam, "params"), C.remove);
+router.get("/:id/marks-sheet", authorize("TEACHER", ...STAFF), validate(V.idParam, "params"), validate(V.marksSheetQuery, "query"), C.marksSheet);
+router.get("/:id/statistics", authorize("TEACHER", ...STAFF), validate(V.idParam, "params"), C.statistics);
 
 export default router;

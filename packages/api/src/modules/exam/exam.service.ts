@@ -1,583 +1,285 @@
 // ═══════════════════════════════════════════════
-// Exam Service — Business logic for exam management
+// Exam Service — exams/tests per class (optionally per subject), attached to a
+// result term (FIRST/SECOND/THIRD/FINAL) so marks roll up into term results.
+// An exam without subjectId is a multi-subject paper set (e.g. "Mid-Term"):
+// every subject is marked out of exam.maxMarks.
 // ═══════════════════════════════════════════════
 
+import { ExamStatus, ExamType, Prisma, ResultTerm } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
+import {
+  Actor,
+  assertClassSection,
+  assertSubject,
+  fullName,
+  getTeacherSections,
+  isStaff,
+  scopedStudentIds,
+  teachesSubject,
+} from "../academic-common/access";
+import { getActiveScheme, gradeFor, isPass, percentageOf, round2 } from "../academic-common/grading";
 
-// ── Types ──
-
-export interface ExamCreateInput {
-  title: string;
-  examType: string;
-  academicYear: string;
-  term: string;
-  startDate: string;
-  endDate: string;
-  description?: string;
-  isActive?: boolean;
-}
-
-export interface ExamUpdateInput {
-  title?: string;
-  examType?: string;
-  academicYear?: string;
-  term?: string;
-  startDate?: string;
-  endDate?: string;
-  description?: string;
-  isActive?: boolean;
-}
-
-export interface ExamScheduleInput {
-  subjectId: string;
+export interface ExamInput {
+  name: string;
+  type: ExamType;
+  term?: ResultTerm | null;
   classId: string;
-  sectionId: string;
-  examDate: string;
-  startTime: string;
-  endTime: string;
+  subjectId?: string | null;
+  startDate: string;
+  endDate?: string | null;
   maxMarks: number;
-  passMarks: number;
-  roomNumber?: string;
-  instructions?: string;
-}
-
-export interface ExamResultInput {
-  studentId: string;
-  marksObtained: number;
-  remarks?: string;
-  status?: string;
-}
-
-// ═══════════════════════════════════════════════
-// Exam CRUD
-// ═══════════════════════════════════════════════
-
-export async function getExams(tenantId: string, filters: {
+  passingMarks?: number;
+  weightage?: number | null;
   academicYear?: string;
-  term?: string;
-  examType?: string;
-  isActive?: boolean;
-  page?: number;
-  pageSize?: number;
-}) {
-  const { academicYear, term, examType, isActive, page = 1, pageSize = 20 } = filters;
-  const where: Record<string, unknown> = { tenantId };
-
-  if (academicYear) where.academicYear = academicYear;
-  if (term) where.term = term;
-  if (examType) where.examType = examType;
-  if (isActive !== undefined) where.isActive = isActive;
-
-  const [exams, totalCount] = await Promise.all([
-    prisma.exam.findMany({
-      where,
-      orderBy: { startDate: "desc" },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-      include: {
-        _count: { select: { examSchedules: true, examResults: true } },
-      },
-    }),
-    prisma.exam.count({ where }),
-  ]);
-
-  return { exams, totalCount, page, pageSize, totalPages: Math.ceil(totalCount / pageSize) };
 }
 
-export async function getExamById(id: string, tenantId: string) {
-  const exam = await prisma.exam.findFirst({
-    where: { id, tenantId },
-    include: {
-      examSchedules: {
-        include: {
-          subject: { select: { id: true, name: true, code: true } },
-          class: { select: { id: true, name: true } },
-          section: { select: { id: true, name: true } },
-        },
-        orderBy: { examDate: "asc" },
-      },
-      examResults: {
-        include: {
-          student: {
-            select: {
-              rollNumber: true,
-              user: { select: { firstName: true, lastName: true } },
-              class: { select: { name: true } },
-              section: { select: { name: true } },
-            },
-          },
-        },
-        orderBy: { createdAt: "desc" },
-        take: 100,
-      },
-      _count: { select: { examSchedules: true, examResults: true } },
-    },
-  });
+export const examInclude = {
+  class: { select: { id: true, name: true, grade: true } },
+  subject: { select: { id: true, name: true, code: true } },
+  _count: { select: { marks: { where: { isDeleted: false } } } },
+} satisfies Prisma.ExamInclude;
 
-  if (!exam) throw ApiError.notFound("Exam not found");
+export async function loadExam(tenantId: string, id: string) {
+  const exam = await prisma.exam.findFirst({ where: { id, tenantId, isDeleted: false }, include: examInclude });
+  if (!exam) throw ApiError.notFound("Exam not found", "EXAM_NOT_FOUND");
   return exam;
 }
 
-export async function createExam(tenantId: string, data: ExamCreateInput) {
+/** Can the actor see this exam? Students/parents: own class. Teachers: classes they teach. */
+async function assertExamVisible(actor: Actor, exam: { classId: string }) {
+  if (isStaff(actor)) return;
+  if (actor.role === "TEACHER") {
+    const sections = await getTeacherSections(actor.tenantId, actor.userId);
+    if (!sections.some((s) => s.classId === exam.classId)) throw ApiError.forbidden("Not a class you teach", "NOT_ASSIGNED");
+    return;
+  }
+  const ids = (await scopedStudentIds(actor)) ?? [];
+  const n = await prisma.student.count({ where: { tenantId: actor.tenantId, userId: { in: ids }, classId: exam.classId } });
+  if (!n) throw ApiError.forbidden("Not your class", "NOT_OWNER");
+}
+
+export async function createExam(actor: Actor, input: ExamInput) {
+  const { cls } = await assertClassSection(actor.tenantId, input.classId);
+  if (input.subjectId) await assertSubject(actor.tenantId, input.subjectId);
+  const passingMarks = input.passingMarks ?? Math.ceil(input.maxMarks * 0.33);
+  if (passingMarks > input.maxMarks) throw ApiError.badRequest("passingMarks cannot exceed maxMarks", "INVALID_PASSING_MARKS");
+  const startDate = new Date(input.startDate);
+  const endDate = input.endDate ? new Date(input.endDate) : null;
+  if (endDate && endDate < startDate) throw ApiError.badRequest("endDate must be after startDate", "INVALID_RANGE");
   return prisma.exam.create({
     data: {
-      tenantId,
-      title: data.title,
-      examType: data.examType as any,
-      academicYear: data.academicYear,
-      term: data.term as any,
-      startDate: new Date(data.startDate),
-      endDate: new Date(data.endDate),
-      description: data.description,
-      isActive: data.isActive ?? true,
+      tenantId: actor.tenantId,
+      name: input.name,
+      type: input.type,
+      term: input.term ?? null,
+      classId: input.classId,
+      subjectId: input.subjectId ?? null,
+      startDate,
+      endDate,
+      maxMarks: input.maxMarks,
+      passingMarks,
+      weightage: input.weightage ?? null,
+      academicYear: input.academicYear ?? cls.academicYear,
+      createdBy: actor.userId,
     },
+    include: examInclude,
   });
 }
 
-export async function updateExam(id: string, tenantId: string, data: ExamUpdateInput) {
-  const exam = await prisma.exam.findFirst({ where: { id, tenantId } });
-  if (!exam) throw ApiError.notFound("Exam not found");
+export async function updateExam(actor: Actor, id: string, input: Partial<ExamInput> & { status?: ExamStatus }) {
+  const exam = await loadExam(actor.tenantId, id);
+  if (input.classId && input.classId !== exam.classId && exam._count.marks > 0) {
+    throw ApiError.conflict("Cannot move an exam that already has marks to another class", "EXAM_HAS_MARKS");
+  }
+  if (input.subjectId !== undefined && input.subjectId !== exam.subjectId && exam._count.marks > 0) {
+    throw ApiError.conflict("Cannot change the subject of an exam that already has marks", "EXAM_HAS_MARKS");
+  }
+  if (input.classId) await assertClassSection(actor.tenantId, input.classId);
+  if (input.subjectId) await assertSubject(actor.tenantId, input.subjectId);
+  const maxMarks = input.maxMarks ?? exam.maxMarks;
+  const passingMarks = input.passingMarks ?? (input.maxMarks ? Math.min(exam.passingMarks, maxMarks) : exam.passingMarks);
+  if (passingMarks > maxMarks) throw ApiError.badRequest("passingMarks cannot exceed maxMarks", "INVALID_PASSING_MARKS");
+  if (input.maxMarks !== undefined && input.maxMarks !== exam.maxMarks) {
+    const over = await prisma.mark.count({ where: { examId: id, isDeleted: false, obtainedMarks: { gt: input.maxMarks } } });
+    if (over) throw ApiError.badRequest("Some entered marks exceed the new max marks", "MAX_MARKS_TOO_LOW");
+  }
 
-  const updateData: Record<string, unknown> = {};
-  if (data.title !== undefined) updateData.title = data.title;
-  if (data.examType !== undefined) updateData.examType = data.examType;
-  if (data.academicYear !== undefined) updateData.academicYear = data.academicYear;
-  if (data.term !== undefined) updateData.term = data.term;
-  if (data.startDate !== undefined) updateData.startDate = new Date(data.startDate);
-  if (data.endDate !== undefined) updateData.endDate = new Date(data.endDate);
-  if (data.description !== undefined) updateData.description = data.description;
-  if (data.isActive !== undefined) updateData.isActive = data.isActive;
-
-  return prisma.exam.update({
+  const updated = await prisma.exam.update({
     where: { id },
-    data: updateData,
+    data: {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.type !== undefined ? { type: input.type } : {}),
+      ...(input.term !== undefined ? { term: input.term } : {}),
+      ...(input.classId !== undefined ? { classId: input.classId } : {}),
+      ...(input.subjectId !== undefined ? { subjectId: input.subjectId } : {}),
+      ...(input.startDate !== undefined ? { startDate: new Date(input.startDate) } : {}),
+      ...(input.endDate !== undefined ? { endDate: input.endDate ? new Date(input.endDate) : null } : {}),
+      ...(input.weightage !== undefined ? { weightage: input.weightage } : {}),
+      ...(input.academicYear !== undefined ? { academicYear: input.academicYear } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+      maxMarks,
+      passingMarks,
+      updatedBy: actor.userId,
+    },
+    include: examInclude,
   });
+
+  // Max marks changed → re-derive totals / % / grades of existing marks
+  if (maxMarks !== exam.maxMarks) {
+    const scheme = await getActiveScheme(actor.tenantId, updated.academicYear);
+    const marks = await prisma.mark.findMany({ where: { examId: id, isDeleted: false }, select: { id: true, obtainedMarks: true } });
+    await prisma.$transaction(
+      marks.map((m) => {
+        const pct = percentageOf(m.obtainedMarks, maxMarks);
+        return prisma.mark.update({ where: { id: m.id }, data: { totalMarks: maxMarks, percentage: pct, grade: gradeFor(scheme, pct).grade, gradingSchemeId: scheme.id } });
+      })
+    );
+  }
+  return updated;
 }
 
-export async function deleteExam(id: string, tenantId: string) {
-  const exam = await prisma.exam.findFirst({ where: { id, tenantId } });
-  if (!exam) throw ApiError.notFound("Exam not found");
-
-  await prisma.examResult.deleteMany({ where: { examId: id } });
-  await prisma.examSchedule.deleteMany({ where: { examId: id } });
-  await prisma.exam.delete({ where: { id } });
-
+export async function deleteExam(actor: Actor, id: string) {
+  await loadExam(actor.tenantId, id);
+  await prisma.$transaction([
+    prisma.mark.updateMany({ where: { examId: id, tenantId: actor.tenantId }, data: { isDeleted: true, deletedAt: new Date() } }),
+    prisma.exam.update({ where: { id }, data: { isDeleted: true, deletedAt: new Date(), status: "CANCELLED", updatedBy: actor.userId } }),
+  ]);
   return { id, deleted: true };
 }
 
-// ═══════════════════════════════════════════════
-// Exam Schedule
-// ═══════════════════════════════════════════════
-
-export async function getExamSchedule(examId: string, tenantId: string) {
-  const exam = await prisma.exam.findFirst({
-    where: { id: examId, tenantId },
-    include: {
-      examSchedules: {
-        include: {
-          subject: { select: { id: true, name: true, code: true } },
-          class: { select: { id: true, name: true, grade: true } },
-          section: { select: { id: true, name: true } },
-        },
-        orderBy: { examDate: "asc" },
-      },
-    },
-  });
-
-  if (!exam) throw ApiError.notFound("Exam not found");
-  return exam.examSchedules;
-}
-
-export async function addExamSchedule(examId: string, tenantId: string, data: ExamScheduleInput) {
-  const exam = await prisma.exam.findFirst({ where: { id: examId, tenantId } });
-  if (!exam) throw ApiError.notFound("Exam not found");
-
-  // Check for schedule conflicts on same date/time for the same class/section
-  const conflict = await prisma.examSchedule.findFirst({
-    where: {
-      examId,
-      classId: data.classId,
-      sectionId: data.sectionId,
-      examDate: new Date(data.examDate),
-      OR: [
-        { startTime: { lte: data.startTime }, endTime: { gte: data.startTime } },
-        { startTime: { lte: data.endTime }, endTime: { gte: data.endTime } },
-      ],
-    },
-  });
-
-  if (conflict) {
-    throw ApiError.conflict("An exam is already scheduled for this class/section at the specified time");
-  }
-
-  return prisma.examSchedule.create({
-    data: {
-      tenantId,
-      examId,
-      subjectId: data.subjectId,
-      classId: data.classId,
-      sectionId: data.sectionId,
-      examDate: new Date(data.examDate),
-      startTime: data.startTime,
-      endTime: data.endTime,
-      maxMarks: data.maxMarks,
-      passMarks: data.passMarks,
-      roomNumber: data.roomNumber,
-      instructions: data.instructions,
-    },
-    include: {
-      subject: { select: { id: true, name: true, code: true } },
-      class: { select: { id: true, name: true } },
-      section: { select: { id: true, name: true } },
-    },
-  });
-}
-
-export async function updateExamSchedule(scheduleId: string, tenantId: string, data: Partial<ExamScheduleInput>) {
-  const schedule = await prisma.examSchedule.findFirst({ where: { id: scheduleId, tenantId } });
-  if (!schedule) throw ApiError.notFound("Exam schedule not found");
-
-  const updateData: Record<string, unknown> = {};
-  if (data.subjectId !== undefined) updateData.subjectId = data.subjectId;
-  if (data.classId !== undefined) updateData.classId = data.classId;
-  if (data.sectionId !== undefined) updateData.sectionId = data.sectionId;
-  if (data.examDate !== undefined) updateData.examDate = new Date(data.examDate);
-  if (data.startTime !== undefined) updateData.startTime = data.startTime;
-  if (data.endTime !== undefined) updateData.endTime = data.endTime;
-  if (data.maxMarks !== undefined) updateData.maxMarks = data.maxMarks;
-  if (data.passMarks !== undefined) updateData.passMarks = data.passMarks;
-  if (data.roomNumber !== undefined) updateData.roomNumber = data.roomNumber;
-  if (data.instructions !== undefined) updateData.instructions = data.instructions;
-
-  return prisma.examSchedule.update({
-    where: { id: scheduleId },
-    data: updateData,
-    include: {
-      subject: { select: { id: true, name: true, code: true } },
-      class: { select: { id: true, name: true } },
-      section: { select: { id: true, name: true } },
-    },
-  });
-}
-
-export async function deleteExamSchedule(scheduleId: string, tenantId: string) {
-  const schedule = await prisma.examSchedule.findFirst({ where: { id: scheduleId, tenantId } });
-  if (!schedule) throw ApiError.notFound("Exam schedule not found");
-
-  await prisma.examSchedule.delete({ where: { id: scheduleId } });
-  return { id: scheduleId, deleted: true };
-}
-
-// ═══════════════════════════════════════════════
-// Exam Results
-// ═══════════════════════════════════════════════
-
-export async function getExamResults(examId: string, tenantId: string, filters: {
+export interface ExamFilters {
   classId?: string;
-  sectionId?: string;
   subjectId?: string;
-  page?: number;
-  pageSize?: number;
-}) {
-  const { classId, sectionId, subjectId, page = 1, pageSize = 50 } = filters;
+  academicYear?: string;
+  term?: ResultTerm;
+  type?: ExamType;
+  status?: ExamStatus;
+  studentId?: string;
+  upcoming?: boolean;
+  page: number;
+  limit: number;
+}
 
-  const exam = await prisma.exam.findFirst({ where: { id: examId, tenantId } });
-  if (!exam) throw ApiError.notFound("Exam not found");
+export async function listExams(actor: Actor, f: ExamFilters) {
+  const where: Prisma.ExamWhereInput = { tenantId: actor.tenantId, isDeleted: false };
+  if (f.subjectId) where.subjectId = f.subjectId;
+  if (f.academicYear) where.academicYear = f.academicYear;
+  if (f.term) where.term = f.term;
+  if (f.type) where.type = f.type;
+  if (f.status) where.status = f.status;
+  if (f.upcoming) where.startDate = { gte: new Date(new Date().setHours(0, 0, 0, 0)) };
 
-  const where: Record<string, unknown> = { examId, tenantId };
-  if (classId) where.classId = classId;
-  if (sectionId) where.sectionId = sectionId;
-  if (subjectId) where.subjectId = subjectId;
+  if (actor.role === "TEACHER") {
+    const classIds = [...new Set((await getTeacherSections(actor.tenantId, actor.userId)).map((s) => s.classId))];
+    if (f.classId && !classIds.includes(f.classId)) throw ApiError.forbidden("Not a class you teach", "NOT_ASSIGNED");
+    where.classId = f.classId ?? { in: classIds };
+  } else if (actor.role === "STUDENT" || actor.role === "PARENT") {
+    const ids = (await scopedStudentIds(actor, f.studentId)) ?? [];
+    const classes = await prisma.student.findMany({ where: { tenantId: actor.tenantId, userId: { in: ids } }, select: { classId: true } });
+    where.classId = { in: [...new Set(classes.map((c) => c.classId))] };
+    where.status = f.status ?? { not: "CANCELLED" };
+  } else if (f.classId) {
+    where.classId = f.classId;
+  }
 
-  const [results, totalCount] = await Promise.all([
-    prisma.examResult.findMany({
-      where,
-      orderBy: [
-        { classId: "asc" },
-        { sectionId: "asc" },
-        { marksObtained: "desc" },
-      ],
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-      include: {
-        student: {
-          select: {
-            rollNumber: true,
-            user: { select: { firstName: true, lastName: true } },
-            class: { select: { name: true } },
-            section: { select: { name: true } },
-          },
-        },
-        subject: { select: { id: true, name: true, code: true } },
-      },
-    }),
-    prisma.examResult.count({ where }),
+  const [items, total] = await Promise.all([
+    prisma.exam.findMany({ where, include: examInclude, orderBy: { startDate: "desc" }, skip: (f.page - 1) * f.limit, take: f.limit }),
+    prisma.exam.count({ where }),
   ]);
-
-  return { results, totalCount, page, pageSize, totalPages: Math.ceil(totalCount / pageSize) };
+  return { items, total };
 }
 
-export async function addExamResult(examId: string, tenantId: string, scheduleId: string, data: ExamResultInput) {
-  const schedule = await prisma.examSchedule.findFirst({
-    where: { id: scheduleId, examId, tenantId },
-  });
-  if (!schedule) throw ApiError.notFound("Exam schedule not found");
-
-  const percentage = (data.marksObtained / schedule.maxMarks) * 100;
-  const status = data.marksObtained >= schedule.passMarks ? "PASS" : "FAIL";
-
-  // Check if result already exists
-  const existing = await prisma.examResult.findFirst({
-    where: {
-      examId,
-      studentId: data.studentId,
-      subjectId: schedule.subjectId,
-    },
-  });
-
-  if (existing) {
-    return prisma.examResult.update({
-      where: { id: existing.id },
-      data: {
-        marksObtained: data.marksObtained,
-        percentage,
-        status: status as any,
-        remarks: data.remarks,
-        scheduleId,
-      },
-      include: {
-        student: {
-          select: {
-            rollNumber: true,
-            user: { select: { firstName: true, lastName: true } },
-          },
-        },
-        subject: { select: { id: true, name: true, code: true } },
-      },
-    });
-  }
-
-  return prisma.examResult.create({
-    data: {
-      tenantId,
-      examId,
-      scheduleId,
-      studentId: data.studentId,
-      subjectId: schedule.subjectId,
-      classId: schedule.classId,
-      sectionId: schedule.sectionId,
-      marksObtained: data.marksObtained,
-      maxMarks: schedule.maxMarks,
-      percentage,
-      status: status as any,
-      remarks: data.remarks,
-    },
-    include: {
-      student: {
-        select: {
-          rollNumber: true,
-          user: { select: { firstName: true, lastName: true } },
-        },
-      },
-      subject: { select: { id: true, name: true, code: true } },
-    },
-  });
+export async function getExam(actor: Actor, id: string) {
+  const exam = await loadExam(actor.tenantId, id);
+  await assertExamVisible(actor, exam);
+  return exam;
 }
 
-export async function addBulkExamResults(examId: string, tenantId: string, scheduleId: string, results: ExamResultInput[]) {
-  const schedule = await prisma.examSchedule.findFirst({
-    where: { id: scheduleId, examId, tenantId },
-  });
-  if (!schedule) throw ApiError.notFound("Exam schedule not found");
+/** Roster of a section for one exam + subject with marks already entered (marks-entry screen). */
+export async function getMarksSheet(actor: Actor, id: string, q: { sectionId: string; subjectId?: string }) {
+  const exam = await loadExam(actor.tenantId, id);
+  const subjectId = exam.subjectId ?? q.subjectId;
+  if (!subjectId) throw ApiError.badRequest("subjectId is required for a multi-subject exam", "SUBJECT_REQUIRED");
+  if (exam.subjectId && q.subjectId && q.subjectId !== exam.subjectId) throw ApiError.badRequest("This exam is for another subject", "SUBJECT_MISMATCH");
+  await assertClassSection(actor.tenantId, exam.classId, q.sectionId);
+  const subject = await assertSubject(actor.tenantId, subjectId);
+  if (actor.role === "TEACHER") {
+    const sections = await getTeacherSections(actor.tenantId, actor.userId);
+    if (!teachesSubject(sections, exam.classId, q.sectionId, subjectId)) throw ApiError.forbidden("You do not teach this subject in this section", "NOT_ASSIGNED");
+  } else if (!isStaff(actor)) throw ApiError.forbidden("Not allowed", "RBAC_FORBIDDEN");
 
-  const createdResults = [];
-  const errors: Array<{ studentId: string; error: string }> = [];
-
-  for (const data of results) {
-    try {
-      const percentage = (data.marksObtained / schedule.maxMarks) * 100;
-      const status = data.marksObtained >= schedule.passMarks ? "PASS" : "FAIL";
-
-      const existing = await prisma.examResult.findFirst({
-        where: {
-          examId,
-          studentId: data.studentId,
-          subjectId: schedule.subjectId,
-        },
-      });
-
-      let result;
-      if (existing) {
-        result = await prisma.examResult.update({
-          where: { id: existing.id },
-          data: {
-            marksObtained: data.marksObtained,
-            percentage,
-            status: status as any,
-            remarks: data.remarks,
-            scheduleId,
-          },
-        });
-      } else {
-        result = await prisma.examResult.create({
-          data: {
-            tenantId,
-            examId,
-            scheduleId,
-            studentId: data.studentId,
-            subjectId: schedule.subjectId,
-            classId: schedule.classId,
-            sectionId: schedule.sectionId,
-            marksObtained: data.marksObtained,
-            maxMarks: schedule.maxMarks,
-            percentage,
-            status: status as any,
-            remarks: data.remarks,
-          },
-        });
-      }
-      createdResults.push(result);
-    } catch (err: any) {
-      errors.push({ studentId: data.studentId, error: err.message });
-    }
-  }
-
-  return { createdResults, errors, totalSubmitted: results.length };
-}
-
-export async function deleteExamResult(resultId: string, tenantId: string) {
-  const result = await prisma.examResult.findFirst({ where: { id: resultId, tenantId } });
-  if (!result) throw ApiError.notFound("Exam result not found");
-
-  await prisma.examResult.delete({ where: { id: resultId } });
-  return { id: resultId, deleted: true };
-}
-
-// ═══════════════════════════════════════════════
-// Student Exam View
-// ═══════════════════════════════════════════════
-
-export async function getStudentExams(studentId: string, tenantId: string) {
-  const student = await prisma.student.findFirst({
-    where: { userId: studentId, tenantId },
-    include: { class: true, section: true },
-  });
-  if (!student) throw ApiError.notFound("Student not found");
-
-  const exams = await prisma.exam.findMany({
-    where: {
-      tenantId,
-      isActive: true,
-      examSchedules: {
-        some: {
-          classId: student.classId,
-          sectionId: student.sectionId,
-        },
-      },
-    },
-    include: {
-      examSchedules: {
-        where: {
-          classId: student.classId,
-          sectionId: student.sectionId,
-        },
-        include: {
-          subject: { select: { id: true, name: true, code: true } },
-        },
-        orderBy: { examDate: "asc" },
-      },
-      examResults: {
-        where: { studentId },
-        include: {
-          subject: { select: { id: true, name: true, code: true } },
-        },
-      },
-    },
-    orderBy: { startDate: "desc" },
-  });
-
-  return exams.map((exam) => ({
-    ...exam,
-    studentResults: exam.examResults,
-  }));
-}
-
-export async function getStudentExamResults(studentId: string, tenantId: string, examId?: string) {
-  const student = await prisma.student.findFirst({ where: { userId: studentId, tenantId } });
-  if (!student) throw ApiError.notFound("Student not found");
-
-  const where: Record<string, unknown> = { studentId, tenantId };
-  if (examId) where.examId = examId;
-
-  return prisma.examResult.findMany({
-    where,
-    include: {
-      exam: { select: { id: true, title: true, examType: true, term: true } },
-      subject: { select: { id: true, name: true, code: true } },
-      class: { select: { id: true, name: true } },
-      section: { select: { id: true, name: true } },
-    },
-    orderBy: { createdAt: "desc" },
-  });
-}
-
-// ═══════════════════════════════════════════════
-// Exam Statistics
-// ═══════════════════════════════════════════════
-
-export async function getExamStatistics(examId: string, tenantId: string) {
-  const exam = await prisma.exam.findFirst({ where: { id: examId, tenantId } });
-  if (!exam) throw ApiError.notFound("Exam not found");
-
-  const results = await prisma.examResult.findMany({
-    where: { examId, tenantId },
-    include: {
-      subject: { select: { id: true, name: true } },
-      student: {
-        select: {
-          class: { select: { id: true, name: true } },
-          section: { select: { id: true, name: true } },
-        },
-      },
-    },
-  });
-
-  const totalStudents = new Set(results.map((r) => r.studentId)).size;
-  const passCount = results.filter((r) => r.status === "PASS").length;
-  const failCount = results.filter((r) => r.status === "FAIL").length;
-
-  const subjectStats: Record<string, { subjectName: string; total: number; pass: number; fail: number; avgPercentage: number }> = {};
-
-  for (const r of results) {
-    const key = r.subjectId;
-    if (!subjectStats[key]) {
-      subjectStats[key] = { subjectName: r.subject.name, total: 0, pass: 0, fail: 0, avgPercentage: 0 };
-    }
-    subjectStats[key].total++;
-    if (r.status === "PASS") subjectStats[key].pass++;
-    else subjectStats[key].fail++;
-    subjectStats[key].avgPercentage += r.percentage;
-  }
-
-  for (const key of Object.keys(subjectStats)) {
-    const stat = subjectStats[key];
-    stat.avgPercentage = stat.total > 0 ? Math.round((stat.avgPercentage / stat.total) * 100) / 100 : 0;
-  }
-
-  const overallAvgPercentage = results.length > 0
-    ? Math.round((results.reduce((sum, r) => sum + r.percentage, 0) / results.length) * 100) / 100
-    : 0;
-
+  const [students, marks] = await Promise.all([
+    prisma.student.findMany({
+      where: { tenantId: actor.tenantId, classId: exam.classId, sectionId: q.sectionId, status: "ACTIVE" },
+      select: { userId: true, rollNumber: true, user: { select: { firstName: true, lastName: true, uniqueId: true } } },
+      orderBy: { rollNumber: "asc" },
+    }),
+    prisma.mark.findMany({ where: { tenantId: actor.tenantId, examId: id, subjectId, sectionId: q.sectionId, isDeleted: false } }),
+  ]);
+  const byStudent = new Map(marks.map((m) => [m.studentId, m]));
   return {
-    examId,
-    examTitle: exam.title,
-    totalStudents,
-    totalResults: results.length,
-    passCount,
-    failCount,
-    passRate: totalStudents > 0 ? Math.round((passCount / results.length) * 10000) / 100 : 0,
-    overallAvgPercentage,
-    subjectStats: Object.values(subjectStats),
+    exam: { id: exam.id, name: exam.name, type: exam.type, term: exam.term, maxMarks: exam.maxMarks, passingMarks: exam.passingMarks, academicYear: exam.academicYear, status: exam.status },
+    subject,
+    sectionId: q.sectionId,
+    entered: marks.length,
+    students: students.map((s) => {
+      const m = byStudent.get(s.userId);
+      return {
+        studentId: s.userId,
+        rollNumber: s.rollNumber,
+        name: fullName(s.user),
+        uniqueId: s.user.uniqueId,
+        markId: m?.id ?? null,
+        obtainedMarks: m ? m.obtainedMarks : null,
+        isAbsent: m?.isAbsent ?? false,
+        percentage: m?.percentage ?? null,
+        grade: m?.grade ?? null,
+        remarks: m?.remarks ?? null,
+      };
+    }),
   };
 }
+
+/** Per subject × section statistics for an exam. */
+export async function getExamStatistics(actor: Actor, id: string) {
+  const exam = await loadExam(actor.tenantId, id);
+  let sectionFilter: string[] | null = null;
+  if (actor.role === "TEACHER") {
+    const sections = await getTeacherSections(actor.tenantId, actor.userId);
+    if (!sections.some((s) => s.classId === exam.classId)) throw ApiError.forbidden("Not a class you teach", "NOT_ASSIGNED");
+    sectionFilter = sections.filter((s) => s.classId === exam.classId).map((s) => s.sectionId);
+  }
+  const marks = await prisma.mark.findMany({
+    where: { examId: id, isDeleted: false, ...(sectionFilter ? { sectionId: { in: sectionFilter } } : {}) },
+    select: { subjectId: true, sectionId: true, obtainedMarks: true, totalMarks: true, percentage: true, grade: true, isAbsent: true, studentId: true },
+  });
+  const scheme = await getActiveScheme(actor.tenantId, exam.academicYear);
+  const groups = new Map<string, typeof marks>();
+  for (const m of marks) {
+    const k = m.subjectId;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(m);
+  }
+  const subjects = await prisma.subject.findMany({ where: { id: { in: [...groups.keys()] } }, select: { id: true, name: true } });
+  const subjectName = new Map(subjects.map((s) => [s.id, s.name]));
+  const stats = [...groups.entries()].map(([subjectId, ms]) => {
+    const appeared = ms.filter((m) => !m.isAbsent);
+    const pcts = appeared.map((m) => m.percentage);
+    const gradeDistribution: Record<string, number> = {};
+    for (const m of appeared) gradeDistribution[m.grade] = (gradeDistribution[m.grade] ?? 0) + 1;
+    return {
+      subjectId,
+      subjectName: subjectName.get(subjectId) ?? null,
+      entered: ms.length,
+      absent: ms.length - appeared.length,
+      average: pcts.length ? round2(pcts.reduce((a, b) => a + b, 0) / pcts.length) : 0,
+      highest: appeared.length ? Math.max(...appeared.map((m) => m.obtainedMarks)) : null,
+      lowest: appeared.length ? Math.min(...appeared.map((m) => m.obtainedMarks)) : null,
+      passPercentage: appeared.length ? round2((appeared.filter((m) => isPass(scheme, m.percentage)).length / appeared.length) * 100) : 0,
+      gradeDistribution,
+    };
+  });
+  return { exam: { id: exam.id, name: exam.name, maxMarks: exam.maxMarks, academicYear: exam.academicYear, term: exam.term }, scheme: { id: scheme.id, name: scheme.name, passPercentage: scheme.passPercentage }, subjects: stats };
+}
+

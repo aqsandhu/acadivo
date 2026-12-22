@@ -1,98 +1,35 @@
 // ─────────────────────────────────────────────
-// Teacher Validator — Express-Validator rules
+// Teacher validators (Zod)
 // ─────────────────────────────────────────────
 
-import { body, param, query } from "express-validator";
+import { z } from "zod";
+import { paginationQuery, uuid } from "../communication/communication.validator";
 
-export const attendanceMarkValidator = [
-  body("classId").notEmpty().withMessage("classId is required"),
-  body("sectionId").notEmpty().withMessage("sectionId is required"),
-  body("records").isArray({ min: 1 }).withMessage("records array required"),
-  body("records.*.studentId").notEmpty(),
-  body("records.*.status").isIn(["PRESENT", "ABSENT", "LATE", "LEAVE", "HALF_DAY"]),
-];
+export const classStudentsQuery = paginationQuery.extend({
+  sectionId: uuid.optional(),
+  search: z.string().trim().max(100).optional(),
+});
 
-export const attendanceUpdateValidator = [
-  body("status").isIn(["PRESENT", "ABSENT", "LATE", "LEAVE", "HALF_DAY"]),
-];
+export const classParam = z.object({ classId: uuid });
+export const studentParam = z.object({ studentId: uuid });
 
-export const homeworkCreateValidator = [
-  body("title").notEmpty().trim().isLength({ min: 2, max: 200 }),
-  body("description").notEmpty().trim(),
-  body("subjectId").notEmpty(),
-  body("classId").notEmpty(),
-  body("sectionId").notEmpty(),
-  body("dueDate").isISO8601().toDate(),
-  body("maxMarks").optional().isInt({ min: 1 }),
-];
+/** Teacher → own students and/or their parents, individually or collectively. */
+export const notifySchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    body: z.string().trim().min(1).max(2000),
+    priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]).optional(),
+    audience: z.enum(["STUDENTS", "PARENTS", "BOTH"]).optional(),
+    classId: uuid.optional(),
+    sectionId: uuid.optional(),
+    studentIds: z.array(uuid).min(1).max(500).optional(),
+    includeParents: z.boolean().optional(),
+    userIds: z.array(uuid).min(1).max(1000).optional(),
+  })
+  .refine((v) => !!v.audience || !!v.studentIds || !!v.userIds, {
+    message: "Choose an audience (STUDENTS, PARENTS, BOTH), studentIds or userIds",
+    path: ["audience"],
+  })
+  .refine((v) => !v.sectionId || !!v.classId, { message: "sectionId requires classId", path: ["sectionId"] });
 
-export const homeworkUpdateValidator = [
-  body("title").optional().trim().isLength({ min: 2, max: 200 }),
-  body("description").optional().trim(),
-  body("dueDate").optional().isISO8601().toDate(),
-  body("maxMarks").optional().isInt({ min: 1 }),
-  body("isActive").optional().isBoolean(),
-];
-
-export const gradeSubmissionValidator = [
-  body("submissionId").notEmpty(),
-  body("marks").isInt({ min: 0 }),
-  body("feedback").optional().trim(),
-];
-
-export const marksCreateValidator = [
-  body("studentId").notEmpty(),
-  body("subjectId").notEmpty(),
-  body("classId").notEmpty(),
-  body("sectionId").notEmpty(),
-  body("examType").isIn(["QUIZ", "MIDTERM", "FINAL", "ASSIGNMENT", "PROJECT"]),
-  body("totalMarks").isInt({ min: 1 }),
-  body("obtainedMarks").isInt({ min: 0 }),
-  body("remarks").optional().trim(),
-  body("academicYear").optional().trim(),
-];
-
-export const marksUpdateValidator = [
-  body("totalMarks").optional().isInt({ min: 1 }),
-  body("obtainedMarks").optional().isInt({ min: 0 }),
-  body("remarks").optional().trim(),
-];
-
-export const answerQuestionValidator = [
-  body("answer").notEmpty().trim(),
-  body("isPublic").isBoolean(),
-  body("classId").optional(),
-  body("sectionId").optional(),
-];
-
-export const generateReportValidator = [
-  body("attendancePercentage").isFloat({ min: 0, max: 100 }),
-  body("behaviorAssessment").notEmpty().trim(),
-  body("teacherComments").notEmpty().trim(),
-  body("pdfUrl").optional().trim(),
-];
-
-export const sendMessageValidator = [
-  body("receiverId").notEmpty(),
-  body("content").notEmpty().trim(),
-  body("attachments").optional().isArray(),
-];
-
-export const notifyClassValidator = [
-  body("classId").notEmpty(),
-  body("sectionId").notEmpty(),
-  body("title").notEmpty().trim(),
-  body("body").notEmpty().trim(),
-];
-
-export const notifyStudentValidator = [
-  body("studentId").notEmpty(),
-  body("title").notEmpty().trim(),
-  body("body").notEmpty().trim(),
-];
-
-export const attendanceReportQueryValidator = [
-  query("classId").optional(),
-  query("sectionId").optional(),
-  query("month").optional().matches(/^\d{4}-\d{2}$/),
-];
+export const gradingQuery = paginationQuery.extend({ classId: uuid.optional() });

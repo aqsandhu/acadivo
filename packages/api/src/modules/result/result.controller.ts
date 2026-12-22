@@ -1,147 +1,95 @@
-import { Response } from "express";
-import { AuthRequest } from "../../middleware/auth";
+// ═══════════════════════════════════════════════
+// Result Controller — results, result cards, analytics, grading schemes
+// ═══════════════════════════════════════════════
+
+import { Request, Response } from "express";
 import { ApiResponse } from "../../utils/ApiResponse";
-import { asyncHandler } from "../../lib/asyncHandler";
-import * as resultService from "./result.service";
+import { asyncHandler } from "../../utils/asyncHandler";
+import { getActor, pageMeta } from "../academic-common/access";
+import * as S from "./result.service";
+import * as G from "./grading.service";
 
-// ──────────────────────────────────────────────
-// Results
-// ──────────────────────────────────────────────
-
-export const getStudentResults = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 20;
-
-  const result = await resultService.getStudentResults(req.params.studentId, tenantId, {
-    academicYear: req.query.academicYear as string,
-    term: req.query.term as any,
-    page,
-    pageSize,
-  });
-
-  return ApiResponse.paginated(res, result.results, page, pageSize, result.totalCount, "Student results fetched");
+export const compile = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.compileResults(getActor(req), req.body), "Results compiled", 201);
 });
 
-export const getResultById = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await resultService.getResultById(req.params.id, tenantId);
-  return ApiResponse.success(res, result, "Result fetched");
+export const publish = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.setPublished(getActor(req), req.body, true), "Results published");
 });
 
-export const compileResult = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await resultService.compileResult(tenantId, req.user!.id, req.body);
-  return ApiResponse.success(res, result, "Result compiled", 201);
+export const unpublish = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.setPublished(getActor(req), req.body, false), "Results unpublished");
 });
 
-export const updateResult = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await resultService.updateResult(req.params.id, tenantId, req.body);
-  return ApiResponse.success(res, result, "Result updated");
+export const list = asyncHandler(async (req: Request, res: Response) => {
+  const q = req.query as any;
+  const { items, total } = await S.listResults(getActor(req), q);
+  return ApiResponse.success(res, items, "Results", 200, pageMeta(q.page, q.limit, total));
 });
 
-export const deleteResult = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await resultService.deleteResult(req.params.id, tenantId);
-  return ApiResponse.success(res, result, "Result deleted");
+export const me = asyncHandler(async (req: Request, res: Response) => {
+  const actor = getActor(req);
+  return ApiResponse.success(res, await S.getStudentResults(actor, actor.userId, req.query as any), "My results");
 });
 
-export const getClassResults = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 20;
-
-  const result = await resultService.getClassResults(req.params.classId, tenantId, {
-    academicYear: req.query.academicYear as string,
-    term: req.query.term as any,
-    page,
-    pageSize,
-  });
-
-  return ApiResponse.paginated(res, result.results, page, pageSize, result.totalCount, "Class results fetched");
+export const student = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.getStudentResults(getActor(req), req.params.studentId, req.query as any), "Student results");
 });
 
-export const getClassRankings = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 20;
-
-  const result = await resultService.getClassRankings(req.params.classId, tenantId, {
-    academicYear: req.query.academicYear as string,
-    term: req.query.term as any,
-    page,
-    pageSize,
-  });
-
-  return ApiResponse.paginated(res, result.rankings, page, pageSize, result.totalCount, "Class rankings fetched");
+export const get = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.getResult(getActor(req), req.params.id), "Result");
 });
 
-// ──────────────────────────────────────────────
-// Grading Schemes
-// ──────────────────────────────────────────────
-
-export const getGradingSchemes = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const schemes = await resultService.getGradingSchemes(tenantId);
-  return ApiResponse.success(res, schemes, "Grading schemes fetched");
+export const card = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.getResultCard(getActor(req), req.params.id), "Result card");
 });
 
-export const createGradingScheme = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const scheme = await resultService.createGradingScheme(tenantId, req.body);
-  return ApiResponse.success(res, scheme, "Grading scheme created", 201);
+export const cardPdf = asyncHandler(async (req: Request, res: Response) => {
+  const { filename, buffer } = await S.getResultCardPdf(getActor(req), req.params.id);
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+  res.setHeader("Cache-Control", "private, no-store");
+  return res.status(200).send(buffer);
 });
 
-export const setDefaultGradingScheme = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const scheme = await resultService.setDefaultGradingScheme(req.params.id, tenantId);
-  return ApiResponse.success(res, scheme, "Default grading scheme set");
+export const remarks = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.updateRemarks(getActor(req), req.params.id, req.body), "Remarks saved");
 });
 
-// ──────────────────────────────────────────────
-// Marks (Admin/Principal view)
-// ──────────────────────────────────────────────
-
-export const getStudentMarks = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 20;
-
-  const result = await resultService.getStudentMarks(req.params.studentId, tenantId, {
-    academicYear: req.query.academicYear as string,
-    examType: req.query.examType as string,
-    page,
-    pageSize,
-  });
-
-  return ApiResponse.paginated(res, result.marks, page, pageSize, result.totalCount, "Student marks fetched");
+export const remove = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.deleteResult(getActor(req), req.params.id), "Result deleted");
 });
 
-export const getClassMarks = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 20;
-
-  const result = await resultService.getClassMarks(req.params.classId, tenantId, {
-    sectionId: req.query.sectionId as string,
-    subjectId: req.query.subjectId as string,
-    examType: req.query.examType as string,
-    academicYear: req.query.academicYear as string,
-    page,
-    pageSize,
-  });
-
-  return ApiResponse.paginated(res, result.marks, page, pageSize, result.totalCount, "Class marks fetched");
+export const rankings = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.getRankings(getActor(req), req.params.classId, req.query as any), "Class rankings");
 });
 
-export const getMarksAnalysis = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await resultService.getMarksAnalysis(tenantId, {
-    classId: req.query.classId as string,
-    subjectId: req.query.subjectId as string,
-    academicYear: req.query.academicYear as string,
-    examType: req.query.examType as string,
-  });
-  return ApiResponse.success(res, result, "Marks analysis fetched");
+export const analytics = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.getAnalytics(getActor(req), req.query as any), "Academic performance");
+});
+
+// ── Grading schemes ──
+
+export const listSchemes = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await G.listSchemes(getActor(req)), "Grading schemes");
+});
+
+export const activeScheme = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await G.getActive(getActor(req), (req.query as any).academicYear), "Active grading scheme");
+});
+
+export const createScheme = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await G.createScheme(getActor(req), req.body), "Grading scheme created", 201);
+});
+
+export const updateScheme = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await G.updateScheme(getActor(req), req.params.id, req.body), "Grading scheme updated");
+});
+
+export const setDefaultScheme = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await G.setDefault(getActor(req), req.params.id), "Default grading scheme set");
+});
+
+export const deleteScheme = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await G.deleteScheme(getActor(req), req.params.id), "Grading scheme deleted");
 });

@@ -1,18 +1,16 @@
 /**
  * @file src/utils/asyncHandler.ts
- * @description Wraps async Express route handlers to automatically catch errors
- * and forward them to the global error handler via `next()`.
+ * @description Wraps async route handlers so rejected promises reach the global error handler.
+ * Generic over the request type so controllers may declare `(req: AuthRequest, res)`.
  */
-
 import { Request, Response, NextFunction, RequestHandler } from "express";
 
-/**
- * Wrap an async route handler so rejected Promises are caught.
- */
-export function asyncHandler(
-  fn: (req: Request, res: Response, next: NextFunction) => Promise<any>
+export function asyncHandler<Req = Request>(
+  fn: (req: Req, res: Response, next: NextFunction) => unknown | Promise<unknown>
 ): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
-    Promise.resolve(fn(req, res, next)).catch(next);
+    Promise.resolve(fn(req as unknown as Req, res, next)).catch(next);
   };
 }
+
+export default asyncHandler;

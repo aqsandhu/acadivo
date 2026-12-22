@@ -1,85 +1,85 @@
 // ═══════════════════════════════════════════════
-// Attendance Controller — Route handlers for attendance APIs
+// Attendance Controller — thin HTTP layer over attendance.service
 // ═══════════════════════════════════════════════
 
 import { Request, Response } from "express";
-import { AuthRequest } from "../../middleware/auth";
 import { ApiResponse } from "../../utils/ApiResponse";
 import { asyncHandler } from "../../utils/asyncHandler";
-import * as AttendanceService from "./attendance.service";
+import { getActor, isStaff, pageMeta } from "../academic-common/access";
+import { ApiError } from "../../utils/ApiError";
+import * as S from "./attendance.service";
 
-// ── Attendance CRUD ──
-
-export const getAttendance = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 50;
-  const result = await AttendanceService.getAttendance(tenantId, {
-    classId: req.query.classId as string,
-    sectionId: req.query.sectionId as string,
-    studentId: req.query.studentId as string,
-    date: req.query.date as string,
-    status: req.query.status as string,
-    page,
-    pageSize,
-  });
-  return ApiResponse.paginated(res, result.records, page, pageSize, result.totalCount, "Attendance records fetched");
+export const myClasses = asyncHandler(async (req: Request, res: Response) => {
+  const data = await S.getMarkableSections(getActor(req));
+  return ApiResponse.success(res, data, "Classes you can mark");
 });
 
-export const markAttendance = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await AttendanceService.markAttendance(tenantId, req.user!.id, req.body);
-  return ApiResponse.success(res, result, "Attendance marked", 201);
+export const classSheet = asyncHandler(async (req: Request, res: Response) => {
+  const data = await S.getClassSheet(getActor(req), req.query as any);
+  return ApiResponse.success(res, data, "Class attendance sheet");
 });
 
-export const markBulkAttendance = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await AttendanceService.markBulkAttendance(tenantId, req.user!.id, req.body);
-  return ApiResponse.success(res, result, "Bulk attendance marked", 201);
+export const mark = asyncHandler(async (req: Request, res: Response) => {
+  const data = await S.markAttendance(getActor(req), req.body);
+  return ApiResponse.success(res, data, "Attendance saved", 201);
 });
 
-export const updateAttendance = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await AttendanceService.updateAttendance(req.params.id, tenantId, req.user!.id, req.body);
-  return ApiResponse.success(res, result, "Attendance updated");
+export const update = asyncHandler(async (req: Request, res: Response) => {
+  const data = await S.updateAttendance(getActor(req), req.params.id, req.body);
+  return ApiResponse.success(res, data, "Attendance updated");
 });
 
-// ── Student Attendance ──
-
-export const getStudentAttendance = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await AttendanceService.getStudentAttendance(req.params.studentId, tenantId, {
-    startDate: req.query.startDate as string,
-    endDate: req.query.endDate as string,
-  });
-  return ApiResponse.success(res, result, "Student attendance fetched");
+export const list = asyncHandler(async (req: Request, res: Response) => {
+  const q = req.query as any;
+  const { records, total } = await S.listAttendance(getActor(req), q);
+  return ApiResponse.success(res, records, "Attendance records", 200, pageMeta(q.page, q.limit, total));
 });
 
-// ── Summary ──
-
-export const getAttendanceSummary = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await AttendanceService.getAttendanceSummary(tenantId, {
-    classId: req.query.classId as string,
-    sectionId: req.query.sectionId as string,
-    month: req.query.month as string,
-  });
-  return ApiResponse.success(res, result, "Attendance summary fetched");
+export const studentHistory = asyncHandler(async (req: Request, res: Response) => {
+  const data = await S.getStudentHistory(getActor(req), req.params.studentId, req.query as any);
+  return ApiResponse.success(res, data, "Student attendance");
 });
 
-// ── Alerts ──
-
-export const getAlerts = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await AttendanceService.getAlerts(tenantId, {
-    isResolved: req.query.isResolved !== undefined ? req.query.isResolved === "true" : undefined,
-    studentId: req.query.studentId as string,
-  });
-  return ApiResponse.success(res, result, "Attendance alerts fetched");
+export const me = asyncHandler(async (req: Request, res: Response) => {
+  const data = await S.getMyAttendance(getActor(req), req.query as any);
+  return ApiResponse.success(res, data, "My attendance");
 });
 
-export const resolveAlert = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await AttendanceService.resolveAlert(req.params.id, tenantId, req.user!.id);
-  return ApiResponse.success(res, result, "Alert resolved");
+export const report = asyncHandler(async (req: Request, res: Response) => {
+  const data = await S.getAttendanceReport(getActor(req), req.query as any);
+  return ApiResponse.success(res, data, "Attendance report");
+});
+
+export const monthly = asyncHandler(async (req: Request, res: Response) => {
+  const data = await S.getMonthlySummary(getActor(req), req.query as any);
+  return ApiResponse.success(res, data, "Monthly attendance summary");
+});
+
+export const monthlyStored = asyncHandler(async (req: Request, res: Response) => {
+  const data = await S.getStoredMonthlySummaries(getActor(req), req.query as any);
+  return ApiResponse.success(res, data, "Stored monthly summaries");
+});
+
+export const generateMonthly = asyncHandler(async (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (!isStaff(actor)) throw ApiError.forbidden("Only school staff can generate summaries", "RBAC_FORBIDDEN");
+  const data = await S.generateMonthlyAttendanceSummary(actor.tenantId, req.body.month, { notify: req.body.notify });
+  return ApiResponse.success(res, data, "Monthly summary generated", 201);
+});
+
+export const runAbsenceCheck = asyncHandler(async (req: Request, res: Response) => {
+  const actor = getActor(req);
+  const data = await S.checkConsecutiveAbsences(actor.tenantId, req.body.date);
+  return ApiResponse.success(res, data, "Absence check complete");
+});
+
+export const alerts = asyncHandler(async (req: Request, res: Response) => {
+  const q = req.query as any;
+  const { items, total } = await S.listAlerts(getActor(req), q);
+  return ApiResponse.success(res, items, "Attendance alerts", 200, pageMeta(q.page, q.limit, total));
+});
+
+export const resolveAlert = asyncHandler(async (req: Request, res: Response) => {
+  const data = await S.resolveAlert(getActor(req), req.params.id);
+  return ApiResponse.success(res, data, "Alert resolved");
 });

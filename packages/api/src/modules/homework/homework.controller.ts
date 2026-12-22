@@ -1,71 +1,54 @@
 // ═══════════════════════════════════════════════
-// Homework Controller — Route handlers for homework APIs
+// Homework Controller — thin HTTP layer over homework.service
 // ═══════════════════════════════════════════════
 
 import { Request, Response } from "express";
-import { AuthRequest } from "../../middleware/auth";
 import { ApiResponse } from "../../utils/ApiResponse";
 import { asyncHandler } from "../../utils/asyncHandler";
-import * as HomeworkService from "./homework.service";
+import { getActor, pageMeta } from "../academic-common/access";
+import * as S from "./homework.service";
 
-// ── Homework CRUD ──
-
-export const getHomeworks = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 20;
-  const result = await HomeworkService.getHomeworks(tenantId, {
-    classId: req.query.classId as string,
-    sectionId: req.query.sectionId as string,
-    subjectId: req.query.subjectId as string,
-    teacherId: req.query.teacherId as string,
-    status: req.query.status as string,
-    page,
-    pageSize,
-  });
-  return ApiResponse.paginated(res, result.homeworks, page, pageSize, result.totalCount, "Homeworks fetched");
+export const list = asyncHandler(async (req: Request, res: Response) => {
+  const q = req.query as any;
+  const { items, total } = await S.listHomework(getActor(req), q);
+  return ApiResponse.success(res, items, "Homework", 200, pageMeta(q.page, q.limit, total));
 });
 
-export const getHomeworkById = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await HomeworkService.getHomeworkById(req.params.id, tenantId);
-  return ApiResponse.success(res, result, "Homework fetched");
+export const get = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.getHomework(getActor(req), req.params.id), "Homework");
 });
 
-export const createHomework = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await HomeworkService.createHomework(tenantId, req.user!.id, req.body);
-  return ApiResponse.success(res, result, "Homework created", 201);
+export const create = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.createHomework(getActor(req), req.body), "Homework posted", 201);
 });
 
-export const updateHomework = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await HomeworkService.updateHomework(req.params.id, tenantId, req.user!.id, req.body);
-  return ApiResponse.success(res, result, "Homework updated");
+export const update = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.updateHomework(getActor(req), req.params.id, req.body), "Homework updated");
 });
 
-export const deleteHomework = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  await HomeworkService.deleteHomework(req.params.id, tenantId, req.user!.id);
-  return ApiResponse.success(res, null, "Homework deleted");
+export const remove = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.deleteHomework(getActor(req), req.params.id), "Homework deleted");
 });
 
-// ── Submissions ──
-
-export const getHomeworkSubmissions = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await HomeworkService.getHomeworkSubmissions(req.params.id, tenantId);
-  return ApiResponse.success(res, result, "Submissions fetched");
+export const submit = asyncHandler(async (req: Request, res: Response) => {
+  const data = await S.submitHomework(getActor(req), req.params.id, req.body);
+  return ApiResponse.success(res, data, data.isLate ? "Submitted (late)" : "Submitted", 201);
 });
 
-export const submitHomework = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await HomeworkService.submitHomework(req.params.id, tenantId, req.user!.id, req.body);
-  return ApiResponse.success(res, result, "Homework submitted", 201);
+export const submissions = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.listSubmissions(getActor(req), req.params.id), "Submissions");
 });
 
-export const gradeSubmission = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await HomeworkService.gradeSubmission(req.params.id, tenantId, req.user!.id, req.body);
-  return ApiResponse.success(res, result, "Submission graded");
+export const grade = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.gradeSubmission(getActor(req), req.params.submissionId, req.body), "Submission graded");
+});
+
+export const gradeLegacy = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.gradeByHomework(getActor(req), req.params.id, req.body), "Submission graded");
+});
+
+export const studentHomework = asyncHandler(async (req: Request, res: Response) => {
+  const q = req.query as any;
+  const data = await S.getStudentHomework(getActor(req), req.params.studentId, q);
+  return ApiResponse.success(res, data.items, "Student homework", 200, { ...pageMeta(q.page, q.limit, data.total), summary: data.summary } as any);
 });

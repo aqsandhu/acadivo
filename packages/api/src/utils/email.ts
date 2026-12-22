@@ -6,18 +6,9 @@
 import nodemailer from "nodemailer";
 import { env } from "../config/env";
 import { logger } from "./logger";
+import { getEmailProvider } from "../services/providers/email.provider";
 
 // ── Nodemailer Transporter ──
-const transporter = nodemailer.createTransport({
-  host: env.SMTP_HOST,
-  port: env.SMTP_PORT,
-  secure: env.SMTP_PORT === 465,
-  auth:
-    env.SMTP_USER && env.SMTP_PASS
-      ? { user: env.SMTP_USER, pass: env.SMTP_PASS }
-      : undefined,
-});
-
 export interface EmailOptions {
   to: string | string[];
   subject: string;
@@ -27,28 +18,33 @@ export interface EmailOptions {
 }
 
 /**
- * Send an email via the configured transporter.
+ * Send an email through the configured EmailProvider (EMAIL_PROVIDER = mock | smtp | sendgrid).
+ * Throws when the provider reports a failure so callers that need certainty can react.
  */
 export async function sendEmail(options: EmailOptions): Promise<void> {
+  const result = await getEmailProvider().send(options);
+  if (!result.success) {
+    throw new Error(result.error || "Email send failed");
+  }
+  logger.info(`Email sent via ${result.provider} to ${Array.isArray(options.to) ? options.to.join(", ") : options.to}`);
+}
+
+/** Like sendEmail but never throws; returns whether it was sent. */
+export async function trySendEmail(options: EmailOptions): Promise<boolean> {
   try {
-    await transporter.sendMail({
-      from: `"${env.FROM_NAME}" <${env.FROM_EMAIL}>`,
-      to: options.to,
-      subject: options.subject,
-      text: options.text,
-      html: options.html,
-      attachments: options.attachments,
-    });
-    logger.info(`Email sent to ${Array.isArray(options.to) ? options.to.join(", ") : options.to}`);
+    await sendEmail(options);
+    return true;
   } catch (err: any) {
     logger.error(`Email send failed: ${err.message}`);
-    throw err;
+    return false;
   }
 }
 
-/**
- * Send a password-reset email.
- */
+/** Escape user-controlled text before placing it into an HTML email. */
+export function escapeHtml(v: unknown): string {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
+}
+
 export async function sendPasswordResetEmail(to: string, resetToken: string, name: string): Promise<void> {
   const resetUrl = `${env.WEB_URL}/reset-password?token=${resetToken}`;
   await sendEmail({
@@ -56,7 +52,7 @@ export async function sendPasswordResetEmail(to: string, resetToken: string, nam
     subject: "Reset your Acadivo password",
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h2>Hello ${name},</h2>
+        <h2>Hello ${escapeHtml(name)},</h2>
         <p>You requested a password reset for your Acadivo account.</p>
         <p>Click the link below to reset your password (valid for 1 hour):</p>
         <a href="${resetUrl}" style="display:inline-block;padding:12px 24px;background:#4F46E5;color:#fff;text-decoration:none;border-radius:6px;">Reset Password</a>
@@ -78,7 +74,7 @@ export async function sendWelcomeEmail(to: string, name: string, loginUrl: strin
     subject: "Welcome to Acadivo!",
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h2>Welcome, ${name}!</h2>
+        <h2>Welcome, ${escapeHtml(name)}!</h2>
         <p>Your Acadivo account is ready.</p>
         <a href="${loginUrl}" style="display:inline-block;padding:12px 24px;background:#4F46E5;color:#fff;text-decoration:none;border-radius:6px;">Log In</a>
         <hr/>
@@ -102,8 +98,8 @@ export async function sendFeeReminderEmail(to: string, name: string, studentName
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
         <h2>Fee Reminder</h2>
-        <p>Dear ${name},</p>
-        <p>This is a reminder that the fee payment for <strong>${studentName}</strong> is due soon.</p>
+        <p>Dear ${escapeHtml(name)},</p>
+        <p>This is a reminder that the fee payment for <strong>${escapeHtml(studentName)}</strong> is due soon.</p>
         <table style="border-collapse: collapse; width: 100%; margin: 16px 0;">
           <tr><td style="border: 1px solid #ddd; padding: 8px;"><strong>Amount Due</strong></td><td style="border: 1px solid #ddd; padding: 8px;">Rs.${amount.toLocaleString()}</td></tr>
           <tr><td style="border: 1px solid #ddd; padding: 8px;"><strong>Due Date</strong></td><td style="border: 1px solid #ddd; padding: 8px;">${dueDate}</td></tr>
@@ -128,10 +124,10 @@ export async function sendAttendanceAlertEmail(to: string, name: string, student
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
         <h2>Attendance Alert</h2>
-        <p>Dear ${name},</p>
-        <p>We noticed that <strong>${studentName}</strong> has been absent for <strong>${days} consecutive day(s)</strong>.</p>
+        <p>Dear ${escapeHtml(name)},</p>
+        <p>We noticed that <strong>${escapeHtml(studentName)}</strong> has been absent for <strong>${days} consecutive day(s)</strong>.</p>
         <p>Regular attendance is important for academic progress. If there is a medical or personal reason, please inform the school office.</p>
-        <p>Please ensure ${studentName} attends school regularly.</p>
+        <p>Please ensure ${escapeHtml(studentName)} attends school regularly.</p>
         <a href="${env.WEB_URL}/attendance" style="display:inline-block;padding:12px 24px;background:#EF4444;color:#fff;text-decoration:none;border-radius:6px;">View Attendance</a>
         <hr/>
         <small>Acadivo Team</small>
@@ -159,7 +155,7 @@ export async function sendWelcomeEmailToUser(to: string, name: string, role: str
     subject: "Welcome to Acadivo! Your account is ready",
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h2>Welcome, ${name}!</h2>
+        <h2>Welcome, ${escapeHtml(name)}!</h2>
         <p>Your <strong>${role}</strong> account on Acadivo has been created successfully.</p>
         <p>${roleMessages[role] || "Login to explore your dashboard."}</p>
         <a href="${loginUrl}" style="display:inline-block;padding:12px 24px;background:#4F46E5;color:#fff;text-decoration:none;border-radius:6px;">Get Started</a>
@@ -182,8 +178,8 @@ export async function sendReportReadyEmail(to: string, name: string, studentName
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
         <h2>Report Ready</h2>
-        <p>Dear ${name},</p>
-        <p>The report for <strong>${studentName}</strong> is now available on the Acadivo platform.</p>
+        <p>Dear ${escapeHtml(name)},</p>
+        <p>The report for <strong>${escapeHtml(studentName)}</strong> is now available on the Acadivo platform.</p>
         <p>You can view the detailed report by clicking the button below:</p>
         <a href="${env.WEB_URL}/reports" style="display:inline-block;padding:12px 24px;background:#10B981;color:#fff;text-decoration:none;border-radius:6px;">View Report</a>
         <hr/>
@@ -203,10 +199,10 @@ export async function sendAnnouncementEmail(to: string, name: string, title: str
     subject: `Announcement: ${title}`,
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h2>${title}</h2>
-        <p>Dear ${name},</p>
+        <h2>${escapeHtml(title)}</h2>
+        <p>Dear ${escapeHtml(name)},</p>
         <div style="background: #f9fafb; padding: 16px; border-radius: 8px; margin: 16px 0;">
-          <p>${message.replace(/\n/g, "<br/>")}</p>
+          <p>${escapeHtml(message).replace(/\n/g, "<br/>")}</p>
         </div>
         <a href="${env.WEB_URL}/announcements" style="display:inline-block;padding:12px 24px;background:#4F46E5;color:#fff;text-decoration:none;border-radius:6px;">View All Announcements</a>
         <hr/>

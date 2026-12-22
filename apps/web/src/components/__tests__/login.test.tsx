@@ -1,0 +1,68 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { I18nProvider } from "@/lib/i18n/I18nProvider";
+import { ApiError } from "@/lib/api/client";
+
+const replace = vi.fn();
+const login = vi.fn();
+const verifyTwoFactor = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace, push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/login",
+}));
+vi.mock("@/lib/auth/AuthProvider", () => ({
+  useAuth: () => ({ login, verifyTwoFactor, status: "anonymous", user: null }),
+}));
+
+import { LoginForm } from "@/app/login/LoginForm";
+
+const renderForm = () =>
+  render(
+    <I18nProvider initialLocale="en">
+      <LoginForm />
+    </I18nProvider>
+  );
+
+describe("LoginForm", () => {
+  beforeEach(() => {
+    replace.mockReset();
+    login.mockReset();
+    verifyTwoFactor.mockReset();
+  });
+
+  const fill = (id: string, pw: string) => {
+    fireEvent.change(screen.getByLabelText(/ID/i, { selector: "input" }), { target: { value: id } });
+    fireEvent.change(screen.getByLabelText(/password/i, { selector: "input" }), { target: { value: pw } });
+    fireEvent.submit(screen.getByRole("button", { name: /log in/i }).closest("form")!);
+  };
+
+  it("signs in and goes to the role's home", async () => {
+    login.mockResolvedValue({ kind: "ok", user: { role: "TEACHER" } });
+    renderForm();
+    fill("t-sch1-0001", "secret123");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/teacher"));
+    expect(login).toHaveBeenCalledWith("t-sch1-0001", "secret123");
+  });
+
+  it("asks for the 2FA code when the account needs it", async () => {
+    login.mockResolvedValue({ kind: "2fa", twoFactorToken: "tmp" });
+    verifyTwoFactor.mockResolvedValue({ role: "PRINCIPAL" });
+    renderForm();
+    fill("P-SCH1-0001", "secret123");
+    const code = await screen.findByLabelText(/code/i, { selector: "input" });
+    fireEvent.change(code, { target: { value: "123456" } });
+    fireEvent.submit(code.closest("form")!);
+    await waitFor(() => expect(verifyTwoFactor).toHaveBeenCalledWith("tmp", "123456"));
+    expect(replace).toHaveBeenCalledWith("/principal");
+  });
+
+  it("explains wrong credentials", async () => {
+    login.mockRejectedValue(new ApiError("Invalid credentials", 401));
+    renderForm();
+    fill("S-SCH1-0001", "wrong-pass1");
+    expect(await screen.findByText("The ID or password is not correct.")).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+  });
+});

@@ -1,0 +1,204 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, CheckCircle2 } from "lucide-react";
+import { api, ApiError } from "@/lib/api/client";
+import { E } from "@/lib/api/endpoints";
+import type { Rec } from "@/lib/api/types";
+import { useI18n } from "@/lib/i18n/I18nProvider";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Field, FormError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { useAuth } from "@/lib/auth/AuthProvider";
+import { homeFor } from "@/lib/auth/roles";
+import { AuthLayout } from "./AuthLayout";
+import { PasswordInput, passwordOk } from "./PasswordInput";
+
+type Step = "id" | "code" | "done";
+
+/**
+ * ID -> SMS code to the phone on record -> code + new password.
+ * Used for a parent's first login and for "forgot password".
+ */
+export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const { signInWith } = useAuth();
+  const [step, setStep] = useState<Step>("id");
+  const [uniqueId, setUniqueId] = useState("");
+  const [phoneHint, setPhoneHint] = useState<string | null>(null);
+  const [otp, setOtp] = useState("");
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const h = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(h);
+  }, [cooldown]);
+
+  const fail = (err: unknown) => {
+    if (err instanceof ApiError) {
+      const fe = err.fieldErrors;
+      setFieldErrors({ ...fe, uniqueId: fe.identifier ?? fe.uniqueId, otp: fe.code ?? fe.otp });
+      setError(err.status === 429 ? t("auth.accountLocked") : err.message);
+    } else setError(t("common.errorBody"));
+  };
+
+  const requestCode = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!uniqueId.trim()) return;
+    setBusy(true);
+    setError(null);
+    setFieldErrors({});
+    try {
+      const { data } = await api.post<Rec>(
+        mode === "setup" ? E.auth.firstLoginRequest : E.auth.forgotPassword,
+        { identifier: uniqueId.trim().toUpperCase() },
+        { skipAuthRefresh: true }
+      );
+      setPhoneHint((data?.maskedPhone as string) ?? null);
+      if (data?.resendAfterSeconds) setCooldown(Number(data.resendAfterSeconds));
+      setStep("code");
+      setCooldown((c) => (c > 0 ? c : 60));
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!passwordOk(pw)) return setFieldErrors({ newPassword: t("auth.passwordTooWeak") });
+    if (pw !== pw2) return setFieldErrors({ confirm: t("auth.passwordsDontMatch") });
+    setBusy(true);
+    setFieldErrors({});
+    try {
+      const identifier = uniqueId.trim().toUpperCase();
+      const { data } = await api.post<Rec>(mode === "setup" ? E.auth.firstLoginSet : E.auth.resetPassword, { identifier, code: otp, newPassword: pw }, { skipAuthRefresh: true });
+      // First login signs the user straight in.
+      if (data?.tokens && data?.user) {
+        const u = signInWith(data);
+        router.replace(homeFor(u.role));
+        return;
+      }
+      setStep("done");
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const steps: { key: Step; label: string }[] = [
+    { key: "id", label: t("auth.stepId") },
+    { key: "code", label: t("auth.stepCode") },
+    { key: "done", label: t("auth.stepPassword") },
+  ];
+  const idx = steps.findIndex((s) => s.key === step);
+
+  return (
+    <AuthLayout title={mode === "setup" ? t("auth.setPasswordTitle") : t("auth.forgotTitle")} subtitle={mode === "setup" ? t("auth.setPasswordSubtitle") : t("auth.forgotSubtitle")}>
+      <ol className="mb-8 flex items-center gap-2" aria-label="Steps">
+        {steps.map((s, i) => (
+          <li key={s.key} className="flex flex-1 items-center gap-2">
+            <span
+              className={cn(
+                "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ltr-nums",
+                i <= idx ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+              )}
+              aria-current={i === idx ? "step" : undefined}
+            >
+              {i + 1}
+            </span>
+            <span className={cn("hidden text-xs font-medium sm:inline", i === idx ? "text-foreground" : "text-muted-foreground")}>{s.label}</span>
+            {i < steps.length - 1 && <span className={cn("h-px flex-1", i < idx ? "bg-primary" : "bg-border")} aria-hidden />}
+          </li>
+        ))}
+      </ol>
+
+      {step === "id" && (
+        <form onSubmit={requestCode} className="space-y-5" noValidate>
+          <FormError message={error} />
+          <Field label={t("auth.idLabel")} hint={t("auth.idHint")} error={fieldErrors.uniqueId}>
+            <Input
+              autoComplete="username"
+              autoCapitalize="characters"
+              spellCheck={false}
+              value={uniqueId}
+              onChange={(e) => setUniqueId(e.target.value)}
+              placeholder="PRT-LHR001-0123"
+              className="h-12 ltr-nums"
+            />
+          </Field>
+          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!uniqueId.trim()}>
+            {t("auth.sendCode")}
+          </Button>
+        </form>
+      )}
+
+      {step === "code" && (
+        <form onSubmit={setPassword} className="space-y-5" noValidate>
+          <div className="rounded-lg bg-primary/10 px-3 py-2.5 text-sm text-primary">
+            {phoneHint ? t("auth.codeSent", { phone: phoneHint }) : mode === "reset" ? t("auth.codeOrLinkSent") : t("auth.codeSentGeneric")}
+          </div>
+          <FormError message={error} />
+          <Field label={t("auth.otpLabel")} error={fieldErrors.otp}>
+            <Input
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              className="h-14 text-center text-2xl tracking-[0.5em] ltr-nums"
+              placeholder="••••••"
+            />
+          </Field>
+          <Field label={t("auth.newPassword")} hint={t("auth.passwordRules")} error={fieldErrors.newPassword}>
+            <PasswordInput autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+          </Field>
+          <Field label={t("auth.confirmPassword")} error={fieldErrors.confirm}>
+            <PasswordInput autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+          </Field>
+          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={otp.length !== 6 || !pw || !pw2}>
+            {t("auth.setPasswordButton")}
+          </Button>
+          <div className="text-center text-sm">
+            {cooldown > 0 ? (
+              <span className="text-muted-foreground">{t("auth.resendIn", { s: cooldown })}</span>
+            ) : (
+              <button type="button" className="font-medium text-primary hover:underline" onClick={() => void requestCode()}>
+                {t("auth.resendCode")}
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+
+      {step === "done" && (
+        <div className="space-y-6 text-center">
+          <CheckCircle2 className="mx-auto h-14 w-14 text-success" aria-hidden />
+          <p className="text-lg font-semibold">{t("auth.passwordSet")}</p>
+          <Button size="lg" className="w-full" onClick={() => router.push("/login")}>
+            {t("auth.loginButton")}
+          </Button>
+        </div>
+      )}
+
+      {step !== "done" && (
+        <Link href="/login" className="mt-8 flex items-center justify-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="h-4 w-4 rtl:rotate-180" /> {t("auth.backToLogin")}
+        </Link>
+      )}
+    </AuthLayout>
+  );
+}

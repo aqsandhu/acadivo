@@ -4,56 +4,81 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    --background: 210 33% 98%;
+    --foreground: 222 47% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 222 47% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 37 92% 50%;
-    --secondary-foreground: 222.2 84% 4.9%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 84% 4.9%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
-    --radius: 0.5rem;
-    --success: 160 84% 39%;
-    --warning: 37 92% 50%;
-    --danger: 0 84% 60%;
-    --info: 217 91% 60%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 161 84% 27%;
+    --primary-foreground: 0 0% 100%;
+    --primary-soft: 152 60% 94%;
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 222 47% 20%;
+    --muted: 210 30% 95%;
+    --muted-foreground: 215 16% 42%;
+    --accent: 158 45% 93%;
+    --accent-foreground: 161 84% 20%;
+    --destructive: 0 72% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 69% 33%;
+    --success-foreground: 0 0% 100%;
+    --warning: 35 92% 45%;
+    --warning-foreground: 0 0% 100%;
+    --info: 217 80% 50%;
+    --info-foreground: 0 0% 100%;
+    --border: 214 28% 89%;
+    --input: 214 25% 84%;
+    --ring: 161 84% 32%;
+    --radius: 0.75rem;
+    --sidebar: 165 50% 10%;
+    --sidebar-foreground: 150 20% 92%;
+    --sidebar-muted: 160 12% 62%;
+    --sidebar-accent: 162 45% 17%;
+    --chart-1: 161 84% 32%;
+    --chart-2: 217 80% 55%;
+    --chart-3: 35 92% 50%;
+    --chart-4: 340 70% 55%;
+    --chart-5: 262 60% 58%;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 222.2 84% 4.9%;
-    --secondary: 37 92% 50%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 48%;
-    --success: 160 84% 39%;
-    --warning: 37 92% 50%;
-    --danger: 0 84% 60%;
-    --info: 217 91% 60%;
+    --background: 222 40% 7%;
+    --foreground: 210 30% 94%;
+    --card: 222 35% 10%;
+    --card-foreground: 210 30% 94%;
+    --popover: 222 35% 11%;
+    --popover-foreground: 210 30% 94%;
+    --primary: 158 64% 45%;
+    --primary-foreground: 165 60% 8%;
+    --primary-soft: 160 40% 14%;
+    --secondary: 222 25% 16%;
+    --secondary-foreground: 210 30% 92%;
+    --muted: 222 25% 15%;
+    --muted-foreground: 215 18% 65%;
+    --accent: 160 35% 15%;
+    --accent-foreground: 155 60% 75%;
+    --destructive: 0 70% 58%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 55% 45%;
+    --success-foreground: 150 60% 8%;
+    --warning: 38 92% 55%;
+    --warning-foreground: 30 60% 8%;
+    --info: 213 90% 65%;
+    --info-foreground: 220 60% 10%;
+    --border: 222 22% 19%;
+    --input: 222 20% 24%;
+    --ring: 158 64% 45%;
+    --sidebar: 222 40% 6%;
+    --sidebar-foreground: 210 25% 90%;
+    --sidebar-muted: 215 15% 58%;
+    --sidebar-accent: 222 28% 13%;
+    --chart-1: 158 64% 48%;
+    --chart-2: 213 90% 65%;
+    --chart-3: 38 92% 58%;
+    --chart-4: 340 75% 65%;
+    --chart-5: 262 70% 70%;
   }
 
   * {
@@ -61,121 +86,85 @@
   }
 
   html {
-    scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-size-adjust: 100%;
   }
 
   body {
     @apply bg-background text-foreground;
-    font-feature-settings: "rlig" 1, "calt" 1;
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
   }
 
-  /* Urdu / RTL support */
-  [dir="rtl"] {
-    direction: rtl;
+  /* Urdu: Nastaliq needs more vertical room */
+  html[lang="ur"] body {
+    font-family: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", var(--font-sans);
+    line-height: 2.1;
+  }
+  html[lang="ur"] h1,
+  html[lang="ur"] h2,
+  html[lang="ur"] h3 {
+    line-height: 1.9;
+  }
+  /* IDs, numbers and codes stay in Latin script and LTR */
+  .ltr-nums,
+  html[lang="ur"] input[type="number"],
+  html[lang="ur"] input[type="tel"],
+  html[lang="ur"] code {
+    font-family: var(--font-sans);
+    direction: ltr;
+    unicode-bidi: isolate;
   }
 
-  [dir="rtl"] body {
-    font-family: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", serif;
-    line-height: 2;
+  ::selection {
+    background: hsl(var(--primary) / 0.2);
   }
 
-  [dir="rtl"] .font-sans {
-    font-family: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", serif;
-  }
-
-  /* Custom scrollbar */
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  ::-webkit-scrollbar-thumb {
-    background: hsl(var(--muted-foreground) / 0.3);
-    border-radius: 3px;
-  }
-
-  ::-webkit-scrollbar-thumb:hover {
-    background: hsl(var(--muted-foreground) / 0.5);
-  }
-
-  /* Focus visible ring */
   :focus-visible {
     @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
   }
 
-  /* Reduced motion */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--muted-foreground) / 0.25);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
-    ::before,
-    ::after {
+    *::before,
+    *::after {
       animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
-      scroll-behavior: auto !important;
     }
   }
 }
 
 @layer components {
-  .btn-primary {
-    @apply inline-flex items-center justify-center rounded-md bg-primary-800 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:pointer-events-none disabled:opacity-50;
+  .page-container {
+    @apply mx-auto w-full max-w-7xl px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-10;
   }
-
-  .btn-secondary {
-    @apply inline-flex items-center justify-center rounded-md bg-secondary-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-secondary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary-500 disabled:pointer-events-none disabled:opacity-50;
+  .surface {
+    @apply rounded-xl border bg-card text-card-foreground shadow-soft;
   }
-
-  .btn-outline {
-    @apply inline-flex items-center justify-center rounded-md border border-border bg-transparent px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50;
-  }
-
-  .btn-ghost {
-    @apply inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50;
-  }
-
-  .btn-danger {
-    @apply inline-flex items-center justify-center rounded-md bg-danger-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-danger-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger-500 disabled:pointer-events-none disabled:opacity-50;
-  }
-
-  .input-base {
-    @apply flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50;
-  }
-
-  .card-base {
-    @apply rounded-lg border border-border bg-card p-6 text-card-foreground shadow-sm;
-  }
-
-  .text-gradient {
-    @apply bg-gradient-to-r from-primary-600 to-secondary-500 bg-clip-text text-transparent;
-  }
-
-  .shimmer {
-    @apply animate-shimmer bg-[length:200%_100%];
-    background-image: linear-gradient(
-      90deg,
-      hsl(var(--muted)) 25%,
-      hsl(var(--muted-foreground) / 0.1) 50%,
-      hsl(var(--muted)) 75%
-    );
+  .bg-hero {
+    background-image: radial-gradient(1200px 400px at 0% 0%, hsl(var(--primary) / 0.14), transparent 60%),
+      radial-gradient(800px 300px at 100% 0%, hsl(var(--chart-2) / 0.12), transparent 60%);
   }
 }
 
-@layer utilities {
-  .text-balance {
-    text-wrap: balance;
+@media print {
+  .no-print {
+    display: none !important;
   }
-
-  .animation-fill-forwards {
-    animation-fill-mode: forwards;
-  }
-
-  .animation-fill-backwards {
-    animation-fill-mode: backwards;
+  body {
+    background: white;
   }
 }

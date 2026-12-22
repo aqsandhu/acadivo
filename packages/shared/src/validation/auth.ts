@@ -5,10 +5,20 @@
 import { z } from "zod";
 import { emailSchema, passwordSchema } from "./common";
 
-export const loginSchema = z.object({
-  email: emailSchema,
-  password: z.string().min(1, "Password is required"),
-});
+/**
+ * Login: mirrors the API (POST /api/v1/auth/login). Users normally sign in with
+ * their Acadivo ID (e.g. STD-LHR001-0123); email is accepted as an alternative.
+ */
+export const loginSchema = z
+  .object({
+    uniqueId: z.string().trim().min(1).optional(),
+    email: emailSchema.optional(),
+    password: z.string().min(1, "Password is required"),
+  })
+  .refine((data) => Boolean(data.uniqueId || data.email), {
+    message: "Either uniqueId or email is required",
+    path: ["uniqueId"],
+  });
 
 export const registerSchema = z.object({
   email: emailSchema,

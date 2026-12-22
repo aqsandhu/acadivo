@@ -1,36 +1,51 @@
 /**
  * @file src/middleware/sanitize.ts
- * @description XSS prevention middleware — sanitizes request bodies by stripping
- * dangerous HTML tags, event handlers, and URI-based attack vectors.
+ * @description XSS-hardening for request bodies: removes HTML/script markup and script-URL schemes
+ * from string values. Secrets (passwords, tokens, OTPs) are left byte-for-byte intact, and keys that
+ * could pollute object prototypes are dropped.
  */
 
 import { Request, Response, NextFunction } from "express";
 
+const RAW_KEYS = /^(password|newPassword|oldPassword|currentPassword|confirmPassword|token|refreshToken|accessToken|otp|code|secret|signature)$/i;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+export function sanitizeString(input: string): string {
+  return input
+    .replace(/\u0000/g, "")
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
+    .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, "")
+    .replace(/<\/?[a-zA-Z][^>]*>/g, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/\b(?:javascript|vbscript)\s*:/gi, "")
+    .replace(/\bdata\s*:\s*text\/html/gi, "");
+}
+
+export function sanitizeValue(value: unknown, key?: string, depth = 0): unknown {
+  if (depth > 20) return undefined;
+  if (typeof value === "string") return key && RAW_KEYS.test(key) ? value : sanitizeString(value);
+  if (Array.isArray(value)) return value.map((v) => sanitizeValue(v, key, depth + 1));
+  if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (FORBIDDEN_KEYS.has(k)) continue;
+      out[k] = sanitizeValue(v, k, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
 export function sanitizeBody(req: Request, _res: Response, next: NextFunction) {
   if (req.body && typeof req.body === "object") {
-    req.body = sanitizeObject(req.body);
+    req.body = sanitizeValue(req.body);
+  }
+  if (req.query && typeof req.query === "object") {
+    for (const [k, v] of Object.entries(req.query)) {
+      if (typeof v === "string") (req.query as Record<string, unknown>)[k] = sanitizeString(v);
+    }
   }
   next();
 }
 
-function sanitizeObject(obj: any): any {
-  if (typeof obj === "string") {
-    return obj
-      .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
-      .replace(/<[^>]*>/g, "")
-      .replace(/javascript:/gi, "")
-      .replace(/data:/gi, "")
-      .replace(/on\w+\s*=/gi, "");
-  }
-  if (Array.isArray(obj)) {
-    return obj.map(sanitizeObject);
-  }
-  if (obj && typeof obj === "object") {
-    const sanitized: any = {};
-    for (const [key, value] of Object.entries(obj)) {
-      sanitized[key] = sanitizeObject(value);
-    }
-    return sanitized;
-  }
-  return obj;
-}
+export default sanitizeBody;

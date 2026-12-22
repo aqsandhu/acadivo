@@ -1,62 +1,28 @@
 // ─────────────────────────────────────────────
-// Teacher Routes — All teacher academic endpoints
+// Teacher routes — mounted at /api/v1/teacher (role TEACHER only)
+//   Attendance / homework / marks: /api/v1/attendance, /homework, /marks (ACADEMIC)
+//   Student questions:            /api/v1/qa
+//   Report requests & PDFs:       /api/v1/report
+//   Messages:                     /api/v1/communication
 // ─────────────────────────────────────────────
 
 import { Router } from "express";
-import { authenticate, requireTeacher } from "../../middleware/auth";
+import { authorize } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
-import * as Controller from "./teacher.controller";
+import { ensureAuth, h } from "../communication/access";
+import * as C from "./teacher.controller";
 import * as V from "./teacher.validator";
 
 const router = Router();
+router.use(ensureAuth, authorize("TEACHER"));
 
-// Apply auth + teacher role to all routes
-router.use(authenticate, requireTeacher);
-
-// ── Dashboard ─────────────────────────────────
-router.get("/dashboard", Controller.getDashboard);
-router.get("/classes", Controller.getMyClasses);
-router.get("/timetable", Controller.getMyTimetable);
-
-// ── Attendance ────────────────────────────────
-router.get("/attendance/class/:classId/section/:sectionId", Controller.getClassAttendanceToday);
-router.post("/attendance", validate(V.attendanceMarkValidator), Controller.markAttendance);
-router.put("/attendance/:id", validate(V.attendanceUpdateValidator), Controller.updateAttendance);
-router.get("/attendance/report", validate(V.attendanceReportQueryValidator), Controller.getAttendanceReport);
-
-// ── Homework ─────────────────────────────────
-router.post("/homework", validate(V.homeworkCreateValidator), Controller.createHomework);
-router.get("/homework", Controller.getMyHomework);
-router.get("/homework/:id", Controller.getHomeworkDetail);
-router.put("/homework/:id", validate(V.homeworkUpdateValidator), Controller.updateHomework);
-router.delete("/homework/:id", Controller.deleteHomework);
-router.get("/homework/:id/submissions", Controller.getHomeworkSubmissions);
-router.post("/homework/:id/grade", validate(V.gradeSubmissionValidator), Controller.gradeSubmission);
-
-// ── Marks ────────────────────────────────────
-router.post("/marks", validate(V.marksCreateValidator), Controller.enterMarks);
-router.get("/marks", Controller.getMyMarks);
-router.put("/marks/:id", validate(V.marksUpdateValidator), Controller.updateMark);
-router.get("/marks/class/:classId", Controller.getClassMarksSheet);
-
-// ── Q&A ──────────────────────────────────────
-router.get("/qa", Controller.getQuestions);
-router.post("/qa/:id/answer", validate(V.answerQuestionValidator), Controller.answerQuestion);
-router.get("/qa/public", Controller.getPublicQA);
-
-// ── Reports ──────────────────────────────────
-router.get("/report-requests", Controller.getPendingReports);
-router.post("/report/:requestId/generate", validate(V.generateReportValidator), Controller.generateReport);
-router.get("/reports", Controller.getGeneratedReports);
-
-// ── Messages ─────────────────────────────────
-router.get("/messages", Controller.getMessages);
-router.post("/messages", validate(V.sendMessageValidator), Controller.sendMessage);
-router.get("/messages/:threadId", Controller.getConversation);
-
-// ── Notifications ────────────────────────────
-router.post("/notifications/class", validate(V.notifyClassValidator), Controller.notifyClass);
-router.post("/notifications/student", validate(V.notifyStudentValidator), Controller.notifyStudent);
-router.post("/notifications/parents", validate(V.notifyClassValidator), Controller.notifyParents);
+router.get("/dashboard", h(C.dashboard));
+router.get("/profile", h(C.profile));
+router.get("/classes", h(C.classes));
+router.get("/classes/:classId/students", validate(V.classParam, "params"), validate(V.classStudentsQuery, "query"), h(C.classStudents));
+router.get("/students/:studentId", validate(V.studentParam, "params"), h(C.studentDetail));
+router.get("/timetable", h(C.timetable));
+router.get("/homework/pending-grading", validate(V.gradingQuery, "query"), h(C.pendingGrading));
+router.post("/notify", validate(V.notifySchema), h(C.notify));
 
 export default router;

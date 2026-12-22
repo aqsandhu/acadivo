@@ -1,70 +1,53 @@
 // ═══════════════════════════════════════════════
-// Timetable Controller — Route handlers for timetable APIs
+// Timetable Controller — thin HTTP layer over timetable.service
 // ═══════════════════════════════════════════════
 
 import { Request, Response } from "express";
-import { AuthRequest } from "../../middleware/auth";
 import { ApiResponse } from "../../utils/ApiResponse";
 import { asyncHandler } from "../../utils/asyncHandler";
-import * as TimetableService from "./timetable.service";
+import { ApiError } from "../../utils/ApiError";
+import { getActor } from "../academic-common/access";
+import * as S from "./timetable.service";
 
-// ── Timetable CRUD ──
-
-export const getTimetable = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await TimetableService.getTimetable(tenantId, {
-    classId: req.query.classId as string,
-    sectionId: req.query.sectionId as string,
-    teacherId: req.query.teacherId as string,
-    dayOfWeek: req.query.dayOfWeek ? parseInt(req.query.dayOfWeek as string) : undefined,
-    academicYear: req.query.academicYear as string,
-  });
-  return ApiResponse.success(res, result, "Timetable fetched");
+export const list = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.getTimetable(getActor(req), req.query as any), "Timetable");
 });
 
-export const createSchedule = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await TimetableService.createSchedule(tenantId, req.body);
-  return ApiResponse.success(res, result, "Schedule created", 201);
+export const me = asyncHandler(async (req: Request, res: Response) => {
+  const actor = getActor(req);
+  if (actor.role === "TEACHER") return ApiResponse.success(res, await S.getTeacherTimetable(actor, actor.userId, req.query as any), "My timetable");
+  if (actor.role === "STUDENT" || actor.role === "PARENT") return ApiResponse.success(res, await S.getTimetable(actor, req.query as any), "My timetable");
+  throw ApiError.forbidden("Use GET /timetable with filters", "RBAC_FORBIDDEN");
 });
 
-export const updateSchedule = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await TimetableService.updateSchedule(req.params.id, tenantId, req.body);
-  return ApiResponse.success(res, result, "Schedule updated");
+export const teacher = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.getTeacherTimetable(getActor(req), req.params.teacherId, req.query as any), "Teacher timetable");
 });
 
-export const deleteSchedule = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  await TimetableService.deleteSchedule(req.params.id, tenantId);
-  return ApiResponse.success(res, null, "Schedule deleted");
+export const student = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.getStudentTimetable(getActor(req), req.params.studentId, req.query as any), "Student timetable");
 });
 
-// ── Bulk ──
-
-export const createBulkSchedules = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await TimetableService.createBulkSchedules(tenantId, req.body.schedules);
-  return ApiResponse.success(res, result, "Bulk schedules created", 201);
+export const create = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.createSchedule(getActor(req), req.body), "Period added", 201);
 });
 
-// ── Teacher Timetable ──
-
-export const getTeacherTimetable = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await TimetableService.getTeacherTimetable(req.params.teacherId, tenantId);
-  return ApiResponse.success(res, result, "Teacher timetable fetched");
+export const bulk = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.bulkSchedules(getActor(req), req.body), "Timetable saved", 201);
 });
 
-// ── Conflicts ──
+export const update = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.updateSchedule(getActor(req), req.params.id, req.body), "Period updated");
+});
 
-export const getConflicts = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await TimetableService.detectConflicts(tenantId, {
-    classId: req.query.classId as string,
-    sectionId: req.query.sectionId as string,
-    teacherId: req.query.teacherId as string,
-    dayOfWeek: req.query.dayOfWeek ? parseInt(req.query.dayOfWeek as string) : undefined,
-  });
-  return ApiResponse.success(res, result, "Conflicts detected");
+export const remove = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.deleteSchedule(getActor(req), req.params.id), "Period removed");
+});
+
+export const check = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.checkClashes(getActor(req), req.body), "Clash check");
+});
+
+export const audit = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.auditClashes(getActor(req), (req.query as any).academicYear), "Timetable clash audit");
 });

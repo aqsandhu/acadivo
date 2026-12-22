@@ -1,647 +1,532 @@
-import { ReportRequestStatus, ReportRequestType } from "@prisma/client";
-import { prisma } from "../../config/database";
+// ─────────────────────────────────────────────
+// Report system
+//   Parent requests a report from one of the child's teachers (one action)
+//   → teacher notified → teacher fills behaviour + comments (grades and
+//   attendance are pulled automatically) → PDF generated and stored →
+//   parent(s) and student notified → ownership-checked download.
+//   Teachers can also create a progress report on their own initiative.
+// ─────────────────────────────────────────────
+
+import { Prisma, ReportRequestStatus, ReportRequestType } from "@prisma/client";
+import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
-import { generatePDF } from "../../utils/pdf";
-import { uploadToCloudinary } from "../../utils/upload";
-import { logger } from "../../utils/logger";
-import { summarizeAttendance } from "../../lib/academic";
+import {
+  Actor,
+  PageQuery,
+  assertParentOwnsChild,
+  assertTeacherTeachesStudent,
+  getParentChildIds,
+  todayInSchoolTz,
+  userBrief,
+} from "../communication/access";
+import { notifyUsers } from "../communication/notify.adapter";
+import { ReportData, ReportSubjectRow, renderProgressReport } from "./report.pdf";
+import { reportKey, reportStorage } from "./report.storage";
 
-// ──────────────────────────────────────────────
-// Report Request Service
-// ──────────────────────────────────────────────
+const STAFF = ["PRINCIPAL", "ADMIN"];
 
-export async function createReportRequest(
-  tenantId: string,
-  parentId: string,
-  data: {
-    studentId: string;
-    teacherId: string;
-    reportType: ReportRequestType;
-  }
-) {
-  return prisma.reportRequest.create({
-    data: {
-      tenantId,
-      parentId,
-      studentId: data.studentId,
-      teacherId: data.teacherId,
-      reportType: data.reportType,
-      status: "PENDING",
+const requestInclude = {
+  parent: { select: { userId: true, user: { select: userBrief } } },
+  student: {
+    select: {
+      userId: true,
+      rollNumber: true,
+      user: { select: userBrief },
+      class: { select: { id: true, name: true, grade: true } },
+      section: { select: { id: true, name: true } },
     },
-    include: {
-      parent: { include: { user: { select: { firstName: true, lastName: true, email: true } } } },
-      student: {
-        include: {
-          user: { select: { firstName: true, lastName: true, avatar: true } },
-          class: { select: { id: true, name: true } },
-          section: { select: { id: true, name: true } },
-        },
-      },
-      teacher: { select: { id: true, firstName: true, lastName: true, email: true } },
-    },
-  });
+  },
+  teacher: { select: userBrief },
+} satisfies Prisma.ReportRequestInclude;
+
+type RequestRow = Prisma.ReportRequestGetPayload<{ include: typeof requestInclude }>;
+
+function present(r: RequestRow) {
+  const { pdfKey, reportData, ...rest } = r;
+  return { ...rest, hasPdf: !!pdfKey, report: reportData ?? null };
 }
 
-export async function getReportRequests(
-  tenantId: string,
-  userId: string,
-  userRole: string,
-  filters: { status?: ReportRequestStatus; page?: number; pageSize?: number }
-) {
-  const { status, page = 1, pageSize = 20 } = filters;
-  const where: Record<string, unknown> = { tenantId };
+export function pdfPath(id: string) {
+  return `/api/v1/report/requests/${id}/pdf`;
+}
 
-  if (userRole === "PARENT") {
-    where.parentId = userId;
-  } else if (userRole === "TEACHER") {
-    where.teacherId = userId;
+// ── Grades ─────────────────────────────────────
+
+function gradeFor(percentage: number) {
+  if (percentage >= 90) return "A+";
+  if (percentage >= 80) return "A";
+  if (percentage >= 70) return "B";
+  if (percentage >= 60) return "C";
+  if (percentage >= 50) return "D";
+  if (percentage >= 40) return "E";
+  return "F";
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;
+
+function behaviourLabel(rating: number | null) {
+  if (!rating) return null;
+  return ["Needs improvement", "Satisfactory", "Good", "Very good", "Excellent"][rating - 1] ?? null;
+}
+
+// ── Data assembly ──────────────────────────────
+
+function defaultRange(from?: string, to?: string) {
+  const end = to ?? todayInSchoolTz().isoDate;
+  let start = from;
+  if (!start) {
+    const d = new Date(`${end}T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() - 4);
+    d.setUTCDate(1);
+    start = d.toISOString().slice(0, 10);
   }
-  // PRINCIPAL/ADMIN see all
+  return { from: start, to: end };
+}
 
-  if (status) where.status = status;
+export interface SummaryOptions {
+  from?: string;
+  to?: string;
+  academicYear?: string;
+  term?: string;
+}
 
-  const [requests, totalCount] = await Promise.all([
+/** Auto-filled part of a report: attendance, academics and homework for a period. */
+export async function buildSummary(tenantId: string, studentId: string, opts: SummaryOptions) {
+  const student = await prisma.student.findFirst({
+    where: { userId: studentId, tenantId, isDeleted: false },
+    select: {
+      userId: true,
+      classId: true,
+      sectionId: true,
+      rollNumber: true,
+      user: { select: { firstName: true, lastName: true, uniqueId: true } },
+      class: { select: { name: true, academicYear: true } },
+      section: { select: { name: true } },
+    },
+  });
+  if (!student) throw ApiError.notFound("Student not found", "STUDENT_NOT_FOUND");
+  const { from, to } = defaultRange(opts.from, opts.to);
+  const start = new Date(`${from}T00:00:00Z`);
+  const endExclusive = new Date(`${to}T00:00:00Z`);
+  endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
+  const academicYear = opts.academicYear ?? student.class.academicYear;
+
+  // Attendance (day-level rows only, so period-wise rows don't double count)
+  const att = await prisma.attendance.groupBy({
+    by: ["status"],
+    where: { tenantId, studentId, isDeleted: false, date: { gte: start, lt: endExclusive } },
+    _count: { _all: true },
+  });
+  const count = (s: string) => att.find((a) => a.status === s)?._count._all ?? 0;
+  const totalDays = att.reduce((n, a) => n + a._count._all, 0);
+  const present = count("PRESENT");
+  const late = count("LATE");
+  const halfDay = count("HALF_DAY");
+  const attendance = {
+    totalDays,
+    present,
+    absent: count("ABSENT"),
+    late,
+    leave: count("LEAVE") + count("EXCUSED"),
+    halfDay,
+    percentage: totalDays ? round(((present + late + halfDay * 0.5) / totalDays) * 100) : 0,
+  };
+
+  // Academics: a published compiled result if there is one, otherwise raw marks.
+  let source: "RESULT" | "MARKS" | "NONE" = "NONE";
+  let subjects: ReportSubjectRow[] = [];
+  const result = await prisma.result.findFirst({
+    where: {
+      tenantId,
+      studentId,
+      isDeleted: false,
+      isPublished: true,
+      academicYear,
+      ...(opts.term ? { term: opts.term as any } : {}),
+    },
+    orderBy: { generatedAt: "desc" },
+    include: { resultDetails: { where: { isDeleted: false }, include: { subject: { select: { name: true } } } } },
+  });
+  if (result && result.resultDetails.length) {
+    source = "RESULT";
+    subjects = result.resultDetails.map((d) => {
+      const pct = d.totalMarks ? round((d.obtainedMarks / d.totalMarks) * 100) : 0;
+      return { subject: d.subject.name, obtained: d.obtainedMarks, total: d.totalMarks, percentage: pct, grade: d.grade, remarks: d.remarks };
+    });
+  } else {
+    const marks = await prisma.mark.findMany({
+      where: {
+        tenantId,
+        studentId,
+        isDeleted: false,
+        OR: [{ academicYear }, { createdAt: { gte: start, lt: endExclusive } }],
+      },
+      select: { subjectId: true, obtainedMarks: true, totalMarks: true, subject: { select: { name: true } } },
+    });
+    if (marks.length) {
+      source = "MARKS";
+      const bySubject = new Map<string, { name: string; obtained: number; total: number }>();
+      for (const m of marks) {
+        const e = bySubject.get(m.subjectId) ?? { name: m.subject.name, obtained: 0, total: 0 };
+        e.obtained += m.obtainedMarks;
+        e.total += m.totalMarks;
+        bySubject.set(m.subjectId, e);
+      }
+      subjects = Array.from(bySubject.values())
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((e) => {
+          const pct = e.total ? round((e.obtained / e.total) * 100) : 0;
+          return { subject: e.name, obtained: e.obtained, total: e.total, percentage: pct, grade: gradeFor(pct) };
+        });
+    }
+  }
+  const sumO = subjects.reduce((n, s) => n + s.obtained, 0);
+  const sumT = subjects.reduce((n, s) => n + s.total, 0);
+  const overall = sumT
+    ? {
+        obtained: sumO,
+        total: sumT,
+        percentage: round((sumO / sumT) * 100),
+        grade: source === "RESULT" && result ? result.grade : gradeFor((sumO / sumT) * 100),
+      }
+    : null;
+
+  // Homework completion for the class/section in the period
+  const homework = await prisma.homework.findMany({
+    where: {
+      tenantId,
+      classId: student.classId,
+      sectionId: student.sectionId,
+      isDeleted: false,
+      dueDate: { gte: start, lt: endExclusive },
+    },
+    select: { id: true, dueDate: true, submissions: { where: { studentId, isDeleted: false }, select: { status: true, submittedAt: true } } },
+  });
+  let submitted = 0;
+  let lateHw = 0;
+  for (const hw of homework) {
+    const s = hw.submissions[0];
+    if (s && s.status !== "PENDING") {
+      submitted++;
+      if (s.status === "LATE" || (s.submittedAt && s.submittedAt > hw.dueDate)) lateHw++;
+    }
+  }
+
+  return {
+    student,
+    period: { from, to, academicYear, term: opts.term ?? (result ? result.term : null) },
+    attendance,
+    academics: { source, subjects, overall },
+    homework: {
+      assigned: homework.length,
+      submitted,
+      late: lateHw,
+      completionRate: homework.length ? round((submitted / homework.length) * 100) : 0,
+    },
+  };
+}
+
+// ── Access ─────────────────────────────────────
+
+async function assertCanSeeStudent(actor: Actor, studentId: string) {
+  if (STAFF.includes(actor.role)) return;
+  if (actor.role === "TEACHER") return assertTeacherTeachesStudent(actor.userId, studentId, actor.tenantId);
+  if (actor.role === "PARENT") return assertParentOwnsChild(actor.userId, studentId, actor.tenantId);
+  if (actor.role === "STUDENT" && actor.userId === studentId) return;
+  throw ApiError.forbidden("You cannot view this student's reports", "REPORT_FORBIDDEN");
+}
+
+async function loadRequest(actor: Actor, id: string): Promise<RequestRow> {
+  const r = await prisma.reportRequest.findFirst({ where: { id, tenantId: actor.tenantId, isDeleted: false }, include: requestInclude });
+  if (!r) throw ApiError.notFound("Report request not found", "REPORT_NOT_FOUND");
+  let ok = false;
+  if (STAFF.includes(actor.role)) ok = true;
+  else if (actor.role === "TEACHER") ok = r.teacherId === actor.userId;
+  else if (actor.role === "PARENT") ok = r.parentId === actor.userId || (await getParentChildIds(actor.userId, actor.tenantId)).includes(r.studentId);
+  else if (actor.role === "STUDENT") ok = r.studentId === actor.userId && r.status === "COMPLETED";
+  if (!ok) throw ApiError.notFound("Report request not found", "REPORT_NOT_FOUND");
+  return r;
+}
+
+// ── Parent: request a report ──────────────────
+
+export async function createRequest(actor: Actor, input: { studentId: string; teacherId: string; reportType: ReportRequestType; note?: string }) {
+  await assertParentOwnsChild(actor.userId, input.studentId, actor.tenantId);
+  const teacher = await prisma.user.findFirst({
+    where: { id: input.teacherId, tenantId: actor.tenantId, role: "TEACHER", isActive: true, isDeleted: false },
+    select: { id: true },
+  });
+  if (!teacher) throw ApiError.notFound("Teacher not found in your school", "TEACHER_NOT_FOUND");
+  await assertTeacherTeachesStudent(input.teacherId, input.studentId, actor.tenantId).catch(() => {
+    throw ApiError.forbidden("This teacher does not teach your child", "NOT_CHILDS_TEACHER");
+  });
+
+  const pending = await prisma.reportRequest.findFirst({
+    where: {
+      tenantId: actor.tenantId,
+      parentId: actor.userId,
+      studentId: input.studentId,
+      teacherId: input.teacherId,
+      status: "PENDING",
+      isDeleted: false,
+    },
+    select: { id: true },
+  });
+  if (pending) throw new ApiError("You already have a pending report request with this teacher", 409, true, "REPORT_ALREADY_REQUESTED", { requestId: [pending.id] });
+
+  const created = await prisma.reportRequest.create({
+    data: {
+      tenantId: actor.tenantId,
+      parentId: actor.userId,
+      studentId: input.studentId,
+      teacherId: input.teacherId,
+      reportType: input.reportType,
+      parentNote: input.note ?? null,
+      createdBy: actor.userId,
+    },
+    include: requestInclude,
+  });
+
+  const parentName = `${created.parent.user.firstName} ${created.parent.user.lastName}`.trim();
+  const childName = `${created.student.user.firstName} ${created.student.user.lastName}`.trim();
+  await notifyUsers({
+    tenantId: actor.tenantId,
+    userIds: [input.teacherId],
+    title: "Report requested",
+    body: `${parentName} requested a ${input.reportType.toLowerCase()} report for ${childName} (${created.student.class.name}-${created.student.section.name}).`,
+    type: "MESSAGE",
+    priority: "HIGH",
+    senderId: actor.userId,
+    data: { kind: "REPORT_REQUESTED", reportRequestId: created.id, studentId: input.studentId },
+  });
+  return present(created);
+}
+
+// ── Lists & detail ─────────────────────────────
+
+export async function listRequests(actor: Actor, opts: { status?: ReportRequestStatus; studentId?: string }, page: PageQuery) {
+  const where: Prisma.ReportRequestWhereInput = { tenantId: actor.tenantId, isDeleted: false };
+  if (actor.role === "TEACHER") where.teacherId = actor.userId;
+  else if (actor.role === "PARENT") {
+    const kids = await getParentChildIds(actor.userId, actor.tenantId);
+    if (opts.studentId && !kids.includes(opts.studentId)) throw ApiError.forbidden("You can only access your own children", "NOT_YOUR_CHILD");
+    where.studentId = { in: opts.studentId ? [opts.studentId] : kids };
+  } else if (actor.role === "STUDENT") {
+    where.studentId = actor.userId;
+    where.status = "COMPLETED";
+  } else if (!STAFF.includes(actor.role)) throw ApiError.forbidden("Reports are not available for this role", "REPORT_FORBIDDEN");
+
+  if (opts.status && actor.role !== "STUDENT") where.status = opts.status;
+  if (opts.studentId && actor.role !== "PARENT" && actor.role !== "STUDENT") where.studentId = opts.studentId;
+
+  const [rows, total] = await Promise.all([
     prisma.reportRequest.findMany({
       where,
-      orderBy: { requestedAt: "desc" },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-      include: {
-        parent: { include: { user: { select: { firstName: true, lastName: true } } } },
-        student: {
-          include: {
-            user: { select: { firstName: true, lastName: true } },
-            class: { select: { id: true, name: true } },
-            section: { select: { id: true, name: true } },
-          },
-        },
-        teacher: { select: { id: true, firstName: true, lastName: true } },
-      },
+      include: requestInclude,
+      orderBy: actor.role === "TEACHER" ? [{ status: "asc" }, { requestedAt: "desc" }] : [{ requestedAt: "desc" }],
+      skip: page.skip,
+      take: page.limit,
     }),
     prisma.reportRequest.count({ where }),
   ]);
-
-  return { requests, totalCount, page, pageSize, totalPages: Math.ceil(totalCount / pageSize) };
+  return { items: rows.map(present), total };
 }
 
-export async function getReportRequestById(id: string, tenantId: string) {
-  const request = await prisma.reportRequest.findFirst({
-    where: { id, tenantId },
-    include: {
-      parent: { include: { user: { select: { firstName: true, lastName: true, email: true } } } },
-      student: {
-        include: {
-          user: { select: { firstName: true, lastName: true, avatar: true } },
-          class: { select: { id: true, name: true } },
-          section: { select: { id: true, name: true } },
-          parentLinks: {
-            include: {
-              parent: { include: { user: { select: { firstName: true, lastName: true } } } },
-            },
-          },
-          attendances: true,
-        },
-      },
-      teacher: { select: { id: true, firstName: true, lastName: true } },
-    },
-  });
-  if (!request) throw ApiError.notFound("Report request not found");
-  return request;
+export async function getRequest(actor: Actor, id: string) {
+  return present(await loadRequest(actor, id));
 }
 
-// ──────────────────────────────────────────────
-// Report Generation Service (PDF)
-// ──────────────────────────────────────────────
-
-export async function generateReport(
-  requestId: string,
-  tenantId: string,
-  teacherId: string,
-  data: { teacherRemarks?: string; principalRemarks?: string }
-) {
-  const request = await prisma.reportRequest.findFirst({
-    where: { id: requestId, tenantId, teacherId },
-    include: {
-      student: {
-        include: {
-          user: { select: { firstName: true, lastName: true, avatar: true } },
-          class: { select: { id: true, name: true } },
-          section: { select: { id: true, name: true } },
-          attendances: true,
-        },
-      },
-      teacher: { select: { id: true, firstName: true, lastName: true } },
+export async function studentSummary(actor: Actor, studentId: string, opts: SummaryOptions) {
+  await assertCanSeeStudent(actor, studentId);
+  const s = await buildSummary(actor.tenantId, studentId, opts);
+  const { student, ...rest } = s;
+  return {
+    student: {
+      id: student.userId,
+      name: `${student.user.firstName} ${student.user.lastName}`.trim(),
+      uniqueId: student.user.uniqueId,
+      className: student.class.name,
+      sectionName: student.section.name,
+      rollNumber: student.rollNumber,
     },
-  });
+    ...rest,
+  };
+}
 
-  if (!request) throw ApiError.notFound("Report request not found");
-  if (request.status === "COMPLETED") {
-    throw ApiError.conflict("Report has already been generated", "ALREADY_COMPLETED");
+export async function prefill(actor: Actor, id: string, opts: SummaryOptions) {
+  const r = await loadRequest(actor, id);
+  if (actor.role === "TEACHER" && r.teacherId !== actor.userId) throw ApiError.forbidden("Not your report request", "NOT_YOUR_REPORT");
+  return { request: present(r), summary: await studentSummary(actor, r.studentId, opts) };
+}
+
+// ── Teacher: fill & generate ──────────────────
+
+export interface ReportContentInput extends SummaryOptions {
+  behaviourRating: number;
+  behaviourLabel?: string;
+  remarks: string;
+  strengths?: string;
+  improvements?: string;
+  subjectRemarks?: Record<string, string>;
+}
+
+async function generateAndStore(actor: Actor, r: RequestRow, input: ReportContentInput) {
+  const [summary, tenant, teacher] = await Promise.all([
+    buildSummary(actor.tenantId, r.studentId, input),
+    prisma.tenant.findUnique({ where: { id: actor.tenantId }, select: { name: true, city: true, phone: true } }),
+    prisma.user.findUnique({ where: { id: r.teacherId }, select: { firstName: true, lastName: true, uniqueId: true } }),
+  ]);
+
+  // Optional per-subject remarks keyed by subjectId → map to subject names.
+  if (input.subjectRemarks && Object.keys(input.subjectRemarks).length) {
+    const subs = await prisma.subject.findMany({
+      where: { id: { in: Object.keys(input.subjectRemarks) }, tenantId: actor.tenantId },
+      select: { id: true, name: true },
+    });
+    for (const s of subs) {
+      const row = summary.academics.subjects.find((x) => x.subject === s.name);
+      if (row) row.remarks = input.subjectRemarks[s.id];
+    }
   }
 
-  // Gather student data
-  const student = request.student;
-  const attendances = student.attendances || [];
-  const presentCount = attendances.filter((a) => a.status === "PRESENT").length;
-  const absentCount = attendances.filter((a) => a.status === "ABSENT").length;
-  const lateCount = attendances.filter((a) => a.status === "LATE").length;
-  const leaveCount = attendances.filter((a) => a.status === "LEAVE").length;
-  const totalDays = attendances.length;
-  const attendancePercentage = totalDays > 0 ? ((presentCount / totalDays) * 100).toFixed(1) : "0.0";
-
-  // Get latest results
-  const results = await prisma.result.findMany({
-    where: { studentId: student.userId, tenantId },
-    orderBy: { generatedAt: "desc" },
-    take: 1,
-    include: {
-      resultDetails: {
-        include: { subject: { select: { name: true, code: true } } },
-      },
+  const data: ReportData = {
+    school: { name: tenant?.name ?? "School", city: tenant?.city, phone: tenant?.phone },
+    student: {
+      name: `${summary.student.user.firstName} ${summary.student.user.lastName}`.trim(),
+      uniqueId: summary.student.user.uniqueId,
+      className: summary.student.class.name,
+      sectionName: summary.student.section.name,
+      rollNumber: summary.student.rollNumber,
     },
-  });
+    reportType: r.reportType,
+    period: summary.period,
+    attendance: summary.attendance,
+    academics: summary.academics,
+    homework: summary.homework,
+    behaviour: { rating: input.behaviourRating, label: input.behaviourLabel ?? behaviourLabel(input.behaviourRating) },
+    teacher: { name: `${teacher?.firstName ?? ""} ${teacher?.lastName ?? ""}`.trim(), uniqueId: teacher?.uniqueId ?? "" },
+    comments: { remarks: input.remarks, strengths: input.strengths ?? null, improvements: input.improvements ?? null },
+    parentNote: r.parentNote,
+    generatedAt: new Date().toISOString(),
+  };
 
-  const latestResult = results[0];
+  const pdf = await renderProgressReport(data);
+  const key = reportKey(actor.tenantId, r.id);
+  await reportStorage().save(key, pdf);
 
-  // Get tenant (school) info
-  const tenant = await prisma.tenant.findUnique({
-    where: { id: tenantId },
-    select: { name: true, address: true, logo: true, city: true, phone: true },
-  });
-
-  // Generate HTML template
-  const htmlTemplate = buildReportHtml({
-    tenant,
-    student,
-    attendance: { presentCount, absentCount, lateCount, leaveCount, totalDays, attendancePercentage },
-    result: latestResult,
-    teacherRemarks: data.teacherRemarks || request.teacherRemarks || "",
-    principalRemarks: data.principalRemarks || "",
-  });
-
-  // Generate actual PDF using generatePDF utility
-  let pdfBuffer: Buffer;
-  try {
-    pdfBuffer = await generatePDF(htmlTemplate, { format: "A4", printBackground: true });
-  } catch (err: any) {
-    throw ApiError.internal(`PDF generation failed: ${err.message}`, "PDF_GENERATION_FAILED");
-  }
-
-  // Upload PDF to Cloudinary
-  let pdfUrl: string;
-  try {
-    pdfUrl = await uploadToCloudinary(
-      { buffer: pdfBuffer, mimetype: "application/pdf", originalname: `report-${requestId}.pdf` } as any,
-      `acadivo/reports/${tenantId}`
-    );
-  } catch (uploadErr: any) {
-    logger.error(`[Report] Cloudinary upload failed for request ${requestId}: ${uploadErr.message}`);
-    throw ApiError.internal("Failed to upload report PDF", "PDF_UPLOAD_FAILED");
-  }
-
-  // Update request
   const updated = await prisma.reportRequest.update({
-    where: { id: requestId },
+    where: { id: r.id },
     data: {
       status: "COMPLETED",
       completedAt: new Date(),
-      teacherRemarks: data.teacherRemarks || request.teacherRemarks,
-      pdfUrl,
+      teacherRemarks: input.remarks,
+      behaviourRating: input.behaviourRating,
+      reportData: data as unknown as Prisma.InputJsonValue,
+      pdfKey: key,
+      pdfUrl: pdfPath(r.id),
+      academicYear: data.period.academicYear ?? null,
+      term: data.period.term ?? null,
+      updatedBy: actor.userId,
     },
-    include: {
-      parent: { include: { user: { select: { firstName: true, lastName: true } } } },
-      student: { include: { user: { select: { firstName: true, lastName: true } } } },
-      teacher: { select: { firstName: true, lastName: true } },
-    },
+    include: requestInclude,
   });
 
-  return { request: updated, pdfUrl, htmlPreview: htmlTemplate, pdfBuffer };
+  // "Report ready" → every linked parent and the student.
+  const parents = await prisma.studentParent.findMany({
+    where: { studentId: r.studentId, tenantId: actor.tenantId, isDeleted: false },
+    select: { parentId: true },
+  });
+  const childName = data.student.name;
+  await notifyUsers({
+    tenantId: actor.tenantId,
+    userIds: Array.from(new Set([r.parentId, ...parents.map((p) => p.parentId)])),
+    title: "Report ready",
+    body: `${childName}'s ${r.reportType.toLowerCase()} report from ${data.teacher.name} is ready to download.`,
+    type: "REPORT_READY",
+    priority: "HIGH",
+    senderId: actor.userId,
+    data: { kind: "REPORT_READY", reportRequestId: r.id, studentId: r.studentId, pdfUrl: pdfPath(r.id) },
+  });
+  await notifyUsers({
+    tenantId: actor.tenantId,
+    userIds: [r.studentId],
+    title: "New progress report",
+    body: `${data.teacher.name} has published your ${r.reportType.toLowerCase()} report.`,
+    type: "REPORT_READY",
+    senderId: actor.userId,
+    data: { kind: "REPORT_READY", reportRequestId: r.id, pdfUrl: pdfPath(r.id) },
+  });
+  return present(updated);
 }
 
-export async function getGeneratedReports(
-  tenantId: string,
-  filters: { parentId?: string; studentId?: string; page?: number; pageSize?: number }
-) {
-  const { parentId, studentId, page = 1, pageSize = 20 } = filters;
-  const where: Record<string, unknown> = { tenantId, status: "COMPLETED" };
-  if (parentId) where.parentId = parentId;
-  if (studentId) where.studentId = studentId;
-
-  const [reports, totalCount] = await Promise.all([
-    prisma.reportRequest.findMany({
-      where,
-      orderBy: { completedAt: "desc" },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-      include: {
-        parent: { include: { user: { select: { firstName: true, lastName: true } } } },
-        student: {
-          include: {
-            user: { select: { firstName: true, lastName: true } },
-            class: { select: { name: true } },
-          },
-        },
-        teacher: { select: { firstName: true, lastName: true } },
-      },
-    }),
-    prisma.reportRequest.count({ where }),
-  ]);
-
-  return { reports, totalCount, page, pageSize, totalPages: Math.ceil(totalCount / pageSize) };
+export async function complete(actor: Actor, id: string, input: ReportContentInput) {
+  const r = await loadRequest(actor, id);
+  if (r.teacherId !== actor.userId) throw ApiError.forbidden("This report was not requested from you", "NOT_YOUR_REPORT");
+  if (r.status === "REJECTED") throw ApiError.badRequest("This request was declined", "REPORT_REJECTED");
+  // A completed report may be re-issued (corrections); the PDF is regenerated.
+  return generateAndStore(actor, r, input);
 }
 
-// ──────────────────────────────────────────────
-// Report Templates
-// ──────────────────────────────────────────────
-
-const defaultTemplates = [
-  {
-    id: "progress-default",
-    name: "Progress Report",
-    description: "Standard student progress report with academics, attendance, and behavior",
-    type: "PROGRESS",
-    isDefault: true,
-  },
-  {
-    id: "attendance-default",
-    name: "Attendance Report",
-    description: "Detailed attendance summary and trends",
-    type: "ATTENDANCE",
-    isDefault: true,
-  },
-  {
-    id: "behavior-default",
-    name: "Behavior Assessment",
-    description: "Student conduct and behavior evaluation",
-    type: "BEHAVIOR",
-    isDefault: true,
-  },
-  {
-    id: "comprehensive-default",
-    name: "Comprehensive Report",
-    description: "Complete academic and behavioral overview",
-    type: "COMPREHENSIVE",
-    isDefault: true,
-  },
-];
-
-export async function getReportTemplates(tenantId: string) {
-  return { templates: defaultTemplates };
+export async function reject(actor: Actor, id: string, reason: string) {
+  const r = await loadRequest(actor, id);
+  if (r.teacherId !== actor.userId) throw ApiError.forbidden("This report was not requested from you", "NOT_YOUR_REPORT");
+  if (r.status !== "PENDING") throw ApiError.badRequest("Only pending requests can be declined", "REPORT_NOT_PENDING");
+  const updated = await prisma.reportRequest.update({
+    where: { id },
+    data: { status: "REJECTED", rejectionReason: reason, completedAt: new Date(), updatedBy: actor.userId },
+    include: requestInclude,
+  });
+  await notifyUsers({
+    tenantId: actor.tenantId,
+    userIds: [r.parentId],
+    title: "Report request declined",
+    body: reason,
+    type: "MESSAGE",
+    senderId: actor.userId,
+    data: { kind: "REPORT_REJECTED", reportRequestId: id },
+  });
+  return present(updated);
 }
 
-export async function createReportTemplate(
-  _tenantId: string,
-  data: { name: string; description?: string; type: ReportRequestType; sections: string[] }
-) {
-  const template = {
-    id: `custom-${Date.now()}`,
-    name: data.name,
-    description: data.description || "",
-    type: data.type,
-    sections: data.sections,
-    isDefault: false,
-  };
-  return template;
+export async function teacherInitiated(actor: Actor, input: ReportContentInput & { studentId: string; reportType: ReportRequestType }) {
+  await assertTeacherTeachesStudent(actor.userId, input.studentId, actor.tenantId);
+  const parents = await prisma.studentParent.findMany({
+    where: { studentId: input.studentId, tenantId: actor.tenantId, isDeleted: false },
+    select: { parentId: true, isPrimary: true },
+    orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+  });
+  if (parents.length === 0) {
+    throw new ApiError("No parent account is linked to this student yet", 422, true, "NO_PARENT_LINKED");
+  }
+  const created = await prisma.reportRequest.create({
+    data: {
+      tenantId: actor.tenantId,
+      parentId: parents[0].parentId,
+      studentId: input.studentId,
+      teacherId: actor.userId,
+      reportType: input.reportType,
+      isTeacherInitiated: true,
+      createdBy: actor.userId,
+    },
+    include: requestInclude,
+  });
+  return generateAndStore(actor, created, input);
 }
 
-// ──────────────────────────────────────────────
-// HTML Report Builder
-// ──────────────────────────────────────────────
+// ── Download ───────────────────────────────────
 
-interface ReportData {
-  tenant: { name: string; address: string | null; logo: string | null; city: string | null; phone: string } | null;
-  student: {
-    user: { firstName: string; lastName: string; avatar: string | null };
-    rollNumber: string;
-    class: { id: string; name: string } | null;
-    section: { id: string; name: string } | null;
-  };
-  attendance: {
-    presentCount: number;
-    absentCount: number;
-    lateCount: number;
-    leaveCount: number;
-    totalDays: number;
-    attendancePercentage: string;
-  };
-  result: {
-    totalMarks: number;
-    obtainedMarks: number;
-    percentage: number;
-    grade: string;
-    status: string;
-    resultDetails: Array<{
-      subject: { name: string; code: string };
-      totalMarks: number;
-      obtainedMarks: number;
-      grade: string;
-    }>;
-  } | null;
-  teacherRemarks: string;
-  principalRemarks: string;
-}
-
-function buildReportHtml(data: ReportData): string {
-  const { tenant, student, attendance, result, teacherRemarks, principalRemarks } = data;
-
-  const subjectRows =
-    result?.resultDetails
-      ?.map(
-        (rd) => `
-      <tr>
-        <td style="padding:8px;border:1px solid #ddd;">${rd.subject.name} (${rd.subject.code})</td>
-        <td style="padding:8px;border:1px solid #ddd;text-align:center;">${rd.totalMarks}</td>
-        <td style="padding:8px;border:1px solid #ddd;text-align:center;">${rd.obtainedMarks}</td>
-        <td style="padding:8px;border:1px solid #ddd;text-align:center;">${((rd.obtainedMarks / rd.totalMarks) * 100).toFixed(1)}%</td>
-        <td style="padding:8px;border:1px solid #ddd;text-align:center;font-weight:bold;">${rd.grade}</td>
-      </tr>`
-      )
-      .join("") || "";
-
-  const behaviorRating = getBehaviorRating(attendance.attendancePercentage);
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>Student Report - ${student.user.firstName} ${student.user.lastName}</title>
-  <style>
-    @import url('https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu&display=swap');
-    body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 20px; color: #333; }
-    .urdu { font-family: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', serif; }
-    .container { max-width: 800px; margin: 0 auto; border: 1px solid #ccc; padding: 30px; }
-    .header { text-align: center; border-bottom: 3px solid #2c3e50; padding-bottom: 15px; margin-bottom: 25px; }
-    .header h1 { margin: 0; color: #2c3e50; font-size: 28px; }
-    .header p { margin: 5px 0; color: #666; }
-    .student-info { display: flex; gap: 20px; margin-bottom: 25px; }
-    .student-photo { width: 100px; height: 120px; border: 1px solid #ddd; background: #f5f5f5; display: flex; align-items: center; justify-content: center; }
-    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1; }
-    .info-row { display: flex; }
-    .info-label { font-weight: bold; width: 120px; color: #555; }
-    .section-title { background: #2c3e50; color: white; padding: 8px 12px; margin: 20px 0 10px; font-size: 16px; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
-    th { background: #34495e; color: white; padding: 8px; border: 1px solid #ddd; }
-    .attendance-box { display: flex; gap: 15px; margin-bottom: 15px; }
-    .att-item { flex: 1; text-align: center; padding: 12px; border: 1px solid #ddd; border-radius: 4px; }
-    .att-item .count { font-size: 24px; font-weight: bold; color: #2c3e50; }
-    .att-item .label { font-size: 12px; color: #666; text-transform: uppercase; }
-    .behavior-box { padding: 12px; border: 1px solid #ddd; border-radius: 4px; margin-bottom: 15px; }
-    .comments-box { padding: 12px; border: 1px solid #ddd; border-radius: 4px; min-height: 60px; }
-    .signature-area { margin-top: 40px; display: flex; justify-content: space-between; }
-    .signature-box { text-align: center; width: 200px; }
-    .signature-line { border-top: 1px solid #333; margin-top: 40px; padding-top: 5px; }
-    .footer { margin-top: 30px; text-align: center; font-size: 12px; color: #999; border-top: 1px solid #eee; padding-top: 10px; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      ${tenant?.logo ? `<img src="${tenant.logo}" alt="School Logo" style="max-height:60px;margin-bottom:10px;" />` : ""}
-      <h1>${tenant?.name || "School Name"}</h1>
-      <p>${tenant?.address || ""}${tenant?.city ? `, ${tenant.city}` : ""}</p>
-      <p>Phone: ${tenant?.phone || "N/A"}</p>
-      <h2 style="margin-top:15px;color:#27ae60;">Student Progress Report</h2>
-    </div>
-
-    <div class="student-info">
-      <div class="student-photo">
-        ${student.user.avatar ? `<img src="${student.user.avatar}" style="width:100%;height:100%;object-fit:cover;" />` : "No Photo"}
-      </div>
-      <div class="info-grid">
-        <div class="info-row"><span class="info-label">Name:</span> ${student.user.firstName} ${student.user.lastName}</div>
-        <div class="info-row"><span class="info-label">Class:</span> ${student.class?.name || "N/A"}</div>
-        <div class="info-row"><span class="info-label">Roll No:</span> ${student.rollNumber}</div>
-        <div class="info-row"><span class="info-label">Section:</span> ${student.section?.name || "N/A"}</div>
-      </div>
-    </div>
-
-    <div class="section-title">Academic Performance</div>
-    <table>
-      <thead>
-        <tr>
-          <th>Subject</th><th>Total Marks</th><th>Obtained</th><th>Percentage</th><th>Grade</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${subjectRows}
-        ${result ? `
-        <tr style="font-weight:bold;background:#ecf0f1;">
-          <td style="padding:8px;border:1px solid #ddd;">Overall</td>
-          <td style="padding:8px;border:1px solid #ddd;text-align:center;">${result.totalMarks}</td>
-          <td style="padding:8px;border:1px solid #ddd;text-align:center;">${result.obtainedMarks}</td>
-          <td style="padding:8px;border:1px solid #ddd;text-align:center;">${result.percentage}%</td>
-          <td style="padding:8px;border:1px solid #ddd;text-align:center;">${result.grade}</td>
-        </tr>` : `<tr><td colspan="5" style="padding:8px;border:1px solid #ddd;text-align:center;">No result data available</td></tr>`}
-      </tbody>
-    </table>
-
-    <div class="section-title">Attendance Summary</div>
-    <div class="attendance-box">
-      <div class="att-item"><div class="count">${attendance.presentCount}</div><div class="label">Present</div></div>
-      <div class="att-item"><div class="count">${attendance.absentCount}</div><div class="label">Absent</div></div>
-      <div class="att-item"><div class="count">${attendance.lateCount}</div><div class="label">Late</div></div>
-      <div class="att-item"><div class="count">${attendance.leaveCount}</div><div class="label">Leave</div></div>
-      <div class="att-item"><div class="count">${attendance.attendancePercentage}%</div><div class="label">Rate</div></div>
-    </div>
-
-    <div class="section-title">Behavior Assessment</div>
-    <div class="behavior-box">
-      <p><strong>Rating:</strong> ${behaviorRating}</p>
-      <p><strong>Attendance Impact:</strong> ${attendance.attendancePercentage}% attendance rate</p>
-    </div>
-
-    <div class="section-title">Teacher Comments</div>
-    <div class="comments-box">${teacherRemarks || "No comments provided."}</div>
-
-    <div class="section-title">Principal Comments</div>
-    <div class="comments-box">${principalRemarks || "No comments provided."}</div>
-
-    <div class="signature-area">
-      <div class="signature-box">
-        <div class="signature-line">Class Teacher</div>
-      </div>
-      <div class="signature-box">
-        <div class="signature-line">Principal</div>
-      </div>
-    </div>
-
-    <div class="footer">
-      Report generated on ${new Date().toLocaleDateString("en-PK")} via Acadivo
-    </div>
-  </div>
-</body>
-</html>`;
-}
-
-function getBehaviorRating(attendancePercentage: string): string {
-  const pct = parseFloat(attendancePercentage);
-  if (pct >= 95) return "Excellent";
-  if (pct >= 85) return "Good";
-  if (pct >= 75) return "Satisfactory";
-  return "Needs Improvement";
-}
-// ──────────────────────────────────────────────
-// Progress Report HTML Builder
-// ──────────────────────────────────────────────
-
-interface ProgressReportData {
-  tenant: { name: string; address: string | null; logo: string | null; city: string | null; phone: string } | null;
-  student: {
-    user: { firstName: string; lastName: string; avatar: string | null };
-    rollNumber: string;
-    class: { id: string; name: string } | null;
-    section: { id: string; name: string } | null;
-    parentLinks: any[];
-  };
-  attendance: {
-    present: number;
-    absent: number;
-    late: number;
-    leave: number;
-    halfDay: number;
-    total: number;
-    percentage: number;
-  };
-  marks: Array<{
-    subject: { name: string; code: string };
-    totalMarks: number;
-    obtainedMarks: number;
-    percentage: number;
-    grade: string;
-    examType: string;
-  }>;
-  result: {
-    totalMarks: number;
-    obtainedMarks: number;
-    percentage: number;
-    grade: string;
-    status: string;
-    resultDetails: Array<{
-      subject: { name: string; code: string };
-      totalMarks: number;
-      obtainedMarks: number;
-      grade: string;
-    }>;
-  } | null;
-  teacherRemarks: string;
-  requestType: string;
-}
-
-function buildProgressReportHtml(data: ProgressReportData): string {
-  const { tenant, student, attendance, marks, result, teacherRemarks, requestType } = data;
-
-  const subjectRows = marks
-    .map(
-      (m) => `
-      <tr>
-        <td style="padding:8px;border:1px solid #ddd;">${m.subject.name} (${m.subject.code})</td>
-        <td style="padding:8px;border:1px solid #ddd;text-align:center;">${m.totalMarks}</td>
-        <td style="padding:8px;border:1px solid #ddd;text-align:center;">${m.obtainedMarks}</td>
-        <td style="padding:8px;border:1px solid #ddd;text-align:center;">${m.percentage}%</td>
-        <td style="padding:8px;border:1px solid #ddd;text-align:center;font-weight:bold;">${m.grade}</td>
-      </tr>`
-    )
-    .join("");
-
-  const attendancePct = attendance.total > 0 ? ((attendance.present / attendance.total) * 100).toFixed(1) : "0.0";
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>${requestType} Report - ${student.user.firstName} ${student.user.lastName}</title>
-  <style>
-    body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 20px; color: #333; }
-    .container { max-width: 800px; margin: 0 auto; border: 1px solid #ccc; padding: 30px; }
-    .header { text-align: center; border-bottom: 3px solid #2c3e50; padding-bottom: 15px; margin-bottom: 25px; }
-    .header h1 { margin: 0; color: #2c3e50; font-size: 28px; }
-    .header p { margin: 5px 0; color: #666; }
-    .student-info { display: flex; gap: 20px; margin-bottom: 25px; }
-    .student-photo { width: 100px; height: 120px; border: 1px solid #ddd; background: #f5f5f5; display: flex; align-items: center; justify-content: center; }
-    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1; }
-    .info-row { display: flex; }
-    .info-label { font-weight: bold; width: 120px; color: #555; }
-    .section-title { background: #2c3e50; color: white; padding: 8px 12px; margin: 20px 0 10px; font-size: 16px; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
-    th { background: #34495e; color: white; padding: 8px; border: 1px solid #ddd; }
-    .attendance-box { display: flex; gap: 15px; margin-bottom: 15px; }
-    .att-item { flex: 1; text-align: center; padding: 12px; border: 1px solid #ddd; border-radius: 4px; }
-    .att-item .count { font-size: 24px; font-weight: bold; color: #2c3e50; }
-    .att-item .label { font-size: 12px; color: #666; text-transform: uppercase; }
-    .comments-box { padding: 12px; border: 1px solid #ddd; border-radius: 4px; min-height: 60px; }
-    .signature-area { margin-top: 40px; display: flex; justify-content: space-between; }
-    .signature-box { text-align: center; width: 200px; }
-    .signature-line { border-top: 1px solid #333; margin-top: 40px; padding-top: 5px; }
-    .footer { margin-top: 30px; text-align: center; font-size: 12px; color: #999; border-top: 1px solid #eee; padding-top: 10px; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      ${tenant?.logo ? `<img src="${tenant.logo}" alt="School Logo" style="max-height:60px;margin-bottom:10px;" />` : ""}
-      <h1>${tenant?.name || "School Name"}</h1>
-      <p>${tenant?.address || ""}${tenant?.city ? `, ${tenant.city}` : ""}</p>
-      <p>Phone: ${tenant?.phone || "N/A"}</p>
-      <h2 style="margin-top:15px;color:#27ae60;">${requestType} Report</h2>
-    </div>
-
-    <div class="student-info">
-      <div class="student-photo">
-        ${student.user.avatar ? `<img src="${student.user.avatar}" style="width:100%;height:100%;object-fit:cover;" />` : "No Photo"}
-      </div>
-      <div class="info-grid">
-        <div class="info-row"><span class="info-label">Name:</span> ${student.user.firstName} ${student.user.lastName}</div>
-        <div class="info-row"><span class="info-label">Class:</span> ${student.class?.name || "N/A"}</div>
-        <div class="info-row"><span class="info-label">Roll No:</span> ${student.rollNumber}</div>
-        <div class="info-row"><span class="info-label">Section:</span> ${student.section?.name || "N/A"}</div>
-      </div>
-    </div>
-
-    <div class="section-title">Academic Performance</div>
-    <table>
-      <thead>
-        <tr>
-          <th>Subject</th><th>Total Marks</th><th>Obtained</th><th>Percentage</th><th>Grade</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${subjectRows || `<tr><td colspan="5" style="padding:8px;border:1px solid #ddd;text-align:center;">No marks available</td></tr>`}
-        ${result ? `
-        <tr style="font-weight:bold;background:#ecf0f1;">
-          <td style="padding:8px;border:1px solid #ddd;">Overall</td>
-          <td style="padding:8px;border:1px solid #ddd;text-align:center;">${result.totalMarks}</td>
-          <td style="padding:8px;border:1px solid #ddd;text-align:center;">${result.obtainedMarks}</td>
-          <td style="padding:8px;border:1px solid #ddd;text-align:center;">${result.percentage}%</td>
-          <td style="padding:8px;border:1px solid #ddd;text-align:center;">${result.grade}</td>
-        </tr>` : ""}
-      </tbody>
-    </table>
-
-    <div class="section-title">Attendance Summary</div>
-    <div class="attendance-box">
-      <div class="att-item"><div class="count">${attendance.present}</div><div class="label">Present</div></div>
-      <div class="att-item"><div class="count">${attendance.absent}</div><div class="label">Absent</div></div>
-      <div class="att-item"><div class="count">${attendance.late}</div><div class="label">Late</div></div>
-      <div class="att-item"><div class="count">${attendance.leave}</div><div class="label">Leave</div></div>
-      <div class="att-item"><div class="count">${attendancePct}%</div><div class="label">Rate</div></div>
-    </div>
-
-    <div class="section-title">Teacher Comments</div>
-    <div class="comments-box">${teacherRemarks || "No comments provided."}</div>
-
-    <div class="signature-area">
-      <div class="signature-box">
-        <div class="signature-line">Class Teacher</div>
-      </div>
-      <div class="signature-box">
-        <div class="signature-line">Principal</div>
-      </div>
-    </div>
-
-    <div class="footer">
-      Report generated on ${new Date().toLocaleDateString("en-PK")} via Acadivo
-    </div>
-  </div>
-</body>
-</html>`;
+export async function downloadPdf(actor: Actor, id: string) {
+  const r = await loadRequest(actor, id);
+  if (r.status !== "COMPLETED" || !r.reportData) throw ApiError.notFound("This report is not ready yet", "REPORT_NOT_READY");
+  const key = r.pdfKey ?? reportKey(actor.tenantId, r.id);
+  let pdf = await reportStorage().read(key);
+  if (!pdf) {
+    // Self-heal: regenerate from the stored report data (e.g. storage was wiped).
+    pdf = await renderProgressReport(r.reportData as unknown as ReportData);
+    await reportStorage().save(key, pdf);
+    if (!r.pdfKey) await prisma.reportRequest.update({ where: { id }, data: { pdfKey: key } });
+  }
+  const safeId = (r.student.user.uniqueId || "student").replace(/[^A-Za-z0-9_-]/g, "");
+  const date = (r.completedAt ?? new Date()).toISOString().slice(0, 10);
+  return { pdf, filename: `${r.reportType.toLowerCase()}-report-${safeId}-${date}.pdf` };
 }

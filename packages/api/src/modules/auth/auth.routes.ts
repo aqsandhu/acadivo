@@ -1,40 +1,70 @@
 /**
  * @file src/modules/auth/auth.routes.ts
- * @description Auth route definitions with middleware wiring.
+ * @description /api/v1/auth — identity endpoints.
+ *
+ * Public:
+ *   POST /login                         { identifier | uniqueId | email | phone, password }
+ *   POST /2fa/verify                    { twoFactorToken, code }  (TOTP or recovery code)
+ *   POST /refresh                       { refreshToken }          (rotation + reuse detection)
+ *   POST /first-login/request-otp       { identifier }            (SMS OTP to stored phone)
+ *   POST /first-login/set-password      { identifier, code, newPassword } → logs in
+ *   POST /forgot-password               { identifier, channel? }  (generic response)
+ *   POST /reset-password                { identifier, code, newPassword } | { token, newPassword }
+ * Authenticated (any role):
+ *   POST /logout { refreshToken?, allDevices? }, POST /logout-all
+ *   GET/PUT/PATCH /me, POST /change-password
+ *   GET /2fa/status, POST /2fa/setup, POST /2fa/enable { code }, POST /2fa/disable { password, code },
+ *   POST /2fa/backup-codes { code }
+ *   GET /sessions, DELETE /sessions/:id
+ * Legacy aliases kept for older clients are listed at the bottom.
  */
 
 import { Router } from "express";
-import * as controller from "./auth.controller";
-import * as validator from "./auth.validator";
-import { validateBody } from "../../middleware/validateRequest";
-import { authMiddleware } from "../../middleware/auth";
-import { authLimiter, loginLimiter, passwordResetLimiter } from "../../middleware/rateLimiter";
-import { uploadSingle } from "../../middleware/uploadMiddleware";
+import * as c from "./auth.controller";
+import * as v from "./auth.validator";
+import { validate } from "../../middleware/validate";
+import { authMiddleware, authorize } from "../../middleware/auth";
+import { loginLimiter, otpLimiter } from "../../middleware/rateLimiter";
+
+// Rate limits: the app applies the general /auth limiter; here, failures-only limits on
+// credential checks and a per-IP limit on SMS/email sends (per-account OTP limits live in
+// otp.service: 60 s cooldown, 5 per hour).
+
+const ALL_ROLES = ["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"] as const;
+const authed = [authMiddleware, authorize(...ALL_ROLES)];
 
 const router = Router();
 
-// Public routes
-router.post("/register", authLimiter, validateBody(validator.registerValidator), controller.register);
-router.post("/login", loginLimiter, validateBody(validator.loginValidator), controller.login);
-router.post("/refresh", validateBody(validator.refreshValidator), controller.refresh);
-router.post("/forgot-password", passwordResetLimiter, validateBody(validator.forgotPasswordValidator), controller.forgotPassword);
-router.post("/reset-password", passwordResetLimiter, validateBody(validator.resetPasswordValidator), controller.resetPassword);
-router.post("/verify-otp", validateBody(validator.verifyOTPValidator), controller.verifyOTP);
-router.post("/resend-otp", authLimiter, validateBody(validator.resendOTPValidator), controller.resendOTP);
-router.post("/verify-2fa", validateBody(validator.verify2FAValidator), controller.verify2FA);
-router.post("/2fa/login", validateBody(validator.verify2FAValidator), controller.verify2FALogin);
-router.post("/setup-parent-password", validateBody(validator.setupParentPasswordValidator), controller.setupParentPassword);
-router.post("/parent/initiate-password-setup", validateBody(validator.parentIdValidator), controller.initiateParentPasswordSetup);
-router.post("/parent/verify-otp-set-password", validateBody(validator.verifyParentOTPValidator), controller.verifyParentOTPAndSetPassword);
+// ── Public ──
+router.post("/login", loginLimiter, validate(v.loginSchema), c.login);
+router.post("/2fa/verify", loginLimiter, validate(v.twoFactorVerifySchema), c.verify2FALogin);
+router.post("/refresh", validate(v.refreshSchema), c.refresh);
+router.post("/first-login/request-otp", otpLimiter, validate(v.requestSetupSchema), c.requestPasswordSetup);
+router.post("/first-login/set-password", loginLimiter, validate(v.completeSetupSchema), c.completePasswordSetup);
+router.post("/forgot-password", otpLimiter, validate(v.forgotPasswordSchema), c.forgotPassword);
+router.post("/reset-password", loginLimiter, validate(v.resetPasswordSchema), c.resetPassword);
 
-// Authenticated routes
-router.post("/logout", authMiddleware, validateBody(validator.logoutValidator), controller.logout);
-router.post("/change-password", authMiddleware, validateBody(validator.changePasswordValidator), controller.changePassword);
-router.post("/setup-2fa", authMiddleware, validateBody(validator.setup2FAValidator), controller.setup2FA);
-router.post("/2fa/setup", authMiddleware, validateBody(validator.setup2FAValidator), controller.setup2FA);
-router.post("/2fa/verify", authMiddleware, validateBody(validator.verify2FAValidator), controller.verify2FA);
-router.post("/2fa/disable", authMiddleware, validateBody(validator.disable2FAValidator), controller.disable2FA);
-router.get("/me", authMiddleware, controller.getMe);
-router.put("/me", authMiddleware, uploadSingle("avatar"), validateBody(validator.updateProfileValidator), controller.updateMe);
+// ── Authenticated ──
+router.post("/logout", ...authed, validate(v.logoutSchema), c.logout);
+router.post("/logout-all", ...authed, c.logoutAll);
+router.get("/me", ...authed, c.getMe);
+router.put("/me", ...authed, validate(v.updateProfileSchema), c.updateMe);
+router.patch("/me", ...authed, validate(v.updateProfileSchema), c.updateMe);
+router.post("/change-password", ...authed, validate(v.changePasswordSchema), c.changePassword);
+router.get("/2fa/status", ...authed, c.twoFactorStatus);
+router.post("/2fa/setup", ...authed, c.setup2FA);
+router.post("/2fa/enable", ...authed, validate(v.twoFactorCodeSchema), c.enable2FA);
+router.post("/2fa/disable", ...authed, validate(v.twoFactorDisableSchema), c.disable2FA);
+router.post("/2fa/backup-codes", ...authed, validate(v.twoFactorCodeSchema), c.regenerateBackupCodes);
+router.get("/sessions", ...authed, c.listSessions);
+router.delete("/sessions/:id", ...authed, validate(v.sessionIdParam, "params"), c.revokeSession);
+
+// ── Legacy aliases (older web/mobile builds) ──
+router.post("/verify-2fa", loginLimiter, validate(v.twoFactorVerifySchema), c.verify2FALogin);
+router.post("/2fa/login", loginLimiter, validate(v.twoFactorVerifySchema), c.verify2FALogin);
+router.post("/setup-2fa", ...authed, c.setup2FA);
+router.post("/parent/initiate-password-setup", otpLimiter, validate(v.requestSetupSchema), c.requestPasswordSetup);
+router.post("/parent/verify-otp-set-password", loginLimiter, validate(v.completeSetupSchema), c.completePasswordSetup);
+router.post("/setup-parent-password", loginLimiter, validate(v.completeSetupSchema), c.completePasswordSetup);
 
 export default router;

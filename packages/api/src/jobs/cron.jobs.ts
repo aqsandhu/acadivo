@@ -1,476 +1,331 @@
-// ═══════════════════════════════════════════════
-// Cron Jobs — Scheduled background tasks for Acadivo
-// ═══════════════════════════════════════════════
+/**
+ * @file src/jobs/cron.jobs.ts
+ * @description Background jobs (node-cron, Asia/Karachi time).
+ *
+ *   08:00 daily      fee reminders        → in-app + push to parent(s) and student
+ *   18:30 daily      absence alerts       → parent alert after 3 consecutive absent school days
+ *   23:30 daily      attendance summary   → refresh the current month's per-student summary
+ *   01:00 on the 1st attendance summary   → finalise last month + tell parents
+ *   09:00 daily      subscription expiry  → warn principal/admin 7, 3 and 1 day(s) before
+ *   02:00 daily      database backup      → pg_dump into BACKUP_DIR (skipped when not configured)
+ *   03:30 Sunday     housekeeping         → remove dead device tokens
+ *
+ * Domain rules live with their modules: fee reminders, the 3-day absence check and the monthly
+ * summary call the attendance / fee services (the same code the on-demand endpoints use), once
+ * per active school. This file owns scheduling, locking, the cross-school loop, backups and
+ * housekeeping.
+ *
+ * Jobs are not started under NODE_ENV=test or when CRON_ENABLED=false. Each run takes a lock
+ * (Redis when available) so several API instances never run the same job twice. The job
+ * functions are exported so they can be run on demand and unit-tested.
+ */
 
-import cron from "node-cron";
+import cron, { ScheduledTask } from "node-cron";
+import fs from "fs";
+import path from "path";
+import { spawn } from "child_process";
 import { prisma } from "../lib/prisma";
+import { redis } from "../config/redis";
+import { env } from "../config/env";
 import { logger } from "../utils/logger";
-import { sendFeeReminderSMS, sendAttendanceAlertSMS } from "../services/sms.service";
-import { sendFeeReminderEmail, sendAttendanceAlertEmail } from "../utils/email";
-import { sendPushNotification } from "../services/push.service";
+import { notify } from "../services/notification.service";
+import { cleanupStaleTokens } from "../services/push.service";
+import { checkConsecutiveAbsences, generateMonthlyAttendanceSummary as generateTenantMonthlySummary } from "../modules/attendance/attendance.service";
+import { sendFeeDueReminders } from "../modules/fee/fee.service";
 
-// ═══════════════════════════════════════════════
-// 1. Fee Due Reminders (Daily at 9:00 AM)
-// ═══════════════════════════════════════════════
+// ── Date helpers (Pakistan calendar days, stored as UTC midnight) ──
 
-export function scheduleFeeDueReminders() {
-  cron.schedule("0 9 * * *", async () => {
-    logger.info("[Cron] Running daily fee due reminder job...");
-    try {
-      await processFeeDueReminders();
-    } catch (err: any) {
-      logger.error(`[Cron] Fee reminder job failed: ${err.message}`);
-    }
-  }, {
-    scheduled: true,
-    timezone: "Asia/Karachi",
-  });
+const DAY_MS = 86400000;
+const PK_OFFSET_MS = 5 * 60 * 60 * 1000;
 
-  logger.info("[Cron] Fee due reminder job scheduled (daily at 09:00 PK)");
+/** Today's calendar date in Pakistan as a UTC-midnight Date. */
+export function pkToday(now: Date = new Date()): Date {
+  const pk = new Date(now.getTime() + PK_OFFSET_MS);
+  return new Date(Date.UTC(pk.getUTCFullYear(), pk.getUTCMonth(), pk.getUTCDate()));
 }
 
-async function processFeeDueReminders() {
-  const now = new Date();
-  const tomorrow = new Date(now);
-  tomorrow.setDate(tomorrow.getDate() + 3); // Notify 3 days before due
-  tomorrow.setHours(23, 59, 59, 999);
+export const dayKey = (d: Date): string => d.toISOString().slice(0, 10);
+export const monthKey = (d: Date): string => d.toISOString().slice(0, 7);
 
-  const feeRecords = await prisma.feeRecord.findMany({
-    where: {
-      status: { in: ["UNPAID", "PARTIAL"] },
-      dueDate: { lte: tomorrow },
-      notifiedAt: null,
-    },
-    include: {
-      student: {
-        include: {
-          user: { select: { firstName: true, lastName: true } },
-          parentLinks: {
-            include: {
-              parent: {
-                include: {
-                  user: { select: { id: true, phone: true, email: true, firstName: true, lastName: true } },
-                },
-              },
-            },
-          },
-        },
-      },
-      feeStructure: true,
-    },
-    take: 500,
-  });
-
-  for (const record of feeRecords) {
-    const studentName = `${record.student.user.firstName} ${record.student.user.lastName}`;
-    const amountDue = Number(record.finalAmount) - Number(record.paidAmount);
-    const dueDate = record.dueDate.toLocaleDateString("en-PK");
-
-    for (const link of record.student.parentLinks) {
-      const parentUser = link.parent.user;
-
-      // Send push notification
-      try {
-        await sendPushNotification(parentUser.id, {
-          title: "Fee Due Reminder",
-          body: `Fee of PKR ${amountDue.toFixed(2)} is due for ${studentName}. Due: ${dueDate}`,
-          data: { type: "FEE_DUE", feeRecordId: record.id, studentId: record.studentId },
-        });
-      } catch (err: any) {
-        logger.error(`[Cron] Push notification failed: ${err.message}`);
-      }
-
-      // Send SMS
-      try {
-        if (parentUser.phone) {
-          await sendFeeReminderSMS(parentUser.phone, studentName, amountDue, dueDate);
-        }
-      } catch (err: any) {
-        logger.error(`[Cron] SMS failed: ${err.message}`);
-      }
-
-      // Send Email
-      try {
-        if (parentUser.email) {
-          await sendFeeReminderEmail(
-            parentUser.email,
-            `${parentUser.firstName} ${parentUser.lastName}`,
-            studentName,
-            amountDue,
-            dueDate,
-            record.feeStructure.feeType
-          );
-        }
-      } catch (err: any) {
-        logger.error(`[Cron] Email failed: ${err.message}`);
-      }
-    }
-
-    // Mark as notified
-    await prisma.feeRecord.update({
-      where: { id: record.id },
-      data: { notifiedAt: now },
-    });
-  }
-
-  logger.info(`[Cron] Sent ${feeRecords.length} fee due reminders`);
+/** [start, end) of a "YYYY-MM" month in UTC. */
+export function monthRange(month: string): { start: Date; end: Date } {
+  const [y, m] = month.split("-").map(Number);
+  if (!y || !m || m < 1 || m > 12) throw new Error(`Invalid month "${month}" (expected YYYY-MM)`);
+  return { start: new Date(Date.UTC(y, m - 1, 1)), end: new Date(Date.UTC(y, m, 1)) };
 }
 
-// ═══════════════════════════════════════════════
-// 2. Attendance Alerts (Daily at 6:00 PM)
-// ═══════════════════════════════════════════════
-
-export function scheduleAttendanceAlerts() {
-  cron.schedule("0 18 * * *", async () => {
-    logger.info("[Cron] Running daily attendance alert job...");
-    try {
-      await processAttendanceAlerts();
-    } catch (err: any) {
-      logger.error(`[Cron] Attendance alert job failed: ${err.message}`);
-    }
-  }, {
-    scheduled: true,
-    timezone: "Asia/Karachi",
-  });
-
-  logger.info("[Cron] Attendance alert job scheduled (daily at 18:00 PK)");
+export function previousMonth(now: Date = new Date()): string {
+  const t = pkToday(now);
+  return monthKey(new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - 1, 1)));
 }
 
-async function processAttendanceAlerts() {
-  // Find students with 3+ consecutive absences
-  const threeDaysAgo = new Date();
-  threeDaysAgo.setDate(threeDaysAgo.getDate() - 3);
+const formatDate = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-  const allStudents = await prisma.student.findMany({
-    where: { status: "ACTIVE" },
-    include: {
-      user: { select: { firstName: true, lastName: true } },
-      parentLinks: {
-        include: {
-          parent: {
-            include: {
-              user: { select: { id: true, phone: true, email: true, firstName: true, lastName: true } },
-            },
-          },
-        },
-      },
-      class: { select: { name: true } },
-    },
-  });
+// ── Per-school runner ────────────────────────────
 
-  let alertCount = 0;
-
-  for (const student of allStudents) {
-    // Get last 5 attendance records ordered by date desc
-    const recentAttendance = await prisma.attendance.findMany({
-      where: {
-        studentId: student.userId,
-        date: { gte: threeDaysAgo },
-      },
-      orderBy: { date: "desc" },
-      take: 5,
-    });
-
-    // Count consecutive absences from the most recent
-    let consecutiveAbsences = 0;
-    const absentDates: string[] = [];
-
-    for (const record of recentAttendance) {
-      if (record.status === "ABSENT") {
-        consecutiveAbsences++;
-        absentDates.push(new Date(record.date).toLocaleDateString("en-PK"));
-      } else {
-        break;
-      }
-    }
-
-    // Alert if 3+ consecutive absences
-    if (consecutiveAbsences >= 3) {
-      const studentName = `${student.user.firstName} ${student.user.lastName}`;
-      alertCount++;
-
-      for (const link of student.parentLinks) {
-        const parentUser = link.parent.user;
-
-        // Push notification
-        try {
-          await sendPushNotification(parentUser.id, {
-            title: "Attendance Alert",
-            body: `${studentName} has been absent for ${consecutiveAbsences} consecutive days`,
-            data: { type: "ATTENDANCE_ALERT", studentId: student.userId, days: consecutiveAbsences },
-          });
-        } catch (err: any) {
-          logger.error(`[Cron] Push notification failed: ${err.message}`);
-        }
-
-        // SMS alert
-        try {
-          if (parentUser.phone) {
-            await sendAttendanceAlertSMS(parentUser.phone, studentName, consecutiveAbsences);
-          }
-        } catch (err: any) {
-          logger.error(`[Cron] SMS failed: ${err.message}`);
-        }
-
-        // Email alert
-        try {
-          if (parentUser.email) {
-            await sendAttendanceAlertEmail(
-              parentUser.email,
-              `${parentUser.firstName} ${parentUser.lastName}`,
-              studentName,
-              consecutiveAbsences,
-              absentDates
-            );
-          }
-        } catch (err: any) {
-          logger.error(`[Cron] Email failed: ${err.message}`);
-        }
-      }
-
-      // Create notification in-app
-      try {
-        await prisma.notification.createMany({
-          data: student.parentLinks.map((link) => ({
-            tenantId: student.tenantId,
-            userId: link.parent.userId,
-            title: "Attendance Alert",
-            body: `${studentName} has been absent for ${consecutiveAbsences} consecutive days (${absentDates.join(", ")})`,
-            type: NotificationType.ATTENDANCE_ALERT,
-            data: { studentId: student.userId, days: consecutiveAbsences },
-          })),
-        });
-      } catch (err: any) {
-        logger.error(`[Cron] In-app notification failed: ${err.message}`);
-      }
-    }
-  }
-
-  logger.info(`[Cron] Sent ${alertCount} attendance alerts`);
-}
-
-// ═══════════════════════════════════════════════
-// 3. Subscription Expiry Checks (Daily at 8:00 AM)
-// ═══════════════════════════════════════════════
-
-export function scheduleSubscriptionExpiryChecks() {
-  cron.schedule("0 8 * * *", async () => {
-    logger.info("[Cron] Running subscription expiry check...");
-    try {
-      await processSubscriptionExpiryChecks();
-    } catch (err: any) {
-      logger.error(`[Cron] Subscription expiry check failed: ${err.message}`);
-    }
-  }, {
-    scheduled: true,
-    timezone: "Asia/Karachi",
-  });
-
-  logger.info("[Cron] Subscription expiry check scheduled (daily at 08:00 PK)");
-}
-
-async function processSubscriptionExpiryChecks() {
-  const now = new Date();
-  const warningDate = new Date(now);
-  warningDate.setDate(warningDate.getDate() + 7); // Warn 7 days before expiry
-
-  // Find subscriptions expiring within 7 days
-  const expiringSoon = await prisma.schoolSubscription.findMany({
-    where: {
-      status: { in: ["ACTIVE", "TRIAL"] },
-      endDate: { lte: warningDate, gte: now },
-    },
-    include: {
-      tenant: true,
-      plan: true,
-    },
-  });
-
-  for (const sub of expiringSoon) {
-    logger.warn(`[Cron] Subscription expiring soon: ${sub.tenant.name} (ends: ${sub.endDate.toISOString()})`);
-
-    // Notify tenant admin
-    const admins = await prisma.user.findMany({
-      where: {
-        tenantId: sub.tenantId,
-        role: { in: ["PRINCIPAL", "ADMIN"] },
-      },
-    });
-
-    for (const admin of admins) {
-      try {
-        await sendPushNotification(admin.id, {
-          title: "Subscription Expiring Soon",
-          body: `Your ${sub.plan.name} plan expires on ${sub.endDate.toLocaleDateString("en-PK")}. Renew to avoid service interruption.`,
-          data: { type: "SUBSCRIPTION_EXPIRY", subscriptionId: sub.id },
-        });
-      } catch (err: any) {
-        logger.error(`[Cron] Subscription push failed: ${err.message}`);
-      }
-    }
-  }
-
-  // Mark expired subscriptions
-  const expired = await prisma.schoolSubscription.updateMany({
-    where: {
-      status: { in: ["ACTIVE", "TRIAL"] },
-      endDate: { lt: now },
-    },
-    data: { status: "EXPIRED" },
-  });
-
-  if (expired.count > 0) {
-    logger.info(`[Cron] Marked ${expired.count} subscriptions as EXPIRED`);
-  }
-
-  logger.info(`[Cron] Subscription check complete: ${expiringSoon.length} expiring soon, ${expired.count} expired`);
-}
-
-// ═══════════════════════════════════════════════
-// 4. Inactive User Cleanup (Weekly - Sunday at 2:00 AM)
-// ═══════════════════════════════════════════════
-
-export function scheduleInactiveUserCleanup() {
-  cron.schedule("0 2 * * 0", async () => {
-    logger.info("[Cron] Running weekly inactive user cleanup...");
-    try {
-      await processInactiveUserCleanup();
-    } catch (err: any) {
-      logger.error(`[Cron] Inactive user cleanup failed: ${err.message}`);
-    }
-  }, {
-    scheduled: true,
-    timezone: "Asia/Karachi",
-  });
-
-  logger.info("[Cron] Inactive user cleanup scheduled (weekly on Sunday at 02:00 PK)");
-}
-
-async function processInactiveUserCleanup() {
-  const sixMonthsAgo = new Date();
-  sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
-
-  // Find users who haven't logged in for 6+ months
-  const inactiveUsers = await prisma.user.findMany({
-    where: {
-      isActive: true,
-      lastLoginAt: { lt: sixMonthsAgo },
-      role: { not: "SUPER_ADMIN" },
-    },
-    select: { id: true, firstName: true, lastName: true, email: true, role: true, tenantId: true, lastLoginAt: true },
-    take: 500,
-  });
-
-  // Deactivate inactive users
-  let deactivatedCount = 0;
-  for (const user of inactiveUsers) {
-    try {
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { isActive: false },
-      });
-      deactivatedCount++;
-
-      // Audit log
-      await prisma.auditLog.create({
-        data: {
-          tenantId: user.tenantId,
-          action: "USER_DEACTIVATED",
-          entityType: "User",
-          entityId: user.id,
-          oldValues: { isActive: true, lastLoginAt: user.lastLoginAt },
-          newValues: { isActive: false, reason: "Inactive for 6+ months" },
-        },
-      });
-    } catch (err: any) {
-      logger.error(`[Cron] Failed to deactivate user ${user.id}: ${err.message}`);
-    }
-  }
-
-  logger.info(`[Cron] Deactivated ${deactivatedCount} inactive users (out of ${inactiveUsers.length} found)`);
-}
-
-// ═══════════════════════════════════════════════
-// 5. Daily Attendance Summary for Admins (Daily at 7:00 PM)
-// ═══════════════════════════════════════════════
-
-export function scheduleDailyAttendanceSummary() {
-  cron.schedule("0 19 * * *", async () => {
-    logger.info("[Cron] Running daily attendance summary...");
-    try {
-      await processDailyAttendanceSummary();
-    } catch (err: any) {
-      logger.error(`[Cron] Attendance summary failed: ${err.message}`);
-    }
-  }, {
-    scheduled: true,
-    timezone: "Asia/Karachi",
-  });
-
-  logger.info("[Cron] Daily attendance summary scheduled (daily at 19:00 PK)");
-}
-
-async function processDailyAttendanceSummary() {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  // Get attendance stats per tenant
+/** Active schools (never the internal SYSTEM tenant). */
+export async function activeTenantIds(only?: string): Promise<string[]> {
   const tenants = await prisma.tenant.findMany({
-    where: { status: "ACTIVE" },
+    where: only ? { id: only } : { status: "ACTIVE", isDeleted: false, code: { not: "SYSTEM" } },
+    select: { id: true },
+  });
+  return tenants.map((t) => t.id);
+}
+
+/** Run `fn` for every active school; one school failing never stops the others. */
+async function forEachTenant<T>(job: string, fn: (tenantId: string) => Promise<T>, only?: string): Promise<{ results: T[]; failed: number }> {
+  const results: T[] = [];
+  let failed = 0;
+  for (const tenantId of await activeTenantIds(only)) {
+    try {
+      results.push(await fn(tenantId));
+    } catch (err: any) {
+      failed++;
+      logger.error(`[Cron] ${job} failed for tenant ${tenantId}: ${err.message}`);
+    }
+  }
+  return { results, failed };
+}
+
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+// ── Job: fee reminders ───────────────────────────
+
+/**
+ * Fee due / overdue reminders (in-app + push to the student and their parents) for every school.
+ * Rules (FEE_REMINDER_DAYS_BEFORE, FEE_OVERDUE_REMINDER_EVERY_DAYS, de-duplication through
+ * FeeRecord.notifiedAt, overdue status refresh) live in the fee module.
+ */
+export async function runFeeReminders(now: Date = new Date(), tenantId?: string): Promise<{ tenants: number; records: number; reminded: number; notifications: number; failed: number }> {
+  const today = pkToday(now);
+  const { results, failed } = await forEachTenant("fee-reminders", (id) => sendFeeDueReminders(id, today), tenantId);
+  return {
+    tenants: results.length,
+    records: sum(results.map((r) => r.records)),
+    reminded: sum(results.map((r) => r.reminded)),
+    notifications: sum(results.map((r) => r.notifications)),
+    failed,
+  };
+}
+
+// ── Job: 3 consecutive absences ──────────────────
+
+/**
+ * Parent alert after N consecutive absent school days (default 3, ATTENDANCE_ABSENCE_ALERT_DAYS).
+ * The attendance module creates one AttendanceAlert per streak and notifies once per streak, so
+ * running this daily (and again right after attendance is marked) never repeats an alert.
+ * Afterwards, alerts whose streak has ended (the student came back) are closed.
+ */
+export async function runAbsenceAlerts(now: Date = new Date(), tenantId?: string): Promise<{ tenants: number; checked: number; alerted: number; updated: number; resolved: number; failed: number }> {
+  const today = pkToday(now);
+  const { results, failed } = await forEachTenant("absence-alerts", (id) => checkConsecutiveAbsences(id, today), tenantId);
+  const resolved = await resolveEndedAbsenceAlerts(now, tenantId);
+  return {
+    tenants: results.length,
+    checked: sum(results.map((r) => r.checked)),
+    alerted: sum(results.map((r) => r.alertsCreated)),
+    updated: sum(results.map((r) => r.alertsUpdated)),
+    resolved,
+    failed,
+  };
+}
+
+/** Close open absence alerts once the student has a later day that is not ABSENT. */
+export async function resolveEndedAbsenceAlerts(now: Date = new Date(), tenantId?: string): Promise<number> {
+  const open = await prisma.attendanceAlert.findMany({
+    where: { isResolved: false, ...(tenantId ? { tenantId } : {}) },
+    select: { id: true, studentId: true, startDate: true },
+    take: 5000,
+  });
+  let resolved = 0;
+  for (const a of open) {
+    const back = await prisma.attendance.findFirst({
+      where: { studentId: a.studentId, date: { gt: a.startDate }, status: { not: "ABSENT" } },
+      select: { id: true },
+    });
+    if (back) {
+      await prisma.attendanceAlert.update({ where: { id: a.id }, data: { isResolved: true, resolvedAt: now } });
+      resolved++;
+    }
+  }
+  return resolved;
+}
+
+// ── Job: monthly attendance summary ──────────────
+
+/**
+ * Store each student's attendance summary for a month (idempotent) in every school and, when
+ * `notifyParents` is set, send the summary to the student and parents.
+ */
+export async function generateMonthlyAttendanceSummary(
+  month: string,
+  options: { tenantId?: string; notifyParents?: boolean } = {}
+): Promise<{ month: string; tenants: number; students: number; notified: number; failed: number }> {
+  monthRange(month); // validates the format
+  const { results, failed } = await forEachTenant(
+    "attendance-summary",
+    (id) => generateTenantMonthlySummary(id, month, { notify: options.notifyParents === true }),
+    options.tenantId
+  );
+  return { month, tenants: results.length, students: sum(results.map((r) => r.students)), notified: sum(results.map((r) => r.notified)), failed };
+}
+
+// ── Job: subscription expiry warnings ────────────
+
+export async function runSubscriptionExpiryWarnings(now: Date = new Date()): Promise<{ warned: number }> {
+  const today = pkToday(now);
+  let warned = 0;
+  for (const daysLeft of [7, 3, 1]) {
+    const from = new Date(today.getTime() + daysLeft * DAY_MS);
+    const to = new Date(from.getTime() + DAY_MS);
+    const tenants = await prisma.tenant.findMany({
+      where: { status: "ACTIVE", code: { not: "SYSTEM" }, subscriptionExpiry: { gte: from, lt: to } },
+      select: { id: true, name: true, subscriptionExpiry: true },
+    });
+    for (const t of tenants) {
+      try {
+        await notify({
+          tenantId: t.id,
+          audience: { roles: ["PRINCIPAL", "ADMIN"] },
+          title: "Subscription expiring soon",
+          body: `${t.name}'s Acadivo subscription expires in ${daysLeft} day${daysLeft === 1 ? "" : "s"} (${formatDate(t.subscriptionExpiry!)}). Please renew to avoid interruption.`,
+          type: "ANNOUNCEMENT",
+          priority: daysLeft === 1 ? "URGENT" : "HIGH",
+          data: { kind: "SUBSCRIPTION_EXPIRY", daysLeft },
+        });
+        warned++;
+      } catch (err: any) {
+        logger.error(`[Cron] subscription warning failed for tenant ${t.id}: ${err.message}`);
+      }
+    }
+  }
+  return { warned };
+}
+
+// ── Job: database backup ─────────────────────────
+
+/** pg_dump does not understand Prisma's `?schema=` parameter — strip the query string. */
+export function pgDumpUrl(databaseUrl: string): string {
+  return databaseUrl.split("?")[0];
+}
+
+export function backupFileName(now: Date = new Date()): string {
+  return `acadivo_${now.toISOString().replace(/[:.]/g, "-").slice(0, 19)}.dump`;
+}
+
+export async function runDatabaseBackup(
+  options: { dir?: string; databaseUrl?: string; retentionDays?: number } = {}
+): Promise<{ skipped: true; reason: string } | { skipped: false; file: string; sizeBytes: number; removed: number }> {
+  const dir = options.dir ?? env.BACKUP_DIR;
+  const databaseUrl = options.databaseUrl ?? env.DATABASE_URL;
+  if (!dir) return { skipped: true, reason: "BACKUP_DIR is not configured" };
+
+  await fs.promises.mkdir(dir, { recursive: true });
+  const file = path.join(dir, backupFileName());
+
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn("pg_dump", ["--format=custom", "--no-owner", "--no-privileges", `--file=${file}`, `--dbname=${pgDumpUrl(databaseUrl)}`], {
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.on("data", (d) => (stderr += String(d)));
+    child.on("error", (err) => reject(new Error(`pg_dump could not start: ${err.message}`)));
+    child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`pg_dump exited with code ${code}: ${stderr.trim().slice(0, 300)}`))));
+  }).catch(async (err) => {
+    await fs.promises.rm(file, { force: true });
+    throw err;
   });
 
-  for (const tenant of tenants) {
-    const stats = await prisma.attendance.groupBy({
-      by: ["status"],
-      where: {
-        tenantId: tenant.id,
-        date: { gte: today },
-      },
-      _count: { status: true },
-    });
+  // Retention
+  const retentionDays = options.retentionDays ?? env.BACKUP_RETENTION_DAYS;
+  const cutoff = Date.now() - retentionDays * DAY_MS;
+  let removed = 0;
+  for (const name of await fs.promises.readdir(dir)) {
+    if (!/^acadivo_.*\.dump$/.test(name)) continue;
+    const full = path.join(dir, name);
+    const stat = await fs.promises.stat(full);
+    if (stat.mtimeMs < cutoff) {
+      await fs.promises.rm(full, { force: true });
+      removed++;
+    }
+  }
+  const { size } = await fs.promises.stat(file);
+  return { skipped: false, file, sizeBytes: size, removed };
+}
 
-    const total = stats.reduce((sum, s) => sum + s._count.status, 0);
-    if (total === 0) continue;
+// ── Scheduling ───────────────────────────────────
 
-    const present = stats.find((s) => s.status === "PRESENT")?._count.status || 0;
-    const absent = stats.find((s) => s.status === "ABSENT")?._count.status || 0;
-    const late = stats.find((s) => s.status === "LATE")?._count.status || 0;
-    const leave = stats.find((s) => s.status === "LEAVE")?._count.status || 0;
-
-    logger.info(`[Cron] Attendance summary for ${tenant.name}: Total=${total}, Present=${present}, Absent=${absent}, Late=${late}, Leave=${leave}`);
-
-    // Notify principals
-    const principals = await prisma.user.findMany({
-      where: {
-        tenantId: tenant.id,
-        role: "PRINCIPAL",
-        isActive: true,
-      },
-    });
-
-    for (const principal of principals) {
-      try {
-        await sendPushNotification(principal.id, {
-          title: "Daily Attendance Summary",
-          body: `Today: ${present} present, ${absent} absent, ${late} late out of ${total} students`,
-          data: { type: "ATTENDANCE_SUMMARY", date: today.toISOString() },
-        });
-      } catch (err: any) {
-        logger.error(`[Cron] Attendance summary push failed: ${err.message}`);
-      }
+/** Run a job under a distributed lock, logging outcome and never throwing. */
+export async function runLocked<T>(name: string, fn: () => Promise<T>, ttlSeconds = 1800): Promise<T | null> {
+  const key = `cron:lock:${name}`;
+  try {
+    const got = await redis.set(key, String(process.pid), "EX", ttlSeconds, "NX");
+    if (got !== "OK") {
+      logger.info(`[Cron] ${name} skipped — already running on another instance`);
+      return null;
+    }
+  } catch (err: any) {
+    logger.warn(`[Cron] ${name}: lock unavailable (${err.message}) — running without it`);
+  }
+  const started = Date.now();
+  try {
+    const result = await fn();
+    logger.info(`[Cron] ${name} finished in ${Date.now() - started}ms ${JSON.stringify(result)}`);
+    return result;
+  } catch (err: any) {
+    logger.error(`[Cron] ${name} failed: ${err.message}`);
+    return null;
+  } finally {
+    try {
+      await redis.del(key);
+    } catch {
+      /* lock expires by TTL */
     }
   }
 }
 
-// ═══════════════════════════════════════════════
-// Initialize All Cron Jobs
-// ═══════════════════════════════════════════════
+const tasks: ScheduledTask[] = [];
 
-export function initializeAllCronJobs() {
-  scheduleFeeDueReminders();
-  scheduleAttendanceAlerts();
-  scheduleSubscriptionExpiryChecks();
-  scheduleInactiveUserCleanup();
-  scheduleDailyAttendanceSummary();
-  logger.info("[Cron] All cron jobs initialized successfully");
+export interface JobDefinition {
+  name: string;
+  schedule: string;
+  run: () => Promise<unknown>;
 }
+
+export const JOBS: JobDefinition[] = [
+  { name: "fee-reminders", schedule: "0 8 * * *", run: () => runFeeReminders() },
+  { name: "absence-alerts", schedule: "30 18 * * *", run: () => runAbsenceAlerts() },
+  { name: "attendance-summary-current", schedule: "30 23 * * *", run: () => generateMonthlyAttendanceSummary(monthKey(pkToday())) },
+  { name: "attendance-summary-monthly", schedule: "0 1 1 * *", run: () => generateMonthlyAttendanceSummary(previousMonth(), { notifyParents: true }) },
+  { name: "subscription-expiry", schedule: "0 9 * * *", run: () => runSubscriptionExpiryWarnings() },
+  { name: "database-backup", schedule: "0 2 * * *", run: () => runDatabaseBackup() },
+  { name: "housekeeping", schedule: "30 3 * * 0", run: async () => ({ staleTokensRemoved: await cleanupStaleTokens() }) },
+];
+
+/** Start all cron jobs. Returns the number started (0 under test / when disabled). */
+export function startCronJobs(): number {
+  if (env.NODE_ENV === "test" || !env.CRON_ENABLED) {
+    logger.info("[Cron] disabled (test environment or CRON_ENABLED=false)");
+    return 0;
+  }
+  if (tasks.length > 0) return tasks.length;
+  for (const job of JOBS) {
+    tasks.push(cron.schedule(job.schedule, () => void runLocked(job.name, job.run), { timezone: env.CRON_TIMEZONE }));
+  }
+  logger.info(`[Cron] ${tasks.length} jobs scheduled (${env.CRON_TIMEZONE}): ${JOBS.map((j) => j.name).join(", ")}`);
+  return tasks.length;
+}
+
+export function stopCronJobs(): void {
+  for (const t of tasks.splice(0)) t.stop();
+}
+
+/** Run one job immediately by name (admin tooling / scripts). */
+export async function runJobNow(name: string): Promise<unknown> {
+  const job = JOBS.find((j) => j.name === name);
+  if (!job) throw new Error(`Unknown job "${name}". Available: ${JOBS.map((j) => j.name).join(", ")}`);
+  return job.run();
+}
+
+// Back-compat names
+export const initializeAllCronJobs = startCronJobs;

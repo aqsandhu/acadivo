@@ -1,539 +1,539 @@
-import { ResultTerm, ResultStatus } from "@prisma/client";
+// ═══════════════════════════════════════════════
+// Result Service — compile term results from marks using the school's grading
+// scheme (totals, %, grade, GPA, pass/fail, position in class & section),
+// publish → notify students and parents, role-scoped views, result card (data + PDF),
+// and the principal's school-wide academic performance analytics.
+// ═══════════════════════════════════════════════
+
+import { Prisma, ResultStatus, ResultTerm } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
+import {
+  Actor,
+  assertClassSection,
+  assertStudentAccess,
+  fullName,
+  getParentsByStudent,
+  getTeacherSections,
+  isStaff,
+  scopedStudentIds,
+  sectionIdsOf,
+} from "../academic-common/access";
+import { ActiveScheme, getActiveScheme, gradeFor, isPass, percentageOf, round2 } from "../academic-common/grading";
+import { academicNotify } from "../academic-common/notify";
+import { renderResultCardPdf, ResultCardData } from "../academic-common/pdf";
 
-
-
-// ──────────────────────────────────────────────
-// Result Service
-// ──────────────────────────────────────────────
-
-export async function getStudentResults(
-  studentId: string,
-  tenantId: string,
-  filters: { academicYear?: string; term?: ResultTerm; page?: number; pageSize?: number }
-) {
-  const { academicYear, term, page = 1, pageSize = 20 } = filters;
-  const where: Record<string, unknown> = { studentId, tenantId };
-  if (academicYear) where.academicYear = academicYear;
-  if (term) where.term = term;
-
-  const [results, totalCount] = await Promise.all([
-    prisma.result.findMany({
-      where,
-      orderBy: { generatedAt: "desc" },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-      include: {
-        student: {
-          select: {
-            userId: true,
-            rollNumber: true,
-            user: { select: { firstName: true, lastName: true, avatar: true } },
-          },
-        },
-        class: { select: { id: true, name: true } },
-        section: { select: { id: true, name: true } },
-        resultDetails: {
-          include: {
-            subject: { select: { id: true, name: true, code: true } },
-          },
-        },
-        generatedByUser: { select: { id: true, firstName: true, lastName: true } },
-      },
-    }),
-    prisma.result.count({ where }),
-  ]);
-
-  return { results, totalCount, page, pageSize, totalPages: Math.ceil(totalCount / pageSize) };
+export interface TermScope {
+  classId: string;
+  sectionId?: string;
+  academicYear: string;
+  term: ResultTerm;
 }
 
-export async function getResultById(id: string, tenantId: string) {
-  const result = await prisma.result.findFirst({
-    where: { id, tenantId },
-    include: {
-      student: {
-        select: {
-          userId: true,
-          rollNumber: true,
-          user: { select: { firstName: true, lastName: true, avatar: true } },
-        },
-      },
-      class: { select: { id: true, name: true } },
-      section: { select: { id: true, name: true } },
-      resultDetails: {
-        include: {
-          subject: { select: { id: true, name: true, code: true } },
-        },
-        orderBy: { subject: { name: "asc" } },
-      },
-      generatedByUser: { select: { id: true, firstName: true, lastName: true } },
-    },
+const TERM_LABEL: Record<ResultTerm, string> = { FIRST: "First", SECOND: "Second", THIRD: "Third", FINAL: "Final" };
+
+const resultInclude = {
+  student: { select: { userId: true, rollNumber: true, user: { select: { firstName: true, lastName: true, uniqueId: true, avatar: true } } } },
+  class: { select: { id: true, name: true } },
+  section: { select: { id: true, name: true } },
+  resultDetails: { where: { isDeleted: false }, include: { subject: { select: { id: true, name: true, code: true } } }, orderBy: { subject: { name: "asc" as const } } },
+} satisfies Prisma.ResultInclude;
+
+/** Standard competition ranking ("1224"): equal percentages share a position. */
+function rankBy<T extends { percentage: number }>(rows: T[]): Map<T, number> {
+  const sorted = [...rows].sort((a, b) => b.percentage - a.percentage);
+  const out = new Map<T, number>();
+  sorted.forEach((r, i) => {
+    const prev = sorted[i - 1];
+    out.set(r, prev && prev.percentage === r.percentage ? out.get(prev)! : i + 1);
   });
-  if (!result) throw ApiError.notFound("Result not found");
-  return result;
+  return out;
 }
 
-export async function compileResult(
-  tenantId: string,
-  generatedBy: string,
-  data: {
-    studentId: string;
-    classId: string;
-    sectionId: string;
-    academicYear: string;
-    term: ResultTerm;
-    teacherRemarks?: string;
-    principalRemarks?: string;
-  }
-) {
-  // Fetch all marks for the student in this term/year
-  const marks = await prisma.mark.findMany({
-    where: {
-      tenantId,
-      studentId: data.studentId,
-      academicYear: data.academicYear,
-    },
-    include: {
-      subject: { select: { id: true, name: true } },
-    },
+async function recomputeRanks(tenantId: string, classId: string, academicYear: string, term: ResultTerm) {
+  const rows = await prisma.result.findMany({
+    where: { tenantId, classId, academicYear, term, isDeleted: false },
+    select: { id: true, sectionId: true, percentage: true, status: true },
   });
-
-  if (marks.length === 0) {
-    throw ApiError.unprocessable("No marks found for this student in the given academic year");
+  const rankable = rows.filter((r) => r.status !== "INCOMPLETE" && r.status !== "ABSENT");
+  const classRank = rankBy(rankable);
+  const bySection = new Map<string, typeof rankable>();
+  for (const r of rankable) {
+    if (!bySection.has(r.sectionId)) bySection.set(r.sectionId, []);
+    bySection.get(r.sectionId)!.push(r);
   }
-
-  // Get school's default grading scheme
-  const gradingScheme = await prisma.gradingScheme.findFirst({
-    where: { tenantId, isDefault: true },
+  const sectionRank = new Map<(typeof rankable)[number], number>();
+  for (const list of bySection.values()) for (const [r, n] of rankBy(list)) sectionRank.set(r, n);
+  const ops = rows.map((r) => {
+    const rr = rankable.find((x) => x.id === r.id);
+    return prisma.result.update({ where: { id: r.id }, data: { rank: rr ? classRank.get(rr)! : null, sectionRank: rr ? sectionRank.get(rr)! : null } });
   });
+  for (let i = 0; i < ops.length; i += 200) await prisma.$transaction(ops.slice(i, i + 200));
+}
 
-  // Aggregate by subject
-  const subjectMarks = new Map<string, { subjectId: string; totalMarks: number; obtainedMarks: number }>();
-  for (const mark of marks) {
-    const existing = subjectMarks.get(mark.subjectId);
-    if (existing) {
-      existing.totalMarks += mark.totalMarks;
-      existing.obtainedMarks += mark.obtainedMarks;
-    } else {
-      subjectMarks.set(mark.subjectId, {
-        subjectId: mark.subjectId,
-        totalMarks: mark.totalMarks,
-        obtainedMarks: mark.obtainedMarks,
-      });
+// ── Compile ──
+
+interface SubjectAgg {
+  subjectId: string;
+  total: number;
+  obtained: number;
+  absentAll: boolean;
+  remarks: string[];
+}
+
+export async function compileResults(actor: Actor, scope: TermScope) {
+  const { cls } = await assertClassSection(actor.tenantId, scope.classId, scope.sectionId);
+  if (actor.role === "TEACHER") {
+    const sections = await getTeacherSections(actor.tenantId, actor.userId);
+    const own = sections.filter((s) => s.isClassTeacher && s.classId === scope.classId);
+    if (!scope.sectionId || !own.some((s) => s.sectionId === scope.sectionId)) {
+      throw ApiError.forbidden("Only the class teacher of this section (or school staff) can compile its results", "NOT_ASSIGNED");
     }
-  }
+  } else if (!isStaff(actor)) throw ApiError.forbidden("Not allowed", "RBAC_FORBIDDEN");
 
-  let totalMarks = 0;
-  let obtainedMarks = 0;
-  const resultDetails: Array<{ subjectId: string; totalMarks: number; obtainedMarks: number; grade: string }> = [];
+  const exams = await prisma.exam.findMany({
+    where: { tenantId: actor.tenantId, classId: scope.classId, academicYear: scope.academicYear, term: scope.term, isDeleted: false, status: { not: "CANCELLED" } },
+    select: { id: true, name: true },
+  });
+  if (!exams.length) throw ApiError.badRequest(`No exams found for ${cls.name}, ${TERM_LABEL[scope.term]} term ${scope.academicYear}. Set the term on the exams first.`, "NO_EXAMS");
 
-  for (const [, sm] of subjectMarks) {
-    totalMarks += sm.totalMarks;
-    obtainedMarks += sm.obtainedMarks;
-    const percentage = (sm.obtainedMarks / sm.totalMarks) * 100;
-    const grade = computeGrade(percentage, gradingScheme?.grades as any);
-    resultDetails.push({
-      subjectId: sm.subjectId,
-      totalMarks: sm.totalMarks,
-      obtainedMarks: sm.obtainedMarks,
-      grade,
-    });
-  }
-
-  const overallPercentage = totalMarks > 0 ? (obtainedMarks / totalMarks) * 100 : 0;
-  const overallGrade = computeGrade(overallPercentage, gradingScheme?.grades as any);
-  const status: ResultStatus = overallPercentage >= 40 ? "PASS" : "FAIL";
-
-  // Check for existing result
-  const existing = await prisma.result.findUnique({
-    where: {
-      studentId_academicYear_term: {
-        studentId: data.studentId,
-        academicYear: data.academicYear,
-        term: data.term,
-      },
-    },
+  const scheme = await getActiveScheme(actor.tenantId, scope.academicYear);
+  const students = await prisma.student.findMany({
+    where: { tenantId: actor.tenantId, classId: scope.classId, ...(scope.sectionId ? { sectionId: scope.sectionId } : {}), status: "ACTIVE" },
+    select: { userId: true, sectionId: true },
+  });
+  if (!students.length) throw ApiError.badRequest("No active students in this class/section", "NO_STUDENTS");
+  const marks = await prisma.mark.findMany({
+    where: { tenantId: actor.tenantId, examId: { in: exams.map((e) => e.id) }, studentId: { in: students.map((s) => s.userId) }, isDeleted: false },
+    select: { studentId: true, subjectId: true, sectionId: true, examId: true, obtainedMarks: true, totalMarks: true, isAbsent: true, remarks: true },
   });
 
-  if (existing) {
-    throw ApiError.conflict("A result already exists for this student in the given term");
+  // Subjects each section sat (a subject counts for a section once any student there has marks in it)
+  const sectionSubjects = new Map<string, Set<string>>();
+  const sectionExamSubject = new Map<string, Set<string>>(); // section → "examId|subjectId" papers held
+  for (const m of marks) {
+    if (!sectionSubjects.has(m.sectionId)) sectionSubjects.set(m.sectionId, new Set());
+    sectionSubjects.get(m.sectionId)!.add(m.subjectId);
+    if (!sectionExamSubject.has(m.sectionId)) sectionExamSubject.set(m.sectionId, new Set());
+    sectionExamSubject.get(m.sectionId)!.add(`${m.examId}|${m.subjectId}`);
+  }
+  const marksByStudent = new Map<string, typeof marks>();
+  for (const m of marks) {
+    if (!marksByStudent.has(m.studentId)) marksByStudent.set(m.studentId, []);
+    marksByStudent.get(m.studentId)!.push(m);
   }
 
-  const result = await prisma.result.create({
-    data: {
-      tenantId,
-      studentId: data.studentId,
-      classId: data.classId,
-      sectionId: data.sectionId,
-      academicYear: data.academicYear,
-      term: data.term,
+  const counts = { compiled: 0, passed: 0, failed: 0, incomplete: 0, absent: 0 };
+  let pctSum = 0;
+  for (const st of students) {
+    const mine = marksByStudent.get(st.userId) ?? [];
+    const papers = sectionExamSubject.get(st.sectionId) ?? new Set<string>();
+    if (papers.size === 0) continue; // nothing entered for this section yet
+    const have = new Set(mine.map((m) => `${m.examId}|${m.subjectId}`));
+    const missing = [...papers].filter((p) => !have.has(p));
+
+    const subjects = new Map<string, SubjectAgg>();
+    for (const m of mine) {
+      if (!subjects.has(m.subjectId)) subjects.set(m.subjectId, { subjectId: m.subjectId, total: 0, obtained: 0, absentAll: true, remarks: [] });
+      const a = subjects.get(m.subjectId)!;
+      a.total += m.totalMarks;
+      a.obtained += m.obtainedMarks;
+      if (!m.isAbsent) a.absentAll = false;
+      if (m.remarks) a.remarks.push(m.remarks);
+    }
+    const aggs = [...subjects.values()];
+    const totalMarks = aggs.reduce((s, a) => s + a.total, 0);
+    const obtainedMarks = aggs.reduce((s, a) => s + a.obtained, 0);
+    const percentage = percentageOf(obtainedMarks, totalMarks);
+    const band = gradeFor(scheme, percentage);
+    const failedSubject = aggs.some((a) => !isPass(scheme, percentageOf(a.obtained, a.total)));
+
+    let status: ResultStatus;
+    if (aggs.length && aggs.every((a) => a.absentAll)) status = "ABSENT";
+    else if (missing.length) status = "INCOMPLETE";
+    else if (!isPass(scheme, percentage) || (scheme.requirePassInEachSubject && failedSubject)) status = "FAIL";
+    else status = "PASS";
+
+    const data = {
+      classId: scope.classId,
+      sectionId: st.sectionId,
       totalMarks,
       obtainedMarks,
-      percentage: parseFloat(overallPercentage.toFixed(2)),
-      grade: overallGrade,
+      percentage,
+      grade: band.grade,
+      gpa: band.gpa,
       status,
-      teacherRemarks: data.teacherRemarks,
-      principalRemarks: data.principalRemarks,
-      generatedBy,
-    },
-    include: {
-      resultDetails: { include: { subject: { select: { name: true, code: true } } } },
-      student: {
-        select: {
-          userId: true,
-          rollNumber: true,
-          user: { select: { firstName: true, lastName: true } },
-        },
-      },
-    },
-  });
-
-  // Create result details
-  await prisma.resultDetail.createMany({
-    data: resultDetails.map((rd) => ({
-      tenantId,
-      resultId: result.id,
-      subjectId: rd.subjectId,
-      totalMarks: rd.totalMarks,
-      obtainedMarks: rd.obtainedMarks,
-      grade: rd.grade,
-    })),
-  });
-
-  return result;
-}
-
-export async function updateResult(
-  id: string,
-  tenantId: string,
-  data: {
-    teacherRemarks?: string;
-    principalRemarks?: string;
-    status?: ResultStatus;
+      generatedAt: new Date(),
+      generatedBy: actor.userId,
+      isDeleted: false,
+      deletedAt: null,
+    };
+    const result = await prisma.result.upsert({
+      where: { studentId_academicYear_term: { studentId: st.userId, academicYear: scope.academicYear, term: scope.term } },
+      create: { ...data, tenantId: actor.tenantId, studentId: st.userId, academicYear: scope.academicYear, term: scope.term, createdBy: actor.userId },
+      update: { ...data, updatedBy: actor.userId },
+    });
+    await prisma.$transaction([
+      prisma.resultDetail.deleteMany({ where: { resultId: result.id } }),
+      prisma.resultDetail.createMany({
+        data: aggs.map((a) => {
+          const pct = percentageOf(a.obtained, a.total);
+          return {
+            tenantId: actor.tenantId,
+            resultId: result.id,
+            subjectId: a.subjectId,
+            totalMarks: a.total,
+            obtainedMarks: a.obtained,
+            grade: a.absentAll ? "ABS" : gradeFor(scheme, pct).grade,
+            remarks: a.remarks.join("; ").slice(0, 500) || (isPass(scheme, pct) ? null : "Below pass mark"),
+            createdBy: actor.userId,
+          };
+        }),
+      }),
+    ]);
+    counts.compiled++;
+    pctSum += percentage;
+    if (status === "PASS") counts.passed++;
+    else if (status === "FAIL") counts.failed++;
+    else if (status === "INCOMPLETE") counts.incomplete++;
+    else counts.absent++;
   }
-) {
-  const result = await prisma.result.findFirst({ where: { id, tenantId } });
-  if (!result) throw ApiError.notFound("Result not found");
+  await recomputeRanks(actor.tenantId, scope.classId, scope.academicYear, scope.term);
+  return {
+    ...counts,
+    exams: exams.map((e) => e.name),
+    classAverage: counts.compiled ? round2(pctSum / counts.compiled) : 0,
+    gradingScheme: { id: scheme.id, name: scheme.name, passPercentage: scheme.passPercentage, requirePassInEachSubject: scheme.requirePassInEachSubject },
+  };
+}
 
-  const updateData: Record<string, unknown> = {};
-  if (data.teacherRemarks !== undefined) updateData.teacherRemarks = data.teacherRemarks;
-  if (data.principalRemarks !== undefined) updateData.principalRemarks = data.principalRemarks;
-  if (data.status !== undefined) updateData.status = data.status;
+// ── Publish ──
 
-  return prisma.result.update({
-    where: { id },
-    data: updateData,
-    include: {
-      resultDetails: { include: { subject: { select: { name: true, code: true } } } },
-      student: {
-        select: {
-          userId: true,
-          rollNumber: true,
-          user: { select: { firstName: true, lastName: true } },
-        },
-      },
-    },
+export async function setPublished(actor: Actor, scope: TermScope, publish: boolean) {
+  await assertClassSection(actor.tenantId, scope.classId, scope.sectionId);
+  const where: Prisma.ResultWhereInput = {
+    tenantId: actor.tenantId,
+    classId: scope.classId,
+    academicYear: scope.academicYear,
+    term: scope.term,
+    isDeleted: false,
+    ...(scope.sectionId ? { sectionId: scope.sectionId } : {}),
+  };
+  const rows = await prisma.result.findMany({
+    where: { ...where, isPublished: !publish },
+    select: { id: true, studentId: true, percentage: true, grade: true, status: true, rank: true },
   });
-}
-
-export async function deleteResult(id: string, tenantId: string) {
-  const result = await prisma.result.findFirst({ where: { id, tenantId } });
-  if (!result) throw ApiError.notFound("Result not found");
-
-  await prisma.resultDetail.deleteMany({ where: { resultId: id } });
-  await prisma.result.delete({ where: { id } });
-  return { deleted: true };
-}
-
-export async function getClassResults(
-  classId: string,
-  tenantId: string,
-  filters: { academicYear?: string; term?: ResultTerm; page?: number; pageSize?: number }
-) {
-  const { academicYear, term, page = 1, pageSize = 20 } = filters;
-  const where: Record<string, unknown> = { classId, tenantId };
-  if (academicYear) where.academicYear = academicYear;
-  if (term) where.term = term;
-
-  const [results, totalCount] = await Promise.all([
-    prisma.result.findMany({
-      where,
-      orderBy: [{ rank: "asc" }, { percentage: "desc" }],
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-      include: {
-        student: {
-          select: {
-            userId: true,
-            rollNumber: true,
-            user: { select: { firstName: true, lastName: true } },
-          },
-        },
-        _count: { select: { resultDetails: true } },
-      },
-    }),
-    prisma.result.count({ where }),
-  ]);
-
-  return { results, totalCount, page, pageSize, totalPages: Math.ceil(totalCount / pageSize) };
-}
-
-export async function getClassRankings(
-  classId: string,
-  tenantId: string,
-  filters: { academicYear?: string; term?: ResultTerm; page?: number; pageSize?: number }
-) {
-  const { academicYear, term, page = 1, pageSize = 20 } = filters;
-  const where: Record<string, unknown> = { classId, tenantId };
-  if (academicYear) where.academicYear = academicYear;
-  if (term) where.term = term;
-
-  const [results, totalCount] = await Promise.all([
-    prisma.result.findMany({
-      where,
-      orderBy: { percentage: "desc" },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-      include: {
-        student: {
-          select: {
-            userId: true,
-            rollNumber: true,
-            user: { select: { firstName: true, lastName: true } },
-          },
-        },
-        resultDetails: {
-          include: { subject: { select: { name: true } } },
-        },
-      },
-    }),
-    prisma.result.count({ where }),
-  ]);
-
-  // Assign ranks if not already assigned
-  const ranked = results.map((r, i) => ({
-    ...r,
-    computedRank: i + 1,
-  }));
-
-  return { rankings: ranked, totalCount, page, pageSize, totalPages: Math.ceil(totalCount / pageSize) };
-}
-
-// ──────────────────────────────────────────────
-// Grading Scheme Service
-// ──────────────────────────────────────────────
-
-export async function getGradingSchemes(tenantId: string) {
-  return prisma.gradingScheme.findMany({
-    where: { tenantId },
-    orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
-  });
-}
-
-export async function createGradingScheme(
-  tenantId: string,
-  data: {
-    name: string;
-    grades: Array<{ grade: string; minPercentage: number; maxPercentage: number; gpa?: number }>;
-    academicYear: string;
-    isDefault?: boolean;
+  if (publish && rows.length === 0) {
+    const any = await prisma.result.count({ where });
+    if (!any) throw ApiError.badRequest("Compile the results before publishing", "NOT_COMPILED");
   }
-) {
-  // If setting as default, unset existing default
-  if (data.isDefault) {
-    await prisma.gradingScheme.updateMany({
-      where: { tenantId, isDefault: true },
-      data: { isDefault: false },
+  await prisma.result.updateMany({
+    where: { id: { in: rows.map((r) => r.id) } },
+    data: { isPublished: publish, publishedAt: publish ? new Date() : null, updatedBy: actor.userId },
+  });
+  if (publish) {
+    await prisma.exam.updateMany({
+      where: { tenantId: actor.tenantId, classId: scope.classId, academicYear: scope.academicYear, term: scope.term, isDeleted: false, status: { not: "CANCELLED" } },
+      data: { status: "COMPLETED" },
     });
   }
 
-  return prisma.gradingScheme.create({
-    data: {
-      tenantId,
-      name: data.name,
-      grades: data.grades,
-      academicYear: data.academicYear,
-      isDefault: data.isDefault || false,
-    },
-  });
-}
-
-export async function setDefaultGradingScheme(id: string, tenantId: string) {
-  const scheme = await prisma.gradingScheme.findFirst({ where: { id, tenantId } });
-  if (!scheme) throw ApiError.notFound("Grading scheme not found");
-
-  await prisma.gradingScheme.updateMany({
-    where: { tenantId, isDefault: true },
-    data: { isDefault: false },
-  });
-
-  return prisma.gradingScheme.update({
-    where: { id },
-    data: { isDefault: true },
-  });
-}
-
-// ──────────────────────────────────────────────
-// Marks Service (Admin/Principal view)
-// ──────────────────────────────────────────────
-
-export async function getStudentMarks(
-  studentId: string,
-  tenantId: string,
-  filters: { academicYear?: string; examType?: string; page?: number; pageSize?: number }
-) {
-  const { academicYear, examType, page = 1, pageSize = 20 } = filters;
-  const where: Record<string, unknown> = { studentId, tenantId };
-  if (academicYear) where.academicYear = academicYear;
-  if (examType) where.examType = examType;
-
-  const [marks, totalCount] = await Promise.all([
-    prisma.mark.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-      include: {
-        subject: { select: { id: true, name: true, code: true } },
-        teacher: { select: { user: { select: { firstName: true, lastName: true } } } },
-        class: { select: { id: true, name: true } },
-        section: { select: { id: true, name: true } },
-      },
-    }),
-    prisma.mark.count({ where }),
-  ]);
-
-  return { marks, totalCount, page, pageSize, totalPages: Math.ceil(totalCount / pageSize) };
-}
-
-export async function getClassMarks(
-  classId: string,
-  tenantId: string,
-  filters: {
-    sectionId?: string;
-    subjectId?: string;
-    examType?: string;
-    academicYear?: string;
-    page?: number;
-    pageSize?: number;
-  }
-) {
-  const { sectionId, subjectId, examType, academicYear, page = 1, pageSize = 20 } = filters;
-  const where: Record<string, unknown> = { classId, tenantId };
-  if (sectionId) where.sectionId = sectionId;
-  if (subjectId) where.subjectId = subjectId;
-  if (examType) where.examType = examType;
-  if (academicYear) where.academicYear = academicYear;
-
-  const [marks, totalCount] = await Promise.all([
-    prisma.mark.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-      include: {
-        subject: { select: { id: true, name: true, code: true } },
-        student: {
-          select: {
-            userId: true,
-            rollNumber: true,
-            user: { select: { firstName: true, lastName: true } },
-          },
-        },
-        teacher: { select: { user: { select: { firstName: true, lastName: true } } } },
-      },
-    }),
-    prisma.mark.count({ where }),
-  ]);
-
-  return { marks, totalCount, page, pageSize, totalPages: Math.ceil(totalCount / pageSize) };
-}
-
-export async function getMarksAnalysis(
-  tenantId: string,
-  filters: { classId?: string; subjectId?: string; academicYear?: string; examType?: string }
-) {
-  const { classId, subjectId, academicYear, examType } = filters;
-  const where: Record<string, unknown> = { tenantId };
-  if (classId) where.classId = classId;
-  if (subjectId) where.subjectId = subjectId;
-  if (academicYear) where.academicYear = academicYear;
-  if (examType) where.examType = examType;
-
-  const marks = await prisma.mark.findMany({
-    where,
-    include: {
-      subject: { select: { id: true, name: true } },
-      student: {
-        select: {
-          userId: true,
-          user: { select: { firstName: true, lastName: true } },
-        },
-      },
-    },
-  });
-
-  // Aggregate by subject
-  const subjectMap = new Map<string, { subjectName: string; count: number; avgPercentage: number; highest: number; lowest: number; totalMarks: number; obtainedMarks: number }>();
-
-  for (const mark of marks) {
-    const key = mark.subjectId;
-    const existing = subjectMap.get(key);
-    if (existing) {
-      existing.count++;
-      existing.totalMarks += mark.totalMarks;
-      existing.obtainedMarks += mark.obtainedMarks;
-      existing.highest = Math.max(existing.highest, mark.percentage);
-      existing.lowest = Math.min(existing.lowest, mark.percentage);
-    } else {
-      subjectMap.set(key, {
-        subjectName: mark.subject.name,
-        count: 1,
-        totalMarks: mark.totalMarks,
-        obtainedMarks: mark.obtainedMarks,
-        highest: mark.percentage,
-        lowest: mark.percentage,
-        avgPercentage: 0,
+  let notified = 0;
+  if (publish && rows.length) {
+    const parents = await getParentsByStudent(actor.tenantId, rows.map((r) => r.studentId));
+    const names = new Map(
+      (await prisma.user.findMany({ where: { id: { in: rows.map((r) => r.studentId) } }, select: { id: true, firstName: true, lastName: true } })).map((u) => [u.id, fullName(u)])
+    );
+    const label = `${TERM_LABEL[scope.term]} term ${scope.academicYear}`;
+    for (const r of rows) {
+      notified += await academicNotify({
+        tenantId: actor.tenantId,
+        userIds: [r.studentId, ...(parents.get(r.studentId) ?? [])],
+        title: `Result published: ${label}`,
+        body: `${names.get(r.studentId) ?? "Result"}: ${r.percentage}% (${r.grade}) — ${r.status}${r.rank ? `, position ${r.rank}` : ""}.`,
+        type: "RESULT",
+        priority: "HIGH",
+        senderId: actor.userId,
+        data: { kind: "result", resultId: r.id, studentId: r.studentId, academicYear: scope.academicYear, term: scope.term },
       });
     }
   }
-
-  const analysis = Array.from(subjectMap.entries()).map(([, data]) => ({
-    subjectName: data.subjectName,
-    count: data.count,
-    avgPercentage: data.totalMarks > 0 ? parseFloat(((data.obtainedMarks / data.totalMarks) * 100).toFixed(2)) : 0,
-    highest: data.highest,
-    lowest: data.lowest,
-  }));
-
-  return { analysis, totalRecords: marks.length };
+  return { updated: rows.length, published: publish, notified };
 }
 
-// ──────────────────────────────────────────────
-// Helper: Compute grade from percentage
-// ──────────────────────────────────────────────
+// ── Views ──
 
-function computeGrade(
-  percentage: number,
-  grades?: Array<{ grade: string; minPercentage: number; maxPercentage: number; gpa?: number }>
-): string {
-  if (!grades || grades.length === 0) {
-    // Default grading fallback
-    if (percentage >= 90) return "A+";
-    if (percentage >= 80) return "A";
-    if (percentage >= 70) return "B";
-    if (percentage >= 60) return "C";
-    if (percentage >= 50) return "D";
-    if (percentage >= 40) return "E";
-    return "F";
+function canSeeUnpublished(actor: Actor) {
+  return actor.role !== "STUDENT" && actor.role !== "PARENT";
+}
+
+export interface ResultFilters {
+  classId?: string;
+  sectionId?: string;
+  academicYear?: string;
+  term?: ResultTerm;
+  status?: ResultStatus;
+  isPublished?: boolean;
+  studentId?: string;
+  page: number;
+  limit: number;
+}
+
+export async function listResults(actor: Actor, f: ResultFilters) {
+  const where: Prisma.ResultWhereInput = { tenantId: actor.tenantId, isDeleted: false };
+  if (f.classId) where.classId = f.classId;
+  if (f.sectionId) where.sectionId = f.sectionId;
+  if (f.academicYear) where.academicYear = f.academicYear;
+  if (f.term) where.term = f.term;
+  if (f.status) where.status = f.status;
+  if (f.isPublished !== undefined) where.isPublished = f.isPublished;
+  if (actor.role === "TEACHER") {
+    const allowed = sectionIdsOf(await getTeacherSections(actor.tenantId, actor.userId));
+    if (f.sectionId && !allowed.includes(f.sectionId)) throw ApiError.forbidden("Not your class", "NOT_ASSIGNED");
+    if (!f.sectionId) where.sectionId = { in: allowed };
+    if (f.studentId) where.studentId = f.studentId;
+  } else {
+    const scoped = await scopedStudentIds(actor, f.studentId);
+    if (scoped) where.studentId = { in: scoped };
+    if (!canSeeUnpublished(actor)) where.isPublished = true;
   }
+  const [items, total] = await Promise.all([
+    prisma.result.findMany({
+      where,
+      include: resultInclude,
+      orderBy: [{ academicYear: "desc" }, { term: "desc" }, { rank: { sort: "asc", nulls: "last" } }],
+      skip: (f.page - 1) * f.limit,
+      take: f.limit,
+    }),
+    prisma.result.count({ where }),
+  ]);
+  return { items, total };
+}
 
-  for (const g of grades) {
-    if (percentage >= g.minPercentage && percentage <= g.maxPercentage) {
-      return g.grade;
+export async function getStudentResults(actor: Actor, studentId: string, f: { academicYear?: string; term?: ResultTerm }) {
+  await assertStudentAccess(actor, studentId);
+  return prisma.result.findMany({
+    where: {
+      tenantId: actor.tenantId,
+      studentId,
+      isDeleted: false,
+      ...(f.academicYear ? { academicYear: f.academicYear } : {}),
+      ...(f.term ? { term: f.term } : {}),
+      ...(canSeeUnpublished(actor) ? {} : { isPublished: true }),
+    },
+    include: resultInclude,
+    orderBy: [{ academicYear: "desc" }, { term: "desc" }],
+  });
+}
+
+export async function getResult(actor: Actor, id: string) {
+  const r = await prisma.result.findFirst({ where: { id, tenantId: actor.tenantId, isDeleted: false }, include: resultInclude });
+  if (!r) throw ApiError.notFound("Result not found", "RESULT_NOT_FOUND");
+  await assertStudentAccess(actor, r.studentId);
+  if (!r.isPublished && !canSeeUnpublished(actor)) throw ApiError.notFound("Result not found", "RESULT_NOT_FOUND");
+  return r;
+}
+
+export async function updateRemarks(actor: Actor, id: string, input: { teacherRemarks?: string | null; principalRemarks?: string | null }) {
+  const r = await getResult(actor, id);
+  const data: Prisma.ResultUncheckedUpdateInput = { updatedBy: actor.userId };
+  if (input.teacherRemarks !== undefined) {
+    if (actor.role === "TEACHER") {
+      const sections = await getTeacherSections(actor.tenantId, actor.userId);
+      if (!sections.some((s) => s.isClassTeacher && s.sectionId === r.sectionId)) throw ApiError.forbidden("Only the class teacher can add teacher remarks", "NOT_ASSIGNED");
+    } else if (!isStaff(actor)) throw ApiError.forbidden("Not allowed", "RBAC_FORBIDDEN");
+    data.teacherRemarks = input.teacherRemarks;
+  }
+  if (input.principalRemarks !== undefined) {
+    if (!isStaff(actor)) throw ApiError.forbidden("Only the principal/administration can add these remarks", "RBAC_FORBIDDEN");
+    data.principalRemarks = input.principalRemarks;
+  }
+  return prisma.result.update({ where: { id }, data, include: resultInclude });
+}
+
+export async function deleteResult(actor: Actor, id: string) {
+  const r = await prisma.result.findFirst({ where: { id, tenantId: actor.tenantId, isDeleted: false } });
+  if (!r) throw ApiError.notFound("Result not found", "RESULT_NOT_FOUND");
+  if (r.isPublished) throw ApiError.conflict("Unpublish the result before deleting it", "RESULT_PUBLISHED");
+  await prisma.result.update({ where: { id }, data: { isDeleted: true, deletedAt: new Date(), updatedBy: actor.userId } });
+  await recomputeRanks(actor.tenantId, r.classId, r.academicYear, r.term);
+  return { id, deleted: true };
+}
+
+export async function getRankings(actor: Actor, classId: string, f: { academicYear: string; term: ResultTerm; sectionId?: string }) {
+  if (!isStaff(actor) && actor.role !== "TEACHER") throw ApiError.forbidden("Not allowed", "RBAC_FORBIDDEN");
+  if (actor.role === "TEACHER") {
+    const sections = await getTeacherSections(actor.tenantId, actor.userId);
+    if (!sections.some((s) => s.classId === classId)) throw ApiError.forbidden("Not a class you teach", "NOT_ASSIGNED");
+  }
+  const rows = await prisma.result.findMany({
+    where: { tenantId: actor.tenantId, classId, academicYear: f.academicYear, term: f.term, isDeleted: false, ...(f.sectionId ? { sectionId: f.sectionId } : {}) },
+    include: { student: resultInclude.student, section: resultInclude.section },
+    orderBy: [{ rank: { sort: "asc", nulls: "last" } }],
+  });
+  return rows.map((r) => ({
+    resultId: r.id,
+    rank: r.rank,
+    sectionRank: r.sectionRank,
+    studentId: r.studentId,
+    name: fullName(r.student.user),
+    uniqueId: r.student.user.uniqueId,
+    rollNumber: r.student.rollNumber,
+    section: r.section.name,
+    percentage: r.percentage,
+    grade: r.grade,
+    status: r.status,
+    isPublished: r.isPublished,
+  }));
+}
+
+// ── Result card ──
+
+export async function getResultCard(actor: Actor, id: string): Promise<ResultCardData & { resultId: string }> {
+  const r = await getResult(actor, id);
+  const [tenant, classSize, scheme] = await Promise.all([
+    prisma.tenant.findUnique({ where: { id: actor.tenantId }, select: { name: true, city: true } }),
+    prisma.result.count({ where: { tenantId: actor.tenantId, classId: r.classId, academicYear: r.academicYear, term: r.term, isDeleted: false, status: { notIn: ["INCOMPLETE", "ABSENT"] } } }),
+    getActiveScheme(actor.tenantId, r.academicYear),
+  ]);
+  return {
+    resultId: r.id,
+    school: { name: tenant?.name ?? "School", city: tenant?.city },
+    student: {
+      name: fullName(r.student.user),
+      uniqueId: r.student.user.uniqueId,
+      rollNumber: r.student.rollNumber,
+      className: r.class.name,
+      sectionName: r.section.name,
+    },
+    academicYear: r.academicYear,
+    term: TERM_LABEL[r.term],
+    subjects: r.resultDetails.map((d) => ({
+      name: d.subject.name,
+      totalMarks: d.totalMarks,
+      obtainedMarks: d.obtainedMarks,
+      percentage: percentageOf(d.obtainedMarks, d.totalMarks),
+      grade: d.grade,
+      remarks: d.remarks,
+    })),
+    totalMarks: r.totalMarks,
+    obtainedMarks: r.obtainedMarks,
+    percentage: r.percentage,
+    grade: r.grade,
+    gpa: r.gpa,
+    status: r.status,
+    rank: r.rank,
+    sectionRank: r.sectionRank,
+    classSize,
+    teacherRemarks: r.teacherRemarks,
+    principalRemarks: r.principalRemarks,
+    gradingScheme: { name: scheme.name, passPercentage: scheme.passPercentage },
+    publishedAt: r.publishedAt,
+  };
+}
+
+export async function getResultCardPdf(actor: Actor, id: string): Promise<{ filename: string; buffer: Buffer }> {
+  const card = await getResultCard(actor, id);
+  const buffer = await renderResultCardPdf(card);
+  const safe = `${card.student.uniqueId}-${card.term}-${card.academicYear}`.replace(/[^A-Za-z0-9_-]/g, "_");
+  return { filename: `result-${safe}.pdf`, buffer };
+}
+
+// ── Principal analytics ──
+
+export async function getAnalytics(actor: Actor, f: { academicYear?: string; term?: ResultTerm; classId?: string }) {
+  if (!isStaff(actor)) throw ApiError.forbidden("Only the principal/administration can view school analytics", "RBAC_FORBIDDEN");
+  let { academicYear, term } = f;
+  if (!academicYear || !term) {
+    const latest = await prisma.result.findFirst({
+      where: { tenantId: actor.tenantId, isDeleted: false, ...(academicYear ? { academicYear } : {}) },
+      orderBy: [{ academicYear: "desc" }, { generatedAt: "desc" }],
+      select: { academicYear: true, term: true },
+    });
+    if (!latest) return { academicYear: academicYear ?? null, term: term ?? null, overall: null, classes: [], subjects: [], toppers: [], gradeDistribution: {} };
+    academicYear = academicYear ?? latest.academicYear;
+    term = term ?? latest.term;
+  }
+  const results = await prisma.result.findMany({
+    where: { tenantId: actor.tenantId, academicYear, term, isDeleted: false, ...(f.classId ? { classId: f.classId } : {}) },
+    include: {
+      student: { select: { userId: true, rollNumber: true, user: { select: { firstName: true, lastName: true, uniqueId: true } } } },
+      class: { select: { id: true, name: true } },
+      section: { select: { id: true, name: true } },
+      resultDetails: { where: { isDeleted: false }, select: { subjectId: true, totalMarks: true, obtainedMarks: true, subject: { select: { name: true } } } },
+    },
+  });
+  const scheme: ActiveScheme = await getActiveScheme(actor.tenantId, academicYear);
+  const graded = results.filter((r) => r.status !== "INCOMPLETE" && r.status !== "ABSENT");
+  const avg = (xs: number[]) => (xs.length ? round2(xs.reduce((a, b) => a + b, 0) / xs.length) : 0);
+  const passPct = (rs: typeof results) => (rs.length ? round2((rs.filter((r) => r.status === "PASS").length / rs.length) * 100) : 0);
+
+  const gradeDistribution: Record<string, number> = {};
+  for (const r of graded) gradeDistribution[r.grade] = (gradeDistribution[r.grade] ?? 0) + 1;
+
+  const byClass = new Map<string, typeof results>();
+  for (const r of graded) {
+    if (!byClass.has(r.classId)) byClass.set(r.classId, []);
+    byClass.get(r.classId)!.push(r);
+  }
+  const classes = [...byClass.values()].map((rs) => {
+    const sections = new Map<string, typeof results>();
+    for (const r of rs) {
+      if (!sections.has(r.sectionId)) sections.set(r.sectionId, []);
+      sections.get(r.sectionId)!.push(r);
+    }
+    const top = [...rs].sort((a, b) => b.percentage - a.percentage).slice(0, 3);
+    return {
+      classId: rs[0].class.id,
+      className: rs[0].class.name,
+      students: rs.length,
+      average: avg(rs.map((r) => r.percentage)),
+      passPercentage: passPct(rs),
+      highest: Math.max(...rs.map((r) => r.percentage)),
+      sections: [...sections.values()].map((ss) => ({ sectionId: ss[0].section.id, sectionName: ss[0].section.name, students: ss.length, average: avg(ss.map((r) => r.percentage)), passPercentage: passPct(ss) })),
+      toppers: top.map((r) => ({ studentId: r.studentId, name: fullName(r.student.user), section: r.section.name, percentage: r.percentage, grade: r.grade, rank: r.rank })),
+    };
+  }).sort((a, b) => a.className.localeCompare(b.className, undefined, { numeric: true }));
+
+  const bySubject = new Map<string, { name: string; pcts: number[] }>();
+  for (const r of graded) {
+    for (const d of r.resultDetails) {
+      if (!bySubject.has(d.subjectId)) bySubject.set(d.subjectId, { name: d.subject.name, pcts: [] });
+      bySubject.get(d.subjectId)!.pcts.push(percentageOf(d.obtainedMarks, d.totalMarks));
     }
   }
+  const subjects = [...bySubject.entries()]
+    .map(([subjectId, s]) => ({
+      subjectId,
+      subjectName: s.name,
+      students: s.pcts.length,
+      average: avg(s.pcts),
+      highest: s.pcts.length ? Math.max(...s.pcts) : 0,
+      passPercentage: s.pcts.length ? round2((s.pcts.filter((p) => isPass(scheme, p)).length / s.pcts.length) * 100) : 0,
+    }))
+    .sort((a, b) => b.average - a.average);
 
-  return "F";
+  const toppers = [...graded]
+    .sort((a, b) => b.percentage - a.percentage)
+    .slice(0, 10)
+    .map((r, i) => ({ position: i + 1, studentId: r.studentId, name: fullName(r.student.user), uniqueId: r.student.user.uniqueId, className: r.class.name, section: r.section.name, percentage: r.percentage, grade: r.grade }));
+
+  return {
+    academicYear,
+    term,
+    gradingScheme: { id: scheme.id, name: scheme.name, passPercentage: scheme.passPercentage },
+    overall: {
+      results: results.length,
+      graded: graded.length,
+      incomplete: results.filter((r) => r.status === "INCOMPLETE").length,
+      absent: results.filter((r) => r.status === "ABSENT").length,
+      average: avg(graded.map((r) => r.percentage)),
+      passPercentage: passPct(graded),
+      published: results.filter((r) => r.isPublished).length,
+    },
+    gradeDistribution,
+    classes,
+    subjects,
+    toppers,
+  };
 }

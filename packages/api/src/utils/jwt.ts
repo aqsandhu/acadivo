@@ -12,7 +12,10 @@ export interface TokenPayload {
   role: string;
   tenantId: string | null;
   uniqueId: string;
-  type: "access" | "refresh" | "reset" | "verify";
+  /** "2fa" = short-lived token issued after password check, valid ONLY for the 2FA verify endpoint. */
+  type: "access" | "refresh" | "reset" | "verify" | "2fa";
+  iat?: number;
+  exp?: number;
 }
 
 /**
@@ -39,9 +42,12 @@ export function signToken(
       ? env.JWT_REFRESH_EXPIRY
       : payload.type === "reset"
       ? env.JWT_RESET_EXPIRY
+      : payload.type === "2fa"
+      ? "5m"
       : "1h");
 
-  return jwt.sign(payload, secret, { ...options, expiresIn });
+  const { iat: _iat, exp: _exp, ...claims } = payload as TokenPayload;
+  return jwt.sign(claims, secret, { ...options, expiresIn: expiresIn as SignOptions["expiresIn"] });
 }
 
 /**

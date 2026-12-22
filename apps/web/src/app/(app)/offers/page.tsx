@@ -1,0 +1,101 @@
+"use client";
+
+import { Suspense, useEffect, useRef } from "react";
+import { useSearchParams } from "next/navigation";
+import { ExternalLink, Gift } from "lucide-react";
+import { api } from "@/lib/api/client";
+import { E } from "@/lib/api/endpoints";
+import { useApi } from "@/lib/api/hooks";
+import { asList } from "@/lib/api/normalize";
+import type { Rec } from "@/lib/api/types";
+import { useI18n } from "@/lib/i18n/I18nProvider";
+import { useFormat } from "@/lib/i18n/format";
+import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState, ErrorState } from "@/components/ui/states";
+
+/** The only place ads appear: users reach it from an offer notification or the menu. */
+function OffersInner() {
+  const { t } = useI18n();
+  const f = useFormat();
+  const highlight = useSearchParams()?.get("ad");
+  const q = useApi<unknown>(E.ads.feed, { limit: 30 });
+  const ads = asList<Rec>(q.data, "ads", "advertisements");
+  const seen = useRef(new Set<string>());
+
+  useEffect(() => {
+    for (const ad of ads) {
+      const id = String(ad.id);
+      if (seen.current.has(id)) continue;
+      seen.current.add(id);
+      void api.post(E.ads.impression(id), { source: highlight === id ? "NOTIFICATION" : "FEED" }).catch(() => undefined);
+    }
+    if (highlight) document.getElementById(`ad-${highlight}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [ads, highlight]);
+
+  const open = (ad: Rec) => {
+    void api.post(E.ads.click(String(ad.id)), { source: highlight === ad.id ? "NOTIFICATION" : "FEED" }).catch(() => undefined);
+    if (ad.linkUrl) window.open(String(ad.linkUrl), "_blank", "noopener,noreferrer");
+  };
+
+  return (
+    <div className="page-container max-w-5xl">
+      <PageHeader icon={<Gift />} title={t("comms.offers.title")} description={t("comms.offers.subtitle")} />
+      {q.initialLoading ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-72" />
+          ))}
+        </div>
+      ) : q.error && !q.data ? (
+        <div className="surface">
+          <ErrorState error={q.error} onRetry={() => void q.reload()} />
+        </div>
+      ) : ads.length === 0 ? (
+        <div className="surface">
+          <EmptyState icon={<Gift className="h-7 w-7" />} title={t("comms.offers.empty")} description={t("comms.offers.emptyBody")} />
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {ads.map((ad) => (
+            <article id={`ad-${ad.id}`} data-ad-slot="offers" key={String(ad.id)} className={cn("surface flex flex-col overflow-hidden", highlight === ad.id && "ring-2 ring-primary")}>
+              {ad.mediaType === "VIDEO" && ad.videoUrl ? (
+                <video src={String(ad.videoUrl)} controls preload="none" poster={ad.imageUrl ? String(ad.imageUrl) : undefined} className="aspect-video w-full bg-black" />
+              ) : ad.imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={String(ad.imageUrl)} alt="" loading="lazy" className="aspect-[16/9] w-full object-cover" />
+              ) : null}
+              <div className="flex flex-1 flex-col p-5">
+                <div className="mb-2 flex items-center gap-2">
+                  <Badge tone="warning">{t("comms.offers.sponsored")}</Badge>
+                  {ad.advertiserName && <span className="text-xs text-muted-foreground">{String(ad.advertiserName)}</span>}
+                </div>
+                <h2 className="text-lg font-semibold">{String(ad.title)}</h2>
+                <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{String(ad.description ?? "")}</p>
+                <div className="mt-auto flex items-center justify-between gap-3 pt-4">
+                  <span className="text-xs text-muted-foreground">{t("comms.offers.validUntil", { date: f.date(ad.endDate) })}</span>
+                  {ad.linkUrl && (
+                    <Button size="sm" onClick={() => open(ad)}>
+                      {String(ad.ctaLabel ?? "") || t("comms.offers.learnMore")} <ExternalLink />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function OffersPage() {
+  return (
+    <Suspense>
+      <OffersInner />
+    </Suspense>
+  );
+}

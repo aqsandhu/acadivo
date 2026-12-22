@@ -1,161 +1,112 @@
-import { jest } from '@jest/globals';
-import { Request, Response, NextFunction } from 'express';
+import express from "express";
+import jwt from "jsonwebtoken";
+import { request, prisma, createUser, tokenFor } from "../helpers";
+import { authMiddleware, authorize, tokenBlacklistKey } from "../../src/middleware/auth";
+import { globalErrorHandler } from "../../src/middleware/errorHandler";
+import { signToken } from "../../src/utils/jwt";
+import { redis } from "../../src/config/redis";
 
-jest.mock('../../src/prisma/client', () => ({
-  prisma: {
-    user: {
-      findUnique: jest.fn(),
-    },
-  },
-}));
+function buildApp() {
+  const app = express();
+  app.get("/me", authMiddleware, (req, res) => res.json({ user: req.user }));
+  app.get("/staff", authMiddleware, authorize("ADMIN", "PRINCIPAL"), (_req, res) => res.json({ ok: true }));
+  app.get("/list", authMiddleware, authorize(["TEACHER"]), (_req, res) => res.json({ ok: true }));
+  app.use(globalErrorHandler);
+  return app;
+}
 
-const { prisma } = await import('../../src/prisma/client');
-const { authenticate } = await import('../../src/middleware/auth.middleware');
+describe("authMiddleware", () => {
+  const app = buildApp();
 
-describe('Auth Middleware', () => {
-  let req: Partial<Request>;
-  let res: Partial<Response>;
-  let next: NextFunction;
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-    req = {
-      headers: {},
-      body: {},
-      params: {},
-      query: {},
-    };
-    res = {
-      status: jest.fn().mockReturnThis(),
-      json: jest.fn().mockReturnThis(),
-      send: jest.fn().mockReturnThis(),
-    };
-    next = jest.fn();
+  it("rejects a missing or malformed Authorization header", async () => {
+    for (const header of [undefined, "Token abc", "Bearer "]) {
+      const req = request(app).get("/me");
+      if (header) req.set("Authorization", header);
+      const res = await req;
+      expect(res.status).toBe(401);
+      expect(res.body.error.code).toBe("AUTH_NO_TOKEN");
+    }
   });
 
-  describe('JWT Verification', () => {
-    it('should authenticate valid access token', async () => {
-      const jwt = await import('jsonwebtoken');
-      const token = jwt.sign(
-        { id: 'usr_123', role: 'TEACHER', schoolId: 'sch_001', type: 'access' },
-        process.env.JWT_SECRET || 'test-jwt-secret',
-        { expiresIn: '15m' }
-      );
+  it("sets req.user = { id, userId, role, tenantId, uniqueId } with id === userId", async () => {
+    const user = await createUser("TEACHER");
+    const res = await request(app).get("/me").set("Authorization", `Bearer ${tokenFor(user)}`);
+    expect(res.status).toBe(200);
+    expect(res.body.user).toMatchObject({ id: user.id, userId: user.id, role: "TEACHER", tenantId: user.tenantId, uniqueId: user.uniqueId });
+  });
 
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
-        id: 'usr_123',
-        email: 'ali.hassan@school.edu.pk',
-        role: 'TEACHER',
-        isActive: true,
-        schoolId: 'sch_001',
-      });
+  it("rejects tampered, expired and wrong-secret tokens", async () => {
+    const user = await createUser("TEACHER");
+    const good = tokenFor(user);
+    const tampered = good.slice(0, -3) + (good.endsWith("aaa") ? "bbb" : "aaa");
+    expect((await request(app).get("/me").set("Authorization", `Bearer ${tampered}`)).body.error.code).toBe("INVALID_TOKEN");
 
-      req.headers = { authorization: `Bearer ${token}` };
+    const expired = signToken({ userId: user.id, role: user.role, tenantId: user.tenantId, uniqueId: user.uniqueId, type: "access" }, { expiresIn: -10 });
+    expect((await request(app).get("/me").set("Authorization", `Bearer ${expired}`)).body.error.code).toBe("TOKEN_EXPIRED");
 
-      await authenticate(req as Request, res as Response, next);
+    const forged = jwt.sign({ userId: user.id, role: "SUPER_ADMIN", type: "access" }, "another-secret");
+    expect((await request(app).get("/me").set("Authorization", `Bearer ${forged}`)).status).toBe(401);
+  });
 
-      expect(next).toHaveBeenCalledWith();
-      expect(req.user).toBeDefined();
-      expect(req.user.id).toBe('usr_123');
-      expect(req.user.role).toBe('TEACHER');
-    });
+  it("refresh, reset and 2FA-pending tokens can never be used as access tokens", async () => {
+    const user = await createUser("TEACHER");
+    const base = { userId: user.id, role: user.role, tenantId: user.tenantId, uniqueId: user.uniqueId };
+    for (const token of [
+      signToken({ ...base, type: "refresh" }),
+      signToken({ ...base, type: "reset" }),
+      jwt.sign({ ...base, type: "2fa" }, process.env.JWT_ACCESS_SECRET!),
+      jwt.sign({ ...base, type: "access", twoFactorPending: true }, process.env.JWT_ACCESS_SECRET!),
+      jwt.sign({ ...base, type: "access", purpose: "2fa" }, process.env.JWT_ACCESS_SECRET!),
+    ]) {
+      const res = await request(app).get("/me").set("Authorization", `Bearer ${token}`);
+      expect(res.status).toBe(401);
+    }
+  });
 
-    it('should reject request without authorization header', async () => {
-      req.headers = {};
+  it("rejects deleted users, revoked tokens and tokens issued before a password change", async () => {
+    const user = await createUser("TEACHER");
+    const token = tokenFor(user);
 
-      await authenticate(req as Request, res as Response, next);
+    await redis.setex(tokenBlacklistKey(token), 60, "1");
+    expect((await request(app).get("/me").set("Authorization", `Bearer ${token}`)).body.error.code).toBe("AUTH_TOKEN_REVOKED");
+    await redis.del(tokenBlacklistKey(token));
 
-      expect(next).toHaveBeenCalledWith(expect.any(Error));
-      expect(res.status).toHaveBeenCalledWith(401);
-    });
+    await prisma.user.update({ where: { id: user.id }, data: { passwordChangedAt: new Date(Date.now() + 60000) } });
+    expect((await request(app).get("/me").set("Authorization", `Bearer ${token}`)).body.error.code).toBe("AUTH_PASSWORD_CHANGED");
+    await prisma.user.update({ where: { id: user.id }, data: { passwordChangedAt: null } });
+    expect((await request(app).get("/me").set("Authorization", `Bearer ${token}`)).status).toBe(200);
 
-    it('should reject request with malformed authorization header', async () => {
-      req.headers = { authorization: 'Basic dXNlcjpwYXNz' };
+    await prisma.user.delete({ where: { id: user.id } }); // soft delete
+    expect((await request(app).get("/me").set("Authorization", `Bearer ${token}`)).body.error.code).toBe("AUTH_USER_INVALID");
+  });
 
-      await authenticate(req as Request, res as Response, next);
+  it("uses the role stored in the database even if the token claims another", async () => {
+    const student = await createUser("STUDENT");
+    const lying = signToken({ userId: student.id, role: "ADMIN", tenantId: student.tenantId, uniqueId: student.uniqueId, type: "access" });
+    const res = await request(app).get("/staff").set("Authorization", `Bearer ${lying}`);
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe("RBAC_FORBIDDEN");
+  });
+});
 
-      expect(next).toHaveBeenCalledWith(expect.any(Error));
-      expect(res.status).toHaveBeenCalledWith(401);
-    });
+describe("authorize", () => {
+  const app = buildApp();
 
-    it('should reject expired token', async () => {
-      const jwt = await import('jsonwebtoken');
-      const expiredToken = jwt.sign(
-        { id: 'usr_123', role: 'TEACHER', schoolId: 'sch_001', type: 'access', exp: Math.floor(Date.now() / 1000) - 60 },
-        process.env.JWT_SECRET || 'test-jwt-secret'
-      );
+  it("allows listed roles (varargs or array) and forbids the rest", async () => {
+    const admin = await createUser("ADMIN");
+    const teacher = await createUser("TEACHER");
+    expect((await request(app).get("/staff").set("Authorization", `Bearer ${tokenFor(admin)}`)).status).toBe(200);
+    expect((await request(app).get("/staff").set("Authorization", `Bearer ${tokenFor(teacher)}`)).status).toBe(403);
+    expect((await request(app).get("/list").set("Authorization", `Bearer ${tokenFor(teacher)}`)).status).toBe(200);
+    expect((await request(app).get("/list").set("Authorization", `Bearer ${tokenFor(admin)}`)).status).toBe(403);
+  });
 
-      req.headers = { authorization: `Bearer ${expiredToken}` };
-
-      await authenticate(req as Request, res as Response, next);
-
-      expect(next).toHaveBeenCalledWith(expect.any(Error));
-      expect(res.status).toHaveBeenCalledWith(401);
-    });
-
-    it('should reject token with wrong secret', async () => {
-      const jwt = await import('jsonwebtoken');
-      const badToken = jwt.sign(
-        { id: 'usr_123', role: 'TEACHER', schoolId: 'sch_001', type: 'access' },
-        'wrong-secret',
-        { expiresIn: '15m' }
-      );
-
-      req.headers = { authorization: `Bearer ${badToken}` };
-
-      await authenticate(req as Request, res as Response, next);
-
-      expect(next).toHaveBeenCalledWith(expect.any(Error));
-      expect(res.status).toHaveBeenCalledWith(401);
-    });
-
-    it('should reject malformed JWT string', async () => {
-      req.headers = { authorization: 'Bearer not.a.jwt' };
-
-      await authenticate(req as Request, res as Response, next);
-
-      expect(next).toHaveBeenCalledWith(expect.any(Error));
-      expect(res.status).toHaveBeenCalledWith(401);
-    });
-
-    it('should reject token for inactive user', async () => {
-      const jwt = await import('jsonwebtoken');
-      const token = jwt.sign(
-        { id: 'usr_inactive', role: 'TEACHER', schoolId: 'sch_001', type: 'access' },
-        process.env.JWT_SECRET || 'test-jwt-secret',
-        { expiresIn: '15m' }
-      );
-
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
-        id: 'usr_inactive',
-        email: 'inactive@school.edu.pk',
-        role: 'TEACHER',
-        isActive: false,
-        schoolId: 'sch_001',
-      });
-
-      req.headers = { authorization: `Bearer ${token}` };
-
-      await authenticate(req as Request, res as Response, next);
-
-      expect(next).toHaveBeenCalledWith(expect.any(Error));
-      expect(res.status).toHaveBeenCalledWith(403);
-    });
-
-    it('should reject refresh token used as access token', async () => {
-      const jwt = await import('jsonwebtoken');
-      const refreshToken = jwt.sign(
-        { id: 'usr_123', jti: 'jti_001', type: 'refresh' },
-        process.env.JWT_REFRESH_SECRET || 'test-refresh-secret',
-        { expiresIn: '7d' }
-      );
-
-      req.headers = { authorization: `Bearer ${refreshToken}` };
-
-      await authenticate(req as Request, res as Response, next);
-
-      expect(next).toHaveBeenCalledWith(expect.any(Error));
-      expect(res.status).toHaveBeenCalledWith(401);
-    });
+  it("answers 401 when used without authentication", async () => {
+    const bare = express();
+    bare.get("/x", authorize("ADMIN"), (_req, res) => res.json({ ok: true }));
+    bare.use(globalErrorHandler);
+    const res = await request(bare).get("/x");
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe("AUTH_REQUIRED");
   });
 });

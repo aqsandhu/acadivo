@@ -124,7 +124,9 @@ describe('Input Validation Schemas', () => {
         registerSchema.safeParse({
           email: 'new@acadivo.com',
           password: 'SecurePass123',
-          name: 'John Doe',
+          firstName: 'John',
+          lastName: 'Doe',
+          role: 'TEACHER',
         }).success
       ).toBe(true);
     });
@@ -134,7 +136,9 @@ describe('Input Validation Schemas', () => {
         registerSchema.safeParse({
           email: 'new@acadivo.com',
           password: 'SecurePass123',
-          name: 'J',
+          firstName: 'J',
+          lastName: 'Doe',
+          role: 'TEACHER',
         }).success
       ).toBe(false);
     });
@@ -144,7 +148,9 @@ describe('Input Validation Schemas', () => {
         registerSchema.safeParse({
           email: 'new@acadivo.com',
           password: 'weak',
-          name: 'John Doe',
+          firstName: 'John',
+          lastName: 'Doe',
+          role: 'TEACHER',
         }).success
       ).toBe(false);
     });

@@ -25,6 +25,7 @@ enum TenantStatus {
   ACTIVE
   SUSPENDED
   PENDING
+  INACTIVE
 }
 
 enum SubscriptionPlan {
@@ -193,6 +194,24 @@ enum AnnouncementPriority {
   URGENT
 }
 
+enum AnnouncementCategory {
+  GENERAL
+  EXAM
+  HOLIDAY
+  EVENT
+}
+
+enum OtpPurpose {
+  PASSWORD_SETUP
+  PASSWORD_RESET
+  PHONE_VERIFY
+}
+
+enum OtpChannel {
+  SMS
+  EMAIL
+}
+
 enum AnnouncementTargetAudience {
   ALL
   TEACHERS
@@ -338,9 +357,18 @@ model Tenant {
   subscriptionExpiry DateTime?
   maxTeachers        Int              @default(10)
   maxStudents        Int              @default(100)
-  createdBy          String
+  // ── Platform (PLATFORM agent): location, contact, plan limits & usage ──
+  province           String?
+  contactPerson      String?
+  maxStorageMb       Int              @default(1024)
+  smsQuotaMonthly    Int              @default(0)
+  storageUsedMb      Float            @default(0)
+  smsUsedThisMonth   Int              @default(0)
+  smsUsageMonth      String?
+  statusReason       String?
+  createdBy          String?
   updatedBy          String?
-  createdByUser      User             @relation("TenantCreatedBy", fields: [createdBy], references: [id])
+  createdByUser      User?            @relation("TenantCreatedBy", fields: [createdBy], references: [id])
   updatedByUser      User?            @relation("TenantUpdatedBy", fields: [updatedBy], references: [id])
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
@@ -348,6 +376,7 @@ model Tenant {
   deletedAt          DateTime?
 
   // ── Relations ──
+  deviceTokens            DeviceToken[]
   users                   User[]
   principals              Principal[]
   admins                  SchoolAdmin[]
@@ -387,6 +416,7 @@ model Tenant {
   gradingSchemes          GradingScheme[]
   settings                Setting[]
   userPreferences         UserPreference[]
+  questions               Question[]
 
   @@index([isDeleted])
   @@index([code])
@@ -399,51 +429,63 @@ model Tenant {
 // ═══════════════════════════════════════════════════
 
 model User {
-  id                String      @id @default(uuid())
-  uniqueId          String      @unique
-  email             String
-  passwordHash      String
-  role              UserRole
-  tenantId          String
-  firstName         String
-  lastName          String
-  phone             String
-  cnic              String?
-  avatar            String?
-  gender            UserGender?
-  dateOfBirth       DateTime?
-  address           String?     @db.Text
-  city              String?
-  isActive          Boolean     @default(true)
-  isVerified        Boolean     @default(false)
-  twoFactorEnabled  Boolean     @default(false)
-  twoFactorSecret   String?
-  lastLoginAt       DateTime?
-  loginAttempts     Int         @default(0)
-  lockUntil         DateTime?
-  passwordChangedAt DateTime?
-  language          String      @default("en")
-  darkMode          Boolean     @default(false)
-  soundEnabled      Boolean     @default(true)
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
-  isDeleted         Boolean     @default(false)
-  deletedAt         DateTime?
-  createdBy         String?
-  updatedBy         String?
-  createdByUser     User?       @relation("UserCreatedBy", fields: [createdBy], references: [id])
-  updatedByUser     User?       @relation("UserUpdatedBy", fields: [updatedBy], references: [id])
-  usersCreated      User[]      @relation("UserCreatedBy")
-  usersUpdated      User[]      @relation("UserUpdatedBy")
+  id                    String      @id @default(uuid())
+  uniqueId              String      @unique
+  email                 String?
+  passwordHash          String
+  role                  UserRole
+  tenantId              String
+  firstName             String
+  lastName              String
+  phone                 String
+  cnic                  String?
+  avatar                String?
+  gender                UserGender?
+  dateOfBirth           DateTime?
+  address               String?     @db.Text
+  city                  String?
+  isActive              Boolean     @default(true)
+  isVerified            Boolean     @default(false)
+  twoFactorEnabled      Boolean     @default(false)
+  twoFactorSecret       String?
+  /// Pending (not yet confirmed) TOTP secret, encrypted (identity module)
+  twoFactorTempSecret   String?
+  /// Hashed one-time 2FA recovery codes (JSON array of sha256 hex)
+  twoFactorBackupCodes  Json?
+  /// True when the account was created without a password (parent/user must set it via SMS OTP)
+  passwordSetupRequired Boolean     @default(false)
+  /// HMAC of normalized CNIC/B-Form (cnic itself is stored encrypted) for lookups
+  cnicHash              String?
+  lastLoginAt           DateTime?
+  /// Last time the user's final realtime connection closed (realtime presence)
+  lastSeenAt            DateTime?
+  loginAttempts         Int         @default(0)
+  lockUntil             DateTime?
+  passwordChangedAt     DateTime?
+  language              String      @default("en")
+  darkMode              Boolean     @default(false)
+  soundEnabled          Boolean     @default(true)
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
+  isDeleted             Boolean     @default(false)
+  deletedAt             DateTime?
+  createdBy             String?
+  updatedBy             String?
+  createdByUser         User?       @relation("UserCreatedBy", fields: [createdBy], references: [id])
+  updatedByUser         User?       @relation("UserUpdatedBy", fields: [updatedBy], references: [id])
+  usersCreated          User[]      @relation("UserCreatedBy")
+  usersUpdated          User[]      @relation("UserUpdatedBy")
 
   // ── Role-specific profiles ──
-  principal Principal?
-  admin     SchoolAdmin?
-  teacher   Teacher?
-  student   Student?
-  parent    Parent?
+  principal         Principal?
+  admin             SchoolAdmin?
+  superAdminProfile SuperAdminProfile?
+  teacher           Teacher?
+  student           Student?
+  parent            Parent?
 
   // ── Activity Relations ──
+  deviceTokens            DeviceToken[]
   tenant                  Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   sentMessages            Message[]                @relation("SentMessages")
   receivedMessages        Message[]                @relation("ReceivedMessages")
@@ -463,6 +505,10 @@ model User {
   messageReadReceipts     MessageReadReceipt[]
   notificationPrefs       NotificationPreference[]
   userPreferences         UserPreference[]
+  questionsAsked          Question[]               @relation("QuestionsAsked")
+  questionsReceived       Question[]               @relation("QuestionsReceived")
+  refreshTokens           RefreshToken[]
+  otpCodes                OtpCode[]
 
   adImpressionsCreated           AdImpression[]           @relation("AdImpressionCreatedBy")
   adImpressionsUpdated           AdImpression[]           @relation("AdImpressionUpdatedBy")
@@ -547,6 +593,8 @@ model User {
   @@index([role])
   @@index([tenantId, role])
   @@index([uniqueId])
+  @@index([cnicHash])
+  @@index([tenantId, phone])
   @@index([isActive])
   @@index([createdAt])
 }
@@ -799,6 +847,7 @@ model Class {
   announcements Announcement[]   @relation("TargetClass")
   exams         Exam[]
   conversations Conversation[]
+  questions     Question[]
 
   @@index([isDeleted])
   @@index([tenantId])
@@ -838,6 +887,7 @@ model Section {
   teacherSubjects       TeacherSubject[]
   sectionTeachers       Teacher[]        @relation("SectionTeacher")
   targetedAnnouncements Announcement[]
+  questions             Question[]
 
   @@unique([tenantId, classId, name])
   @@index([isDeleted])
@@ -874,6 +924,7 @@ model Subject {
   resultDetails ResultDetail[]
   exams         Exam[]
   attendances   Attendance[]
+  questions     Question[]
 
   @@unique([code, tenantId])
   @@index([isDeleted])
@@ -990,7 +1041,7 @@ model Attendance {
   updatedByUser User?            @relation("AttendanceUpdatedBy", fields: [updatedBy], references: [id])
 
   tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  student         Student  @relation(fields: [studentId], references: [userId], onDelete: SetNull)
+  student         Student  @relation(fields: [studentId], references: [userId], onDelete: Cascade)
   class           Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
   section         Section  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
   subject         Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
@@ -1032,7 +1083,7 @@ model AttendanceAlert {
   updatedByUser   User?     @relation("AttendanceAlertUpdatedBy", fields: [updatedBy], references: [id])
 
   tenant         Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  student        Student @relation(fields: [studentId], references: [userId], onDelete: SetNull)
+  student        Student @relation(fields: [studentId], references: [userId], onDelete: Cascade)
   resolvedByUser User?   @relation("ResolvedByUser", fields: [resolvedBy], references: [id], onDelete: SetNull)
 
   @@index([isDeleted])
@@ -1101,6 +1152,7 @@ model HomeworkSubmission {
   status         HomeworkSubmissionStatus @default(PENDING)
   marks          Int?
   feedback       String?                  @db.Text
+  isLate         Boolean                  @default(false) // preserved after grading
   gradedBy       String?
   gradedAt       DateTime?
   createdAt      DateTime                 @default(now())
@@ -1114,7 +1166,7 @@ model HomeworkSubmission {
 
   tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   homework        Homework @relation(fields: [homeworkId], references: [id], onDelete: Cascade)
-  student         Student  @relation(fields: [studentId], references: [userId], onDelete: SetNull)
+  student         Student  @relation(fields: [studentId], references: [userId], onDelete: Cascade)
   gradedByTeacher User?    @relation("GradedBy", fields: [gradedBy], references: [id], onDelete: SetNull)
 
   @@unique([homeworkId, studentId])
@@ -1131,7 +1183,7 @@ model HomeworkSubmission {
 // ═══════════════════════════════════════════════════
 
 model Exam {
-  id            String     @id @default(uuid())
+  id            String      @id @default(uuid())
   tenantId      String
   name          String
   type          ExamType
@@ -1140,18 +1192,19 @@ model Exam {
   startDate     DateTime
   endDate       DateTime?
   maxMarks      Int
-  passingMarks  Int        @default(33)
+  passingMarks  Int         @default(33)
+  term          ResultTerm? // which result term this exam counts towards
   weightage     Float? // percentage weight in final result
-  status        ExamStatus @default(SCHEDULED)
+  status        ExamStatus  @default(SCHEDULED)
   academicYear  String
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
-  isDeleted     Boolean    @default(false)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  isDeleted     Boolean     @default(false)
   deletedAt     DateTime?
   createdBy     String?
   updatedBy     String?
-  createdByUser User?      @relation("ExamCreatedBy", fields: [createdBy], references: [id])
-  updatedByUser User?      @relation("ExamUpdatedBy", fields: [updatedBy], references: [id])
+  createdByUser User?       @relation("ExamCreatedBy", fields: [createdBy], references: [id])
+  updatedByUser User?       @relation("ExamUpdatedBy", fields: [updatedBy], references: [id])
 
   tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   class   Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
@@ -1187,6 +1240,7 @@ model Mark {
   percentage      Float
   grade           String
   remarks         String?   @db.Text
+  isAbsent        Boolean   @default(false)
   academicYear    String
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -1198,7 +1252,7 @@ model Mark {
   updatedByUser   User?     @relation("MarkUpdatedBy", fields: [updatedBy], references: [id])
 
   tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  student       Student        @relation(fields: [studentId], references: [userId], onDelete: SetNull)
+  student       Student        @relation(fields: [studentId], references: [userId], onDelete: Cascade)
   subject       Subject        @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   class         Class          @relation(fields: [classId], references: [id], onDelete: Cascade)
   section       Section        @relation(fields: [sectionId], references: [id], onDelete: Cascade)
@@ -1237,6 +1291,8 @@ model Result {
   percentage       Float
   grade            String
   rank             Int?
+  sectionRank      Int?
+  gpa              Float?
   status           ResultStatus
   teacherRemarks   String?      @db.Text
   principalRemarks String?      @db.Text
@@ -1254,7 +1310,7 @@ model Result {
   updatedByUser    User?        @relation("ResultUpdatedBy", fields: [updatedBy], references: [id])
 
   tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  student         Student        @relation(fields: [studentId], references: [userId], onDelete: SetNull)
+  student         Student        @relation(fields: [studentId], references: [userId], onDelete: Cascade)
   class           Class          @relation(fields: [classId], references: [id], onDelete: Cascade)
   section         Section        @relation(fields: [sectionId], references: [id], onDelete: Cascade)
   generatedByUser User?          @relation("GeneratedBy", fields: [generatedBy], references: [id], onDelete: SetNull)
@@ -1309,25 +1365,33 @@ model ResultDetail {
 // ═══════════════════════════════════════════════════
 
 model ReportRequest {
-  id             String              @id @default(uuid())
-  tenantId       String
-  parentId       String
-  studentId      String
-  teacherId      String
-  status         ReportRequestStatus @default(PENDING)
-  requestedAt    DateTime            @default(now())
-  completedAt    DateTime?
-  reportType     ReportRequestType
-  teacherRemarks String?             @db.Text
-  pdfUrl         String?
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  isDeleted      Boolean             @default(false)
-  deletedAt      DateTime?
-  createdBy      String?
-  updatedBy      String?
-  createdByUser  User?               @relation("ReportRequestCreatedBy", fields: [createdBy], references: [id])
-  updatedByUser  User?               @relation("ReportRequestUpdatedBy", fields: [updatedBy], references: [id])
+  id                 String              @id @default(uuid())
+  tenantId           String
+  parentId           String
+  studentId          String
+  teacherId          String
+  status             ReportRequestStatus @default(PENDING)
+  requestedAt        DateTime            @default(now())
+  completedAt        DateTime?
+  reportType         ReportRequestType
+  teacherRemarks     String?             @db.Text
+  pdfUrl             String?
+  pdfKey             String?
+  parentNote         String?             @db.Text
+  behaviourRating    Int?
+  reportData         Json?
+  rejectionReason    String?             @db.Text
+  isTeacherInitiated Boolean             @default(false)
+  academicYear       String?
+  term               String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  isDeleted          Boolean             @default(false)
+  deletedAt          DateTime?
+  createdBy          String?
+  updatedBy          String?
+  createdByUser      User?               @relation("ReportRequestCreatedBy", fields: [createdBy], references: [id])
+  updatedByUser      User?               @relation("ReportRequestUpdatedBy", fields: [updatedBy], references: [id])
 
   tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   parent  Parent  @relation(fields: [parentId], references: [userId], onDelete: Cascade)
@@ -1341,6 +1405,53 @@ model ReportRequest {
   @@index([teacherId])
   @@index([status])
   @@index([requestedAt])
+}
+
+// ═══════════════════════════════════════════════════
+// 21b. QUESTION (Student -> Teacher Q&A, optionally shared with class)
+// ═══════════════════════════════════════════════════
+
+enum QuestionStatus {
+  OPEN
+  ANSWERED
+  CLOSED
+}
+
+model Question {
+  id                String         @id @default(uuid())
+  tenantId          String
+  studentId         String // asker: Student user id
+  teacherId         String // addressed teacher: User id
+  subjectId         String?
+  classId           String
+  sectionId         String
+  title             String?
+  content           String         @db.Text
+  attachments       Json?
+  status            QuestionStatus @default(OPEN)
+  answer            String?        @db.Text
+  answerAttachments Json?
+  answeredAt        DateTime?
+  isSharedWithClass Boolean        @default(false)
+  sharedAt          DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  isDeleted         Boolean        @default(false)
+  deletedAt         DateTime?
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student User     @relation("QuestionsAsked", fields: [studentId], references: [id], onDelete: Cascade)
+  teacher User     @relation("QuestionsReceived", fields: [teacherId], references: [id], onDelete: Cascade)
+  subject Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  class   Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  section Section  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([studentId])
+  @@index([teacherId, status])
+  @@index([classId, sectionId, isSharedWithClass])
+  @@index([isDeleted])
+  @@index([createdAt])
 }
 
 // ═══════════════════════════════════════════════════
@@ -1545,6 +1656,7 @@ model NotificationPreference {
   emailEnabled    Boolean              @default(true)
   smsEnabled      Boolean              @default(false)
   inAppEnabled    Boolean              @default(true)
+  soundEnabled    Boolean              @default(true)
   quietHoursStart String? // "HH:mm"
   quietHoursEnd   String? // "HH:mm"
   createdAt       DateTime             @default(now())
@@ -1611,6 +1723,12 @@ model Announcement {
   targetClassId   String?
   targetSectionId String?
   isPinned        Boolean                    @default(false)
+  pinnedAt        DateTime?
+  category        AnnouncementCategory       @default(GENERAL)
+  /// Roles that can see it; empty = derive from targetAudience
+  targetRoles     UserRole[]                 @default([])
+  isArchived      Boolean                    @default(false)
+  archivedAt      DateTime?
   expiresAt       DateTime?
   createdAt       DateTime                   @default(now())
   updatedAt       DateTime                   @updatedAt
@@ -1702,6 +1820,7 @@ model FeeRecord {
   receiptNumber  String?
   remarks        String?        @db.Text
   notifiedAt     DateTime?
+  period         String? // billing period label e.g. 2026-12, 2026-Q4, 2026-2027
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
   isDeleted      Boolean        @default(false)
@@ -1712,13 +1831,15 @@ model FeeRecord {
   updatedByUser  User?          @relation("FeeRecordUpdatedBy", fields: [updatedBy], references: [id])
 
   tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  student      Student       @relation(fields: [studentId], references: [userId], onDelete: SetNull)
+  student      Student       @relation(fields: [studentId], references: [userId], onDelete: Cascade)
   feeStructure FeeStructure  @relation(fields: [feeStructureId], references: [id], onDelete: Cascade)
   installments Installment[]
+  payments     FeePayment[]
 
   @@index([isDeleted])
   @@index([tenantId])
   @@index([studentId])
+  @@index([studentId, feeStructureId, period])
   @@index([studentId, status])
   @@index([feeStructureId])
   @@index([status])
@@ -1783,6 +1904,7 @@ model FeeDiscount {
   amount         Decimal   @db.Decimal(10, 2)
   percentage     Float?
   reason         String?
+  category       String? // SIBLING | SCHOLARSHIP | STAFF_CHILD | MERIT | NEED_BASED | OTHER
   approvedBy     String?
   effectiveDate  DateTime
   expiryDate     DateTime?
@@ -1797,7 +1919,7 @@ model FeeDiscount {
   updatedByUser  User?     @relation("FeeDiscountUpdatedBy", fields: [updatedBy], references: [id])
 
   tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  student        Student       @relation(fields: [studentId], references: [userId], onDelete: SetNull)
+  student        Student       @relation(fields: [studentId], references: [userId], onDelete: Cascade)
   feeStructure   FeeStructure? @relation(fields: [feeStructureId], references: [id], onDelete: SetNull)
   approvedByUser User?         @relation("ApprovedByUser", fields: [approvedBy], references: [id], onDelete: SetNull)
 
@@ -1829,6 +1951,16 @@ model Advertisement {
   status            AdStatus         @default(PENDING)
   clickCount        Int              @default(0)
   impressionCount   Int              @default(0)
+  videoUrl          String?
+  mediaType         String           @default("IMAGE") // IMAGE | VIDEO | TEXT
+  ctaLabel          String?
+  advertiserName    String?
+  targetRoles       UserRole[]       @default([])
+  targetProvinces   String[]         @default([])
+  targetTenantIds   String[]         @default([])
+  publishedAt       DateTime?
+  notifiedCount     Int              @default(0)
+  notifiedAt        DateTime?
   createdBy         String
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
@@ -1887,16 +2019,23 @@ model AdImpression {
 // ═══════════════════════════════════════════════════
 
 model PlatformPlan {
-  id                String   @id @default(uuid())
-  name              String   @unique
-  priceMonthly      Decimal  @db.Decimal(10, 2)
-  priceYearly       Decimal  @db.Decimal(10, 2)
+  id                String           @id @default(uuid())
+  name              String           @unique
+  priceMonthly      Decimal          @db.Decimal(10, 2)
+  priceYearly       Decimal          @db.Decimal(10, 2)
   maxSchools        Int?
   maxUsersPerSchool Int?
   features          Json // JSON array of feature strings
-  isActive          Boolean  @default(true)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  isActive          Boolean          @default(true)
+  tier              SubscriptionPlan @default(FREE)
+  description       String?
+  maxStudents       Int              @default(100)
+  maxTeachers       Int              @default(10)
+  maxStorageMb      Int              @default(1024)
+  smsQuotaMonthly   Int              @default(0)
+  sortOrder         Int              @default(0)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
 
   subscriptions SchoolSubscription[]
 
@@ -1968,6 +2107,7 @@ model LoginHistory {
   @@index([status])
   @@index([createdAt])
 }
+
 // ═══════════════════════════════════════════════════
 // 34. AUDIT LOG
 // ═══════════════════════════════════════════════════
@@ -2011,20 +2151,23 @@ model AuditLog {
 // ═══════════════════════════════════════════════════
 
 model GradingScheme {
-  id            String    @id @default(uuid())
-  tenantId      String
-  name          String
-  isDefault     Boolean   @default(false)
-  grades        Json // JSON array: [{grade, minPercentage, maxPercentage, gpa}]
-  academicYear  String
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  isDeleted     Boolean   @default(false)
-  deletedAt     DateTime?
-  createdBy     String?
-  updatedBy     String?
-  createdByUser User?     @relation("GradingSchemeCreatedBy", fields: [createdBy], references: [id])
-  updatedByUser User?     @relation("GradingSchemeUpdatedBy", fields: [updatedBy], references: [id])
+  id                       String    @id @default(uuid())
+  tenantId                 String
+  name                     String
+  isDefault                Boolean   @default(false)
+  grades                   Json // JSON array: [{grade, minPercentage, maxPercentage, gpa}]
+  passPercentage           Float     @default(33)
+  requirePassInEachSubject Boolean   @default(true)
+  description              String?
+  academicYear             String
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+  isDeleted                Boolean   @default(false)
+  deletedAt                DateTime?
+  createdBy                String?
+  updatedBy                String?
+  createdByUser            User?     @relation("GradingSchemeCreatedBy", fields: [createdBy], references: [id])
+  updatedByUser            User?     @relation("GradingSchemeUpdatedBy", fields: [updatedBy], references: [id])
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   marks  Mark[]
@@ -2062,4 +2205,190 @@ model Setting {
   @@index([tenantId])
   @@index([category])
   @@index([key])
+}
+
+// ═══════════════════════════════════════════════════
+// 37. IDENTITY: ID counters, refresh tokens, OTP codes
+// ═══════════════════════════════════════════════════
+
+/// Per-tenant per-role sequence for human-readable IDs (STD-LHR001-0001).
+/// scope = tenantId (or "PLATFORM" for super admins), prefix = STD/TCH/PRN/ADM/SA
+model IdCounter {
+  id        String   @id @default(uuid())
+  scope     String
+  prefix    String
+  lastValue Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([scope, prefix])
+}
+
+/// Refresh tokens (hashed) with rotation families for reuse detection.
+model RefreshToken {
+  id            String    @id @default(uuid())
+  userId        String
+  familyId      String
+  tokenHash     String    @unique
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  revokedReason String?
+  replacedById  String?
+  ipAddress     String?
+  userAgent     String?   @db.Text
+  lastUsedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+}
+
+/// One-time codes (SMS OTP or email reset token), stored as HMAC hashes.
+model OtpCode {
+  id          String     @id @default(uuid())
+  userId      String
+  purpose     OtpPurpose
+  channel     OtpChannel @default(SMS)
+  codeHash    String
+  destination String?
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(5)
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  createdAt   DateTime   @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@index([codeHash])
+  @@index([expiresAt])
+}
+
+// ═══════════════════════════════════════════════════
+// ACADEMIC: fee payments (one row per payment / receipt)
+// ═══════════════════════════════════════════════════
+
+model FeePayment {
+  id            String        @id @default(uuid())
+  tenantId      String
+  feeRecordId   String
+  installmentId String?
+  studentId     String
+  amount        Decimal       @db.Decimal(10, 2)
+  method        PaymentMethod
+  status        String        @default("COMPLETED") // PENDING | COMPLETED | FAILED | CANCELLED
+  transactionId String?
+  gateway       String? // e.g. "mock", "jazzcash" when paid online
+  gatewayRef    String?       @unique
+  receiptNumber String?       @unique
+  paidAt        DateTime?
+  initiatedBy   String? // payer who started an online payment
+  receivedBy    String?
+  remarks       String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  feeRecord FeeRecord @relation(fields: [feeRecordId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([feeRecordId])
+  @@index([studentId])
+  @@index([status])
+  @@index([paidAt])
+}
+
+// ═══════════════════════════════════════════════════
+// ACADEMIC: monthly attendance summary per student (generated by cron / on demand)
+// ═══════════════════════════════════════════════════
+
+model AttendanceMonthlySummary {
+  id          String   @id @default(uuid())
+  tenantId    String
+  studentId   String
+  classId     String
+  sectionId   String
+  month       String // YYYY-MM
+  present     Int      @default(0)
+  absent      Int      @default(0)
+  late        Int      @default(0)
+  leave       Int      @default(0)
+  halfDay     Int      @default(0)
+  excused     Int      @default(0)
+  totalDays   Int      @default(0)
+  percentage  Float    @default(0)
+  generatedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([studentId, month])
+  @@index([tenantId, month])
+  @@index([classId, sectionId])
+}
+
+// ═══════════════════════════════════════════════════
+// 37. SUPER ADMIN PROFILE (granular platform permissions)
+// ═══════════════════════════════════════════════════
+
+model SuperAdminProfile {
+  userId      String   @id
+  isOwner     Boolean  @default(false)
+  permissions String[] @default([])
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([isOwner])
+}
+
+// ═══════════════════════════════════════════════════
+// 38. BROADCAST LOG (history of bulk notifications: platform + school)
+// ═══════════════════════════════════════════════════
+
+model BroadcastLog {
+  id             String               @id @default(uuid())
+  tenantId       String? // null = platform-wide (super admin)
+  senderId       String
+  senderRole     UserRole
+  title          String
+  body           String               @db.Text
+  type           NotificationType     @default(ANNOUNCEMENT)
+  priority       NotificationPriority @default(NORMAL)
+  channels       String[]             @default([])
+  audience       Json
+  recipientCount Int                  @default(0)
+  smsCount       Int                  @default(0)
+  emailCount     Int                  @default(0)
+  createdAt      DateTime             @default(now())
+
+  @@index([tenantId])
+  @@index([senderId])
+  @@index([createdAt])
+}
+
+// ═══════════════════════════════════════════════════
+// DEVICE TOKEN (CORE): push notification targets (FCM), one row per device
+// ═══════════════════════════════════════════════════
+
+model DeviceToken {
+  id         String   @id @default(uuid())
+  tenantId   String
+  userId     String
+  token      String   @unique
+  platform   String   @default("android") // android | ios | web
+  deviceName String?
+  appVersion String?
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tenantId])
 }

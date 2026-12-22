@@ -1,46 +1,36 @@
-"use client";
-
 import * as React from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectElement>, "onChange"> {
-  onValueChange?: (value: string) => void;
+export interface Option {
+  value: string;
+  label: string;
 }
 
-const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
-  ({ className, children, onValueChange, onChange, ...props }, ref) => (
-    <div className="relative">
-      <select
-        ref={ref}
-        className={cn(
-          "flex h-10 w-full appearance-none rounded-md border border-input bg-background px-3 py-2 pr-8 text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
-          className
-        )}
-        onChange={(e) => {
-          if (onValueChange) {
-            onValueChange(e.target.value);
-          }
-          if (onChange) {
-            onChange(e);
-          }
-        }}
-        {...props}
-      >
-        {children}
-      </select>
-      <ChevronDown className="absolute right-3 top-3 h-4 w-4 opacity-50 pointer-events-none" />
-    </div>
-  )
-);
+export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectElement>, "children"> {
+  options: Option[];
+  placeholder?: string;
+}
+
+/** Native select: fast, accessible and familiar on every phone. */
+export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(({ className, options, placeholder, ...props }, ref) => (
+  <div className="relative">
+    <select
+      ref={ref}
+      className={cn(
+        "flex h-11 w-full appearance-none rounded-lg border border-input bg-card pe-9 ps-3 text-[15px] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-destructive",
+        className
+      )}
+      {...props}
+    >
+      {placeholder !== undefined && <option value="">{placeholder}</option>}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+    <ChevronDown aria-hidden className="pointer-events-none absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+  </div>
+));
 Select.displayName = "Select";
-
-const SelectOption = React.forwardRef<HTMLOptionElement, React.OptionHTMLAttributes<HTMLOptionElement>>(
-  (props, ref) => <option ref={ref} {...props} />
-);
-SelectOption.displayName = "SelectOption";
-
-// Alias for components that import SelectItem
-const SelectItem = SelectOption;
-
-export { Select, SelectOption, SelectItem };

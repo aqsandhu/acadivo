@@ -104,4 +104,19 @@ export const validateBody = (schema: ZodTypeAny): RequestHandler => zodHandler(s
 export const validateQuery = (schema: ZodTypeAny): RequestHandler => zodHandler(schema, "query", "INVALID_QUERY");
 export const validateParams = (schema: ZodTypeAny): RequestHandler => zodHandler(schema, "params", "INVALID_PARAMS");
 
+/**
+ * express-validator result checker (legacy pattern: `[...chains], validateRequest, controller`).
+ * Returns 400 with per-field details when any chain failed.
+ */
+export const validateRequest: RequestHandler = (req: Request, _res: Response, next: NextFunction) => {
+  const result = validationResult(req);
+  if (result.isEmpty()) return next();
+  const details: Record<string, string[]> = {};
+  for (const e of result.array() as any[]) {
+    const k = e.path ?? e.param ?? "root";
+    (details[k] ||= []).push(e.msg);
+  }
+  next(new ApiError("Validation failed", 400, true, "VALIDATION_ERROR", details));
+};
+
 export default validate;

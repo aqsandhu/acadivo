@@ -1,26 +1,42 @@
+/**
+ * @file src/modules/advertisement/advertisement.routes.ts
+ * @description /api/v1/advertisement
+ *
+ *   Users (any logged-in role):  GET  /feed, GET /feed/:id, POST /:id/impression, POST /:id/click
+ *   Admin (SUPER_ADMIN + ADS_MANAGE):  /admin/*  (also mounted at /api/v1/super-admin/advertisements)
+ */
+
 import { Router } from "express";
-import { authenticate, authorize } from "../../middleware/auth";
-import { validateRequest } from "../../middleware/validateRequest";
-import * as controller from "./advertisement.controller";
-import * as validator from "./advertisement.validator";
+import { authMiddleware, authorize } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { requireSuperAdminPermission } from "../../middleware/superAdminPermissions";
+import { requireActiveTenant } from "../super-admin/platform.helpers";
+import * as c from "./advertisement.controller";
+import * as v from "./advertisement.validator";
+
+/** Admin router — expects authMiddleware to have run. */
+export const adsAdminRouter = Router();
+adsAdminRouter.use(authorize("SUPER_ADMIN"), requireSuperAdminPermission("ADS_MANAGE"));
+adsAdminRouter.get("/", validate(v.adminListQuery, "query"), c.listAds);
+adsAdminRouter.post("/", validate(v.createAdSchema), c.createAd);
+adsAdminRouter.post("/audience-preview", validate(v.audiencePreviewSchema), c.previewAudience);
+adsAdminRouter.get("/:id", validate(v.idParam, "params"), c.getAd);
+adsAdminRouter.put("/:id", validate(v.idParam, "params"), validate(v.updateAdSchema), c.updateAd);
+adsAdminRouter.patch("/:id", validate(v.idParam, "params"), validate(v.updateAdSchema), c.updateAd);
+adsAdminRouter.post("/:id/publish", validate(v.idParam, "params"), validate(v.publishSchema), c.publishAd);
+adsAdminRouter.patch("/:id/status", validate(v.idParam, "params"), validate(v.statusSchema), c.setStatus);
+adsAdminRouter.get("/:id/stats", validate(v.idParam, "params"), c.getStats);
+adsAdminRouter.delete("/:id", validate(v.idParam, "params"), c.deleteAd);
 
 const router = Router();
+router.use(authMiddleware);
+router.use("/admin", adsAdminRouter);
 
-// ── Public Ad Routes (authenticated) ────────────
-router.use(authenticate);
-
-router.get("/consumer", controller.getConsumerAds);
-router.get("/", controller.getActiveAds);
-router.get("/:id", controller.getAdById);
-router.post("/:id/view", validator.trackInteraction, validateRequest, controller.trackImpression);
-router.post("/:id/click", validator.trackInteraction, validateRequest, controller.trackClick);
-
-// ── Super Admin Routes ──────────────────────────
-router.get("/admin/advertisements", authorize("SUPER_ADMIN"), controller.getAllAds);
-router.post("/admin/advertisements", authorize("SUPER_ADMIN"), validator.createAd, validateRequest, controller.createAd);
-router.put("/admin/advertisements/:id", authorize("SUPER_ADMIN"), validator.updateAd, validateRequest, controller.updateAd);
-router.delete("/admin/advertisements/:id", authorize("SUPER_ADMIN"), controller.deleteAd);
-router.put("/admin/advertisements/:id/status", authorize("SUPER_ADMIN"), validator.updateStatus, validateRequest, controller.updateAdStatus);
-router.get("/admin/advertisements/:id/stats", authorize("SUPER_ADMIN"), controller.getAdStats);
+const anyRole = authorize("SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT");
+router.get("/feed", anyRole, requireActiveTenant, validate(v.feedQuery, "query"), c.getFeed);
+router.get("/feed/:id", anyRole, requireActiveTenant, validate(v.idParam, "params"), c.getFeedItem);
+router.post("/:id/impression", anyRole, requireActiveTenant, validate(v.idParam, "params"), validate(v.trackSchema), c.trackImpression);
+router.post("/:id/view", anyRole, requireActiveTenant, validate(v.idParam, "params"), validate(v.trackSchema), c.trackImpression);
+router.post("/:id/click", anyRole, requireActiveTenant, validate(v.idParam, "params"), validate(v.trackSchema), c.trackClick);
 
 export default router;

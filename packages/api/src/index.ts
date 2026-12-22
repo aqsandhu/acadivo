@@ -1,275 +1,81 @@
-import express from "express";
-import cors from "cors";
-import helmet from "helmet";
-import morgan from "morgan";
-import compression from "compression";
-import dotenv from "dotenv";
+/**
+ * @file src/index.ts
+ * @description API entry point: HTTP server + realtime (Socket.io) + cron jobs.
+ * The Express app itself lives in ./app.ts so tests can import it without opening a port;
+ * the server only listens when this file is run directly (npm run dev / npm start).
+ */
+
 import { createServer } from "http";
-import { Server as SocketIOServer } from "socket.io";
-import { prisma } from "./config/database";
+import { env } from "./config/env";
+import { app } from "./app";
+import { prisma } from "./lib/prisma";
+import { closeRedis, redisHealth } from "./config/redis";
+import { logger } from "./utils/logger";
+import * as realtime from "./realtime";
+import { startCronJobs, stopCronJobs } from "./jobs/cron.jobs";
 
-// Route modules
-import authRoutes from "./modules/auth/auth.routes";
-import teacherRoutes from "./modules/teacher/teacher.routes";
-import studentRoutes from "./modules/student/student.routes";
-import parentRoutes from "./modules/parent/parent.routes";
-import principalRoutes from "./modules/principal/principal.routes";
-import schoolAdminRoutes from "./modules/school-admin/school-admin.routes";
-import superAdminRoutes from "./modules/super-admin/super-admin.routes";
-import feeRoutes from "./modules/fee/fee.routes";
-import resultRoutes from "./modules/result/result.routes";
-import reportRoutes from "./modules/report/report.routes";
-import communicationRoutes from "./modules/communication/communication.routes";
-import advertisementRoutes from "./modules/advertisement/advertisement.routes";
-import uploadRoutes from "./modules/upload/upload.routes";
-import qaRoutes from "./modules/qa/qa.routes";
-import examRoutes from "./modules/exam/exam.routes";
-import healthRoutes from "./modules/health/health.routes";
-import exportRoutes from "./modules/export/export.routes";
-import homeworkRoutes from "./modules/homework/homework.routes";
-import timetableRoutes from "./modules/timetable/timetable.routes";
-import attendanceRoutes from "./modules/attendance/attendance.routes";
-import markRoutes from "./modules/mark/mark.routes";
-import importRoutes from "./modules/import/import.routes";
-import { getPreferences, updatePreferences } from "./modules/user/user.preferences.controller";
-
-// Middleware
-import { globalErrorHandler } from "./middleware/errorHandler";
-import { generalLimiter, authLimiter, uploadLimiter, writeLimiter } from "./middleware/rateLimiter";
-import { authMiddleware, authorize } from "./middleware/auth";
-import { tenantGuard } from "./middleware/tenantGuard";
-import { sanitizeBody } from "./middleware/sanitize";
-import { enforceHTTPS } from "./middleware/httpsEnforcement";
-import { verifyToken } from "./utils/jwt";
-
-// Services
-import { initFeeReminderCron } from "./services/cron.service";
-
-// Load environment variables
-dotenv.config({ path: "../../.env" });
-
-const app = express();
-const PORT = process.env.PORT || 5000;
-const API_V1 = "/api/v1";
-
-// ── Create HTTP server (required for Socket.io) ──
 const httpServer = createServer(app);
 
-// ── Socket.io with JWT auth ──
+// Realtime (Socket.io embedded in the API; see src/realtime) is attached in start(), so importing
+// this module (tests, scripts) opens no sockets or Redis connections.
+let io: ReturnType<typeof realtime.initRealtime> | null = null;
 
-interface AuthenticatedSocket {
-  user: {
-    userId: string;
-    tenantId: string;
-    role: string;
-    uniqueId: string;
-  };
+let shuttingDown = false;
+
+async function shutdown(signal: string, exitCode = 0): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info(`${signal} received — shutting down gracefully`);
+  const force = setTimeout(() => {
+    logger.error("Shutdown timed out — forcing exit");
+    process.exit(1);
+  }, 10000);
+  force.unref();
+
+  stopCronJobs();
+  try {
+    const closeRealtime = (realtime as { closeRealtime?: () => Promise<void> }).closeRealtime;
+    if (closeRealtime) await closeRealtime();
+    else if (io) await new Promise<void>((resolve) => io!.close(() => resolve()));
+  } catch (err: any) {
+    logger.warn(`Realtime close failed: ${err.message}`);
+  }
+  await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+  await Promise.allSettled([prisma.$disconnect(), closeRedis()]);
+  logger.info("Shutdown complete");
+  process.exit(exitCode);
 }
 
-const io = new SocketIOServer(httpServer, {
-  cors: {
-    origin: process.env.WEB_URL || "http://localhost:3000",
-    methods: ["GET", "POST"],
-    credentials: true,
-  },
-});
-
-io.use((socket, next) => {
-  const token = socket.handshake.auth.token || socket.handshake.query.token;
-  if (!token) {
-    return next(new Error("Authentication token required"));
-  }
+export async function start(): Promise<void> {
+  // Fail fast with a clear message when the database is unreachable.
   try {
-    const decoded = verifyToken(token as string, "access");
-    (socket as unknown as AuthenticatedSocket & typeof socket).user = decoded as AuthenticatedSocket["user"];
-    next();
-  } catch {
-    next(new Error("Invalid authentication token"));
+    await prisma.$queryRaw`SELECT 1`;
+  } catch (err: any) {
+    logger.error(`Cannot reach the database (DATABASE_URL): ${err.message}`);
+    process.exit(1);
   }
-});
 
-io.on("connection", (socket) => {
-  const user = (socket as unknown as AuthenticatedSocket & typeof socket).user;
-  if (user?.tenantId) {
-    socket.join(`tenant:${user.tenantId}`);
-  }
-  socket.join(`user:${user?.userId}`);
+  io = realtime.initRealtime(httpServer);
+  await new Promise<void>((resolve) => httpServer.listen(env.PORT, resolve));
+  const redis = await redisHealth();
+  logger.info(`Acadivo API listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+  logger.info(`Database: up | Redis: ${redis.status}${redis.status === "up" ? "" : " (in-memory fallback)"}`);
+  startCronJobs();
+}
 
-  // Real-time messaging events
-  socket.on("send_message", async (data: { receiverId: string; content: string; messageType?: string }) => {
-    try {
-      // Verify receiver belongs to the same tenant
-      const receiver = await prisma.user.findFirst({
-        where: { id: data.receiverId, tenantId: user.tenantId },
-      });
-      if (!receiver) {
-        socket.emit("error", { message: "Receiver not found in your school" });
-        return;
-      }
-      const message = await prisma.message.create({
-        data: {
-          tenantId: user.tenantId,
-          senderId: user.userId,
-          receiverId: data.receiverId,
-          content: data.content,
-          messageType: (data.messageType as "TEXT" | "IMAGE" | "FILE" | "VOICE" | "VIDEO") || "TEXT",
-        },
-      });
-      // Emit to receiver's user room and tenant room
-      io.to(`user:${data.receiverId}`).emit("receive_message", message);
-      io.to(`user:${user.userId}`).emit("message_sent", message);
-    } catch (err: any) {
-      socket.emit("error", { message: err.message });
-    }
+if (require.main === module) {
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("unhandledRejection", (reason) => {
+    logger.error(`Unhandled promise rejection: ${reason instanceof Error ? reason.stack : String(reason)}`);
   });
-
-  socket.on("typing", (data: { receiverId: string; isTyping: boolean }) => {
-    io.to(`user:${data.receiverId}`).emit("typing", { senderId: user.userId, isTyping: data.isTyping });
+  process.on("uncaughtException", (err) => {
+    logger.error(`Uncaught exception: ${err.stack}`);
+    void shutdown("uncaughtException", 1);
   });
+  void start();
+}
 
-  socket.on("mark_read", async (data: { messageId: string }) => {
-    try {
-      // Verify message exists and belongs to user's tenant
-      const message = await prisma.message.findFirst({
-        where: { id: data.messageId, receiverId: user.userId, tenantId: user.tenantId },
-      });
-      if (!message) {
-        socket.emit("error", { message: "Message not found" });
-        return;
-      }
-      await prisma.message.update({
-        where: { id: data.messageId },
-        data: { isRead: true, readAt: new Date() },
-      });
-      // Notify sender
-      io.to(`user:${message.senderId}`).emit("message_read", { messageId: data.messageId, readAt: new Date() });
-    } catch (err: any) {
-      socket.emit("error", { message: err.message });
-    }
-  });
-
-  socket.on("disconnect", () => {
-    // Cleanup handled automatically by Socket.io
-  });
-});
-
-// Make io available globally for notifications
-(global as any).io = io;
-
-// ── Security & Core Middleware ──
-app.use(helmet({
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      styleSrc: ["'self'", "'unsafe-inline'"],
-      scriptSrc: ["'self'"],
-      imgSrc: ["'self'", "data:", "https:"],
-    },
-  },
-  crossOriginEmbedderPolicy: false,
-}));
-
-app.use(cors({
-  origin: process.env.WEB_URL || "http://localhost:3000",
-  credentials: true,
-  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization", "x-tenant-id"],
-}));
-
-app.use(morgan("combined"));
-app.use(compression());
-
-// ── HTTPS Enforcement (production only) ──
-app.use(enforceHTTPS);
-
-// ── Request Size Limits ──
-app.use(express.json({ limit: "100kb" }));
-app.use(express.urlencoded({ extended: true, limit: "100kb" }));
-
-// ── XSS Sanitization ──
-app.use(sanitizeBody);
-
-// ── Security Headers ──
-app.use((_req, res, next) => {
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Frame-Options", "DENY");
-  res.setHeader("X-XSS-Protection", "1; mode=block");
-  next();
-});
-
-// ── Rate Limiters ──
-// Apply general rate limiter to all routes
-app.use(generalLimiter);
-
-// ── Health Check ──
-app.get("/health", (_req, res) => {
-  res.status(200).json({ status: "ok", service: "acadivo-api", timestamp: new Date().toISOString() });
-});
-
-// ── Root ──
-app.get("/", (_req, res) => {
-  res.json({ message: "Welcome to Acadivo API", version: "0.1.0" });
-});
-
-// ── API Routes with targeted rate limiting ──
-app.use(`${API_V1}/auth`, authLimiter, authRoutes);
-app.use(`${API_V1}/teacher`, authMiddleware, tenantGuard(), teacherRoutes);
-app.use(`${API_V1}/student`, authMiddleware, tenantGuard(), studentRoutes);
-app.use(`${API_V1}/parent`, authMiddleware, tenantGuard(), parentRoutes);
-app.use(`${API_V1}/principal`, authMiddleware, tenantGuard(), principalRoutes);
-app.use(`${API_V1}/school-admin`, authMiddleware, tenantGuard(), writeLimiter, schoolAdminRoutes);
-app.use(`${API_V1}/super-admin`, authMiddleware, tenantGuard(), writeLimiter, superAdminRoutes);
-app.use(`${API_V1}/fee`, authMiddleware, tenantGuard(), feeRoutes);
-app.use(`${API_V1}/result`, authMiddleware, tenantGuard(), resultRoutes);
-app.use(`${API_V1}/report`, authMiddleware, tenantGuard(), reportRoutes);
-app.use(`${API_V1}/communication`, authMiddleware, tenantGuard(), communicationRoutes);
-app.use(`${API_V1}/advertisement`, authMiddleware, tenantGuard(), advertisementRoutes);
-app.use(`${API_V1}/upload`, authMiddleware, tenantGuard(), uploadLimiter, uploadRoutes);
-app.use(`${API_V1}/qa`, authMiddleware, tenantGuard(), qaRoutes);
-app.use(`${API_V1}/exams`, authMiddleware, tenantGuard(), examRoutes);
-app.use(`${API_V1}/homework`, authMiddleware, tenantGuard(), homeworkRoutes);
-app.use(`${API_V1}/timetable`, authMiddleware, tenantGuard(), timetableRoutes);
-app.use(`${API_V1}/attendance`, authMiddleware, tenantGuard(), attendanceRoutes);
-app.use(`${API_V1}/marks`, authMiddleware, tenantGuard(), markRoutes);
-app.use(`${API_V1}/health`, healthRoutes);
-app.use(`${API_V1}/export`, authMiddleware, tenantGuard(), authorize("ADMIN", "PRINCIPAL", "SUPER_ADMIN"), exportRoutes);
-app.use(`${API_V1}/import`, authMiddleware, tenantGuard(), authorize("ADMIN", "PRINCIPAL", "SUPER_ADMIN"), importRoutes);
-
-// ── User Preferences ──
-app.get(`${API_V1}/user/preferences`, authMiddleware, tenantGuard(), getPreferences);
-app.put(`${API_V1}/user/preferences`, authMiddleware, tenantGuard(), updatePreferences);
-
-// ── 404 Fallback ──
-app.use((_req, res) => {
-  res.status(404).json({ success: false, message: "Endpoint not found" });
-});
-
-// ── Global Error Handler ──
-app.use(globalErrorHandler);
-
-// ── Start Server ──
-const server = httpServer.listen(PORT, () => {
-  console.log(`🚀 Acadivo API running on http://localhost:${PORT}`);
-  // Initialize cron jobs
-  initFeeReminderCron();
-});
-
-// ── Graceful Shutdown ──
-process.on("SIGTERM", () => {
-  console.log("SIGTERM received. Shutting down gracefully...");
-  server.close(() => {
-    console.log("HTTP server closed");
-    process.exit(0);
-  });
-});
-
-process.on("SIGINT", () => {
-  console.log("SIGINT received. Shutting down gracefully...");
-  server.close(() => {
-    console.log("HTTP server closed");
-    process.exit(0);
-  });
-});
-
-export { app, io };
+export const getIO = () => io;
+export { app, httpServer };
 export default app;

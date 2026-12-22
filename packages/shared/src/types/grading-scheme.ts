@@ -3,7 +3,7 @@
  */
 
 import type { GradeScale } from "./result";
-export { GradeScale } from "./result";
+export type { GradeScale } from "./result";
 
 export interface GradingScheme {
   id: string;

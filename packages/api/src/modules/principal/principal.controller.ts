@@ -1,356 +1,128 @@
-// ═══════════════════════════════════════════════════
-// Principal Controller
-// ═══════════════════════════════════════════════════
+/**
+ * @file src/modules/principal/principal.controller.ts
+ * @description HTTP handlers for the principal. Every handler works on the caller's own school.
+ */
 
-import { Request, Response } from 'express';
-import { prisma } from '../../lib/prisma';
-import {
-  successResponse,
-  errorResponse,
-  paginate,
-} from '../../utils/response';
-import * as PrincipalService from './principal.service';
-import * as NotificationService from '../../services/notification.service';
+import { Request, Response } from "express";
+import { UserRole } from "@prisma/client";
+import { asyncHandler } from "../../utils/asyncHandler";
+import { ApiResponse } from "../../utils/ApiResponse";
+import { ApiError } from "../../utils/ApiError";
+import * as svc from "./principal.service";
 
-// ── Types ──
-
-export interface CreateAnnouncementData {
-  tenantId: string;
-  postedBy: string;
-  title: string;
-  content: string;
-  priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
-  targetAudience: 'ALL' | 'TEACHERS' | 'STUDENTS' | 'PARENTS' | 'ADMIN' | 'CLASS';
-  targetClassId?: string;
-  targetSectionId?: string;
-  expiresAt?: Date;
+function actor(req: Request): svc.Actor {
+  const u = req.user;
+  if (!u?.tenantId) throw ApiError.forbidden("No school is linked to this account", "NO_TENANT");
+  return { userId: u.userId, role: u.role as UserRole, tenantId: u.tenantId };
 }
+const meta = (page: number, limit: number, total: number) => ({ page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) });
+const q = (req: Request) => req.query as any;
 
-// ── Helpers ──
+export const getDashboard = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.getDashboard(actor(req)), "Principal dashboard");
+});
 
-function getTenantAndUser(req: Request): { tenantId: string; userId: string } | null {
-  const tenantId = req.user?.tenantId;
-  const userId = req.user?.userId;
-  if (!tenantId || !userId) return null;
-  return { tenantId, userId };
-}
+// ── Directory ──
+const people = (role: "TEACHER" | "STUDENT" | "PARENT" | "ADMIN", label: string) =>
+  asyncHandler(async (req: Request, res: Response) => {
+    const query = q(req);
+    const { items, total } = await svc.listPeople(actor(req), role, query);
+    ApiResponse.success(res, items, label, 200, meta(query.page, query.limit, total));
+  });
+export const getTeachers = people("TEACHER", "Teachers");
+export const getStudents = people("STUDENT", "Students");
+export const getParents = people("PARENT", "Parents");
+export const getAdmins = people("ADMIN", "Administration");
 
-function getPagination(req: Request) {
-  const page = Math.max(1, parseInt((req.query.page as string) || '1', 10));
-  const limit = Math.min(100, Math.max(1, parseInt((req.query.limit as string) || '20', 10)));
-  const search = (req.query.search as string) || undefined;
-  const sortBy = (req.query.sortBy as string) || 'createdAt';
-  const sortOrder = (req.query.sortOrder as 'asc' | 'desc') || 'desc';
-  return { page, limit, search, sortBy, sortOrder };
-}
+export const getClasses = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.listClasses(actor(req)), "Classes");
+});
 
-// ═══════════════════════════════════════════════════
-// Dashboard
-// ═══════════════════════════════════════════════════
+// ── Notifications ──
+export const sendNotification = asyncHandler(async (req: Request, res: Response) => {
+  const result = await svc.sendNotification(actor(req), req.body);
+  ApiResponse.success(res, result, `Notification sent to ${result.delivery.recipientCount} people`, 201);
+});
 
-export async function getDashboard(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
+export const previewAudience = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.previewAudience(actor(req), req.body.audience), "Audience preview");
+});
 
-  try {
-    const date = (req.query.date as string) || undefined;
-    const stats = await PrincipalService.getDashboardStats(ctx.tenantId, date);
-    return res.json(successResponse(stats, 'Dashboard stats retrieved'));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
+export const listSentNotifications = asyncHandler(async (req: Request, res: Response) => {
+  const { page, limit } = q(req);
+  const { items, total } = await svc.listSentNotifications(actor(req), page, limit);
+  ApiResponse.success(res, items, "Sent notifications", 200, meta(page, limit, total));
+});
 
-// ═══════════════════════════════════════════════════
-// Teachers
-// ═══════════════════════════════════════════════════
+// ── Messages ──
+export const sendMessage = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.sendDirectMessage(actor(req), req.body), "Message sent", 201);
+});
 
-export async function getTeachers(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
+export const sendBulkMessage = asyncHandler(async (req: Request, res: Response) => {
+  const result = await svc.sendBulkMessage(actor(req), req.body);
+  ApiResponse.success(res, result, `Message sent to ${result.sent} of ${result.recipients} people`, 201);
+});
 
-  try {
-    const { page, limit, search, sortBy, sortOrder } = getPagination(req);
-    const { teachers, total } = await PrincipalService.listTeachers(ctx.tenantId, {
-      page, limit, search, sortBy, sortOrder,
-    });
-    const { data, meta } = paginate(teachers, total, page, limit);
-    return res.json(successResponse(data, 'Teachers retrieved', meta));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
+export const listConversations = asyncHandler(async (req: Request, res: Response) => {
+  const query = q(req);
+  const { items, total } = await svc.listConversations(actor(req), query);
+  ApiResponse.success(res, items, "Conversations", 200, meta(query.page, query.limit, total));
+});
 
-// ═══════════════════════════════════════════════════
-// Students
-// ═══════════════════════════════════════════════════
+// ── Notices ──
+export const listNotices = asyncHandler(async (req: Request, res: Response) => {
+  const query = q(req);
+  const { items, total } = await svc.listNotices(actor(req), query);
+  ApiResponse.success(res, items, "Notices", 200, meta(query.page, query.limit, total));
+});
 
-export async function getStudents(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
+export const createNotice = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.createNotice(actor(req), req.body), "Notice posted", 201);
+});
 
-  try {
-    const { page, limit, search, sortBy, sortOrder } = getPagination(req);
-    const classId = (req.query.classId as string) || undefined;
-    const sectionId = (req.query.sectionId as string) || undefined;
-    const { students, total } = await PrincipalService.listStudents(ctx.tenantId, {
-      page, limit, search, sortBy, sortOrder, classId, sectionId,
-    });
-    const { data, meta } = paginate(students, total, page, limit);
-    return res.json(successResponse(data, 'Students retrieved', meta));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
+export const updateNotice = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.updateNotice(actor(req), req.params.id, req.body), "Notice updated");
+});
 
-// ═══════════════════════════════════════════════════
-// Parents
-// ═══════════════════════════════════════════════════
+export const pinNotice = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.pinNotice(actor(req), req.params.id, req.body.isPinned), req.body.isPinned ? "Notice pinned" : "Notice unpinned");
+});
 
-export async function getParents(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
+export const archiveNotice = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.archiveNotice(actor(req), req.params.id), "Notice archived");
+});
 
-  try {
-    const { page, limit, search, sortBy, sortOrder } = getPagination(req);
-    const { parents, total } = await PrincipalService.listParents(ctx.tenantId, {
-      page, limit, search, sortBy, sortOrder,
-    });
-    const { data, meta } = paginate(parents, total, page, limit);
-    return res.json(successResponse(data, 'Parents retrieved', meta));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
+export const deleteNotice = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.deleteNotice(actor(req), req.params.id), "Notice deleted");
+});
 
-// ═══════════════════════════════════════════════════
-// Admins
-// ═══════════════════════════════════════════════════
+// ── Reports ──
+export const attendanceReport = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.attendanceReport(actor(req), q(req)), "Attendance report");
+});
 
-export async function getAdmins(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
+export const academicReport = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.academicReport(actor(req), q(req)), "Academic performance report");
+});
 
-  try {
-    const { page, limit, search, sortBy, sortOrder } = getPagination(req);
-    const { admins, total } = await PrincipalService.listAdmins(ctx.tenantId, {
-      page, limit, search, sortBy, sortOrder,
-    });
-    const { data, meta } = paginate(admins, total, page, limit);
-    return res.json(successResponse(data, 'Admins retrieved', meta));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
+export const feeDefaulters = asyncHandler(async (req: Request, res: Response) => {
+  const query = q(req);
+  const { items, total, summary } = await svc.feeDefaulters(actor(req), query);
+  res.status(200).json({ success: true, message: "Fee defaulters", data: items, meta: { ...meta(query.page, query.limit, total), ...summary } });
+});
 
-// ═══════════════════════════════════════════════════
-// Announcements
-// ═══════════════════════════════════════════════════
+export const remindDefaulters = asyncHandler(async (req: Request, res: Response) => {
+  const result = await svc.remindDefaulters(actor(req), req.body);
+  ApiResponse.success(res, result, `Reminder sent for ${result.students} students`);
+});
 
-export async function createAnnouncement(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
+export const teacherActivity = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.teacherActivity(actor(req), q(req)), "Teacher activity");
+});
 
-  try {
-    const { title, content, priority, targetAudience, targetClassId, targetSectionId, expiresAt } = req.body;
-
-    const announcement = await PrincipalService.createAnnouncement({
-      tenantId: ctx.tenantId,
-      postedBy: ctx.userId,
-      title,
-      content,
-      priority,
-      targetAudience,
-      targetClassId,
-      targetSectionId,
-      expiresAt: expiresAt ? new Date(expiresAt) : undefined,
-    });
-
-    return res.status(201).json(successResponse(announcement, 'Announcement created'));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
-
-export async function getAnnouncements(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
-
-  try {
-    const { page, limit, sortBy, sortOrder } = getPagination(req);
-    const { announcements, total } = await PrincipalService.listAnnouncements(ctx.tenantId, ctx.userId, {
-      page, limit, sortBy, sortOrder,
-    });
-    const { data, meta } = paginate(announcements, total, page, limit);
-    return res.json(successResponse(data, 'Announcements retrieved', meta));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
-
-export async function deleteAnnouncement(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
-
-  try {
-    const { id } = req.params;
-    const result = await PrincipalService.deleteAnnouncement(id, ctx.tenantId, ctx.userId);
-    if (result.count === 0) {
-      return res.status(404).json(errorResponse('NOT_FOUND', 'Announcement not found'));
-    }
-    return res.json(successResponse(null, 'Announcement deleted'));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
-
-// ═══════════════════════════════════════════════════
-// Messages
-// ═══════════════════════════════════════════════════
-
-export async function sendMessage(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
-
-  try {
-    const { receiverId, content, messageType, attachments } = req.body;
-
-    // Handle group message
-    if (Array.isArray(receiverId)) {
-      const messages = await Promise.all(
-        receiverId.map((rid: string) =>
-          PrincipalService.sendMessage(ctx.tenantId, ctx.userId, rid, content, messageType, attachments)
-        )
-      );
-      return res.status(201).json(successResponse(messages, 'Group messages sent'));
-    }
-
-    const message = await PrincipalService.sendMessage(ctx.tenantId, ctx.userId, receiverId, content, messageType, attachments);
-    return res.status(201).json(successResponse(message, 'Message sent'));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
-
-export async function getMessages(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
-
-  try {
-    const { page, limit } = getPagination(req);
-    const { messages, total } = await PrincipalService.getMessageThreads(ctx.userId, ctx.tenantId, { page, limit, sortBy: 'createdAt', sortOrder: 'desc' });
-    const { data, meta } = paginate(messages, total, page, limit);
-    return res.json(successResponse(data, 'Messages retrieved', meta));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
-
-// ═══════════════════════════════════════════════════
-// Bulk Notifications
-// ═══════════════════════════════════════════════════
-
-export async function sendBulkNotification(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
-
-  try {
-    const { targetRole, title, body, type, targetClassId, data } = req.body;
-    const result = await PrincipalService.sendBulkNotification(
-      ctx.tenantId,
-      ctx.userId,
-      targetRole,
-      title,
-      body,
-      type,
-      targetClassId,
-      data
-    );
-    return res.status(201).json(successResponse(result, `${result.count} notifications sent`));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
-
-// ═══════════════════════════════════════════════════
-// Attendance Summary
-// ═══════════════════════════════════════════════════
-
-export async function getAttendanceSummary(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
-
-  try {
-    const period = (req.query.period as string) || 'daily';
-    const date = (req.query.date as string) || undefined;
-    const month = req.query.month ? parseInt(req.query.month as string, 10) : undefined;
-    const year = req.query.year ? parseInt(req.query.year as string, 10) : undefined;
-
-    const summary = await PrincipalService.getAttendanceSummary(ctx.tenantId, period, date, month, year);
-    return res.json(successResponse(summary, 'Attendance summary retrieved'));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
-
-// ═══════════════════════════════════════════════════
-// Fee Summary
-// ═══════════════════════════════════════════════════
-
-export async function getFeeSummary(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
-
-  try {
-    const month = req.query.month ? parseInt(req.query.month as string, 10) : undefined;
-    const year = req.query.year ? parseInt(req.query.year as string, 10) : undefined;
-    const summary = await PrincipalService.getFeeSummary(ctx.tenantId, month, year);
-    return res.json(successResponse(summary, 'Fee summary retrieved'));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
-
-// ═══════════════════════════════════════════════════
-// Performance Overview
-// ═══════════════════════════════════════════════════
-
-export async function getPerformance(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
-
-  try {
-    const { classId, sectionId, term, academicYear } = req.query;
-    const overview = await PrincipalService.getPerformanceOverview(
-      ctx.tenantId,
-      classId as string,
-      sectionId as string,
-      term as string,
-      academicYear as string
-    );
-    return res.json(successResponse(overview, 'Performance overview retrieved'));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
-
-// ═══════════════════════════════════════════════════
-// School Reports
-// ═══════════════════════════════════════════════════
-
-export async function getReports(req: Request, res: Response) {
-  const ctx = getTenantAndUser(req);
-  if (!ctx) return res.status(401).json(errorResponse('UNAUTHORIZED', 'Authentication required'));
-
-  try {
-    const type = (req.query.type as string) || 'enrollment';
-    const from = (req.query.from as string) || undefined;
-    const to = (req.query.to as string) || undefined;
-    const classId = (req.query.classId as string) || undefined;
-
-    const report = await PrincipalService.getSchoolReports(ctx.tenantId, type, from, to, classId);
-    return res.json(successResponse(report, 'Report retrieved'));
-  } catch (err: any) {
-    return res.status(500).json(errorResponse('INTERNAL_ERROR', err.message));
-  }
-}
+export const reportRequests = asyncHandler(async (req: Request, res: Response) => {
+  const query = q(req);
+  const { items, total, counts } = await svc.reportRequests(actor(req), query);
+  res.status(200).json({ success: true, message: "Report requests", data: items, meta: { ...meta(query.page, query.limit, total), counts } });
+});

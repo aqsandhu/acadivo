@@ -1,0 +1,140 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../constants/api_constants.dart';
+import '../../constants/shared_contract.dart';
+import '../../core/api_client.dart';
+import '../../core/json.dart';
+import '../../core/providers.dart';
+import '../../core/push.dart';
+import '../../core/realtime.dart';
+import '../../core/settings.dart';
+
+/// Unread counters shown as badges (notifications bell + messages tab).
+class Unread {
+  const Unread({this.notifications = 0, this.messages = 0});
+  final int notifications;
+  final int messages;
+  Unread copyWith({int? notifications, int? messages}) =>
+      Unread(notifications: notifications ?? this.notifications, messages: messages ?? this.messages);
+}
+
+/// Where a tapped notification should take the user.
+enum NotificationTarget { offers, chat, notifications }
+
+NotificationTarget targetForNotification(Json n) {
+  final type = jStr(n, ['type', 'data.type']).toUpperCase();
+  if (type == NotificationTypes.advertisement) return NotificationTarget.offers;
+  if (type == NotificationTypes.message && jStr(n, ['senderId', 'data.senderId']).isNotEmpty) {
+    return NotificationTarget.chat;
+  }
+  return NotificationTarget.notifications;
+}
+
+/// Glue between realtime/FCM and the UI: keeps badge counts fresh, shows a
+/// local notification for each new one (respecting per-type sound settings)
+/// and tells open lists to reload.
+class NotificationCenter extends StateNotifier<Unread> {
+  NotificationCenter(this.ref) : super(const Unread());
+  final Ref ref;
+  final _subs = <StreamSubscription<dynamic>>[];
+  final _seen = <String>{};
+  final _incoming = StreamController<Json>.broadcast();
+
+  /// The chat currently on screen (no banner for its messages).
+  String? activeChatUserId;
+
+  /// Fires for every new notification (lists listen to refresh themselves).
+  Stream<Json> get incoming => _incoming.stream;
+
+  void start() {
+    if (_subs.isNotEmpty) return;
+    final rt = ref.read(realtimeProvider);
+    final push = ref.read(pushProvider);
+    _subs
+      ..add(rt.on(SocketEvents.notificationNew).listen(_onNotification))
+      ..add(push.foregroundMessages.listen(_onNotification))
+      ..add(rt.on(SocketEvents.messageNew).listen(_onMessage))
+      // Read on another device (web): keep the badge in step.
+      ..add(rt.on(SocketEvents.notificationRead).listen((e) {
+        final n = jNum(e, ['unreadCount']);
+        if (n != null && mounted) state = state.copyWith(notifications: n.toInt());
+      }));
+    refresh();
+  }
+
+  void stop() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    _subs.clear();
+    _seen.clear();
+    if (mounted) state = const Unread();
+  }
+
+  Future<void> refresh() async {
+    final api = ref.read(apiProvider);
+    try {
+      final n = await api.get(ApiConstants.notificationsUnread);
+      final c = _count(n);
+      if (mounted) state = state.copyWith(notifications: c);
+    } catch (_) {}
+    try {
+      final m = await api.get(ApiConstants.messagesUnread);
+      final c = _count(m);
+      if (mounted) state = state.copyWith(messages: c);
+    } catch (_) {}
+  }
+
+  int _count(ApiResult r) =>
+      r.data is num ? (r.data as num).toInt() : jInt(r.data, ['count', 'messages', 'unreadCount', 'unread', 'total']);
+
+  void _onNotification(Json raw) {
+    final n = asJson(raw['notification'] ?? raw);
+    final id = jStr(n, ['id', 'notificationId']);
+    if (id.isNotEmpty && !_seen.add(id)) return; // socket + FCM delivered the same one
+    if (_seen.length > 200) _seen.remove(_seen.first);
+    if (!mounted) return;
+    state = state.copyWith(notifications: state.notifications + 1);
+    _incoming.add(n);
+    final type = jStr(n, ['type', 'data.type']);
+    ref.read(pushProvider).show(
+          title: jStr(n, ['title'], 'Acadivo'),
+          body: jStr(n, ['body', 'message']),
+          sound: ref.read(settingsProvider).soundFor(type),
+          payload: {'id': id, 'type': type, 'senderId': jStr(n, ['senderId', 'data.senderId'])},
+        );
+  }
+
+  void _onMessage(Json raw) {
+    final m = asJson(raw['message'] ?? raw);
+    final sender = jStr(m, ['senderId', 'sender.id']);
+    if (sender.isEmpty || sender == myId || sender == activeChatUserId || !mounted) return;
+    state = state.copyWith(messages: state.messages + 1);
+  }
+
+  /// Signed-in user's id (own messages never count as unread).
+  String myId = '';
+
+  void markNotificationsRead([int count = 1]) {
+    if (!mounted) return;
+    state = state.copyWith(notifications: (state.notifications - count).clamp(0, 1 << 30));
+  }
+
+  void clearNotifications() {
+    if (mounted) state = state.copyWith(notifications: 0);
+  }
+
+  @override
+  void dispose() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    _incoming.close();
+    super.dispose();
+  }
+}
+
+final notificationCenterProvider =
+    StateNotifierProvider<NotificationCenter, Unread>((ref) => NotificationCenter(ref));

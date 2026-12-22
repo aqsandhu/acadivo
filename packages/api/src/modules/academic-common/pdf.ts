@@ -1,0 +1,167 @@
+// ─────────────────────────────────────────────
+// Pure-JS PDF rendering (pdfkit) for the academic modules:
+// result cards and fee receipts. No headless browser needed.
+// ─────────────────────────────────────────────
+
+import PDFDocument from "pdfkit";
+
+type Doc = InstanceType<typeof PDFDocument>;
+
+function toBuffer(build: (doc: Doc) => void): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: "A4", margin: 40, info: { Producer: "Acadivo", Creator: "Acadivo" } });
+    const chunks: Buffer[] = [];
+    doc.on("data", (c: Buffer) => chunks.push(c));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+    try {
+      build(doc);
+      doc.end();
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+function header(doc: Doc, school: { name: string; city?: string | null }, title: string) {
+  doc.fillColor("#0f172a").fontSize(18).font("Helvetica-Bold").text(school.name, { align: "center" });
+  if (school.city) doc.fontSize(10).font("Helvetica").fillColor("#475569").text(school.city, { align: "center" });
+  doc.moveDown(0.4);
+  doc.fontSize(13).font("Helvetica-Bold").fillColor("#1d4ed8").text(title, { align: "center" });
+  doc.moveDown(0.6);
+  const y = doc.y;
+  doc.moveTo(40, y).lineTo(555, y).strokeColor("#cbd5e1").lineWidth(1).stroke();
+  doc.moveDown(0.6);
+  doc.fillColor("#0f172a").font("Helvetica").fontSize(10);
+}
+
+function kv(doc: Doc, pairs: Array<[string, string]>) {
+  const startY = doc.y;
+  const colW = 257;
+  pairs.forEach(([k, v], i) => {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const x = 40 + col * colW;
+    const y = startY + row * 16;
+    doc.font("Helvetica-Bold").text(`${k}: `, x, y, { continued: true }).font("Helvetica").text(v || "-");
+  });
+  doc.x = 40;
+  doc.y = startY + Math.ceil(pairs.length / 2) * 16 + 8;
+}
+
+function table(doc: Doc, headers: string[], widths: number[], rows: string[][]) {
+  const x0 = 40;
+  let y = doc.y;
+  const rowH = 20;
+  const drawRow = (cells: string[], bold: boolean, fill?: string) => {
+    if (y + rowH > 790) {
+      doc.addPage();
+      y = 40;
+    }
+    let x = x0;
+    if (fill) doc.rect(x0, y, widths.reduce((a, b) => a + b, 0), rowH).fill(fill).fillColor("#0f172a");
+    cells.forEach((c, i) => {
+      doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(9.5).text(c, x + 4, y + 6, { width: widths[i] - 8, ellipsis: true, lineBreak: false });
+      x += widths[i];
+    });
+    doc.moveTo(x0, y + rowH).lineTo(x0 + widths.reduce((a, b) => a + b, 0), y + rowH).strokeColor("#e2e8f0").lineWidth(0.5).stroke();
+    y += rowH;
+  };
+  drawRow(headers, true, "#e0e7ff");
+  rows.forEach((r) => drawRow(r, false));
+  doc.x = x0;
+  doc.y = y + 10;
+}
+
+export interface ResultCardData {
+  school: { name: string; city?: string | null };
+  student: { name: string; uniqueId: string; rollNumber: string; className: string; sectionName: string };
+  academicYear: string;
+  term: string;
+  subjects: Array<{ name: string; totalMarks: number; obtainedMarks: number; percentage: number; grade: string; remarks?: string | null }>;
+  totalMarks: number;
+  obtainedMarks: number;
+  percentage: number;
+  grade: string;
+  gpa: number | null;
+  status: string;
+  rank: number | null;
+  sectionRank: number | null;
+  classSize: number;
+  teacherRemarks?: string | null;
+  principalRemarks?: string | null;
+  gradingScheme: { name: string; passPercentage: number };
+  publishedAt?: Date | null;
+}
+
+export function renderResultCardPdf(d: ResultCardData): Promise<Buffer> {
+  return toBuffer((doc) => {
+    header(doc, d.school, `Result Card — ${d.term} Term ${d.academicYear}`);
+    kv(doc, [
+      ["Student", d.student.name],
+      ["ID", d.student.uniqueId],
+      ["Class", `${d.student.className} - ${d.student.sectionName}`],
+      ["Roll No", d.student.rollNumber],
+    ]);
+    table(
+      doc,
+      ["Subject", "Total", "Obtained", "%", "Grade", "Remarks"],
+      [150, 60, 65, 60, 55, 125],
+      d.subjects.map((s) => [s.name, String(s.totalMarks), String(s.obtainedMarks), s.percentage.toFixed(2), s.grade, s.remarks ?? ""])
+    );
+    kv(doc, [
+      ["Total", `${d.obtainedMarks} / ${d.totalMarks}`],
+      ["Percentage", `${d.percentage.toFixed(2)}%`],
+      ["Grade", d.grade],
+      ["GPA", d.gpa != null ? d.gpa.toFixed(2) : "-"],
+      ["Result", d.status],
+      ["Position in class", d.rank ? `${d.rank} of ${d.classSize}` : "-"],
+    ]);
+    if (d.teacherRemarks) doc.font("Helvetica-Bold").text("Class teacher's remarks: ", { continued: true }).font("Helvetica").text(d.teacherRemarks).moveDown(0.3);
+    if (d.principalRemarks) doc.font("Helvetica-Bold").text("Principal's remarks: ", { continued: true }).font("Helvetica").text(d.principalRemarks).moveDown(0.3);
+    doc.moveDown(1).fontSize(8).fillColor("#64748b").text(`Grading: ${d.gradingScheme.name}; pass mark ${d.gradingScheme.passPercentage}%. Generated by Acadivo${d.publishedAt ? ` · published ${d.publishedAt.toISOString().slice(0, 10)}` : ""}.`, { align: "center" });
+  });
+}
+
+export interface ReceiptData {
+  school: { name: string; city?: string | null };
+  receiptNumber: string;
+  paidAt: Date;
+  student: { name: string; uniqueId: string; className: string; sectionName: string };
+  feeName: string;
+  period?: string | null;
+  method: string;
+  transactionId?: string | null;
+  amount: number;
+  feeTotal: number;
+  paidToDate: number;
+  balance: number;
+  status: string;
+  receivedBy?: string | null;
+}
+
+export function renderReceiptPdf(r: ReceiptData): Promise<Buffer> {
+  const pkr = (n: number) => `Rs. ${n.toLocaleString("en-PK", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+  return toBuffer((doc) => {
+    header(doc, r.school, "Fee Receipt");
+    kv(doc, [
+      ["Receipt No", r.receiptNumber],
+      ["Date", r.paidAt.toISOString().slice(0, 10)],
+      ["Student", r.student.name],
+      ["ID", r.student.uniqueId],
+      ["Class", `${r.student.className} - ${r.student.sectionName}`],
+      ["Fee", `${r.feeName}${r.period ? ` (${r.period})` : ""}`],
+      ["Payment method", r.method],
+      ["Transaction ID", r.transactionId ?? "-"],
+    ]);
+    table(doc, ["Description", "Amount"], [355, 160], [
+      ["Amount received", pkr(r.amount)],
+      ["Fee payable (after discounts/fines)", pkr(r.feeTotal)],
+      ["Paid to date", pkr(r.paidToDate)],
+      ["Balance", pkr(r.balance)],
+      ["Status", r.status],
+    ]);
+    if (r.receivedBy) doc.text(`Received by: ${r.receivedBy}`);
+    doc.moveDown(1).fontSize(8).fillColor("#64748b").text("This is a computer-generated receipt from Acadivo.", { align: "center" });
+  });
+}

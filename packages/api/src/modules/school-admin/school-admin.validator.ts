@@ -1,297 +1,314 @@
-// ═══════════════════════════════════════════════════
-// School Admin Validator — Request Validation Schemas
-// ═══════════════════════════════════════════════════
+/**
+ * @file src/modules/school-admin/school-admin.validator.ts
+ * @description Zod schemas for /api/v1/school-admin.
+ * Names may be Urdu (any Unicode letters). Phones are Pakistani mobiles (normalized to +92 in
+ * the service). CNIC / B-Form = 13 digits, with or without dashes.
+ */
 
-import { z } from 'zod';
+import { z } from "zod";
+import { isValidPkPhone, normalizeCnic } from "../auth/identity.utils";
+import { passwordSchema } from "../auth/auth.validator";
 
-// ── Dashboard ──
-export const dashboardQuerySchema = z.object({
-  date: z.string().optional(),
+const name = z
+  .string()
+  .trim()
+  .min(1, "Required")
+  .max(100)
+  .refine((v) => /^[\p{L}\p{M}\s.'-]+$/u.test(v), "Only letters, spaces and . ' - are allowed");
+const optionalName = z.union([name, z.literal("")]).optional();
+const phone = z.string().trim().refine(isValidPkPhone, "Enter a valid Pakistani mobile number, e.g. 03001234567");
+const cnic = z.string().trim().refine((v) => normalizeCnic(v) !== null, "CNIC / B-Form must be 13 digits, e.g. 35202-1234567-1");
+const email = z.string().trim().toLowerCase().email().max(254);
+const uuid = z.string().uuid();
+const dateStr = z.coerce.date();
+const gender = z.enum(["MALE", "FEMALE", "OTHER"]);
+const relation = z.enum(["FATHER", "MOTHER", "GUARDIAN", "SIBLING", "OTHER"]);
+const emptyToUndef = <T extends z.ZodTypeAny>(s: T) => z.preprocess((v) => (v === "" || v === null ? undefined : v), s.optional());
+
+export const idParam = z.object({ id: uuid });
+export const studentParentParams = z.object({ id: uuid, parentId: uuid });
+
+export const listQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  search: z.string().trim().max(100).optional(),
+  status: z.enum(["active", "inactive", "all"]).default("active"),
+  classId: uuid.optional(),
+  sectionId: uuid.optional(),
+  sortBy: z.enum(["name", "createdAt", "uniqueId", "rollNumber"]).default("createdAt"),
+  sortOrder: z.enum(["asc", "desc"]).default("desc"),
 });
+export type ListQuery = z.infer<typeof listQuery>;
 
-// ── Teacher ──
+const personBase = {
+  firstName: name,
+  lastName: optionalName,
+  email: emptyToUndef(email),
+  phone,
+  cnic: emptyToUndef(cnic),
+  gender: emptyToUndef(gender),
+  dateOfBirth: emptyToUndef(dateStr),
+  address: emptyToUndef(z.string().trim().max(500)),
+  city: emptyToUndef(z.string().trim().max(100)),
+  /** Optional initial password. If omitted the user sets one on first login via SMS OTP. */
+  password: emptyToUndef(passwordSchema),
+  sendWelcomeSms: z.boolean().optional().default(true),
+};
+
 export const createTeacherSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6),
-  firstName: z.string().min(1).max(100),
-  lastName: z.string().min(1).max(100),
-  phone: z.string().min(1),
-  cnic: z.string().optional(),
-  gender: z.enum(['MALE', 'FEMALE', 'OTHER']).optional(),
-  dateOfBirth: z.string().datetime().optional(),
-  address: z.string().optional(),
-  city: z.string().optional(),
-  qualifications: z.string().optional(),
-  specialization: z.string().optional(),
-  experience: z.coerce.number().int().min(0).optional(),
-  joiningDate: z.string().datetime().optional(),
-  bio: z.string().optional(),
+  ...personBase,
+  employeeId: emptyToUndef(z.string().trim().max(50)),
+  qualifications: emptyToUndef(z.string().trim().max(1000)),
+  specialization: emptyToUndef(z.string().trim().max(200)),
+  experience: emptyToUndef(z.coerce.number().int().min(0).max(70)),
+  salary: emptyToUndef(z.coerce.number().min(0).max(100000000)),
+  joiningDate: emptyToUndef(dateStr),
+  bio: emptyToUndef(z.string().trim().max(2000)),
 });
 
-export const updateTeacherSchema = z.object({
-  firstName: z.string().min(1).max(100).optional(),
-  lastName: z.string().min(1).max(100).optional(),
-  phone: z.string().optional(),
-  cnic: z.string().optional(),
-  gender: z.enum(['MALE', 'FEMALE', 'OTHER']).optional(),
-  dateOfBirth: z.string().datetime().optional(),
-  address: z.string().optional(),
-  city: z.string().optional(),
-  qualifications: z.string().optional(),
-  specialization: z.string().optional(),
-  experience: z.coerce.number().int().min(0).optional(),
-  isClassTeacher: z.boolean().optional(),
-  assignedClassId: z.string().optional(),
-  assignedSectionId: z.string().optional(),
-  isActive: z.boolean().optional(),
+export const updateTeacherSchema = createTeacherSchema
+  .omit({ password: true, sendWelcomeSms: true })
+  .partial()
+  .extend({ status: z.enum(["ACTIVE", "ON_LEAVE", "RESIGNED", "SUSPENDED"]).optional() });
+
+export const createStaffSchema = z.object({
+  ...personBase,
+  department: emptyToUndef(z.string().trim().max(100)),
+  joiningDate: emptyToUndef(dateStr),
+});
+export const updateStaffSchema = createStaffSchema.omit({ password: true, sendWelcomeSms: true }).partial();
+
+/** Parent details given with a student. Existing parents are matched by phone or CNIC. */
+export const parentInputSchema = z.object({
+  firstName: name,
+  lastName: optionalName,
+  phone,
+  cnic: emptyToUndef(cnic),
+  email: emptyToUndef(email),
+  relation: relation.default("FATHER"),
+  occupation: emptyToUndef(z.string().trim().max(100)),
+  address: emptyToUndef(z.string().trim().max(500)),
+  city: emptyToUndef(z.string().trim().max(100)),
+  gender: emptyToUndef(gender),
 });
 
-// ── Student ──
-export const createStudentSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6),
-  firstName: z.string().min(1).max(100),
-  lastName: z.string().min(1).max(100),
-  phone: z.string().min(1),
-  rollNumber: z.string().min(1),
-  classId: z.string().min(1),
-  sectionId: z.string().min(1),
-  gender: z.enum(['MALE', 'FEMALE', 'OTHER']).optional(),
-  dateOfBirth: z.string().datetime().optional(),
-  address: z.string().optional(),
-  city: z.string().optional(),
-  guardianName: z.string().min(1),
-  guardianPhone: z.string().min(1),
-  guardianRelation: z.string().min(1),
-  guardianCNIC: z.string().optional(),
-  guardianGender: z.enum(['MALE', 'FEMALE', 'OTHER']).optional(),
-  parentEmail: z.string().email().optional(),
-  parentPassword: z.string().min(6).optional(),
-  parentOccupation: z.string().optional(),
-  emergencyContact: z.string().optional(),
-  emergencyRelation: z.string().optional(),
-  bloodGroup: z.string().optional(),
-  medicalNotes: z.string().optional(),
+export const createStudentSchema = z
+  .object({
+    firstName: name,
+    lastName: optionalName,
+    email: emptyToUndef(email),
+    /** Student's own phone; defaults to the parent's phone (used for the student's first-login OTP). */
+    phone: emptyToUndef(phone),
+    /** B-Form number (encrypted at rest). */
+    bForm: emptyToUndef(cnic),
+    cnic: emptyToUndef(cnic),
+    gender: emptyToUndef(gender),
+    dateOfBirth: emptyToUndef(dateStr),
+    address: emptyToUndef(z.string().trim().max(500)),
+    city: emptyToUndef(z.string().trim().max(100)),
+    classId: uuid,
+    sectionId: uuid,
+    rollNumber: emptyToUndef(z.string().trim().max(30)),
+    admissionNumber: emptyToUndef(z.string().trim().max(50)),
+    admissionDate: emptyToUndef(dateStr),
+    bloodGroup: emptyToUndef(z.enum(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"])),
+    medicalNotes: emptyToUndef(z.string().trim().max(2000)),
+    password: emptyToUndef(passwordSchema),
+    /** New or matched parent. */
+    parent: parentInputSchema.optional(),
+    /** Link to an existing parent account instead (sibling): parent user id or PRT-… ID. */
+    existingParentId: emptyToUndef(z.string().trim().max(60)),
+    sendWelcomeSms: z.boolean().optional().default(true),
+  })
+  .refine((v) => !!v.parent || !!v.existingParentId, {
+    message: "Parent details (or an existing parent) are required",
+    path: ["parent"],
+  });
+
+export const updateStudentSchema = z
+  .object({
+    firstName: name,
+    lastName: optionalName,
+    email: emptyToUndef(email),
+    phone: emptyToUndef(phone),
+    bForm: emptyToUndef(cnic),
+    gender: emptyToUndef(gender),
+    dateOfBirth: emptyToUndef(dateStr),
+    address: emptyToUndef(z.string().trim().max(500)),
+    city: emptyToUndef(z.string().trim().max(100)),
+    classId: uuid,
+    sectionId: uuid,
+    rollNumber: z.string().trim().min(1).max(30),
+    admissionNumber: emptyToUndef(z.string().trim().max(50)),
+    bloodGroup: emptyToUndef(z.enum(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"])),
+    medicalNotes: emptyToUndef(z.string().trim().max(2000)),
+    status: z.enum(["ACTIVE", "INACTIVE", "GRADUATED", "TRANSFERRED", "SUSPENDED"]),
+  })
+  .partial();
+
+export const linkParentSchema = z
+  .object({
+    /** Existing parent: user id, PRT-… ID, phone or CNIC (within this school). */
+    existingParentId: emptyToUndef(z.string().trim().max(60)),
+    phone: emptyToUndef(phone),
+    cnic: emptyToUndef(cnic),
+    /** Or create a new parent/guardian account. */
+    parent: parentInputSchema.optional(),
+    relation: relation.optional(),
+    isPrimary: z.boolean().optional(),
+  })
+  .refine((v) => !!(v.existingParentId || v.phone || v.cnic || v.parent), {
+    message: "Give an existing parent (ID, phone or CNIC) or new parent details",
+    path: ["existingParentId"],
+  });
+
+export const parentLookupQuery = z
+  .object({ phone: emptyToUndef(phone), cnic: emptyToUndef(cnic), uniqueId: emptyToUndef(z.string().trim().max(60)) })
+  .refine((v) => !!(v.phone || v.cnic || v.uniqueId), { message: "phone, cnic or uniqueId is required", path: ["phone"] });
+
+export const createParentSchema = parentInputSchema.extend({
+  /** Child to link: the parent's ID is derived from this student's ID. */
+  studentId: uuid,
+  password: emptyToUndef(passwordSchema),
+  sendWelcomeSms: z.boolean().optional().default(true),
 });
 
-export const updateStudentSchema = z.object({
-  firstName: z.string().min(1).max(100).optional(),
-  lastName: z.string().min(1).max(100).optional(),
-  phone: z.string().optional(),
-  rollNumber: z.string().optional(),
-  classId: z.string().optional(),
-  sectionId: z.string().optional(),
-  gender: z.enum(['MALE', 'FEMALE', 'OTHER']).optional(),
-  dateOfBirth: z.string().datetime().optional(),
-  address: z.string().optional(),
-  city: z.string().optional(),
-  guardianName: z.string().optional(),
-  guardianPhone: z.string().optional(),
-  guardianRelation: z.string().optional(),
-  guardianCNIC: z.string().optional(),
-  bloodGroup: z.string().optional(),
-  medicalNotes: z.string().optional(),
-  status: z.enum(['ACTIVE', 'INACTIVE', 'GRADUATED', 'SUSPENDED']).optional(),
-  isActive: z.boolean().optional(),
+export const updateParentSchema = parentInputSchema.omit({ relation: true }).partial().extend({
+  emergencyContact: emptyToUndef(phone),
+  emergencyRelation: emptyToUndef(z.string().trim().max(50)),
 });
 
-// ── Parent ──
-export const createParentSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6),
-  firstName: z.string().min(1).max(100),
-  lastName: z.string().min(1).max(100),
-  phone: z.string().min(1),
-  cnic: z.string().optional(),
-  gender: z.enum(['MALE', 'FEMALE', 'OTHER']).optional(),
-  occupation: z.string().optional(),
-  emergencyContact: z.string().optional(),
-  emergencyRelation: z.string().optional(),
-  children: z.array(z.object({
-    studentId: z.string().min(1),
-    relation: z.enum(['FATHER', 'MOTHER', 'GUARDIAN']),
-    isPrimary: z.boolean().default(false),
-    canPickup: z.boolean().default(true),
-  })).optional(),
-});
+// ── Academic structure ──
 
-export const updateParentSchema = z.object({
-  firstName: z.string().min(1).max(100).optional(),
-  lastName: z.string().min(1).max(100).optional(),
-  phone: z.string().optional(),
-  cnic: z.string().optional(),
-  gender: z.enum(['MALE', 'FEMALE', 'OTHER']).optional(),
-  occupation: z.string().optional(),
-  emergencyContact: z.string().optional(),
-  emergencyRelation: z.string().optional(),
-  isActive: z.boolean().optional(),
-});
-
-// ── Bulk Import ──
-export const bulkImportSchema = z.object({
-  entityType: z.enum(['STUDENT', 'TEACHER']),
-  records: z.array(z.record(z.unknown())).min(1),
-});
-
-// ── Class ──
 export const createClassSchema = z.object({
-  name: z.string().min(1).max(50),
-  grade: z.string().min(1).max(10),
-  academicYear: z.string().min(1),
-  roomNumber: z.string().optional(),
-  capacity: z.coerce.number().int().min(1).max(200).default(30),
+  name: z.string().trim().min(1).max(50),
+  grade: z.string().trim().min(1).max(20),
+  academicYear: z.string().trim().regex(/^\d{4}(-\d{2,4})?$/, "Academic year like 2026-27"),
+  roomNumber: emptyToUndef(z.string().trim().max(20)),
+  capacity: z.coerce.number().int().min(1).max(500).optional(),
+  /** Optional sections to create with the class, e.g. ["A","B"]. */
+  sections: z.array(z.string().trim().min(1).max(20)).max(26).optional(),
 });
+export const updateClassSchema = createClassSchema.omit({ sections: true }).partial().extend({ isActive: z.boolean().optional() });
 
-export const updateClassSchema = z.object({
-  name: z.string().min(1).max(50).optional(),
-  grade: z.string().min(1).max(10).optional(),
-  academicYear: z.string().optional(),
-  roomNumber: z.string().optional(),
-  capacity: z.coerce.number().int().min(1).max(200).optional(),
-  isActive: z.boolean().optional(),
-});
-
-// ── Section ──
 export const createSectionSchema = z.object({
-  classId: z.string().min(1),
-  name: z.string().min(1).max(20),
-  roomNumber: z.string().optional(),
-  capacity: z.coerce.number().int().min(1).max(200).default(30),
+  classId: uuid,
+  name: z.string().trim().min(1).max(20),
+  capacity: z.coerce.number().int().min(1).max(500).optional(),
+  roomNumber: emptyToUndef(z.string().trim().max(20)),
 });
+export const updateSectionSchema = createSectionSchema.omit({ classId: true }).partial().extend({ isActive: z.boolean().optional() });
+export const sectionsQuery = z.object({ classId: uuid.optional() });
 
-export const updateSectionSchema = z.object({
-  name: z.string().min(1).max(20).optional(),
-  roomNumber: z.string().optional(),
-  capacity: z.coerce.number().int().min(1).max(200).optional(),
-  isActive: z.boolean().optional(),
-});
-
-// ── Subject ──
 export const createSubjectSchema = z.object({
-  name: z.string().min(1).max(100),
-  code: z.string().min(1).max(20),
-  description: z.string().optional(),
-  creditHours: z.coerce.number().int().min(1).max(20).default(3),
+  name: z.string().trim().min(1).max(100),
+  code: z.string().trim().min(1).max(20).transform((v) => v.toUpperCase()),
+  description: emptyToUndef(z.string().trim().max(1000)),
+  creditHours: z.coerce.number().int().min(0).max(20).optional(),
 });
+export const updateSubjectSchema = createSubjectSchema.partial().extend({ isActive: z.boolean().optional() });
 
-export const updateSubjectSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  code: z.string().min(1).max(20).optional(),
-  description: z.string().optional(),
-  creditHours: z.coerce.number().int().min(1).max(20).optional(),
-  isActive: z.boolean().optional(),
-});
+export const classTeacherSchema = z.object({ teacherId: uuid.nullable() });
 
-// ── Assign Subject ──
 export const assignSubjectSchema = z.object({
-  teacherId: z.string().min(1),
-  subjectId: z.string().min(1),
-  classId: z.string().min(1),
-  sectionId: z.string().min(1),
-  academicYear: z.string().min(1),
+  teacherId: uuid,
+  subjectId: uuid,
+  classId: uuid,
+  sectionId: uuid,
+  academicYear: z.string().trim().regex(/^\d{4}(-\d{2,4})?$/).optional(),
+});
+export const assignmentsQuery = z.object({
+  teacherId: uuid.optional(),
+  classId: uuid.optional(),
+  sectionId: uuid.optional(),
+  subjectId: uuid.optional(),
 });
 
-// ── Timetable ──
-export const createTimetableSchema = z.object({
-  classId: z.string().min(1),
-  sectionId: z.string().min(1),
-  subjectId: z.string().min(1),
-  teacherId: z.string().min(1),
-  dayOfWeek: z.coerce.number().int().min(0).max(6),
-  periodNumber: z.coerce.number().int().min(1).max(20),
-  startTime: z.string().regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/),
-  endTime: z.string().regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/),
-  roomNumber: z.string().optional(),
-  academicYear: z.string().min(1),
+// ── Noticeboard ──
+
+const audienceRole = z.enum(["TEACHER", "STUDENT", "PARENT", "ADMIN", "PRINCIPAL"]);
+export const createAnnouncementSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  content: z.string().trim().min(1).max(10000),
+  category: z.enum(["GENERAL", "EXAM", "HOLIDAY", "EVENT"]).default("GENERAL"),
+  priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]).default("NORMAL"),
+  /** "ALL" or a list of roles. */
+  audience: z.union([z.literal("ALL"), z.array(audienceRole).min(1)]).default("ALL"),
+  classId: emptyToUndef(uuid),
+  sectionId: emptyToUndef(uuid),
+  isPinned: z.boolean().default(false),
+  expiresAt: emptyToUndef(dateStr),
+  attachments: z.array(z.object({ url: z.string().url(), name: z.string().max(200).optional(), type: z.string().max(100).optional() })).max(10).optional(),
+  notify: z.boolean().default(true),
+});
+export const updateAnnouncementSchema = createAnnouncementSchema.omit({ notify: true }).partial().extend({
+  expiresAt: z.union([dateStr, z.null()]).optional(),
+});
+export const announcementListQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  status: z.enum(["active", "archived", "all"]).default("active"),
+  category: z.enum(["GENERAL", "EXAM", "HOLIDAY", "EVENT"]).optional(),
+  pinned: z.enum(["true", "false"]).optional(),
+  search: z.string().trim().max(100).optional(),
 });
 
-export const updateTimetableSchema = z.object({
-  subjectId: z.string().optional(),
-  teacherId: z.string().optional(),
-  dayOfWeek: z.coerce.number().int().min(0).max(6).optional(),
-  periodNumber: z.coerce.number().int().min(1).max(20).optional(),
-  startTime: z.string().regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/).optional(),
-  endTime: z.string().regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/).optional(),
-  roomNumber: z.string().optional(),
-  isActive: z.boolean().optional(),
+// ── Notifications / fee notices ──
+
+export const sendNotificationSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    body: z.string().trim().min(1).max(5000),
+    type: z.enum(["ANNOUNCEMENT", "FEE_DUE", "ATTENDANCE_ALERT", "HOMEWORK", "RESULT", "TIMETABLE_CHANGE", "MESSAGE"]).default("ANNOUNCEMENT"),
+    priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]).default("NORMAL"),
+    target: z.object({
+      /** USERS = specific people; ROLE = all of given roles; CLASS/SECTION = students (and/or parents) of a class/section; SCHOOL = everyone. */
+      type: z.enum(["USERS", "ROLE", "CLASS", "SECTION", "SCHOOL"]),
+      userIds: z.array(uuid).max(5000).optional(),
+      roles: z.array(z.enum(["TEACHER", "STUDENT", "PARENT", "ADMIN", "PRINCIPAL"])).optional(),
+      classId: uuid.optional(),
+      sectionId: uuid.optional(),
+      /** For CLASS/SECTION: who receives it. Default students + parents. */
+      include: z.array(z.enum(["STUDENT", "PARENT", "TEACHER"])).optional(),
+    }),
+    sms: z.boolean().default(false),
+  })
+  .superRefine((v, ctx) => {
+    const t = v.target;
+    if (t.type === "USERS" && !t.userIds?.length) ctx.addIssue({ code: "custom", message: "userIds is required", path: ["target", "userIds"] });
+    if (t.type === "ROLE" && !t.roles?.length) ctx.addIssue({ code: "custom", message: "roles is required", path: ["target", "roles"] });
+    if (t.type === "CLASS" && !t.classId) ctx.addIssue({ code: "custom", message: "classId is required", path: ["target", "classId"] });
+    if (t.type === "SECTION" && !t.sectionId) ctx.addIssue({ code: "custom", message: "sectionId is required", path: ["target", "sectionId"] });
+  });
+
+export const feeNoticeSchema = z.object({
+  studentId: uuid,
+  feeRecordId: emptyToUndef(uuid),
+  title: emptyToUndef(z.string().trim().max(200)),
+  message: emptyToUndef(z.string().trim().max(2000)),
+  amount: emptyToUndef(z.coerce.number().min(0)),
+  dueDate: emptyToUndef(dateStr),
+  notifyParents: z.boolean().default(true),
+  notifyStudent: z.boolean().default(false),
+  sms: z.boolean().default(false),
 });
 
-// ── Announcement ──
-export const createAdminAnnouncementSchema = z.object({
-  title: z.string().min(1).max(200),
-  content: z.string().min(1).max(5000),
-  priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).default('NORMAL'),
-  targetAudience: z.enum(['ALL', 'TEACHERS', 'STUDENTS', 'PARENTS', 'ADMIN', 'CLASS']).default('ALL'),
-  targetClassId: z.string().optional(),
-  targetSectionId: z.string().optional(),
-  expiresAt: z.string().datetime().optional(),
+export const sentNotificationsQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
-export const updateAnnouncementSchema = z.object({
-  title: z.string().min(1).max(200).optional(),
-  content: z.string().min(1).max(5000).optional(),
-  priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).optional(),
-  targetAudience: z.enum(['ALL', 'TEACHERS', 'STUDENTS', 'PARENTS', 'ADMIN', 'CLASS']).optional(),
-  targetClassId: z.string().optional(),
-  targetSectionId: z.string().optional(),
-  isPinned: z.boolean().optional(),
-  expiresAt: z.string().datetime().optional(),
+// ── Reports ──
+
+export const reportRangeQuery = z.object({
+  from: emptyToUndef(dateStr),
+  to: emptyToUndef(dateStr),
+  classId: emptyToUndef(uuid),
+  sectionId: emptyToUndef(uuid),
+  academicYear: emptyToUndef(z.string().trim().max(20)),
 });
 
-// ── Fee Structure ──
-export const createFeeStructureSchema = z.object({
-  classId: z.string().optional(),
-  feeType: z.enum(['TUITION', 'ADMISSION', 'EXAM', 'LAB', 'SPORTS', 'LIBRARY', 'TRANSPORT', 'MISC']),
-  amount: z.coerce.number().min(0),
-  frequency: z.enum(['MONTHLY', 'QUARTERLY', 'YEARLY', 'ONE_TIME']),
-  dueDay: z.coerce.number().int().min(1).max(31).optional(),
-  lateFeePerDay: z.coerce.number().min(0).optional(),
-  academicYear: z.string().min(1),
-});
-
-export const updateFeeStructureSchema = z.object({
-  classId: z.string().optional(),
-  feeType: z.enum(['TUITION', 'ADMISSION', 'EXAM', 'LAB', 'SPORTS', 'LIBRARY', 'TRANSPORT', 'MISC']).optional(),
-  amount: z.coerce.number().min(0).optional(),
-  frequency: z.enum(['MONTHLY', 'QUARTERLY', 'YEARLY', 'ONE_TIME']).optional(),
-  dueDay: z.coerce.number().int().min(1).max(31).optional(),
-  lateFeePerDay: z.coerce.number().min(0).optional(),
-  isActive: z.boolean().optional(),
-});
-
-// ── Fee Record ──
-export const createFeeRecordSchema = z.object({
-  studentId: z.string().min(1),
-  feeStructureId: z.string().min(1),
-  amount: z.coerce.number().min(0),
-  discountAmount: z.coerce.number().min(0).optional(),
-  discountReason: z.string().optional(),
-  finalAmount: z.coerce.number().min(0),
-  paidAmount: z.coerce.number().min(0),
-  dueDate: z.string().datetime(),
-  paymentMethod: z.enum(['CASH', 'BANK_TRANSFER', 'EASYPAYSA', 'JAZZCASH']).optional(),
-  transactionId: z.string().optional(),
-  remarks: z.string().optional(),
-});
-
-// ── Notification ──
-export const sendNotificationSchema = z.object({
-  targetRole: z.enum(['ALL', 'TEACHERS', 'STUDENTS', 'PARENTS', 'ADMIN']).default('ALL'),
-  targetUserIds: z.array(z.string()).optional(),
-  title: z.string().min(1).max(200),
-  body: z.string().min(1).max(2000),
-  type: z.enum([
-    'ANNOUNCEMENT', 'MESSAGE', 'REPORT_READY', 'FEE_DUE',
-    'ATTENDANCE_ALERT', 'HOMEWORK', 'RESULT', 'TIMETABLE_CHANGE',
-  ]).default('ANNOUNCEMENT'),
-  targetClassId: z.string().optional(),
-  data: z.record(z.unknown()).optional(),
-});
-
-// ── Settings ──
-export const updateSettingSchema = z.object({
-  key: z.string().min(1),
-  value: z.string().min(1),
-  category: z.enum(['GENERAL', 'ACADEMIC', 'FEE', 'COMMUNICATION', 'NOTIFICATION']).optional(),
-  description: z.string().optional(),
-});
+export const settingsUpdateSchema = z.union([
+  z.object({ key: z.string().trim().min(1).max(100), value: z.union([z.string(), z.number(), z.boolean()]), category: z.enum(["GENERAL", "ACADEMIC", "FEE", "COMMUNICATION", "NOTIFICATION"]).optional() }),
+  z.object({ settings: z.record(z.string().max(100), z.union([z.string(), z.number(), z.boolean()])) }),
+]);

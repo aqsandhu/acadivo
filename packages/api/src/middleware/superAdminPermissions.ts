@@ -1,117 +1,137 @@
 /**
  * @file src/middleware/superAdminPermissions.ts
- * @description Granular permission middleware for Super Admin role.
- * Allows super admins to assign and check specific action permissions.
+ * @description Granular permissions for platform (super admin) users.
+ *
+ * - Several super-admin accounts can exist. Exactly one (or more) "owner" accounts
+ *   hold every permission; the owner creates other super admins and grants each
+ *   one or more permission keys.
+ * - Permissions are read from the database on every request (SuperAdminProfile),
+ *   so revoking a permission takes effect immediately, without re-login.
+ * - A SUPER_ADMIN user without a SuperAdminProfile row is treated as an owner
+ *   (the original platform account created by the seed).
  */
 
 import { Request, Response, NextFunction, RequestHandler } from "express";
-import { UserRole } from "@prisma/client";
+import { prisma } from "../lib/prisma";
 import { ApiError } from "../utils/ApiError";
 
-// ── Permission Actions ──────────────────────
+// ── Permission keys ──────────────────────────
 
-export const SuperAdminPermission = {
-  MANAGE_SCHOOLS: "manage:schools",
-  MANAGE_USERS: "manage:users",
-  MANAGE_SUBSCRIPTIONS: "manage:subscriptions",
-  MANAGE_ADS: "manage:ads",
-  MANAGE_ANNOUNCEMENTS: "manage:announcements",
-  VIEW_ANALYTICS: "view:analytics",
-  MANAGE_SETTINGS: "manage:settings",
-  MANAGE_PERMISSIONS: "manage:permissions",
-  BULK_OPERATIONS: "bulk:operations",
-  DELETE_DATA: "delete:data",
-} as const;
+export const SA_PERMISSIONS = [
+  "SCHOOLS_MANAGE",
+  "SUBSCRIPTIONS_MANAGE",
+  "ANALYTICS_VIEW",
+  "ANNOUNCEMENTS_SEND",
+  "ADS_MANAGE",
+  "USERS_DATA_VIEW",
+  "SUPER_ADMINS_MANAGE",
+  "AUDIT_VIEW",
+] as const;
 
-export type SuperAdminPermissionType = typeof SuperAdminPermission[keyof typeof SuperAdminPermission];
+export type SuperAdminPermissionKey = (typeof SA_PERMISSIONS)[number];
 
-// ── Permission Check Middleware ───────────────
+/** Enum-like accessor: SuperAdminPermission.ADS_MANAGE === "ADS_MANAGE". */
+export const SuperAdminPermission = Object.freeze(
+  SA_PERMISSIONS.reduce((acc, k) => ({ ...acc, [k]: k }), {} as { [K in SuperAdminPermissionKey]: K })
+);
 
-/**
- * Middleware that checks if a SUPER_ADMIN has a specific granular permission.
- * Falls back to allowing the action if the user is the original super admin (no permissions field).
- * @param requiredPermission - The permission string to check
- */
-export function requireSuperAdminPermission(requiredPermission: SuperAdminPermissionType): RequestHandler {
+export const SA_PERMISSION_CATALOG: { key: SuperAdminPermissionKey; label: string; labelUr: string; description: string }[] = [
+  { key: "SCHOOLS_MANAGE", label: "Manage schools", labelUr: "اسکول مینیج کریں", description: "Onboard, edit, activate, deactivate, suspend and delete schools; create school admin accounts." },
+  { key: "SUBSCRIPTIONS_MANAGE", label: "Manage subscriptions", labelUr: "سبسکرپشن مینیج کریں", description: "Create and edit plans; assign, upgrade, downgrade and renew school subscriptions." },
+  { key: "ANALYTICS_VIEW", label: "View analytics", labelUr: "اینالیٹکس دیکھیں", description: "Platform dashboard and statistics (schools, users, activity, locations)." },
+  { key: "ANNOUNCEMENTS_SEND", label: "Send announcements", labelUr: "اعلانات بھیجیں", description: "System-wide notifications, email and SMS to all or filtered schools." },
+  { key: "ADS_MANAGE", label: "Manage advertisements", labelUr: "اشتہارات مینیج کریں", description: "Create, target, publish, pause and track advertisements." },
+  { key: "USERS_DATA_VIEW", label: "View all users' data", labelUr: "تمام صارفین کا ڈیٹا دیکھیں", description: "Search and view any student, teacher, parent, principal or administration profile." },
+  { key: "SUPER_ADMINS_MANAGE", label: "Manage super admins", labelUr: "سپر ایڈمن مینیج کریں", description: "Create super-admin accounts and grant or revoke their permissions." },
+  { key: "AUDIT_VIEW", label: "View audit log", labelUr: "آڈٹ لاگ دیکھیں", description: "Read the audit trail of platform and school actions." },
+];
+
+export function isValidPermission(p: string): p is SuperAdminPermissionKey {
+  return (SA_PERMISSIONS as readonly string[]).includes(p);
+}
+
+export interface SuperAdminAccess {
+  userId: string;
+  isOwner: boolean;
+  permissions: SuperAdminPermissionKey[];
+}
+
+declare global {
+  namespace Express {
+    interface Request {
+      superAdmin?: SuperAdminAccess;
+    }
+  }
+}
+
+/** Load a super admin's effective permissions from the database. */
+export async function loadSuperAdminAccess(userId: string): Promise<SuperAdminAccess | null> {
+  const user = await prisma.user.findFirst({
+    where: { id: userId, role: "SUPER_ADMIN", isActive: true, isDeleted: false },
+    select: { id: true, superAdminProfile: { select: { isOwner: true, permissions: true } } },
+  });
+  if (!user) return null;
+  const profile = user.superAdminProfile;
+  const isOwner = !profile || profile.isOwner;
+  const permissions = isOwner
+    ? [...SA_PERMISSIONS]
+    : (profile!.permissions.filter(isValidPermission) as SuperAdminPermissionKey[]);
+  return { userId: user.id, isOwner, permissions };
+}
+
+/** Resolve (and cache on req) the caller's super-admin access. Rejects non super admins. */
+async function resolveAccess(req: Request): Promise<SuperAdminAccess> {
+  if (!req.user) throw ApiError.unauthorized("Authentication required", "AUTH_REQUIRED");
+  if (req.user.role !== "SUPER_ADMIN") throw ApiError.forbidden("Super Admin access required", "SA_ONLY");
+  if (req.superAdmin) return req.superAdmin;
+  const access = await loadSuperAdminAccess(req.user.userId || req.user.id);
+  if (!access) throw ApiError.forbidden("Super Admin account is inactive", "SA_INACTIVE");
+  req.superAdmin = access;
+  return access;
+}
+
+/** Any active super admin (permissions loaded onto req.superAdmin). */
+export const requireSuperAdminAccess: RequestHandler = (req: Request, _res: Response, next: NextFunction) => {
+  resolveAccess(req).then(() => next(), next);
+};
+
+/** Caller must hold ALL of the given permissions. */
+export function requireSuperAdminPermission(...required: SuperAdminPermissionKey[]): RequestHandler {
   return (req: Request, _res: Response, next: NextFunction) => {
-    const userRole = req.user?.role as UserRole | undefined;
-    const userPermissions = (req.user?.permissions as string[]) || [];
-
-    if (userRole !== UserRole.SUPER_ADMIN) {
-      return next(ApiError.forbidden("Super Admin access required", "SA_PERMISSION_DENIED"));
-    }
-
-    // If no permissions array is set (legacy super admin), allow all
-    if (!userPermissions || userPermissions.length === 0) {
-      return next();
-    }
-
-    // Check if user has the required permission
-    if (!userPermissions.includes(requiredPermission)) {
-      return next(ApiError.forbidden(
-        `Permission denied: ${requiredPermission}`,
-        "SA_GRANULAR_DENIED"
-      ));
-    }
-
-    next();
+    resolveAccess(req)
+      .then((access) => {
+        const missing = required.filter((p) => !access.permissions.includes(p));
+        if (missing.length) {
+          return next(ApiError.forbidden(`Permission denied: requires ${missing.join(", ")}`, "SA_PERMISSION_DENIED"));
+        }
+        next();
+      })
+      .catch(next);
   };
 }
 
-/**
- * Middleware factory that checks multiple permissions (any of them)
- */
-export function requireAnySuperAdminPermission(...permissions: SuperAdminPermissionType[]): RequestHandler {
+/** Caller must hold AT LEAST ONE of the given permissions. */
+export function requireAnySuperAdminPermission(...anyOf: SuperAdminPermissionKey[]): RequestHandler {
   return (req: Request, _res: Response, next: NextFunction) => {
-    const userRole = req.user?.role as UserRole | undefined;
-    const userPermissions = (req.user?.permissions as string[]) || [];
-
-    if (userRole !== UserRole.SUPER_ADMIN) {
-      return next(ApiError.forbidden("Super Admin access required", "SA_PERMISSION_DENIED"));
-    }
-
-    if (!userPermissions || userPermissions.length === 0) {
-      return next();
-    }
-
-    const hasAny = permissions.some((p) => userPermissions.includes(p));
-    if (!hasAny) {
-      return next(ApiError.forbidden(
-        `Permission denied: requires any of [${permissions.join(", ")}]`,
-        "SA_GRANULAR_DENIED"
-      ));
-    }
-
-    next();
+    resolveAccess(req)
+      .then((access) => {
+        if (!anyOf.some((p) => access.permissions.includes(p))) {
+          return next(ApiError.forbidden(`Permission denied: requires any of ${anyOf.join(", ")}`, "SA_PERMISSION_DENIED"));
+        }
+        next();
+      })
+      .catch(next);
   };
 }
 
-/**
- * Utility to check if a super admin user object has a permission
- */
-export function hasSuperAdminPermission(
-  user: { role?: UserRole; permissions?: string[] },
-  permission: SuperAdminPermissionType
-): boolean {
-  if (user.role !== UserRole.SUPER_ADMIN) return false;
-  const perms = user.permissions || [];
-  if (perms.length === 0) return true; // legacy super admin = all permissions
-  return perms.includes(permission);
-}
+/** Caller must be a platform owner. */
+export const requireSuperAdminOwner: RequestHandler = (req, _res, next) => {
+  resolveAccess(req)
+    .then((access) => (access.isOwner ? next() : next(ApiError.forbidden("Only the platform owner can do this", "SA_OWNER_ONLY"))))
+    .catch(next);
+};
 
-// ── All Permissions List ──────────────────────
-
-export function getAllSuperAdminPermissions(): { key: string; label: string }[] {
-  return [
-    { key: SuperAdminPermission.MANAGE_SCHOOLS, label: "Manage Schools" },
-    { key: SuperAdminPermission.MANAGE_USERS, label: "Manage Users" },
-    { key: SuperAdminPermission.MANAGE_SUBSCRIPTIONS, label: "Manage Subscriptions" },
-    { key: SuperAdminPermission.MANAGE_ADS, label: "Manage Advertisements" },
-    { key: SuperAdminPermission.MANAGE_ANNOUNCEMENTS, label: "Manage Announcements" },
-    { key: SuperAdminPermission.VIEW_ANALYTICS, label: "View Analytics" },
-    { key: SuperAdminPermission.MANAGE_SETTINGS, label: "Manage Settings" },
-    { key: SuperAdminPermission.MANAGE_PERMISSIONS, label: "Manage Permissions" },
-    { key: SuperAdminPermission.BULK_OPERATIONS, label: "Bulk Operations" },
-    { key: SuperAdminPermission.DELETE_DATA, label: "Delete Data" },
-  ];
+/** Pure helper for services / UI decisions. */
+export function hasSuperAdminPermission(access: SuperAdminAccess | undefined, permission: SuperAdminPermissionKey): boolean {
+  return !!access && access.permissions.includes(permission);
 }

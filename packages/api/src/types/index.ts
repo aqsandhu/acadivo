@@ -6,14 +6,7 @@ import { UserRole, SettingCategory } from '@prisma/client';
 
 // ── Request Context (injected by auth middleware) ──
 
-export interface AuthRequest extends Request {
-  user?: {
-    id: string;
-    tenantId: string;
-    role: UserRole;
-    email: string;
-  };
-}
+export type { AuthRequest, AuthUser } from "../middleware/auth";
 
 // ── Pagination Query Params ──
 
@@ -78,9 +71,9 @@ export interface AuditLogEntry {
 // ── ID Prefixes ──
 
 export const ID_PREFIXES: Record<Exclude<UserRole, 'SUPER_ADMIN'>, string> = {
-  PRINCIPAL: 'PRC',
+  PRINCIPAL: 'PRN',
   ADMIN: 'ADM',
   TEACHER: 'TCH',
   STUDENT: 'STD',
-  PARENT: 'PAR',
+  PARENT: 'PRT',
 };

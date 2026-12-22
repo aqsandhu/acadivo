@@ -1,691 +1,629 @@
 /**
  * @file src/modules/auth/auth.service.ts
- * @description Business logic for authentication: register, login, refresh, logout,
- * password reset, 2FA, OTP, and profile management.
+ * @description Identity: login (ID primary; email/phone accepted), account lockout, refresh
+ * rotation, logout, first-login password setup via SMS OTP, forgot/reset password (SMS OTP
+ * or email link), change password, 2FA login step, profile, sessions.
  */
 
-import { Prisma } from "@prisma/client";
-import crypto from "crypto";
+import { AuditAction, AuditSeverity, OtpPurpose, Prisma, User, UserRole } from "@prisma/client";
+import bcrypt from "bcryptjs";
 import { prisma } from "../../config/database";
-import { redis } from "../../config/redis";
-import { env } from "../../config/env";
 import { ApiError } from "../../utils/ApiError";
-import { hashPassword, comparePassword } from "../../utils/password";
-import { generateTokenPair, signToken, verifyToken } from "../../utils/jwt";
-import { createAndStoreOTP, verifyOTP } from "../../utils/otp";
-import { sendOTPSMS } from "../../utils/sms";
-import { sendPasswordResetEmail, sendWelcomeEmail } from "../../utils/email";
-import { logger } from "../../utils/logger";
-import { buildPaginationMeta } from "../../utils/pagination";
-import { uploadToCloudinary } from "../../utils/upload";
-import type { UploadFile } from "../../utils/upload";
-import { UserRole, TenantStatus, SubscriptionPlan, TenantType } from "@prisma/client";
+import { hashPassword } from "../../utils/password";
+import { decrypt } from "../../utils/crypto";
+import { normalizeUniqueId, parseUniqueId } from "../../utils/idGenerator";
+import { audit, recordLogin } from "./auth.audit";
+import { sendOtpSms, sendPasswordResetLink, sendSms } from "./auth.messaging";
+import { maskEmail, maskPhone, normalizePkPhone } from "./identity.utils";
+import * as otp from "./otp.service";
+import * as tokens from "./token.service";
+import * as twoFA from "./2fa.service";
 
-// ────────────────────────────────────────────────
-// DTOs / Interfaces
-// ────────────────────────────────────────────────
+export const MAX_FAILED_LOGINS = 5;
+export const LOCK_MINUTES = 15;
+/** Stored instead of a hash when the user has no password yet. Never matches bcrypt. */
+export const NO_PASSWORD = "!";
 
-export interface RegisterDTO {
-  schoolName: string;
-  schoolCode: string;
-  schoolType: TenantType;
-  city: string;
-  address: string;
-  schoolPhone: string;
-  schoolEmail: string;
-  principalFirstName: string;
-  principalLastName: string;
-  principalEmail: string;
-  principalPhone: string;
-  principalPassword: string;
-  principalCNIC?: string;
-  principalGender?: "MALE" | "FEMALE" | "OTHER";
-  subscriptionPlan?: SubscriptionPlan;
+let dummyHash: string | null = null;
+/** Burn comparable time when there is no real hash to compare against (anti-enumeration). */
+async function dummyCompare(password: string) {
+  if (!dummyHash) dummyHash = await bcrypt.hash("acadivo-dummy-password", 12);
+  await bcrypt.compare(password, dummyHash);
 }
 
-export interface LoginDTO {
-  uniqueId?: string;
-  email?: string;
-  password: string;
-  role?: UserRole; // Required when uniqueId is shared (student/parent)
+export interface ClientInfo {
   ipAddress?: string;
   userAgent?: string;
 }
 
-export interface ResetPasswordDTO {
-  token: string;
-  newPassword: string;
-}
+type UserWithTenant = User & { tenant: { id: string; name: string; code: string; status: string; isDeleted: boolean; type: string; logo: string | null } };
 
-export interface ChangePasswordDTO {
-  userId: string;
-  currentPassword: string;
-  newPassword: string;
-}
-
-export interface UpdateProfileDTO {
-  firstName?: string;
-  lastName?: string;
-  phone?: string;
-  email?: string;
-  address?: string;
-  city?: string;
-  gender?: "MALE" | "FEMALE" | "OTHER";
-  avatarFile?: UploadFile;
-}
-
-export interface SetupParentPasswordDTO {
-  phone: string;
-  otp: string;
-  newPassword: string;
-}
+const tenantSelect = { select: { id: true, name: true, code: true, status: true, isDeleted: true, type: true, logo: true } } as const;
 
 // ────────────────────────────────────────────────
-// Helper: generate unique ID
+// Password helpers
 // ────────────────────────────────────────────────
 
-function generateUniqueId(role: UserRole, tenantCode: string, seq: number): string {
-  const prefix = role === "SUPER_ADMIN" ? "SA" : role === "PRINCIPAL" ? "PR" : role === "ADMIN" ? "AD" : role === "TEACHER" ? "TC" : "ACD";
-  return `${prefix}-${tenantCode}-${String(seq).padStart(4, "0")}`;
+export function hasUsablePassword(user: Pick<User, "passwordHash" | "passwordSetupRequired">): boolean {
+  return !user.passwordSetupRequired && typeof user.passwordHash === "string" && user.passwordHash.startsWith("$2");
 }
 
-// ────────────────────────────────────────────────
-// Register (Create School + Principal)
-// ────────────────────────────────────────────────
-
-export async function registerSchool(dto: RegisterDTO) {
-  const existingTenant = await prisma.tenant.findUnique({ where: { code: dto.schoolCode } });
-  if (existingTenant) {
-    throw ApiError.conflict("School code already exists", "SCHOOL_CODE_EXISTS");
+async function passwordMatches(user: Pick<User, "passwordHash" | "passwordSetupRequired">, password: string) {
+  if (!hasUsablePassword(user)) {
+    await dummyCompare(password); // keep timing similar
+    return false;
   }
+  return bcrypt.compare(password, user.passwordHash);
+}
 
-  const existingEmail = await prisma.user.findFirst({
-    where: { email: dto.principalEmail },
+// ────────────────────────────────────────────────
+// User payload (login / me)
+// ────────────────────────────────────────────────
+
+export async function buildUserPayload(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: {
+      tenant: tenantSelect,
+      student: { include: { class: { select: { id: true, name: true, grade: true } }, section: { select: { id: true, name: true } } } },
+      teacher: { select: { employeeId: true, isClassTeacher: true, assignedClassId: true, assignedSectionId: true, specialization: true } },
+      parent: {
+        include: {
+          children: {
+            where: { isDeleted: false },
+            include: {
+              student: {
+                include: {
+                  user: { select: { id: true, uniqueId: true, firstName: true, lastName: true, avatar: true, isActive: true } },
+                  class: { select: { id: true, name: true } },
+                  section: { select: { id: true, name: true } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
   });
-  if (existingEmail) {
-    throw ApiError.conflict("Email already registered", "EMAIL_EXISTS");
-  }
+  if (!user) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
 
-  const passwordHash = await hashPassword(dto.principalPassword);
-
-  const result = await prisma.$transaction(async (tx) => {
-    const tenant = await tx.tenant.create({
-      data: {
-        name: dto.schoolName,
-        code: dto.schoolCode,
-        type: dto.schoolType,
-        city: dto.city,
-        address: dto.address,
-        phone: dto.schoolPhone,
-        email: dto.schoolEmail,
-        status: TenantStatus.PENDING,
-        subscriptionPlan: dto.subscriptionPlan || SubscriptionPlan.FREE,
-        createdBy: "system",
-      },
-    });
-
-    const uniqueId = generateUniqueId(UserRole.PRINCIPAL, tenant.code, 1);
-
-    const user = await tx.user.create({
-      data: {
-        uniqueId,
-        email: dto.principalEmail,
-        passwordHash,
-        role: UserRole.PRINCIPAL,
-        tenantId: tenant.id,
-        firstName: dto.principalFirstName,
-        lastName: dto.principalLastName,
-        phone: dto.principalPhone,
-        cnic: dto.principalCNIC || null,
-        gender: dto.principalGender || null,
-        isVerified: false,
-      },
-    });
-
-    await tx.principal.create({
-      data: {
-        userId: user.id,
-        tenantId: tenant.id,
-      },
-    });
-
-    // Resolve subscription plan ID
-    const planName = dto.subscriptionPlan || SubscriptionPlan.FREE;
-    const planRecord = await tx.platformPlan.findFirst({ where: { name: planName } });
-    const planId = planRecord?.id || "00000000-0000-0000-0000-000000000000";
-
-    // Create school subscription record
-    await tx.schoolSubscription.create({
-      data: {
-        tenantId: tenant.id,
-        planId,
-        status: SchoolSubscriptionStatus.TRIAL,
-        maxTeachers: 10,
-        maxStudents: 100,
-        startDate: new Date(),
-        endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30-day trial
-      },
-    });
-
-    return { tenant, user };
-  });
-
-  // Send welcome email
-  await sendWelcomeEmail(
-    dto.principalEmail,
-    `${dto.principalFirstName} ${dto.principalLastName}`,
-    `${env.WEB_URL}/login`
-  );
-
-  // Generate OTP for phone verification
-  const otp = await createAndStoreOTP(result.user.phone);
-  await sendOTPSMS(result.user.phone, otp);
-
-  logger.info(`School registered: ${dto.schoolCode} | Principal: ${result.user.uniqueId}`);
-
-  return {
-    tenantId: result.tenant.id,
-    schoolName: result.tenant.name,
-    principalUniqueId: result.user.uniqueId,
-    message: "School registered successfully. Please verify your phone with the OTP sent.",
+  const base = {
+    id: user.id,
+    uniqueId: user.uniqueId,
+    role: user.role,
+    tenantId: user.tenantId,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    fullName: `${user.firstName} ${user.lastName}`.trim(),
+    email: user.email,
+    phone: user.phone,
+    avatar: user.avatar,
+    gender: user.gender,
+    language: user.language,
+    darkMode: user.darkMode,
+    soundEnabled: user.soundEnabled,
+    twoFactorEnabled: user.twoFactorEnabled,
+    isVerified: user.isVerified,
+    lastLoginAt: user.lastLoginAt,
+    school: user.role === "SUPER_ADMIN" ? null : {
+      id: user.tenant.id,
+      name: user.tenant.name,
+      code: user.tenant.code,
+      type: user.tenant.type,
+      logo: user.tenant.logo,
+    },
   };
+
+  const extra: Record<string, unknown> = {};
+  if (user.student) {
+    extra.student = {
+      rollNumber: user.student.rollNumber,
+      classId: user.student.classId,
+      sectionId: user.student.sectionId,
+      className: user.student.class?.name,
+      sectionName: user.student.section?.name,
+      status: user.student.status,
+    };
+  }
+  if (user.teacher) extra.teacher = user.teacher;
+  if (user.parent) {
+    extra.children = user.parent.children
+      .filter((l) => l.student?.user?.isActive !== false)
+      .map((l) => ({
+        id: l.student.userId,
+        uniqueId: l.student.user.uniqueId,
+        firstName: l.student.user.firstName,
+        lastName: l.student.user.lastName,
+        avatar: l.student.user.avatar,
+        classId: l.student.classId,
+        className: l.student.class?.name,
+        sectionId: l.student.sectionId,
+        sectionName: l.student.section?.name,
+        rollNumber: l.student.rollNumber,
+        relation: l.relation,
+        isPrimary: l.isPrimary,
+      }));
+  }
+  return { ...base, ...extra };
+}
+
+// ────────────────────────────────────────────────
+// Lookup
+// ────────────────────────────────────────────────
+
+async function findCandidates(identifier: string): Promise<UserWithTenant[]> {
+  const raw = identifier.trim();
+  if (!raw) return [];
+  const notDeleted = { isDeleted: false };
+  if (raw.includes("@")) {
+    return (await prisma.user.findMany({
+      where: { ...notDeleted, email: { equals: raw, mode: "insensitive" } },
+      include: { tenant: tenantSelect },
+      take: 10,
+    })) as UserWithTenant[];
+  }
+  const asId = normalizeUniqueId(raw);
+  if (parseUniqueId(asId) || /^[A-Z]{2,3}-/.test(asId)) {
+    const u = await prisma.user.findFirst({ where: { ...notDeleted, uniqueId: asId }, include: { tenant: tenantSelect } });
+    return u ? [u as UserWithTenant] : [];
+  }
+  const phone = normalizePkPhone(raw);
+  if (phone) {
+    const local = `0${phone.slice(3)}`;
+    return (await prisma.user.findMany({
+      where: { ...notDeleted, phone: { in: [phone, local, phone.slice(1)] } },
+      include: { tenant: tenantSelect },
+      take: 10,
+    })) as UserWithTenant[];
+  }
+  return [];
+}
+
+/** Resolve an identifier to exactly one user (or null). Used by reset flows. */
+async function resolveSingle(identifier: string): Promise<UserWithTenant | null> {
+  const list = (await findCandidates(identifier)).filter((u) => u.isActive);
+  return list.length === 1 ? list[0] : null;
+}
+
+function assertTenantUsable(user: UserWithTenant) {
+  if (!user.isActive) {
+    throw ApiError.forbidden("Your account has been deactivated. Please contact your school.", "ACCOUNT_DISABLED");
+  }
+  if (user.role === "SUPER_ADMIN") return;
+  if (user.tenant.isDeleted || user.tenant.status === "SUSPENDED") {
+    throw ApiError.forbidden("Your school's account is suspended. Please contact the school administration.", "SCHOOL_SUSPENDED");
+  }
+}
+
+function lockedError(user: Pick<User, "lockUntil">) {
+  const seconds = Math.max(1, Math.ceil(((user.lockUntil?.getTime() ?? Date.now()) - Date.now()) / 1000));
+  return new ApiError(
+    `Too many failed attempts. Your account is locked for ${Math.ceil(seconds / 60)} minute(s).`,
+    423,
+    true,
+    "ACCOUNT_LOCKED",
+    { retryAfterSeconds: seconds }
+  );
+}
+
+function isLocked(user: Pick<User, "lockUntil">) {
+  return !!user.lockUntil && user.lockUntil > new Date();
+}
+
+async function registerFailure(user: UserWithTenant, reason: string, client: ClientInfo) {
+  const attempts = (user.lockUntil && user.lockUntil <= new Date() ? 0 : user.loginAttempts) + 1;
+  const lock = attempts >= MAX_FAILED_LOGINS;
+  await prisma.user.update({
+    where: { id: user.id },
+    data: lock
+      ? { loginAttempts: 0, lockUntil: new Date(Date.now() + LOCK_MINUTES * 60 * 1000) }
+      : { loginAttempts: attempts },
+  });
+  await recordLogin({ userId: user.id, tenantId: user.tenantId, success: false, reason, ...client });
+  if (lock) {
+    await audit({
+      tenantId: user.tenantId,
+      userId: user.id,
+      action: AuditAction.LOGIN,
+      entityType: "User",
+      entityId: user.id,
+      event: "ACCOUNT_LOCKED",
+      severity: AuditSeverity.HIGH,
+      meta: { minutes: LOCK_MINUTES },
+      ...client,
+    });
+  }
+  return lock;
 }
 
 // ────────────────────────────────────────────────
 // Login
 // ────────────────────────────────────────────────
 
-export async function loginUser(dto: LoginDTO) {
-  if (!dto.uniqueId && !dto.email) {
-    throw ApiError.badRequest("uniqueId or email is required", "LOGIN_MISSING_IDENTIFIER");
+export interface LoginInput {
+  identifier: string;
+  password: string;
+}
+
+const INVALID_CREDENTIALS = () => ApiError.unauthorized("Invalid ID or password", "INVALID_CREDENTIALS");
+
+export async function login(input: LoginInput, client: ClientInfo = {}) {
+  const candidates = await findCandidates(input.identifier);
+  if (candidates.length === 0) {
+    await dummyCompare(input.password);
+    throw INVALID_CREDENTIALS();
   }
 
-  let user: any = null;
-
-  if (dto.uniqueId) {
-    // If role is explicitly provided, use it to disambiguate shared IDs
-    if (dto.role) {
-      user = await prisma.user.findFirst({
-        where: { uniqueId: dto.uniqueId, role: dto.role },
-        include: { tenant: true, principal: true, admin: true, teacher: true, student: true, parent: true },
-      });
-    } else {
-      // Shared ID: student/parent may have same uniqueId.
-      // Try password-based disambiguation — find all users with this uniqueId.
-      const candidates = await prisma.user.findMany({
-        where: { uniqueId: dto.uniqueId },
-        include: { tenant: true, principal: true, admin: true, teacher: true, student: true, parent: true },
-      });
-
-      if (candidates.length === 0) {
-        throw ApiError.unauthorized("Invalid credentials", "INVALID_CREDENTIALS");
-      }
-
-      // Try each candidate's password
-      let matched = false;
-      for (const candidate of candidates) {
-        const valid = await comparePassword(dto.password, candidate.passwordHash);
-        if (valid) {
-          user = candidate;
-          matched = true;
-          break;
-        }
-      }
-
-      if (!matched) {
-        // Increment login attempts for only the candidate with most attempts
-        // to prevent mass-locking shared uniqueId accounts
-        const target = candidates.reduce((prev, curr) =>
-          prev.loginAttempts >= curr.loginAttempts ? prev : curr
-        );
-        const updatedAttempts = target.loginAttempts + 1;
-        const lockUntil = updatedAttempts >= 5 ? new Date(Date.now() + 30 * 60 * 1000) : null;
-        await prisma.user.update({
-          where: { id: target.id },
-          data: { loginAttempts: updatedAttempts, lockUntil },
-        });
-        throw ApiError.unauthorized("Invalid credentials", "INVALID_CREDENTIALS");
-      }
+  if (candidates.length === 1) {
+    const user = candidates[0];
+    if (isLocked(user)) throw lockedError(user);
+    if (user.passwordSetupRequired || !hasUsablePassword(user)) {
+      throw ApiError.forbidden(
+        "You need to set your password first. We will send a code to your registered phone.",
+        "PASSWORD_SETUP_REQUIRED"
+      );
     }
-  } else if (dto.email) {
-    user = await prisma.user.findFirst({
-      where: { email: dto.email },
-      include: { tenant: true, principal: true, admin: true, teacher: true, student: true, parent: true },
-    });
-  }
-
-  if (!user) {
-    throw ApiError.unauthorized("Invalid credentials", "INVALID_CREDENTIALS");
-  }
-
-  if (!user.isActive) {
-    throw ApiError.forbidden("Account is deactivated", "ACCOUNT_INACTIVE");
-  }
-
-  // Check account lock
-  if (user.lockUntil && user.lockUntil > new Date()) {
-    throw ApiError.forbidden("Account is temporarily locked. Try again later.", "ACCOUNT_LOCKED");
-  }
-
-  // When role was provided (or email login), we still need to verify password
-  if (dto.role || dto.email) {
-    const valid = await comparePassword(dto.password, user.passwordHash);
-    if (!valid) {
-      // Increment login attempts
-      const updatedAttempts = user.loginAttempts + 1;
-      const lockUntil = updatedAttempts >= 5 ? new Date(Date.now() + 30 * 60 * 1000) : null;
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { loginAttempts: updatedAttempts, lockUntil },
-      });
-      throw ApiError.unauthorized("Invalid credentials", "INVALID_CREDENTIALS");
+    if (!(await passwordMatches(user, input.password))) {
+      const locked = await registerFailure(user, "bad_password", client);
+      if (locked) throw lockedError({ lockUntil: new Date(Date.now() + LOCK_MINUTES * 60 * 1000) });
+      throw INVALID_CREDENTIALS();
     }
+    assertTenantUsable(user);
+    return completeLogin(user, client);
   }
 
-  // Reset login attempts on success
+  // Several accounts share this email/phone (e.g. a parent and child). Only accept an
+  // unambiguous match.
+  const matches: UserWithTenant[] = [];
+  for (const u of candidates) {
+    if (isLocked(u)) continue;
+    if (await passwordMatches(u, input.password)) matches.push(u);
+  }
+  if (matches.length === 1) {
+    assertTenantUsable(matches[0]);
+    return completeLogin(matches[0], client);
+  }
+  if (matches.length > 1) {
+    throw ApiError.conflict("More than one account uses these details. Please log in with your ID.", "MULTIPLE_ACCOUNTS");
+  }
+  for (const u of candidates) if (!isLocked(u) && hasUsablePassword(u)) await registerFailure(u, "bad_password", client);
+  throw INVALID_CREDENTIALS();
+}
+
+/** Final step of any successful authentication. Branches to 2FA when enabled. */
+async function completeLogin(user: UserWithTenant, client: ClientInfo, opts: { skip2FA?: boolean } = {}) {
+  if (user.twoFactorEnabled && !opts.skip2FA) {
+    await prisma.user.update({ where: { id: user.id }, data: { loginAttempts: 0, lockUntil: null } });
+    return {
+      requires2FA: true as const,
+      twoFactorToken: tokens.signTwoFactorToken(user.id),
+      expiresInSeconds: 300,
+    };
+  }
   await prisma.user.update({
     where: { id: user.id },
     data: { loginAttempts: 0, lockUntil: null, lastLoginAt: new Date() },
   });
-
-  // If 2FA enabled, return partial response
-  if (user.twoFactorEnabled && user.twoFactorSecret) {
-    return {
-      requires2FA: true,
-      tempToken: signToken(
-        { userId: user.id, role: user.role, tenantId: user.tenantId, uniqueId: user.uniqueId, type: "verify" },
-        { expiresIn: "5m" }
-      ),
-      message: "2FA verification required",
-    };
-  }
-
-  const tokens = generateTokenPair({
-    id: user.id,
-    role: user.role,
+  await recordLogin({ userId: user.id, tenantId: user.tenantId, success: true, ...client });
+  await audit({
     tenantId: user.tenantId,
-    uniqueId: user.uniqueId,
+    userId: user.id,
+    action: AuditAction.LOGIN,
+    entityType: "User",
+    entityId: user.id,
+    event: "LOGIN_SUCCESS",
+    ...client,
   });
+  const pair = await tokens.issueTokens(user, client);
+  return { requires2FA: false as const, user: await buildUserPayload(user.id), tokens: pair };
+}
 
-  // Store refresh token hash in Redis (for revocation support)
-  await redis.setex(`refresh:${user.id}:${tokens.refreshToken}`, 7 * 24 * 60 * 60, "1");
+export async function verifyTwoFactorLogin(twoFactorToken: string, code: string, client: ClientInfo = {}) {
+  const userId = tokens.verifyTwoFactorToken(twoFactorToken);
+  const user = (await prisma.user.findFirst({
+    where: { id: userId, isDeleted: false },
+    include: { tenant: tenantSelect },
+  })) as UserWithTenant | null;
+  if (!user) throw ApiError.unauthorized("Two-factor session expired. Please log in again.", "INVALID_2FA_TOKEN");
+  if (isLocked(user)) throw lockedError(user);
+  const result = await twoFA.checkCode(user.id, code);
+  if (!result.ok) {
+    const locked = await registerFailure(user, "bad_2fa_code", client);
+    if (locked) throw lockedError({ lockUntil: new Date(Date.now() + LOCK_MINUTES * 60 * 1000) });
+    throw ApiError.unauthorized("Invalid authentication code", "2FA_INVALID_CODE");
+  }
+  assertTenantUsable(user);
+  const res = await completeLogin(user, client, { skip2FA: true });
+  return { ...res, usedBackupCode: result.usedBackupCode };
+}
 
-  // Log login history
-  await prisma.loginHistory.create({
+// ────────────────────────────────────────────────
+// Refresh / logout / sessions
+// ────────────────────────────────────────────────
+
+export async function refresh(refreshToken: string, client: ClientInfo = {}) {
+  const { tokens: pair } = await tokens.rotateRefreshToken(refreshToken, client);
+  return { tokens: pair };
+}
+
+export async function logout(userId: string, tenantId: string, refreshToken: string | undefined, allDevices: boolean, client: ClientInfo = {}) {
+  if (allDevices) await tokens.revokeAllForUser(userId, "logout_all");
+  else if (refreshToken) await tokens.revokeRefreshToken(refreshToken, userId);
+  await audit({
+    tenantId,
+    userId,
+    action: AuditAction.LOGOUT,
+    entityType: "User",
+    entityId: userId,
+    event: allDevices ? "LOGOUT_ALL" : "LOGOUT",
+    ...client,
+  });
+  return { loggedOut: true };
+}
+
+export const listSessions = tokens.listSessions;
+export const revokeSession = tokens.revokeSession;
+
+// ────────────────────────────────────────────────
+// Password setup (first login) / forgot / reset
+// ────────────────────────────────────────────────
+
+async function setNewPassword(user: Pick<User, "id" | "tenantId">, newPassword: string, event: string, client: ClientInfo, actorId?: string) {
+  const passwordHash = await hashPassword(newPassword);
+  await prisma.user.update({
+    where: { id: user.id },
     data: {
-      userId: user.id,
-      ipAddress: dto.ipAddress || "0.0.0.0",
-      userAgent: dto.userAgent || "",
-      status: LoginStatus.SUCCESS,
+      passwordHash,
+      passwordSetupRequired: false,
+      passwordChangedAt: new Date(),
+      loginAttempts: 0,
+      lockUntil: null,
+      isVerified: true,
     },
   });
-
-  return {
-    user: sanitizeUser(user),
-    tokens,
-    message: "Login successful",
-  };
-}
-
-// ────────────────────────────────────────────────
-// Refresh Token
-// ────────────────────────────────────────────────
-
-export async function refreshAccessToken(refreshToken: string) {
-  const decoded = verifyToken(refreshToken, "refresh");
-
-  const exists = await redis.get(`refresh:${decoded.userId}:${refreshToken}`);
-  if (!exists) {
-    throw ApiError.unauthorized("Refresh token revoked or expired", "TOKEN_REVOKED");
-  }
-
-  const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
-  if (!user || !user.isActive) {
-    throw ApiError.unauthorized("User not found or inactive", "USER_INVALID");
-  }
-
-  const tokens = generateTokenPair({
-    id: user.id,
-    role: user.role,
+  await tokens.revokeAllForUser(user.id, "password_changed");
+  await audit({
     tenantId: user.tenantId,
-    uniqueId: user.uniqueId,
+    userId: actorId ?? user.id,
+    action: AuditAction.UPDATE,
+    entityType: "User",
+    entityId: user.id,
+    event,
+    severity: AuditSeverity.MEDIUM,
+    ...client,
   });
-
-  // Rotate refresh token: delete old, store new
-  await redis.del(`refresh:${user.id}:${refreshToken}`);
-  await redis.setex(`refresh:${user.id}:${tokens.refreshToken}`, 7 * 24 * 60 * 60, "1");
-
-  return { tokens, message: "Token refreshed successfully" };
 }
 
-// ────────────────────────────────────────────────
-// Logout
-// ────────────────────────────────────────────────
-
-export async function logoutUser(userId: string, refreshToken: string) {
-  await redis.del(`refresh:${userId}:${refreshToken}`);
-  logger.info(`User logged out: ${userId}`);
-  return { message: "Logged out successfully" };
-}
-
-// ────────────────────────────────────────────────
-// Forgot Password
-// ────────────────────────────────────────────────
-
-export async function forgotPassword(identifier: string) {
-  // identifier can be email or uniqueId
-  const user = await prisma.user.findFirst({
-    where: { OR: [{ email: identifier }, { uniqueId: identifier }] },
-  });
-
-  if (!user || !user.isActive) {
-    // Do not reveal whether user exists
-    return { message: "If an account exists, a reset link has been sent." };
-  }
-
-  const resetToken = signToken(
-    { userId: user.id, role: user.role, tenantId: user.tenantId, uniqueId: user.uniqueId, type: "reset" },
-    { expiresIn: "1h" }
+const SETUP_NOT_AVAILABLE = () =>
+  ApiError.badRequest(
+    "We couldn't start password setup for this ID. If you already set a password, log in or use 'Forgot password'. Otherwise please contact your school.",
+    "SETUP_NOT_AVAILABLE"
   );
 
-  // Hash the token with crypto before storing
-  const tokenHash = crypto.createHash("sha256").update(resetToken).digest("hex");
-  await redis.setex(`reset:${user.id}`, 3600, tokenHash);
-
-  await sendPasswordResetEmail(user.email, resetToken, `${user.firstName} ${user.lastName}`);
-
-  return { message: "If an account exists, a reset link has been sent." };
-}
-
-// ────────────────────────────────────────────────
-// Reset Password
-// ────────────────────────────────────────────────
-
-export async function resetPassword(dto: ResetPasswordDTO) {
-  const decoded = verifyToken(dto.token, "reset");
-  if (decoded.type !== "reset") {
-    throw ApiError.badRequest("Invalid reset token", "INVALID_RESET_TOKEN");
-  }
-
-  const tokenHash = crypto.createHash("sha256").update(dto.token).digest("hex");
-  const stored = await redis.get(`reset:${decoded.userId}`);
-  if (!stored || stored !== tokenHash) {
-    throw ApiError.badRequest("Reset token expired or invalid", "RESET_TOKEN_INVALID");
-  }
-
-  const passwordHash = await hashPassword(dto.newPassword);
-  await prisma.user.update({
-    where: { id: decoded.userId },
-    data: { passwordHash, passwordChangedAt: new Date() },
+/** First login: send an OTP to the phone already stored on the record. */
+export async function requestPasswordSetup(identifier: string, client: ClientInfo = {}) {
+  const asId = normalizeUniqueId(identifier);
+  const user = await prisma.user.findFirst({ where: { uniqueId: asId, isDeleted: false } });
+  if (!user || !user.isActive || !user.passwordSetupRequired) throw SETUP_NOT_AVAILABLE();
+  const phone = normalizePkPhone(user.phone);
+  if (!phone) throw SETUP_NOT_AVAILABLE();
+  const { code, expiresAt } = await otp.issueSmsOtp(user.id, OtpPurpose.PASSWORD_SETUP, phone);
+  await sendOtpSms(phone, code, "setup");
+  await audit({
+    tenantId: user.tenantId,
+    userId: user.id,
+    action: AuditAction.UPDATE,
+    entityType: "User",
+    entityId: user.id,
+    event: "PASSWORD_SETUP_OTP_SENT",
+    ...client,
   });
-
-  await redis.del(`reset:${decoded.userId}`);
-
-  return { message: "Password reset successfully" };
-}
-
-// ────────────────────────────────────────────────
-// Change Password
-// ────────────────────────────────────────────────
-
-export async function changePassword(dto: ChangePasswordDTO) {
-  const user = await prisma.user.findUnique({ where: { id: dto.userId } });
-  if (!user) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
-
-  const valid = await comparePassword(dto.currentPassword, user.passwordHash);
-  if (!valid) throw ApiError.badRequest("Current password is incorrect", "INVALID_CURRENT_PASSWORD");
-
-  const passwordHash = await hashPassword(dto.newPassword);
-  await prisma.user.update({
-    where: { id: dto.userId },
-    data: { passwordHash, passwordChangedAt: new Date() },
-  });
-
-  return { message: "Password changed successfully" };
-}
-
-// ────────────────────────────────────────────────
-// Verify OTP
-// ────────────────────────────────────────────────
-
-export async function verifyPhoneOTP(phone: string, otp: string) {
-  const valid = await verifyOTP(phone, otp);
-  if (!valid) throw ApiError.badRequest("Invalid or expired OTP", "INVALID_OTP");
-
-  const user = await prisma.user.findFirst({ where: { phone } });
-  if (user && !user.isVerified) {
-    await prisma.user.update({ where: { id: user.id }, data: { isVerified: true } });
-  }
-
-  return { message: "Phone verified successfully" };
-}
-
-// ────────────────────────────────────────────────
-// Resend OTP
-// ────────────────────────────────────────────────
-
-export async function resendOTP(phone: string) {
-  const user = await prisma.user.findFirst({ where: { phone } });
-  if (!user) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
-
-  const otp = await createAndStoreOTP(phone);
-  await sendOTPSMS(phone, otp);
-
-  return { message: "OTP resent successfully" };
-}
-
-// ────────────────────────────────────────────────
-// 2FA Setup
-// ────────────────────────────────────────────────
-
-export async function setup2FA(userId: string) {
-  const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
-
-  const { authenticator } = await import("otplib");
-  const { default: QRCode } = await import("qrcode");
-
-  const secret = authenticator.generateSecret();
-  await prisma.user.update({
-    where: { id: userId },
-    data: { twoFactorSecret: secret },
-  });
-
-  const otpauthUrl = authenticator.keyuri(user.email, "Acadivo", secret);
-  const qrCodeDataUrl = await QRCode.toDataURL(otpauthUrl);
-
   return {
-    message: "2FA setup initiated. Scan the QR code with your authenticator app.",
-    secret,
-    otpauthUrl,
-    qrCodeDataUrl,
+    maskedPhone: maskPhone(phone),
+    expiresInSeconds: Math.round((expiresAt.getTime() - Date.now()) / 1000),
+    resendAfterSeconds: Math.round(otp.OTP_RESEND_COOLDOWN_MS / 1000),
   };
 }
 
-// ────────────────────────────────────────────────
-// Verify 2FA
-// ────────────────────────────────────────────────
+/** First login: verify OTP, set password, log the user in. */
+export async function completePasswordSetup(identifier: string, code: string, newPassword: string, client: ClientInfo = {}) {
+  const asId = normalizeUniqueId(identifier);
+  const user = (await prisma.user.findFirst({
+    where: { uniqueId: asId, isDeleted: false },
+    include: { tenant: tenantSelect },
+  })) as UserWithTenant | null;
+  if (!user || !user.isActive || !user.passwordSetupRequired) throw ApiError.badRequest("Invalid or expired code", "OTP_INVALID");
+  await otp.verifySmsOtp(user.id, OtpPurpose.PASSWORD_SETUP, code);
+  await setNewPassword(user, newPassword, "PASSWORD_SET_FIRST_LOGIN", client);
+  const fresh = (await prisma.user.findFirst({ where: { id: user.id }, include: { tenant: tenantSelect } })) as UserWithTenant;
+  assertTenantUsable(fresh);
+  return completeLogin(fresh, client);
+}
 
-export async function verify2FA(userId: string, code: string, tempToken?: string) {
-  let targetUserId = userId;
-  if (tempToken) {
-    const decoded = verifyToken(tempToken, "access");
-    if (decoded.type !== "verify") throw ApiError.badRequest("Invalid verification token", "INVALID_VERIFY_TOKEN");
-    targetUserId = decoded.userId;
+const GENERIC_RESET_MESSAGE =
+  "If an account matches, a code has been sent to the phone number on record (or a reset link to the email on record).";
+
+/** Forgot password: SMS OTP to stored phone, or email link. Response never reveals existence. */
+export async function forgotPassword(identifier: string, channel: "sms" | "email" | undefined, client: ClientInfo = {}) {
+  const response = {
+    message: GENERIC_RESET_MESSAGE,
+    otpLength: otp.OTP_LENGTH,
+    expiresInSeconds: Math.round(otp.OTP_TTL_MS / 1000),
+    resendAfterSeconds: Math.round(otp.OTP_RESEND_COOLDOWN_MS / 1000),
+  };
+  const user = await resolveSingle(identifier);
+  if (!user) return response;
+  const phone = normalizePkPhone(user.phone);
+  const useEmail = (channel === "email" && !!user.email) || (!phone && !!user.email);
+  try {
+    if (useEmail && user.email) {
+      const { token } = await otp.issueEmailToken(user.id, OtpPurpose.PASSWORD_RESET, user.email);
+      await sendPasswordResetLink(user.email, token, user.firstName);
+    } else if (phone) {
+      // A user who never set a password uses the same OTP; resetting completes setup too.
+      const { code } = await otp.issueSmsOtp(user.id, OtpPurpose.PASSWORD_RESET, phone);
+      await sendOtpSms(phone, code, "reset");
+    } else {
+      return response;
+    }
+  } catch (err) {
+    if (err instanceof otp.OtpCooldownError) return response; // do not leak existence
+    throw err;
   }
-
-  const user = await prisma.user.findUnique({ where: { id: targetUserId } });
-  if (!user || !user.twoFactorSecret) throw ApiError.badRequest("2FA not set up", "2FA_NOT_SETUP");
-
-  const { authenticator } = await import("otplib");
-  const isValid = authenticator.verify({ token: code, secret: user.twoFactorSecret });
-  if (!isValid) {
-    throw ApiError.badRequest("Invalid 2FA code", "INVALID_2FA_CODE");
-  }
-
-  // If this was a login verification, return tokens
-  if (tempToken) {
-    const tokens = generateTokenPair({
-      id: user.id,
-      role: user.role,
-      tenantId: user.tenantId,
-      uniqueId: user.uniqueId,
-    });
-    await redis.setex(`refresh:${user.id}:${tokens.refreshToken}`, 7 * 24 * 60 * 60, "1");
-    return { tokens, user: sanitizeUser(user), message: "2FA verified. Login successful." };
-  }
-
-  // Enabling 2FA permanently
-  await prisma.user.update({
-    where: { id: targetUserId },
-    data: { twoFactorEnabled: true },
+  await audit({
+    tenantId: user.tenantId,
+    userId: user.id,
+    action: AuditAction.UPDATE,
+    entityType: "User",
+    entityId: user.id,
+    event: useEmail ? "PASSWORD_RESET_EMAIL_SENT" : "PASSWORD_RESET_OTP_SENT",
+    ...client,
   });
+  return response;
+}
 
-  return { message: "2FA enabled successfully" };
+export async function resetPasswordWithOtp(identifier: string, code: string, newPassword: string, client: ClientInfo = {}) {
+  const user = await resolveSingle(identifier);
+  if (!user) throw ApiError.badRequest("Invalid or expired code", "OTP_INVALID");
+  await otp.verifySmsOtp(user.id, OtpPurpose.PASSWORD_RESET, code);
+  await setNewPassword(user, newPassword, "PASSWORD_RESET", client);
+  return { reset: true, message: "Password has been reset. Please log in with your new password." };
+}
+
+export async function resetPasswordWithToken(token: string, newPassword: string, client: ClientInfo = {}) {
+  const userId = await otp.consumeEmailToken(token, OtpPurpose.PASSWORD_RESET);
+  const user = await prisma.user.findFirst({ where: { id: userId, isDeleted: false } });
+  if (!user) throw ApiError.badRequest("This reset link is invalid or has expired", "RESET_TOKEN_INVALID");
+  await setNewPassword(user, newPassword, "PASSWORD_RESET_EMAIL", client);
+  return { reset: true, message: "Password has been reset. Please log in with your new password." };
+}
+
+export async function changePassword(userId: string, currentPassword: string, newPassword: string, client: ClientInfo = {}) {
+  const user = (await prisma.user.findFirst({ where: { id: userId }, include: { tenant: tenantSelect } })) as UserWithTenant | null;
+  if (!user) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
+  if (!(await passwordMatches(user, currentPassword))) {
+    throw ApiError.badRequest("Current password is incorrect", "WRONG_PASSWORD");
+  }
+  if (await bcrypt.compare(newPassword, user.passwordHash)) {
+    throw ApiError.badRequest("New password must be different from the current one", "PASSWORD_REUSED");
+  }
+  await setNewPassword(user, newPassword, "PASSWORD_CHANGED", client);
+  const pair = await tokens.issueTokens(user, client);
+  return { changed: true, tokens: pair };
 }
 
 /**
- * Disable 2FA for a user.
+ * Admin-initiated reset: the account goes back to "set password via SMS OTP" state, all
+ * sessions are revoked and the user is told by SMS how to continue.
  */
-export async function disable2FA(userId: string, code: string) {
-  const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user || !user.twoFactorSecret) throw ApiError.badRequest("2FA not set up", "2FA_NOT_SETUP");
-
-  const { authenticator } = await import("otplib");
-  const isValid = authenticator.verify({ token: code, secret: user.twoFactorSecret });
-  if (!isValid) {
-    throw ApiError.badRequest("Invalid 2FA code", "INVALID_2FA_CODE");
-  }
-
-  await prisma.user.update({
-    where: { id: userId },
-    data: { twoFactorEnabled: false, twoFactorSecret: null },
-  });
-
-  return { message: "2FA disabled successfully" };
-}
-
-
-
-// ────────────────────────────────────────────────
-// Get / Update Profile
-// ────────────────────────────────────────────────
-
-export async function getProfile(userId: string) {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    include: { tenant: true, principal: true, admin: true, teacher: true, student: true, parent: true },
-  });
+export async function adminResetPassword(targetUserId: string, actor: { id: string; tenantId: string }, client: ClientInfo = {}) {
+  const user = await prisma.user.findFirst({ where: { id: targetUserId, tenantId: actor.tenantId, isDeleted: false} });
   if (!user) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
-  return sanitizeUser(user);
-}
-
-export async function updateProfile(userId: string, dto: UpdateProfileDTO) {
-  const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
-
-  let avatarUrl = user.avatar;
-  if (dto.avatarFile) {
-    avatarUrl = await uploadToCloudinary(dto.avatarFile, `acadivo/avatars/${user.tenantId}`);
-  }
-
-  const updated = await prisma.user.update({
-    where: { id: userId },
-    data: {
-      firstName: dto.firstName ?? user.firstName,
-      lastName: dto.lastName ?? user.lastName,
-      phone: dto.phone ?? user.phone,
-      email: dto.email ?? user.email,
-      address: dto.address ?? user.address,
-      city: dto.city ?? user.city,
-      gender: dto.gender ?? user.gender,
-      avatar: avatarUrl,
-    },
-    include: { tenant: true, principal: true, admin: true, teacher: true, student: true, parent: true },
-  });
-
-  return sanitizeUser(updated);
-}
-
-// ────────────────────────────────────────────────
-// Setup Parent Password (OTP-based)
-// ────────────────────────────────────────────────
-
-export async function setupParentPassword(dto: SetupParentPasswordDTO) {
-  const valid = await verifyOTP(dto.phone, dto.otp);
-  if (!valid) throw ApiError.badRequest("Invalid or expired OTP", "INVALID_OTP");
-
-  const user = await prisma.user.findFirst({
-    where: { phone: dto.phone, role: UserRole.PARENT },
-  });
-  if (!user) throw ApiError.notFound("Parent not found", "PARENT_NOT_FOUND");
-
-  const passwordHash = await hashPassword(dto.newPassword);
   await prisma.user.update({
     where: { id: user.id },
-    data: { passwordHash, isVerified: true, passwordChangedAt: new Date() },
+    data: { passwordHash: NO_PASSWORD, passwordSetupRequired: true, loginAttempts: 0, lockUntil: null, passwordChangedAt: new Date() },
   });
+  await tokens.revokeAllForUser(user.id, "admin_reset");
+  const phone = normalizePkPhone(user.phone);
+  if (phone) {
+    await sendSms(phone, `Acadivo: your password was reset by your school. Open Acadivo, enter your ID ${user.uniqueId} and tap "First login / Set password" to choose a new one.`);
+  }
+  await audit({
+    tenantId: user.tenantId,
+    userId: actor.id,
+    action: AuditAction.UPDATE,
+    entityType: "User",
+    entityId: user.id,
+    event: "PASSWORD_RESET_BY_ADMIN",
+    severity: AuditSeverity.MEDIUM,
+    ...client,
+  });
+  return { uniqueId: user.uniqueId, passwordSetupRequired: true, smsSentTo: maskPhone(phone) };
+}
 
-  return { message: "Parent password set successfully. You can now log in." };
+export async function unlockAccount(targetUserId: string, actor: { id: string; tenantId: string }) {
+  const res = await prisma.user.updateMany({
+    where: { id: targetUserId, tenantId: actor.tenantId },
+    data: { loginAttempts: 0, lockUntil: null },
+  });
+  if (res.count === 0) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
+  await audit({ tenantId: actor.tenantId, userId: actor.id, action: AuditAction.UPDATE, entityType: "User", entityId: targetUserId, event: "ACCOUNT_UNLOCKED" });
+  return { unlocked: true };
 }
 
 // ────────────────────────────────────────────────
-// Initiate Parent Password Setup (generate OTP)
+// 2FA management (authenticated)
 // ────────────────────────────────────────────────
 
-export async function initiateParentPasswordSetup(parentId: string) {
-  const parent = await prisma.parent.findUnique({
-    where: { userId: parentId },
-    include: { user: true },
-  });
-  if (!parent) throw ApiError.notFound("Parent not found", "PARENT_NOT_FOUND");
-
-  const { createAndStoreOTP } = await import("../../utils/otp");
-  const { sendOTPSMS } = await import("../../utils/sms");
-
-  const otp = await createAndStoreOTP(parent.user.phone);
-  await sendOTPSMS(parent.user.phone, otp);
-
-  logger.info(`[ParentOTP] OTP sent to parent ${parentId}`);
-  return { message: "OTP sent to parent's registered phone number." };
+export async function setup2FA(userId: string) {
+  return twoFA.setup(userId);
 }
 
-// ────────────────────────────────────────────────
-// Verify Parent OTP and Set Password
-// ────────────────────────────────────────────────
-
-export async function verifyParentOTPAndSetPassword(parentId: string, otp: string, newPassword: string) {
-  const parent = await prisma.parent.findUnique({
-    where: { userId: parentId },
-    include: { user: true },
-  });
-  if (!parent) throw ApiError.notFound("Parent not found", "PARENT_NOT_FOUND");
-
-  const { verifyOTP: verifyStoredOTP } = await import("../../utils/otp");
-  const valid = await verifyStoredOTP(parent.user.phone, otp);
-  if (!valid) throw ApiError.badRequest("Invalid or expired OTP", "INVALID_OTP");
-
-  const passwordHash = await hashPassword(newPassword);
-  await prisma.user.update({
-    where: { id: parentId },
-    data: { passwordHash, isVerified: true, passwordChangedAt: new Date() },
-  });
-
-  logger.info(`[ParentOTP] Password set for parent ${parentId}`);
-  return { message: "Password set successfully. You can now log in." };
+export async function enable2FA(userId: string, tenantId: string, code: string, client: ClientInfo = {}) {
+  const res = await twoFA.enable(userId, code);
+  await audit({ tenantId, userId, action: AuditAction.UPDATE, entityType: "User", entityId: userId, event: "2FA_ENABLED", severity: AuditSeverity.MEDIUM, ...client });
+  return res;
 }
 
+export async function disable2FA(userId: string, tenantId: string, password: string, code: string, client: ClientInfo = {}) {
+  const user = await prisma.user.findFirst({ where: { id: userId } });
+  if (!user) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
+  if (!user.twoFactorEnabled) throw ApiError.badRequest("Two-factor authentication is not enabled", "2FA_NOT_ENABLED");
+  if (!(await passwordMatches(user, password))) throw ApiError.badRequest("Current password is incorrect", "WRONG_PASSWORD");
+  const check = await twoFA.checkCode(userId, code);
+  if (!check.ok) throw ApiError.badRequest("Invalid authentication code", "2FA_INVALID_CODE");
+  const res = await twoFA.disable(userId);
+  await audit({ tenantId, userId, action: AuditAction.UPDATE, entityType: "User", entityId: userId, event: "2FA_DISABLED", severity: AuditSeverity.HIGH, ...client });
+  return res;
+}
+
+export async function regenerateBackupCodes(userId: string, code: string) {
+  const user = await prisma.user.findFirst({ where: { id: userId } });
+  if (!user?.twoFactorEnabled || !user.twoFactorSecret) {
+    throw ApiError.badRequest("Two-factor authentication is not enabled", "2FA_NOT_ENABLED");
+  }
+  if (!twoFA.verifyTotp(decrypt(user.twoFactorSecret), code)) {
+    throw ApiError.badRequest("Invalid authentication code", "2FA_INVALID_CODE");
+  }
+  return twoFA.regenerateBackupCodes(userId);
+}
+
+export const twoFactorStatus = twoFA.status;
+
 // ────────────────────────────────────────────────
-// Sanitize User for Response
+// Profile
 // ────────────────────────────────────────────────
 
-function sanitizeUser(user: any) {
-  const {
-    passwordHash,
-    twoFactorSecret,
-    loginAttempts,
-    lockUntil,
-    ...safe
-  } = user;
-  return safe;
+export interface UpdateProfileInput {
+  firstName?: string;
+  lastName?: string;
+  email?: string | null;
+  avatar?: string | null;
+  language?: string;
+  darkMode?: boolean;
+  soundEnabled?: boolean;
 }
+
+export async function updateProfile(userId: string, tenantId: string, input: UpdateProfileInput) {
+  const data: Prisma.UserUpdateInput = {};
+  if (input.firstName !== undefined) data.firstName = input.firstName;
+  if (input.lastName !== undefined) data.lastName = input.lastName;
+  if (input.avatar !== undefined) data.avatar = input.avatar;
+  if (input.language !== undefined) data.language = input.language;
+  if (input.darkMode !== undefined) data.darkMode = input.darkMode;
+  if (input.soundEnabled !== undefined) data.soundEnabled = input.soundEnabled;
+  if (input.email !== undefined) {
+    const email = input.email ? input.email.toLowerCase() : null;
+    if (email) {
+      const clash = await prisma.user.findFirst({ where: { tenantId, email, NOT: { id: userId }} });
+      if (clash) throw ApiError.conflict("This email is already used by another account in your school", "EMAIL_EXISTS");
+    }
+    data.email = email;
+  }
+  await prisma.user.update({ where: { id: userId }, data });
+  return buildUserPayload(userId);
+}
+
+/** For other modules: mask helpers re-exported for consistent display. */
+export { maskEmail, maskPhone };
+export type { UserRole };

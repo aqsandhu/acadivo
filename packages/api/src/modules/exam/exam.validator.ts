@@ -1,71 +1,65 @@
-// ═══════════════════════════════════════════════
-// Exam Validator — Zod validation schemas
-// ═══════════════════════════════════════════════
+/**
+ * @file src/modules/exam/exam.validator.ts
+ * @description Zod validators for exam endpoints.
+ */
 
 import { z } from "zod";
 
-export const createExamValidator = z.object({
-  title: z.string().min(1, "Title is required").max(200),
-  examType: z.enum(["QUIZ", "MIDTERM", "FINAL", "ASSIGNMENT", "PROJECT"]),
-  academicYear: z.string().min(1, "Academic year is required"),
-  term: z.enum(["FIRST", "SECOND", "THIRD", "FINAL"]),
-  startDate: z.string().min(1, "Start date is required"),
-  endDate: z.string().min(1, "End date is required"),
-  description: z.string().optional(),
-  isActive: z.boolean().optional(),
+const uuid = z.string().uuid();
+const dateStr = z.string().refine((v) => !isNaN(Date.parse(v)), "Invalid date");
+const year = z.string().regex(/^\d{4}(-\d{4})?$/, "Use e.g. 2026-2027");
+export const examType = z.enum(["QUIZ", "MIDTERM", "FINAL", "ASSIGNMENT", "PROJECT", "PRACTICAL", "ORAL"]);
+export const examStatus = z.enum(["SCHEDULED", "ONGOING", "COMPLETED", "CANCELLED"]);
+export const term = z.enum(["FIRST", "SECOND", "THIRD", "FINAL"]);
+
+export const createExamSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120),
+    type: examType,
+    term: term.nullable().optional(),
+    classId: uuid,
+    subjectId: uuid.nullable().optional(),
+    startDate: dateStr,
+    endDate: dateStr.nullable().optional(),
+    maxMarks: z.number().int().positive().max(1000),
+    passingMarks: z.number().int().min(0).max(1000).optional(),
+    weightage: z.number().min(0).max(100).nullable().optional(),
+    academicYear: year.optional(),
+  })
+  .refine((b) => b.passingMarks === undefined || b.passingMarks <= b.maxMarks, { message: "passingMarks cannot exceed maxMarks", path: ["passingMarks"] });
+
+export const updateExamSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120).optional(),
+    type: examType.optional(),
+    term: term.nullable().optional(),
+    classId: uuid.optional(),
+    subjectId: uuid.nullable().optional(),
+    startDate: dateStr.optional(),
+    endDate: dateStr.nullable().optional(),
+    maxMarks: z.number().int().positive().max(1000).optional(),
+    passingMarks: z.number().int().min(0).max(1000).optional(),
+    weightage: z.number().min(0).max(100).nullable().optional(),
+    academicYear: year.optional(),
+    status: examStatus.optional(),
+  })
+  .refine((b) => Object.keys(b).length > 0, { message: "Nothing to update" });
+
+export const statusSchema = z.object({ status: examStatus });
+
+export const listQuery = z.object({
+  classId: uuid.optional(),
+  subjectId: uuid.optional(),
+  academicYear: year.optional(),
+  term: term.optional(),
+  type: examType.optional(),
+  status: examStatus.optional(),
+  studentId: uuid.optional(),
+  upcoming: z.enum(["true", "false"]).transform((v) => v === "true").optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  tenantId: uuid.optional(),
 });
 
-export const updateExamValidator = z.object({
-  title: z.string().min(1).max(200).optional(),
-  examType: z.enum(["QUIZ", "MIDTERM", "FINAL", "ASSIGNMENT", "PROJECT"]).optional(),
-  academicYear: z.string().optional(),
-  term: z.enum(["FIRST", "SECOND", "THIRD", "FINAL"]).optional(),
-  startDate: z.string().optional(),
-  endDate: z.string().optional(),
-  description: z.string().optional(),
-  isActive: z.boolean().optional(),
-});
-
-export const examScheduleValidator = z.object({
-  subjectId: z.string().uuid("Valid subject ID is required"),
-  classId: z.string().uuid("Valid class ID is required"),
-  sectionId: z.string().uuid("Valid section ID is required"),
-  examDate: z.string().min(1, "Exam date is required"),
-  startTime: z.string().min(1, "Start time is required"),
-  endTime: z.string().min(1, "End time is required"),
-  maxMarks: z.number().int().min(1).default(100),
-  passMarks: z.number().int().min(0).default(33),
-  roomNumber: z.string().optional(),
-  instructions: z.string().optional(),
-});
-
-export const updateExamScheduleValidator = z.object({
-  subjectId: z.string().uuid().optional(),
-  classId: z.string().uuid().optional(),
-  sectionId: z.string().uuid().optional(),
-  examDate: z.string().optional(),
-  startTime: z.string().optional(),
-  endTime: z.string().optional(),
-  maxMarks: z.number().int().min(1).optional(),
-  passMarks: z.number().int().min(0).optional(),
-  roomNumber: z.string().optional(),
-  instructions: z.string().optional(),
-});
-
-export const examResultValidator = z.object({
-  studentId: z.string().uuid("Valid student ID is required"),
-  marksObtained: z.number().int().min(0, "Marks cannot be negative"),
-  remarks: z.string().optional(),
-  status: z.enum(["PASS", "FAIL"]).optional(),
-});
-
-export const bulkExamResultsValidator = z.object({
-  results: z.array(
-    z.object({
-      studentId: z.string().uuid("Valid student ID is required"),
-      marksObtained: z.number().int().min(0, "Marks cannot be negative"),
-      remarks: z.string().optional(),
-      status: z.enum(["PASS", "FAIL"]).optional(),
-    })
-  ).min(1, "At least one result is required"),
-});
+export const marksSheetQuery = z.object({ sectionId: uuid, subjectId: uuid.optional(), tenantId: uuid.optional() });
+export const idParam = z.object({ id: uuid });

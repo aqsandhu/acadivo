@@ -1,54 +1,69 @@
 "use client";
 
-import * as React from "react";
-import * as TabsPrimitive from "@radix-ui/react-tabs";
+import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-const Tabs = TabsPrimitive.Root;
+export interface TabItem<V extends string = string> {
+  value: V;
+  label: ReactNode;
+  count?: number;
+}
 
-const TabsList = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.List>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
->(({ className, ...props }, ref) => (
-  <TabsPrimitive.List
-    ref={ref}
-    className={cn(
-      "inline-flex h-10 items-center justify-center rounded-md bg-muted p-1 text-muted-foreground",
-      className
-    )}
-    {...props}
-  />
-));
-TabsList.displayName = TabsPrimitive.List.displayName;
-
-const TabsTrigger = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>
->(({ className, ...props }, ref) => (
-  <TabsPrimitive.Trigger
-    ref={ref}
-    className={cn(
-      "inline-flex items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm",
-      className
-    )}
-    {...props}
-  />
-));
-TabsTrigger.displayName = TabsPrimitive.Trigger.displayName;
-
-const TabsContent = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Content>
->(({ className, ...props }, ref) => (
-  <TabsPrimitive.Content
-    ref={ref}
-    className={cn(
-      "mt-2 ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-      className
-    )}
-    {...props}
-  />
-));
-TabsContent.displayName = TabsPrimitive.Content.displayName;
-
-export { Tabs, TabsList, TabsTrigger, TabsContent };
+/** Accessible segmented tabs (arrow keys move between tabs). */
+export function Tabs<V extends string>({
+  items,
+  value,
+  onChange,
+  className,
+  label,
+}: {
+  items: TabItem<V>[];
+  value: V;
+  onChange: (v: V) => void;
+  className?: string;
+  label?: string;
+}) {
+  const id = useId();
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const onKey = (e: KeyboardEvent, i: number) => {
+    const dirRtl = document.documentElement.dir === "rtl";
+    let next = i;
+    if (e.key === (dirRtl ? "ArrowLeft" : "ArrowRight")) next = (i + 1) % items.length;
+    else if (e.key === (dirRtl ? "ArrowRight" : "ArrowLeft")) next = (i - 1 + items.length) % items.length;
+    else return;
+    e.preventDefault();
+    refs.current[next]?.focus();
+    onChange(items[next]!.value);
+  };
+  return (
+    <div role="tablist" aria-label={label} className={cn("inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-muted p-1", className)}>
+      {items.map((it, i) => {
+        const selected = it.value === value;
+        return (
+          <button
+            key={it.value}
+            ref={(el) => {
+              refs.current[i] = el;
+            }}
+            id={`${id}-${it.value}`}
+            role="tab"
+            type="button"
+            aria-selected={selected}
+            tabIndex={selected ? 0 : -1}
+            onKeyDown={(e) => onKey(e, i)}
+            onClick={() => onChange(it.value)}
+            className={cn(
+              "inline-flex items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
+              selected ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            {it.label}
+            {it.count !== undefined && (
+              <span className={cn("rounded-full px-1.5 text-xs ltr-nums", selected ? "bg-primary/10 text-primary" : "bg-background/60")}>{it.count}</span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

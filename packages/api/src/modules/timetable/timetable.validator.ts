@@ -5,33 +5,56 @@
 
 import { z } from "zod";
 
-export const createScheduleValidator = z.object({
-  classId: z.string().uuid(),
-  sectionId: z.string().uuid(),
-  subjectId: z.string().uuid(),
-  teacherId: z.string().uuid(),
+const uuid = z.string().uuid();
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM (24h)");
+const year = z.string().regex(/^\d{4}(-\d{4})?$/, "Use e.g. 2026-2027");
+
+const entryShape = {
+  classId: uuid,
+  sectionId: uuid,
+  subjectId: uuid,
+  teacherId: uuid,
   dayOfWeek: z.number().int().min(0).max(6),
-  periodNumber: z.number().int().min(1),
-  startTime: z.string().regex(/^\d{2}:\d{2}$/, "Time must be in HH:MM format"),
-  endTime: z.string().regex(/^\d{2}:\d{2}$/, "Time must be in HH:MM format"),
-  roomNumber: z.string().optional(),
-  academicYear: z.string().optional(),
+  periodNumber: z.number().int().min(0).max(20),
+  startTime: hhmm,
+  endTime: hhmm,
+  roomNumber: z.string().trim().max(30).nullable().optional(),
+  academicYear: year.optional(),
+};
+
+const timeOrder = (b: { startTime?: string; endTime?: string }) => !b.startTime || !b.endTime || b.startTime < b.endTime;
+
+export const scheduleSchema = z.object(entryShape).refine(timeOrder, { message: "startTime must be before endTime", path: ["endTime"] });
+
+export const updateScheduleSchema = z
+  .object(Object.fromEntries(Object.entries(entryShape).map(([k, v]) => [k, (v as z.ZodTypeAny).optional()])) as any)
+  .refine((b: any) => Object.keys(b).length > 0, { message: "Nothing to update" })
+  .refine(timeOrder, { message: "startTime must be before endTime", path: ["endTime"] });
+
+export const bulkSchema = z.object({
+  mode: z.enum(["append", "replace"]).default("append"),
+  entries: z.array(scheduleSchema).min(1).max(500),
 });
 
-export const updateScheduleValidator = z.object({
-  classId: z.string().uuid().optional(),
-  sectionId: z.string().uuid().optional(),
-  subjectId: z.string().uuid().optional(),
-  teacherId: z.string().uuid().optional(),
-  dayOfWeek: z.number().int().min(0).max(6).optional(),
-  periodNumber: z.number().int().min(1).optional(),
-  startTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
-  endTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
-  roomNumber: z.string().optional(),
-  academicYear: z.string().optional(),
-  isActive: z.boolean().optional(),
+export const checkSchema = z.object({ ...entryShape, excludeId: uuid.optional() });
+
+export const listQuery = z.object({
+  classId: uuid.optional(),
+  sectionId: uuid.optional(),
+  teacherId: uuid.optional(),
+  studentId: uuid.optional(),
+  dayOfWeek: z.coerce.number().int().min(0).max(6).optional(),
+  academicYear: year.optional(),
+  tenantId: uuid.optional(),
 });
 
-export const bulkScheduleValidator = z.object({
-  schedules: z.array(createScheduleValidator).min(1),
+export const viewQuery = z.object({
+  dayOfWeek: z.coerce.number().int().min(0).max(6).optional(),
+  academicYear: year.optional(),
+  tenantId: uuid.optional(),
 });
+
+export const auditQuery = z.object({ academicYear: year.optional(), tenantId: uuid.optional() });
+export const idParam = z.object({ id: uuid });
+export const teacherIdParam = z.object({ teacherId: uuid });
+export const studentIdParam = z.object({ studentId: uuid });

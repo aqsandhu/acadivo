@@ -1,97 +1,123 @@
-// ═══════════════════════════════════════════════════
-// School Admin Routes
-// ═══════════════════════════════════════════════════
+/**
+ * @file src/modules/school-admin/school-admin.routes.ts
+ * @description /api/v1/school-admin — school administration (ADMIN; PRINCIPAL may use it too).
+ * Some actions are principal-only (admin staff accounts); the service enforces that.
+ *
+ * Timetable endpoints live in the timetable module; fee structures / records in the fee module.
+ */
 
-import { Router } from 'express';
-import * as AdminController from './school-admin.controller';
+import { Router } from "express";
+import * as c from "./school-admin.controller";
+import * as v from "./school-admin.validator";
+import { validate } from "../../middleware/validate";
+import { authMiddleware, authorize } from "../../middleware/auth";
 
 const router = Router();
+router.use(authMiddleware, authorize("ADMIN", "PRINCIPAL"));
+
+const id = validate(v.idParam, "params");
+const list = validate(v.listQuery, "query");
 
 // ── Dashboard ──
-router.get('/dashboard', AdminController.getDashboard);
+router.get("/dashboard", c.getDashboard);
 
 // ── Teachers ──
-router.post('/teachers', AdminController.createTeacher);
-router.get('/teachers', AdminController.getTeachers);
-router.get('/teachers/:id', AdminController.getTeacherById);
-router.put('/teachers/:id', AdminController.updateTeacher);
-router.delete('/teachers/:id', AdminController.deleteTeacher);
+router.post("/teachers", validate(v.createTeacherSchema), c.createTeacher);
+router.get("/teachers", list, c.listTeachers);
+router.get("/teachers/:id", id, c.getTeacher);
+router.put("/teachers/:id", id, validate(v.updateTeacherSchema), c.updateTeacher);
+router.patch("/teachers/:id", id, validate(v.updateTeacherSchema), c.updateTeacher);
+router.delete("/teachers/:id", id, c.deactivateUser); // deactivates (history is kept)
 
-// ── Students ──
-router.post('/students', AdminController.createStudent);
-router.get('/students', AdminController.getStudents);
-router.get('/students/:id', AdminController.getStudentById);
-router.put('/students/:id', AdminController.updateStudent);
-router.delete('/students/:id', AdminController.deleteStudent);
+// ── Administration staff (ADM-…), principal only for writes ──
+router.post("/staff", validate(v.createStaffSchema), c.createStaff);
+router.get("/staff", list, c.listStaff);
+router.get("/staff/:id", id, c.getStaff);
+router.put("/staff/:id", id, validate(v.updateStaffSchema), c.updateStaff);
+router.patch("/staff/:id", id, validate(v.updateStaffSchema), c.updateStaff);
+
+// ── Students (+ parents / siblings) ──
+router.post("/students", validate(v.createStudentSchema), c.createStudent);
+router.get("/students", list, c.listStudents);
+router.get("/students/:id", id, c.getStudent);
+router.put("/students/:id", id, validate(v.updateStudentSchema), c.updateStudent);
+router.patch("/students/:id", id, validate(v.updateStudentSchema), c.updateStudent);
+router.delete("/students/:id", id, c.deactivateUser);
+router.post("/students/:id/parents", id, validate(v.linkParentSchema), c.linkParent);
+router.delete("/students/:id/parents/:parentId", validate(v.studentParentParams, "params"), c.unlinkParent);
 
 // ── Parents ──
-router.post('/parents', AdminController.createParent);
-router.get('/parents', AdminController.getParents);
-router.get('/parents/:id', AdminController.getParentById);
-router.put('/parents/:id', AdminController.updateParent);
+router.post("/parents", validate(v.createParentSchema), c.createParent);
+router.get("/parents", list, c.listParents);
+router.get("/parents/lookup", validate(v.parentLookupQuery, "query"), c.lookupParents);
+router.get("/parents/:id", id, c.getParent);
+router.put("/parents/:id", id, validate(v.updateParentSchema), c.updateParent);
+router.patch("/parents/:id", id, validate(v.updateParentSchema), c.updateParent);
+router.delete("/parents/:id", id, c.deactivateUser);
 
-// ── Bulk Import ──
-router.post('/bulk-import', AdminController.bulkImport);
+// ── Account actions for any user of the school ──
+router.post("/users/:id/activate", id, c.activateUser);
+router.post("/users/:id/deactivate", id, c.deactivateUser);
+router.post("/users/:id/reset-password", id, c.resetUserPassword);
+router.post("/users/:id/unlock", id, c.unlockUser);
 
-// ── Classes ──
-router.post('/classes', AdminController.createClass);
-router.get('/classes', AdminController.getClasses);
-router.get('/classes/:id', AdminController.getClassById);
-router.put('/classes/:id', AdminController.updateClass);
-router.delete('/classes/:id', AdminController.deleteClass);
+// ── Classes & sections ──
+router.post("/classes", validate(v.createClassSchema), c.createClass);
+router.get("/classes", c.listClasses);
+router.get("/classes/:id", id, c.getClass);
+router.put("/classes/:id", id, validate(v.updateClassSchema), c.updateClass);
+router.patch("/classes/:id", id, validate(v.updateClassSchema), c.updateClass);
+router.delete("/classes/:id", id, c.deleteClass);
+router.post("/classes/:id/sections", id, validate(v.createSectionSchema.omit({ classId: true })), c.createClassSection);
 
-// ── Sections ──
-router.post('/sections', AdminController.createSection);
-router.put('/sections/:id', AdminController.updateSection);
-router.delete('/sections/:id', AdminController.deleteSection);
+router.post("/sections", validate(v.createSectionSchema), c.createSection);
+router.get("/sections", validate(v.sectionsQuery, "query"), c.listSections);
+router.put("/sections/:id", id, validate(v.updateSectionSchema), c.updateSection);
+router.patch("/sections/:id", id, validate(v.updateSectionSchema), c.updateSection);
+router.delete("/sections/:id", id, c.deleteSection);
+router.put("/sections/:id/class-teacher", id, validate(v.classTeacherSchema), c.setClassTeacher);
 
-// ── Subjects ──
-router.post('/subjects', AdminController.createSubject);
-router.get('/subjects', AdminController.getSubjects);
-router.put('/subjects/:id', AdminController.updateSubject);
-router.delete('/subjects/:id', AdminController.deleteSubject);
+// ── Subjects & teacher assignment ──
+router.post("/subjects", validate(v.createSubjectSchema), c.createSubject);
+router.get("/subjects", c.listSubjects);
+router.put("/subjects/:id", id, validate(v.updateSubjectSchema), c.updateSubject);
+router.patch("/subjects/:id", id, validate(v.updateSubjectSchema), c.updateSubject);
+router.delete("/subjects/:id", id, c.deleteSubject);
 
-// ── Teacher Subject Assignments ──
-router.post('/assign-subject', AdminController.assignSubject);
-router.get('/teacher-assignments', AdminController.getTeacherAssignments);
+router.post("/assignments", validate(v.assignSubjectSchema), c.assignSubject);
+router.get("/assignments", validate(v.assignmentsQuery, "query"), c.listAssignments);
+router.delete("/assignments/:id", id, c.removeAssignment);
+router.post("/assign-subject", validate(v.assignSubjectSchema), c.assignSubject); // legacy alias
+router.get("/teacher-assignments", validate(v.assignmentsQuery, "query"), c.listAssignments); // legacy alias
 
-// ── Timetable ──
-router.post('/timetable', AdminController.createTimetableEntry);
-router.get('/timetable', AdminController.getTimetable);
-router.get('/timetable/class/:classId', AdminController.getClassTimetable);
-router.put('/timetable/:id', AdminController.updateTimetableEntry);
-router.delete('/timetable/:id', AdminController.deleteTimetableEntry);
-
-// ── Announcements ──
-router.post('/announcements', AdminController.createAnnouncement);
-router.get('/announcements', AdminController.getAnnouncements);
-router.put('/announcements/:id', AdminController.updateAnnouncement);
-router.delete('/announcements/:id', AdminController.deleteAnnouncement);
-
-// ── Fee Structure ──
-router.post('/fee-structure', AdminController.createFeeStructure);
-router.get('/fee-structure', AdminController.getFeeStructures);
-router.put('/fee-structure/:id', AdminController.updateFeeStructure);
-
-// ── Fee Defaulters ──
-router.get('/fee-defaulters', AdminController.getFeeDefaulters);
-
-// ── Fee Records ──
-router.post('/fee-record', AdminController.createFeeRecord);
-router.get('/fee-records', AdminController.getFeeRecords);
-
-// ── Reports ──
-router.get('/reports/enrollment', AdminController.getEnrollmentReport);
-router.get('/reports/attendance', AdminController.getAttendanceReport);
-router.get('/reports/fee-collection', AdminController.getFeeCollectionReport);
-router.get('/reports/teacher-performance', AdminController.getTeacherPerformanceReport);
+// ── Noticeboard ──
+router.post("/announcements", validate(v.createAnnouncementSchema), c.createAnnouncement);
+router.get("/announcements", validate(v.announcementListQuery, "query"), c.listAnnouncements);
+router.get("/announcements/:id", id, c.getAnnouncement);
+router.put("/announcements/:id", id, validate(v.updateAnnouncementSchema), c.updateAnnouncement);
+router.patch("/announcements/:id", id, validate(v.updateAnnouncementSchema), c.updateAnnouncement);
+router.post("/announcements/:id/pin", id, c.pinAnnouncement);
+router.post("/announcements/:id/unpin", id, c.unpinAnnouncement);
+router.post("/announcements/:id/archive", id, c.archiveAnnouncement);
+router.post("/announcements/:id/unarchive", id, c.unarchiveAnnouncement);
+router.delete("/announcements/:id", id, c.deleteAnnouncement);
 
 // ── Notifications ──
-router.post('/notifications', AdminController.sendNotification);
-router.get('/notifications', AdminController.getNotifications);
+router.post("/notifications", validate(v.sendNotificationSchema), c.sendNotification);
+router.get("/notifications", validate(v.sentNotificationsQuery, "query"), c.listSentNotifications);
+router.post("/fee-notices", validate(v.feeNoticeSchema), c.sendFeeNotice);
+
+// ── Reports & analytics ──
+const rangeQ = validate(v.reportRangeQuery, "query");
+router.get("/reports/attendance", rangeQ, c.attendanceReport);
+router.get("/reports/performance", rangeQ, c.performanceReport);
+router.get("/reports/engagement", rangeQ, c.engagementReport);
+router.get("/reports/teacher-activity", rangeQ, c.teacherActivityReport);
+router.get("/reports/teacher-performance", rangeQ, c.teacherActivityReport); // legacy alias
+router.get("/reports/enrollment", c.enrollmentReport);
 
 // ── Settings ──
-router.get('/settings', AdminController.getSettings);
-router.put('/settings', AdminController.updateSettings);
+router.get("/settings", c.getSettings);
+router.put("/settings", validate(v.settingsUpdateSchema), c.updateSettings);
 
 export default router;

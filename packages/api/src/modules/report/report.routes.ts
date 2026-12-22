@@ -1,18 +1,39 @@
+// ─────────────────────────────────────────────
+// Report routes — mounted at /api/v1/report
+// ─────────────────────────────────────────────
+
 import { Router } from "express";
-import { authenticate, authorize } from "../../middleware/auth";
-import { validateBody, validateQuery } from "../../middleware/validateRequest";
-import * as controller from "./report.controller";
-import * as validator from "./report.validator";
+import { authorize } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { ensureAuth, h } from "../communication/access";
+import * as C from "./report.controller";
+import * as V from "./report.validator";
 
 const router = Router();
+router.use(ensureAuth);
 
-router.use(authenticate);
+const VIEWERS = ["PARENT", "TEACHER", "STUDENT", "PRINCIPAL", "ADMIN"];
 
-router.get("/requests", validateQuery(validator.listRequestsValidator), controller.listRequests);
-router.post("/requests", validateBody(validator.createRequestValidator), controller.createRequest);
-router.get("/requests/:id", controller.getRequest);
-router.put("/requests/:id/status", authorize(["TEACHER", "PRINCIPAL", "ADMIN"]), validateBody(validator.updateStatusValidator), controller.updateRequestStatus);
-
-router.post("/requests/:id/generate-pdf", authorize(["TEACHER", "PRINCIPAL", "ADMIN"]), controller.generateProgressReportPDF);
+router.post("/requests", authorize("PARENT"), validate(V.createRequest), h(C.createRequest));
+router.get("/requests", authorize(...VIEWERS), validate(V.listRequests, "query"), h(C.listRequests));
+router.get("/requests/:id", authorize(...VIEWERS), validate(V.idParam, "params"), h(C.getRequest));
+router.get("/requests/:id/pdf", authorize(...VIEWERS), validate(V.idParam, "params"), h(C.downloadPdf));
+router.get(
+  "/requests/:id/prefill",
+  authorize("TEACHER", "PRINCIPAL", "ADMIN"),
+  validate(V.idParam, "params"),
+  validate(V.summaryQuery, "query"),
+  h(C.prefill)
+);
+router.post("/requests/:id/complete", authorize("TEACHER"), validate(V.idParam, "params"), validate(V.completeRequest), h(C.complete));
+router.post("/requests/:id/reject", authorize("TEACHER"), validate(V.idParam, "params"), validate(V.rejectRequest), h(C.reject));
+router.post("/progress", authorize("TEACHER"), validate(V.teacherReport), h(C.teacherReport));
+router.get(
+  "/students/:studentId/summary",
+  authorize("TEACHER", "PRINCIPAL", "ADMIN", "PARENT", "STUDENT"),
+  validate(V.studentParam, "params"),
+  validate(V.summaryQuery, "query"),
+  h(C.studentSummary)
+);
 
 export default router;

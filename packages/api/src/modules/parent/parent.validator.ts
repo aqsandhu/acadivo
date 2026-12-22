@@ -1,22 +1,11 @@
 // ─────────────────────────────────────────────
-// Parent Validator — Express-Validator rules
+// Parent validators (Zod)
 // ─────────────────────────────────────────────
 
-import { body, param, query } from "express-validator";
+import { z } from "zod";
+import { uuid } from "../communication/communication.validator";
 
-export const reportRequestValidator = [
-  body("studentId").notEmpty(),
-  body("teacherId").notEmpty(),
-  body("reportType").isIn(["PROGRESS", "ATTENDANCE", "BEHAVIOR", "COMPREHENSIVE"]),
-];
+export { monthQuery, homeworkQuery, marksQuery, resultsQuery, feesQuery } from "../student/student.validator";
 
-export const askQuestionValidator = [
-  body("teacherId").notEmpty(),
-  body("question").notEmpty().trim().isLength({ min: 5 }),
-];
-
-export const sendMessageValidator = [
-  body("receiverId").notEmpty(),
-  body("content").notEmpty().trim(),
-  body("attachments").optional().isArray(),
-];
+export const childParam = z.object({ studentId: uuid });
+export const childResultParam = z.object({ studentId: uuid, resultId: uuid });

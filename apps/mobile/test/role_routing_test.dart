@@ -1,0 +1,201 @@
+import 'package:acadivo/constants/api_constants.dart';
+import 'package:acadivo/constants/shared_contract.dart';
+import 'package:acadivo/core/router.dart';
+import 'package:acadivo/core/settings.dart';
+import 'package:acadivo/core/storage.dart';
+import 'package:acadivo/features/auth/auth_controller.dart';
+import 'package:acadivo/features/compose/compose_notification.dart';
+import 'package:acadivo/features/notifications/notification_center.dart';
+import 'package:acadivo/features/shell/features.dart';
+import 'package:acadivo/models/class_section.dart';
+import 'package:acadivo/models/user.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'helpers.dart';
+
+AppUser user(String role) => AppUser.fromJson(userJson(role));
+List<String> ids(String role, {Set<String>? permissions}) =>
+    featuresFor(user(role), child: const {'id': 'kid-1', 'firstName': 'Ali'}, permissions: permissions).map((f) => f.id).toList();
+
+void main() {
+  group('auth redirect', () {
+    test('unknown → splash, signed out → login, signed in → home', () {
+      expect(authRedirect(AuthStatus.unknown, Routes.home), Routes.splash);
+      expect(authRedirect(AuthStatus.unknown, Routes.splash), isNull);
+      expect(authRedirect(AuthStatus.signedOut, Routes.home), Routes.login);
+      expect(authRedirect(AuthStatus.signedOut, Routes.offers), Routes.login);
+      expect(authRedirect(AuthStatus.signedOut, Routes.login), isNull);
+      expect(authRedirect(AuthStatus.signedIn, Routes.login), Routes.home);
+      expect(authRedirect(AuthStatus.signedIn, Routes.splash), Routes.home);
+      expect(authRedirect(AuthStatus.signedIn, Routes.offers), isNull);
+    });
+  });
+
+  group('role → features (same functions as the website)', () {
+    test('student', () {
+      expect(ids('STUDENT'), containsAll(['timetable', 'homework', 'qa', 'attendance', 'results', 'reports', 'notices', 'fees']));
+    });
+    test('parent', () {
+      expect(ids('PARENT'), containsAll(['attendance', 'homework', 'results', 'fees', 'reports', 'message-teacher', 'notices']));
+    });
+    test('teacher', () {
+      expect(ids('TEACHER'), containsAll(['attendance', 'homework', 'qa', 'reports', 'notify', 'students', 'marks', 'timetable']));
+    });
+    test('principal', () {
+      expect(ids('PRINCIPAL'), containsAll(['notify', 'people', 'notices', 'attendance', 'defaulters', 'performance']));
+    });
+    test('administration', () {
+      expect(ids('ADMIN'), containsAll(['people', 'notify', 'fee-collection', 'defaulters', 'notices', 'attendance', 'timetable']));
+    });
+    test('super admin: owner sees everything, sub-admin only what was granted', () {
+      expect(ids('SUPER_ADMIN'), ['schools', 'announcement', 'ads', 'analytics']);
+      expect(ids('SUPER_ADMIN', permissions: {'ADS_MANAGE'}), ['ads']);
+      expect(ids('SUPER_ADMIN', permissions: {}), isEmpty);
+    });
+    test('roles never see each other\'s tools', () {
+      expect(ids('STUDENT'), isNot(contains('people')));
+      expect(ids('PARENT'), isNot(contains('marks')));
+      expect(ids('TEACHER'), isNot(contains('fee-collection')));
+      expect(ids('TEACHER'), isNot(contains('schools')));
+    });
+    test('ads are never a daily-work feature for any role', () {
+      for (final role in ['STUDENT', 'PARENT', 'TEACHER', 'PRINCIPAL', 'ADMIN']) {
+        final list = ids(role);
+        expect(list.where((id) => id.contains('ad') && id != 'defaulters'), isEmpty, reason: role);
+        expect(list, isNot(contains('offers')), reason: role);
+      }
+    });
+    test('unknown role gets nothing', () {
+      expect(featuresFor(const AppUser(id: 'x', uniqueId: 'x', role: UserRole.unknown)), isEmpty);
+    });
+  });
+
+  group('notification taps', () {
+    test('an ad notification opens the Offers page', () {
+      expect(targetForNotification({'type': 'ADVERTISEMENT'}), NotificationTarget.offers);
+      expect(targetForNotification({'data': {'type': 'ADVERTISEMENT'}}), NotificationTarget.offers);
+    });
+    test('a message opens the chat, everything else the history', () {
+      expect(targetForNotification({'type': 'MESSAGE', 'senderId': 'u2'}), NotificationTarget.chat);
+      expect(targetForNotification({'type': 'MESSAGE'}), NotificationTarget.notifications);
+      expect(targetForNotification({'type': 'FEE_DUE'}), NotificationTarget.notifications);
+    });
+  });
+
+  group('notification sound settings', () {
+    test('per-kind switches follow the server categories and persist', () {
+      final store = MemoryStore();
+      final c = SettingsController(store);
+      expect(c.state.soundFor('HOMEWORK'), isTrue);
+      c.setCategorySound(NotificationCategories.homework, false);
+      expect(c.state.soundFor('HOMEWORK'), isFalse);
+      expect(c.state.soundFor('FEE_DUE'), isTrue);
+      // REPORT_READY and RESULT share the RESULT category on the server.
+      c.setCategorySound(NotificationCategories.result, false);
+      expect(c.state.soundFor('REPORT_READY'), isFalse);
+      expect(c.state.soundFor('RESULT'), isFalse);
+
+      final reloaded = SettingsController(store);
+      expect(reloaded.state.soundFor('HOMEWORK'), isFalse);
+      expect(reloaded.state.soundFor('MESSAGE'), isTrue);
+    });
+
+    test('master switch silences everything', () {
+      final c = SettingsController(MemoryStore())..setSoundEnabled(false);
+      for (final t in NotificationTypes.all) {
+        expect(c.state.soundFor(t), isFalse);
+      }
+    });
+
+    test('language and theme persist', () {
+      final store = MemoryStore();
+      SettingsController(store)
+        ..setLocale(const Locale('ur'))
+        ..setTheme(ThemeMode.dark);
+      final s = SettingsController(store).state;
+      expect(s.isUrdu, isTrue);
+      expect(s.themeMode, ThemeMode.dark);
+    });
+  });
+
+  group('send notification request', () {
+    const cs = ClassSection(classId: 'c1', sectionId: 's1', className: '5', sectionName: 'A');
+
+    test('principal → whole school (collective)', () {
+      final r = buildNotifyRequest(
+          sender: UserRole.principal, title: ' Holiday ', message: 'School is closed', urgent: true, audience: 'everyone');
+      expect(r.path, ApiConstants.notify);
+      expect(r.body, {
+        'title': 'Holiday',
+        'body': 'School is closed',
+        'priority': 'URGENT',
+        'roles': ['TEACHER', 'STUDENT', 'PARENT'],
+      });
+    });
+
+    test('administration → parents of one class', () {
+      final r = buildNotifyRequest(
+          sender: UserRole.admin, title: 'Fee', message: 'Due', urgent: false, audience: 'classGroup', classSection: cs, classWho: 'PARENTS');
+      expect(r.body['roles'], ['PARENT']);
+      expect(r.body['classId'], 'c1');
+      expect(r.body['sectionId'], 's1');
+    });
+
+    test('principal → one person (individual)', () {
+      final r = buildNotifyRequest(
+          sender: UserRole.principal, title: 'Hi', message: 'Meet me', urgent: false, audience: 'person', personId: 'u7');
+      expect(r.body['userIds'], ['u7']);
+      expect(r.body.containsKey('roles'), isFalse);
+    });
+
+    test('teacher → own class, students and parents', () {
+      final r = buildNotifyRequest(
+          sender: UserRole.teacher, title: 'Test', message: 'Tomorrow', urgent: false, audience: 'classGroup', classSection: cs);
+      expect(r.path, ApiConstants.teacherNotify);
+      expect(r.body['audience'], 'BOTH');
+      expect(r.body['classId'], 'c1');
+    });
+
+    test('teacher → one student and their parents', () {
+      final r = buildNotifyRequest(
+          sender: UserRole.teacher,
+          title: 'Well done',
+          message: 'Great work',
+          urgent: false,
+          audience: 'person',
+          personId: 'st1',
+          personIsStudent: true,
+          includeParents: true);
+      expect(r.body['studentIds'], ['st1']);
+      expect(r.body['includeParents'], isTrue);
+    });
+  });
+
+  group('API paths (singular mounts, base /api/v1)', () {
+    test('base URL and socket origin', () {
+      expect(ApiConstants.baseUrl, endsWith('/api/v1'));
+      expect(Uri.parse(ApiConstants.socketUrl).path, isEmpty);
+    });
+    test('paths match the API route files', () {
+      expect(ApiConstants.login, '/auth/login');
+      expect(ApiConstants.deviceToken, '/notifications/device-token');
+      expect(ApiConstants.adFeed, '/advertisement/feed');
+      expect(ApiConstants.studentDashboard, '/student/dashboard');
+      expect(ApiConstants.teacherClasses, '/teacher/classes');
+      expect(ApiConstants.parentChildAttendance('s1'), '/parent/children/s1/attendance');
+      expect(ApiConstants.adminStudents, '/school-admin/students');
+      expect(ApiConstants.superSchools, '/super-admin/schools');
+      expect(ApiConstants.reportPdf('r1'), '/report/requests/r1/pdf');
+      expect(ApiConstants.conversationMessages('c1'), '/communication/conversations/c1/messages');
+    });
+    test('socket event names follow the shared contract', () {
+      expect(SocketEvents.messageNew, 'message:new');
+      expect(SocketEvents.messageRead, 'message:read');
+      expect(SocketEvents.notificationNew, 'notification:new');
+      expect(SocketEvents.typing, 'typing');
+      expect(SocketEvents.presence, 'presence');
+      expect(RoleNames.all, ['SUPER_ADMIN', 'PRINCIPAL', 'ADMIN', 'TEACHER', 'STUDENT', 'PARENT']);
+    });
+  });
+}

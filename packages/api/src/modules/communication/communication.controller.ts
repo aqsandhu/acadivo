@@ -1,194 +1,120 @@
-import { Response } from "express";
-import { AuthRequest } from "../../middleware/auth";
+// ─────────────────────────────────────────────
+// Communication controller
+// ─────────────────────────────────────────────
+
+import { Request, Response } from "express";
 import { ApiResponse } from "../../utils/ApiResponse";
-import { asyncHandler } from "../../lib/asyncHandler";
-import * as communicationService from "./communication.service";
-import * as notificationService from "./notification.service";
+import { actorOf, pageMeta, pageOf } from "./access";
+import * as svc from "./communication.service";
 
-// ──────────────────────────────────────────────
-// Notifications
-// ──────────────────────────────────────────────
+// ── Messaging ──────────────────────────────────
 
-export const getNotifications = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const userId = req.user!.userId;
-  const tenantId = req.user!.tenantId || (req.query.tenantId as string);
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 20;
-
-  const result = await communicationService.getMyNotifications(userId, tenantId, {
-    type: req.query.type as any,
-    isRead: req.query.isRead !== undefined ? req.query.isRead === "true" : undefined,
-    page,
-    pageSize,
-  });
-
-  return ApiResponse.paginated(res, result.notifications, page, pageSize, result.totalCount, "Notifications fetched");
-});
-
-export const markNotificationRead = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const notification = await notificationService.markAsRead(req.params.id, req.user!.userId);
-  return ApiResponse.success(res, notification, "Notification marked as read");
-});
-
-export const markAllNotificationsRead = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const result = await notificationService.markAllAsRead(req.user!.userId);
-  return ApiResponse.success(res, { updatedCount: result.count }, "All notifications marked as read");
-});
-
-export const deleteNotification = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const result = await communicationService.deleteNotification(req.params.id, req.user!.userId);
-  return ApiResponse.success(res, result, "Notification deleted");
-});
-
-export const getUnreadNotificationCount = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const count = await notificationService.getUnreadCount(req.user!.userId);
-  return ApiResponse.success(res, { count }, "Unread count fetched");
-});
-
-// ──────────────────────────────────────────────
-// Announcements
-// ──────────────────────────────────────────────
-
-export const getAnnouncements = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId || (req.query.tenantId as string);
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 20;
-
-  const result = await communicationService.getAnnouncements(
-    tenantId,
-    req.user!.role,
-    req.query.classId as string,
-    {
-      priority: req.query.priority as any,
-      targetAudience: req.query.targetAudience as any,
-      fromDate: req.query.fromDate as string,
-      toDate: req.query.toDate as string,
-      page,
-      pageSize,
-    }
+export async function contacts(req: Request, res: Response) {
+  const actor = actorOf(req);
+  const page = pageOf(req.query, 50);
+  const { items, total } = await svc.listContacts(
+    actor,
+    { search: req.query.search as string | undefined, role: req.query.role as any },
+    page
   );
+  return ApiResponse.success(res, items, "Contacts", 200, pageMeta(page, total));
+}
 
-  return ApiResponse.paginated(res, result.announcements, page, pageSize, result.totalCount, "Announcements fetched");
-});
+export async function conversations(req: Request, res: Response) {
+  const actor = actorOf(req);
+  const page = pageOf(req.query);
+  const { items, total } = await svc.listConversations(actor, { search: req.query.search as string | undefined }, page);
+  return ApiResponse.success(res, items, "Conversations", 200, pageMeta(page, total));
+}
 
-export const getAnnouncementById = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId || (req.query.tenantId as string);
-  const announcement = await communicationService.getAnnouncementById(req.params.id, tenantId);
-  return ApiResponse.success(res, announcement, "Announcement fetched");
-});
+export async function startConversation(req: Request, res: Response) {
+  const actor = actorOf(req);
+  const { id, created } = await svc.getOrCreateDirect(actor, req.body.participantId);
+  const conversation = await svc.getConversation(actor, id);
+  return ApiResponse.success(res, conversation, created ? "Conversation started" : "Conversation", created ? 201 : 200);
+}
 
-export const createAnnouncement = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const announcement = await communicationService.createAnnouncement(
-    tenantId,
-    req.user!.userId,
-    req.body
-  );
-  return ApiResponse.success(res, announcement, "Announcement created", 201);
-});
+export async function conversation(req: Request, res: Response) {
+  return ApiResponse.success(res, await svc.getConversation(actorOf(req), req.params.id));
+}
 
-export const updateAnnouncement = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const announcement = await communicationService.updateAnnouncement(
-    req.params.id,
-    tenantId,
-    req.body
-  );
-  return ApiResponse.success(res, announcement, "Announcement updated");
-});
+export async function history(req: Request, res: Response) {
+  const actor = actorOf(req);
+  const page = pageOf(req.query, 30);
+  const before = req.query.before ? new Date(req.query.before as any) : undefined;
+  const { items, total } = await svc.getHistory(actor, req.params.id, page, before);
+  return ApiResponse.success(res, items, "Messages", 200, pageMeta(page, total));
+}
 
-export const pinAnnouncement = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const isPinned = req.body.isPinned ?? true;
-  const announcement = await communicationService.pinAnnouncement(
-    req.params.id,
-    tenantId,
-    isPinned
-  );
-  return ApiResponse.success(res, announcement, "Announcement pin status updated");
-});
-
-export const deleteAnnouncement = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await communicationService.deleteAnnouncement(req.params.id, tenantId);
-  return ApiResponse.success(res, result, "Announcement deleted");
-});
-
-export const getSchoolAnnouncements = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 20;
-  const result = await communicationService.getSchoolAnnouncements(
-    req.params.schoolId,
-    page,
-    pageSize
-  );
-
-  return ApiResponse.paginated(res, result.announcements, page, pageSize, result.totalCount, "School announcements fetched");
-});
-
-// ──────────────────────────────────────────────
-// Messages (Chat)
-// ──────────────────────────────────────────────
-
-export const getConversations = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const userId = req.user!.userId;
-  const tenantId = req.user!.tenantId || (req.query.tenantId as string);
-  const result = await communicationService.getConversations(userId, tenantId);
-  return ApiResponse.success(res, result.conversations, "Conversations fetched");
-});
-
-export const getMessagesWithUser = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const userId = req.user!.userId;
-  const tenantId = req.user!.tenantId || (req.query.tenantId as string);
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 50;
-
-  const result = await communicationService.getMessagesWithUser(
-    userId,
-    req.params.userId,
-    tenantId,
-    page,
-    pageSize
-  );
-
-  return ApiResponse.paginated(res, result.messages, page, pageSize, result.totalCount, "Messages fetched");
-});
-
-export const sendMessage = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const message = await communicationService.sendMessage(tenantId, req.user!.userId, req.body);
+export async function sendInConversation(req: Request, res: Response) {
+  const message = await svc.sendMessage(actorOf(req), req.params.id, req.body);
   return ApiResponse.success(res, message, "Message sent", 201);
-});
+}
 
-export const markMessageRead = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId || (req.query.tenantId as string);
-  const message = await communicationService.markMessageAsRead(
-    req.params.id,
-    req.user!.userId,
-    tenantId
+export async function sendDirect(req: Request, res: Response) {
+  const result = await svc.sendDirect(actorOf(req), req.body);
+  return ApiResponse.success(res, result, "Message sent", 201);
+}
+
+export async function markConversationRead(req: Request, res: Response) {
+  return ApiResponse.success(res, await svc.markConversationRead(actorOf(req), req.params.id), "Marked as read");
+}
+
+export async function markMessageRead(req: Request, res: Response) {
+  return ApiResponse.success(res, await svc.markMessageRead(actorOf(req), req.params.id), "Marked as read");
+}
+
+export async function deleteMessage(req: Request, res: Response) {
+  return ApiResponse.success(res, await svc.deleteMessage(actorOf(req), req.params.id), "Message deleted");
+}
+
+export async function unreadCount(req: Request, res: Response) {
+  return ApiResponse.success(res, await svc.unreadCounts(actorOf(req)));
+}
+
+// ── Announcements ──────────────────────────────
+
+export async function announcements(req: Request, res: Response) {
+  const actor = actorOf(req);
+  const page = pageOf(req.query);
+  const q = req.query as Record<string, string | undefined>;
+  const { items, total } = await svc.listAnnouncements(
+    actor,
+    {
+      archived: q.archived === "true",
+      pinned: q.pinned === undefined ? undefined : q.pinned === "true",
+      search: q.search,
+      studentId: q.studentId,
+      priority: q.priority,
+    },
+    page
   );
-  return ApiResponse.success(res, message, "Message marked as read");
-});
+  return ApiResponse.success(res, items, "Announcements", 200, pageMeta(page, total));
+}
 
-export const deleteMessage = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId || (req.query.tenantId as string);
-  const result = await communicationService.softDeleteMessage(
-    req.params.id,
-    req.user!.userId,
-    tenantId
-  );
-  return ApiResponse.success(res, result, "Message deleted");
-});
+export async function announcement(req: Request, res: Response) {
+  return ApiResponse.success(res, await svc.getAnnouncement(actorOf(req), req.params.id));
+}
 
-export const getUnreadMessageCount = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const userId = req.user!.userId;
-  const tenantId = req.user!.tenantId || (req.query.tenantId as string);
-  const result = await communicationService.getUnreadMessageCount(userId, tenantId);
-  return ApiResponse.success(res, result, "Unread message count fetched");
-});
+export async function createAnnouncement(req: Request, res: Response) {
+  return ApiResponse.success(res, await svc.createAnnouncement(actorOf(req), req.body), "Announcement posted", 201);
+}
 
-export const sendGroupMessage = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await communicationService.sendGroupMessage(tenantId, req.user!.userId, req.body);
-  return ApiResponse.success(res, result, "Group message sent", 201);
-});
+export async function updateAnnouncement(req: Request, res: Response) {
+  return ApiResponse.success(res, await svc.updateAnnouncement(actorOf(req), req.params.id, req.body), "Announcement updated");
+}
+
+export async function pinAnnouncement(req: Request, res: Response) {
+  const a = await svc.pinAnnouncement(actorOf(req), req.params.id, req.body.isPinned);
+  return ApiResponse.success(res, a, a.isPinned ? "Announcement pinned" : "Announcement unpinned");
+}
+
+export async function deleteAnnouncement(req: Request, res: Response) {
+  return ApiResponse.success(res, await svc.deleteAnnouncement(actorOf(req), req.params.id), "Announcement deleted");
+}
+
+// ── Broadcast ──────────────────────────────────
+
+export async function notify(req: Request, res: Response) {
+  return ApiResponse.success(res, await svc.broadcast(actorOf(req), req.body), "Notification sent", 201);
+}

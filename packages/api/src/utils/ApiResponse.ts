@@ -23,6 +23,19 @@ export interface ApiResponsePayload<T = unknown> {
 /**
  * Standardized JSON response helper class.
  */
+function defaultCode(status: number): string {
+  switch (status) {
+    case 400: return "BAD_REQUEST";
+    case 401: return "UNAUTHORIZED";
+    case 403: return "FORBIDDEN";
+    case 404: return "NOT_FOUND";
+    case 409: return "CONFLICT";
+    case 422: return "UNPROCESSABLE";
+    case 429: return "RATE_LIMITED";
+    default: return status >= 500 ? "INTERNAL_ERROR" : "ERROR";
+  }
+}
+
 export class ApiResponse {
   static success<T>(
     res: Response,
@@ -39,17 +52,20 @@ export class ApiResponse {
     });
   }
 
+  /**
+   * Error envelope: `{ success:false, message, error:{ code, details? } }`.
+   * `code` defaults from the HTTP status when not given.
+   */
   static error(
     res: Response,
     message = "An error occurred",
     statusCode = 500,
-    errors?: unknown
+    details?: unknown,
+    code?: string
   ) {
-    return res.status(statusCode).json({
-      success: false,
-      message,
-      errors,
-    });
+    const error: { code: string; details?: unknown } = { code: code ?? defaultCode(statusCode) };
+    if (details !== undefined && details !== null) error.details = details;
+    return res.status(statusCode).json({ success: false, message, error });
   }
 
   static paginated<T>(

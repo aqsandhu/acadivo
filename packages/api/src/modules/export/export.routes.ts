@@ -1,182 +1,302 @@
-// ─────────────────────────────────────────────
-// Export Routes — CSV data export endpoints
-// ─────────────────────────────────────────────
+/**
+ * @file src/modules/export/export.routes.ts
+ * @description Data exports for school administration (mounted at /api/v1/export behind
+ * auth + tenant guard + authorize(ADMIN, PRINCIPAL, SUPER_ADMIN)).
+ *
+ *   GET /students | /teachers | /parents | /attendance | /fee | /results
+ *   Query: format=csv|xlsx|json (default csv) plus per-export filters.
+ * Every query is scoped to the caller's tenant (a super admin names one with ?tenantId=).
+ */
 
 import { Router, Request, Response } from "express";
+import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
+import { ApiError } from "../../utils/ApiError";
+import { asyncHandler } from "../../utils/asyncHandler";
+import { validate } from "../../middleware/validate";
+import { recordAudit } from "../../services/audit.service";
+import { ExportColumn, parseFormat, sendExport } from "../../utils/export";
 
 const router = Router();
+const MAX_ROWS = 20000;
 
-// ── CSV Helpers ──
-
-function toCSV(headers: string[], rows: any[]): string {
-  const escape = (val: any) => {
-    if (val === null || val === undefined) return "";
-    const str = String(val);
-    if (str.includes(",") || str.includes('"') || str.includes("\n")) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
-
-  const headerLine = headers.join(",");
-  const lines = rows.map((row) => headers.map((h) => escape(row[h])).join(","));
-  return [headerLine, ...lines].join("\n");
-}
-
-function sendCSV(res: Response, filename: string, csv: string) {
-  res.setHeader("Content-Type", "text/csv; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-  res.status(200).send(csv);
-}
-
-// ── GET /admin/export/students ──
-
-router.get("/students", async (req: Request, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const students = await prisma.student.findMany({
-    where: { tenantId },
-    include: {
-      user: { select: { firstName: true, lastName: true, email: true, phone: true, gender: true } },
-      class: { select: { name: true } },
-      section: { select: { name: true } },
-    },
-    orderBy: { rollNumber: "asc" },
-  });
-
-  const rows = students.map((s) => ({
-    rollNumber: s.rollNumber,
-    firstName: s.user.firstName,
-    lastName: s.user.lastName,
-    email: s.user.email,
-    phone: s.user.phone,
-    gender: s.user.gender,
-    className: s.class.name,
-    sectionName: s.section.name,
-    guardianName: s.guardianName,
-    guardianPhone: s.guardianPhone,
-    guardianRelation: s.guardianRelation,
-    bloodGroup: s.bloodGroup,
-    status: s.status,
-    admissionDate: s.admissionDate.toISOString().split("T")[0],
-  }));
-
-  const csv = toCSV(
-    ["rollNumber", "firstName", "lastName", "email", "phone", "gender", "className", "sectionName", "guardianName", "guardianPhone", "guardianRelation", "bloodGroup", "status", "admissionDate"],
-    rows
-  );
-  sendCSV(res, `students_${tenantId.slice(0, 8)}_${Date.now()}.csv`, csv);
+const baseQuery = z.object({
+  format: z.enum(["csv", "xlsx", "json"]).optional(),
+  tenantId: z.string().uuid().optional(),
+  classId: z.string().uuid().optional(),
+  sectionId: z.string().uuid().optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").optional(),
+  status: z.string().max(30).optional(),
+  academicYear: z.string().max(20).optional(),
+  term: z.string().max(20).optional(),
 });
 
-// ── GET /admin/export/teachers ──
+function tenantOf(req: Request): string {
+  const tenantId = req.user!.role === "SUPER_ADMIN" ? req.resolvedTenantId || req.user!.tenantId : req.user!.tenantId;
+  if (!tenantId) throw ApiError.badRequest("tenantId is required", "TENANT_REQUIRED");
+  return tenantId;
+}
 
-router.get("/teachers", async (req: Request, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const teachers = await prisma.teacher.findMany({
-    where: { tenantId },
-    include: {
-      user: { select: { firstName: true, lastName: true, email: true, phone: true, gender: true, isActive: true } },
-      assignedClass: { select: { name: true } },
-      assignedSection: { select: { name: true } },
-    },
-    orderBy: { joiningDate: "desc" },
+function audit(req: Request, tenantId: string, entity: string, rows: number) {
+  void recordAudit({
+    tenantId,
+    userId: req.user!.id,
+    action: "EXPORT",
+    entityType: entity,
+    newValues: { rows, format: parseFormat(req.query.format), filters: req.query as Record<string, unknown> },
+    ipAddress: req.ip,
+    userAgent: req.headers["user-agent"] as string | undefined,
   });
+}
 
-  const rows = teachers.map((t) => ({
-    firstName: t.user.firstName,
-    lastName: t.user.lastName,
-    email: t.user.email,
-    phone: t.user.phone,
-    gender: t.user.gender,
-    specialization: t.specialization,
-    experience: t.experience,
-    qualifications: t.qualifications,
-    joiningDate: t.joiningDate ? t.joiningDate.toISOString().split("T")[0] : "",
-    isClassTeacher: t.isClassTeacher,
-    assignedClass: t.assignedClass?.name || "",
-    assignedSection: t.assignedSection?.name || "",
-    isActive: t.user.isActive,
-  }));
-
-  const csv = toCSV(
-    ["firstName", "lastName", "email", "phone", "gender", "specialization", "experience", "qualifications", "joiningDate", "isClassTeacher", "assignedClass", "assignedSection", "isActive"],
-    rows
-  );
-  sendCSV(res, `teachers_${tenantId.slice(0, 8)}_${Date.now()}.csv`, csv);
+const name = (u: { firstName: string; lastName: string }) => `${u.firstName} ${u.lastName}`.trim();
+const dayRange = (from?: string, to?: string) => ({
+  gte: from ? new Date(`${from}T00:00:00.000Z`) : new Date(Date.now() - 30 * 86400000),
+  lte: to ? new Date(`${to}T23:59:59.999Z`) : new Date(),
 });
 
-// ── GET /admin/export/attendance ──
+router.use(validate(baseQuery, "query"));
 
-router.get("/attendance", async (req: Request, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const from = (req.query.from as string) || new Date(Date.now() - 30 * 86400000).toISOString().split("T")[0];
-  const to = (req.query.to as string) || new Date().toISOString().split("T")[0];
+// ── Students ─────────────────────────────────────
+router.get(
+  "/students",
+  asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = tenantOf(req);
+    const q = req.query as z.infer<typeof baseQuery>;
+    const students = await prisma.student.findMany({
+      where: { tenantId, ...(q.classId ? { classId: q.classId } : {}), ...(q.sectionId ? { sectionId: q.sectionId } : {}) },
+      include: {
+        user: { select: { uniqueId: true, firstName: true, lastName: true, email: true, phone: true, gender: true, dateOfBirth: true, city: true, isActive: true } },
+        class: { select: { name: true } },
+        section: { select: { name: true } },
+        parentLinks: {
+          where: { isDeleted: false },
+          orderBy: { isPrimary: "desc" },
+          take: 1,
+          include: { parent: { include: { user: { select: { uniqueId: true, firstName: true, lastName: true, phone: true } } } } },
+        },
+      },
+      orderBy: [{ classId: "asc" }, { rollNumber: "asc" }],
+      take: MAX_ROWS,
+    });
+    type Row = (typeof students)[number];
+    const columns: ExportColumn<Row>[] = [
+      { key: "studentId", header: "Student ID", value: (s) => s.user.uniqueId },
+      { key: "rollNumber", header: "Roll No", value: (s) => s.rollNumber },
+      { key: "name", header: "Name", value: (s) => name(s.user) },
+      { key: "class", header: "Class", value: (s) => s.class.name },
+      { key: "section", header: "Section", value: (s) => s.section.name },
+      { key: "gender", header: "Gender", value: (s) => s.user.gender },
+      { key: "dateOfBirth", header: "Date of Birth", value: (s) => s.user.dateOfBirth },
+      { key: "phone", header: "Phone", value: (s) => s.user.phone },
+      { key: "email", header: "Email", value: (s) => s.user.email },
+      { key: "city", header: "City", value: (s) => s.user.city },
+      { key: "parentId", header: "Parent ID", value: (s) => s.parentLinks[0]?.parent.user.uniqueId },
+      { key: "parentName", header: "Parent Name", value: (s) => (s.parentLinks[0] ? name(s.parentLinks[0].parent.user) : "") },
+      { key: "parentPhone", header: "Parent Phone", value: (s) => s.parentLinks[0]?.parent.user.phone },
+      { key: "relation", header: "Relation", value: (s) => s.parentLinks[0]?.relation },
+      { key: "bloodGroup", header: "Blood Group", value: (s) => s.bloodGroup },
+      { key: "status", header: "Status", value: (s) => s.status },
+      { key: "admissionDate", header: "Admission Date", value: (s) => s.admissionDate },
+    ];
+    audit(req, tenantId, "Student", students.length);
+    sendExport(res, { name: "students", format: parseFormat(q.format), columns, data: students });
+  })
+);
 
-  const records = await prisma.attendance.findMany({
+// ── Teachers ─────────────────────────────────────
+router.get(
+  "/teachers",
+  asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = tenantOf(req);
+    const teachers = await prisma.teacher.findMany({
+      where: { tenantId },
+      include: {
+        user: { select: { uniqueId: true, firstName: true, lastName: true, email: true, phone: true, gender: true, isActive: true } },
+        assignedClass: { select: { name: true } },
+        assignedSection: { select: { name: true } },
+      },
+      orderBy: { createdAt: "asc" },
+      take: MAX_ROWS,
+    });
+    type Row = (typeof teachers)[number];
+    const columns: ExportColumn<Row>[] = [
+      { key: "teacherId", header: "Teacher ID", value: (t) => t.user.uniqueId },
+      { key: "name", header: "Name", value: (t) => name(t.user) },
+      { key: "phone", header: "Phone", value: (t) => t.user.phone },
+      { key: "email", header: "Email", value: (t) => t.user.email },
+      { key: "gender", header: "Gender", value: (t) => t.user.gender },
+      { key: "specialization", header: "Specialization", value: (t) => t.specialization },
+      { key: "qualifications", header: "Qualifications", value: (t) => t.qualifications },
+      { key: "experience", header: "Experience (years)", value: (t) => t.experience },
+      { key: "joiningDate", header: "Joining Date", value: (t) => t.joiningDate },
+      { key: "classTeacherOf", header: "Class Teacher Of", value: (t) => [t.assignedClass?.name, t.assignedSection?.name].filter(Boolean).join(" - ") },
+      { key: "status", header: "Status", value: (t) => t.status },
+      { key: "active", header: "Active", value: (t) => (t.user.isActive ? "Yes" : "No") },
+    ];
+    audit(req, tenantId, "Teacher", teachers.length);
+    sendExport(res, { name: "teachers", format: parseFormat(req.query.format), columns, data: teachers });
+  })
+);
+
+// ── Parents ──────────────────────────────────────
+router.get(
+  "/parents",
+  asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = tenantOf(req);
+    const parents = await prisma.parent.findMany({
+      where: { tenantId },
+      include: {
+        user: { select: { uniqueId: true, firstName: true, lastName: true, email: true, phone: true, isActive: true } },
+        children: {
+          where: { isDeleted: false },
+          include: { student: { include: { user: { select: { uniqueId: true, firstName: true, lastName: true } }, class: { select: { name: true } } } } },
+        },
+      },
+      orderBy: { createdAt: "asc" },
+      take: MAX_ROWS,
+    });
+    type Row = (typeof parents)[number];
+    const columns: ExportColumn<Row>[] = [
+      { key: "parentId", header: "Parent ID", value: (p) => p.user.uniqueId },
+      { key: "name", header: "Name", value: (p) => name(p.user) },
+      { key: "phone", header: "Phone", value: (p) => p.user.phone },
+      { key: "email", header: "Email", value: (p) => p.user.email },
+      { key: "occupation", header: "Occupation", value: (p) => p.occupation },
+      { key: "children", header: "Children", value: (p) => p.children.map((c) => `${name(c.student.user)} (${c.student.user.uniqueId}, ${c.student.class.name})`).join("; ") },
+      { key: "active", header: "Active", value: (p) => (p.user.isActive ? "Yes" : "No") },
+    ];
+    audit(req, tenantId, "Parent", parents.length);
+    sendExport(res, { name: "parents", format: parseFormat(req.query.format), columns, data: parents });
+  })
+);
+
+// ── Attendance ───────────────────────────────────
+router.get(
+  "/attendance",
+  asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = tenantOf(req);
+    const q = req.query as z.infer<typeof baseQuery>;
+    const records = await prisma.attendance.findMany({
+      where: {
+        tenantId,
+        date: dayRange(q.from, q.to),
+        ...(q.classId ? { classId: q.classId } : {}),
+        ...(q.sectionId ? { sectionId: q.sectionId } : {}),
+        ...(q.status ? { status: q.status.toUpperCase() as Prisma.EnumAttendanceStatusFilter["equals"] } : {}),
+      },
+      include: {
+        student: { select: { rollNumber: true, user: { select: { uniqueId: true, firstName: true, lastName: true } } } },
+        class: { select: { name: true } },
+        section: { select: { name: true } },
+      },
+      orderBy: [{ date: "desc" }, { classId: "asc" }],
+      take: MAX_ROWS,
+    });
+    type Row = (typeof records)[number];
+    const columns: ExportColumn<Row>[] = [
+      { key: "date", header: "Date", value: (r) => r.date },
+      { key: "studentId", header: "Student ID", value: (r) => r.student.user.uniqueId },
+      { key: "rollNumber", header: "Roll No", value: (r) => r.student.rollNumber },
+      { key: "name", header: "Name", value: (r) => name(r.student.user) },
+      { key: "class", header: "Class", value: (r) => r.class.name },
+      { key: "section", header: "Section", value: (r) => r.section.name },
+      { key: "status", header: "Status", value: (r) => r.status },
+      { key: "period", header: "Period", value: (r) => r.periodNumber },
+      { key: "remarks", header: "Remarks", value: (r) => r.remarks },
+    ];
+    audit(req, tenantId, "Attendance", records.length);
+    sendExport(res, { name: "attendance", format: parseFormat(q.format), columns, data: records });
+  })
+);
+
+// ── Fee records ──────────────────────────────────
+const feeExport = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = tenantOf(req);
+  const q = req.query as z.infer<typeof baseQuery>;
+  const records = await prisma.feeRecord.findMany({
     where: {
       tenantId,
-      date: { gte: new Date(from), lte: new Date(to + "T23:59:59.999Z") },
+      ...(q.status ? { status: q.status.toUpperCase() as Prisma.EnumFeeStatusFilter["equals"] } : {}),
+      ...(q.classId ? { student: { classId: q.classId } } : {}),
+      ...(q.from || q.to ? { dueDate: dayRange(q.from, q.to) } : {}),
     },
     include: {
-      student: { include: { user: { select: { firstName: true, lastName: true } } } },
-      class: { select: { name: true } },
-      section: { select: { name: true } },
+      feeStructure: { select: { name: true, feeType: true, frequency: true } },
+      student: { select: { rollNumber: true, user: { select: { uniqueId: true, firstName: true, lastName: true } }, class: { select: { name: true } } } },
     },
-    orderBy: { date: "desc" },
-    take: 10000,
+    orderBy: { dueDate: "desc" },
+    take: MAX_ROWS,
   });
-
-  const rows = records.map((r) => ({
-    date: r.date.toISOString().split("T")[0],
-    studentName: `${r.student.user.firstName} ${r.student.user.lastName}`,
-    className: r.class.name,
-    sectionName: r.section.name,
-    status: r.status,
-    periodNumber: r.periodNumber || "",
-    remarks: r.remarks || "",
-  }));
-
-  const csv = toCSV(
-    ["date", "studentName", "className", "sectionName", "status", "periodNumber", "remarks"],
-    rows
-  );
-  sendCSV(res, `attendance_${tenantId.slice(0, 8)}_${Date.now()}.csv`, csv);
+  type Row = (typeof records)[number];
+  const columns: ExportColumn<Row>[] = [
+    { key: "studentId", header: "Student ID", value: (r) => r.student.user.uniqueId },
+    { key: "name", header: "Name", value: (r) => name(r.student.user) },
+    { key: "class", header: "Class", value: (r) => r.student.class.name },
+    { key: "fee", header: "Fee", value: (r) => r.feeStructure.name },
+    { key: "feeType", header: "Type", value: (r) => r.feeStructure.feeType },
+    { key: "amount", header: "Amount (PKR)", value: (r) => r.amount },
+    { key: "discount", header: "Discount", value: (r) => r.discountAmount ?? 0 },
+    { key: "fine", header: "Fine", value: (r) => r.fineAmount ?? 0 },
+    { key: "finalAmount", header: "Payable", value: (r) => r.finalAmount },
+    { key: "paid", header: "Paid", value: (r) => r.paidAmount },
+    { key: "balance", header: "Balance", value: (r) => r.balance },
+    { key: "status", header: "Status", value: (r) => r.status },
+    { key: "dueDate", header: "Due Date", value: (r) => r.dueDate },
+    { key: "paidDate", header: "Paid Date", value: (r) => r.paidDate },
+    { key: "method", header: "Payment Method", value: (r) => r.paymentMethod },
+    { key: "receipt", header: "Receipt No", value: (r) => r.receiptNumber },
+  ];
+  audit(req, tenantId, "FeeRecord", records.length);
+  sendExport(res, { name: "fee_records", format: parseFormat(q.format), columns, data: records });
 });
+router.get("/fee", feeExport);
+router.get("/fees", feeExport);
 
-// ── GET /admin/export/fee ──
-
-router.get("/fee", async (req: Request, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const records = await prisma.feeRecord.findMany({
-    where: { tenantId },
-    include: {
-      feeStructure: { select: { feeType: true, frequency: true } },
-      student: { include: { user: { select: { firstName: true, lastName: true } } } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 10000,
-  });
-
-  const rows = records.map((r) => ({
-    studentName: `${r.student.user.firstName} ${r.student.user.lastName}`,
-    feeType: r.feeStructure.feeType,
-    frequency: r.feeStructure.frequency,
-    amount: r.amount,
-    discountAmount: r.discountAmount || 0,
-    finalAmount: r.finalAmount,
-    paidAmount: r.paidAmount,
-    balance: r.balance,
-    status: r.status,
-    dueDate: r.dueDate ? r.dueDate.toISOString().split("T")[0] : "",
-    paidDate: r.paidDate ? r.paidDate.toISOString().split("T")[0] : "",
-    paymentMethod: r.paymentMethod || "",
-  }));
-
-  const csv = toCSV(
-    ["studentName", "feeType", "frequency", "amount", "discountAmount", "finalAmount", "paidAmount", "balance", "status", "dueDate", "paidDate", "paymentMethod"],
-    rows
-  );
-  sendCSV(res, `fee_records_${tenantId.slice(0, 8)}_${Date.now()}.csv`, csv);
-});
+// ── Results ──────────────────────────────────────
+router.get(
+  "/results",
+  asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = tenantOf(req);
+    const q = req.query as z.infer<typeof baseQuery>;
+    const results = await prisma.result.findMany({
+      where: {
+        tenantId,
+        ...(q.classId ? { classId: q.classId } : {}),
+        ...(q.sectionId ? { sectionId: q.sectionId } : {}),
+        ...(q.academicYear ? { academicYear: q.academicYear } : {}),
+        ...(q.term ? { term: q.term.toUpperCase() as Prisma.EnumResultTermFilter["equals"] } : {}),
+      },
+      include: {
+        student: { select: { rollNumber: true, user: { select: { uniqueId: true, firstName: true, lastName: true } } } },
+        class: { select: { name: true } },
+        section: { select: { name: true } },
+      },
+      orderBy: [{ classId: "asc" }, { rank: "asc" }],
+      take: MAX_ROWS,
+    });
+    type Row = (typeof results)[number];
+    const columns: ExportColumn<Row>[] = [
+      { key: "studentId", header: "Student ID", value: (r) => r.student.user.uniqueId },
+      { key: "rollNumber", header: "Roll No", value: (r) => r.student.rollNumber },
+      { key: "name", header: "Name", value: (r) => name(r.student.user) },
+      { key: "class", header: "Class", value: (r) => r.class.name },
+      { key: "section", header: "Section", value: (r) => r.section.name },
+      { key: "academicYear", header: "Academic Year", value: (r) => r.academicYear },
+      { key: "term", header: "Term", value: (r) => r.term },
+      { key: "total", header: "Total Marks", value: (r) => r.totalMarks },
+      { key: "obtained", header: "Obtained", value: (r) => r.obtainedMarks },
+      { key: "percentage", header: "Percentage", value: (r) => Math.round(r.percentage * 100) / 100 },
+      { key: "grade", header: "Grade", value: (r) => r.grade },
+      { key: "rank", header: "Position", value: (r) => r.rank },
+      { key: "status", header: "Result", value: (r) => r.status },
+      { key: "published", header: "Published", value: (r) => (r.isPublished ? "Yes" : "No") },
+    ];
+    audit(req, tenantId, "Result", results.length);
+    sendExport(res, { name: "results", format: parseFormat(q.format), columns, data: results });
+  })
+);
 
 export default router;

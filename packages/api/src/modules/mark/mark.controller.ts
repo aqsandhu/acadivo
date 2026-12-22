@@ -1,61 +1,40 @@
 // ═══════════════════════════════════════════════
-// Mark / Gradebook Controller — Route handlers for mark APIs
+// Mark Controller — thin HTTP layer over mark.service
 // ═══════════════════════════════════════════════
 
 import { Request, Response } from "express";
-import { AuthRequest } from "../../middleware/auth";
 import { ApiResponse } from "../../utils/ApiResponse";
 import { asyncHandler } from "../../utils/asyncHandler";
-import * as MarkService from "./mark.service";
+import { getActor, pageMeta } from "../academic-common/access";
+import * as S from "./mark.service";
 
-// ── Marks CRUD ──
-
-export const getMarks = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 50;
-  const result = await MarkService.getMarks(tenantId, {
-    classId: req.query.classId as string,
-    sectionId: req.query.sectionId as string,
-    subjectId: req.query.subjectId as string,
-    studentId: req.query.studentId as string,
-    examType: req.query.examType as string,
-    academicYear: req.query.academicYear as string,
-    page,
-    pageSize,
-  });
-  return ApiResponse.paginated(res, result.marks, page, pageSize, result.totalCount, "Marks fetched");
+export const list = asyncHandler(async (req: Request, res: Response) => {
+  const q = req.query as any;
+  const { items, total } = await S.listMarks(getActor(req), q);
+  return ApiResponse.success(res, items, "Marks", 200, pageMeta(q.page, q.limit, total));
 });
 
-export const updateMark = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await MarkService.updateMark(req.params.id, tenantId, req.body);
-  return ApiResponse.success(res, result, "Mark updated");
+export const bulk = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.enterMarks(getActor(req), req.body), "Marks saved", 201);
 });
 
-// ── Bulk Entry ──
-
-export const createBulkMarks = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await MarkService.createBulkMarks(tenantId, req.user!.id, req.body.marks);
-  return ApiResponse.success(res, result, "Bulk marks entered", 201);
+export const update = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.updateMark(getActor(req), req.params.id, req.body), "Mark updated");
 });
 
-// ── Student Marks ──
-
-export const getStudentMarks = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await MarkService.getStudentMarks(req.params.studentId, tenantId, {
-    academicYear: req.query.academicYear as string,
-    examType: req.query.examType as string,
-  });
-  return ApiResponse.success(res, result, "Student marks fetched");
+export const remove = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.deleteMark(getActor(req), req.params.id), "Mark deleted");
 });
 
-// ── Calculate Result ──
+export const student = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.getStudentMarks(getActor(req), req.params.studentId, req.query as any), "Student marks");
+});
 
-export const calculateResult = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await MarkService.calculateCompiledResult(tenantId, req.user!.id, req.body);
-  return ApiResponse.success(res, result, "Result calculated", 201);
+export const me = asyncHandler(async (req: Request, res: Response) => {
+  const actor = getActor(req);
+  return ApiResponse.success(res, await S.getStudentMarks(actor, actor.userId, req.query as any), "My marks");
+});
+
+export const recalc = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await S.recalculateGrades(getActor(req), req.body), "Grades recalculated");
 });

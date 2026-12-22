@@ -2,26 +2,16 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/hooks/useAuth";
-import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { useAuth } from "@/lib/auth/AuthProvider";
+import { homeFor } from "@/lib/auth/roles";
+import { Spinner } from "@/components/ui/states";
 
-export default function HomePage() {
+export default function Home() {
+  const { status, user } = useAuth();
   const router = useRouter();
-  const { isAuthenticated, isLoading } = useAuth();
-
   useEffect(() => {
-    if (!isLoading) {
-      if (isAuthenticated) {
-        router.replace("/dashboard");
-      } else {
-        router.replace("/login");
-      }
-    }
-  }, [isLoading, isAuthenticated, router]);
-
-  return (
-    <div className="flex min-h-screen items-center justify-center">
-      <LoadingSpinner size="lg" />
-    </div>
-  );
+    if (status === "authenticated" && user) router.replace(homeFor(user.role));
+    if (status === "anonymous") router.replace("/login");
+  }, [status, user, router]);
+  return <Spinner className="min-h-dvh" />;
 }

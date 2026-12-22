@@ -1,136 +1,541 @@
-// ═══════════════════════════════════════════════
-// Import Service — Business logic for bulk imports
-// ═══════════════════════════════════════════════
+/**
+ * @file src/modules/import/import.service.ts
+ * @description Bulk import of students (+ their parents), teachers and parents from CSV / XLSX.
+ *
+ * Rules that matter:
+ *  - IDs come from utils/idGenerator: STD-<CODE>-NNNN, TCH-<CODE>-NNNN. A student's parent gets the
+ *    SAME number with the PRT prefix (STD-LHR001-0123 → PRT-LHR001-0123).
+ *  - A sibling does not create a second parent account: when a parent with the same phone already
+ *    exists in the school, the new student is linked to that parent.
+ *  - Accounts are created without a usable password (`passwordSetupRequired`) unless the admin
+ *    supplies a default password; users then set their password through the OTP setup flow.
+ *  - Each row is its own transaction: a bad row is reported and skipped, good rows are kept.
+ */
 
+import crypto from "crypto";
+import * as XLSX from "xlsx";
+import { ParentRelation, Prisma, UserGender } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
-import { logger } from "../../utils/logger";
 import { hashPassword } from "../../utils/password";
+import { generateUniqueId, parentIdFromStudentId } from "../../utils/idGenerator";
+import { normalizePhone } from "../../services/providers/sms.provider";
+import { protectCnic } from "../auth/identity.utils";
 
-export interface ParentImportRow {
-  firstName: string;
-  lastName: string;
-  email: string;
-  phone: string;
-  gender: string;
-  studentEmail: string;
-  relation: string;
-  occupation?: string;
-  emergencyContact?: string;
+export const MAX_IMPORT_ROWS = 1000;
+
+export interface ImportRowError {
+  row: number;
+  field: string;
+  message: string;
 }
 
-function generateRandomPassword(): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%";
-  let pwd = "";
-  for (let i = 0; i < 12; i++) {
-    pwd += chars.charAt(Math.floor(Math.random() * chars.length));
+export interface ImportResult {
+  success: boolean;
+  totalRows: number;
+  imported: number;
+  failed: number;
+  errors: ImportRowError[];
+  warnings: Array<{ row: number; message: string }>;
+  created: Array<{ row: number; uniqueId: string; name: string; parentId?: string }>;
+}
+
+export type ImportEntity = "students" | "teachers" | "parents";
+export type RawRow = Record<string, string>;
+
+// ── Parsing ──────────────────────────────────────
+
+function parseCSVLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else cur += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") {
+      out.push(cur);
+      cur = "";
+    } else cur += ch;
   }
-  return pwd;
+  out.push(cur);
+  return out.map((v) => v.trim());
 }
 
-export async function importParents(
-  tenantId: string,
-  rows: ParentImportRow[],
-  defaultPassword?: string
-) {
-  const fallbackPassword = defaultPassword || generateRandomPassword();
-  const result = {
-    success: true,
-    totalRows: rows.length,
-    imported: 0,
-    failed: 0,
-    errors: [] as Array<{ row: number; field: string; message: string }>,
-    warnings: [] as Array<{ row: number; message: string }>,
-  };
+/** Split CSV text into records, honouring quoted fields that contain newlines. */
+function splitRecords(text: string): string[] {
+  const records: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (const ch of text.replace(/\r\n?/g, "\n")) {
+    if (ch === '"') quoted = !quoted;
+    if (ch === "\n" && !quoted) {
+      records.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  if (cur) records.push(cur);
+  return records.filter((r) => r.trim() !== "");
+}
+
+/** Header aliases → canonical column keys ("Roll No", "roll_number" → rollNumber). */
+const ALIASES: Record<string, string> = {
+  firstname: "firstName", first: "firstName", name: "firstName",
+  lastname: "lastName", last: "lastName", surname: "lastName",
+  rollno: "rollNumber", rollnumber: "rollNumber", roll: "rollNumber",
+  class: "className", classname: "className", grade: "className",
+  section: "sectionName", sectionname: "sectionName",
+  dob: "dateOfBirth", dateofbirth: "dateOfBirth", birthdate: "dateOfBirth",
+  mobile: "phone", phone: "phone", phonenumber: "phone", contact: "phone",
+  email: "email", gender: "gender", address: "address", city: "city",
+  guardianname: "guardianName", parentname: "guardianName", fathername: "guardianName",
+  guardianphone: "guardianPhone", parentphone: "guardianPhone", fatherphone: "guardianPhone", parentmobile: "guardianPhone",
+  guardianrelation: "guardianRelation", relation: "relation",
+  guardianemail: "guardianEmail", parentemail: "guardianEmail",
+  guardiancnic: "guardianCnic", parentcnic: "guardianCnic",
+  cnic: "cnic", bform: "cnic", bloodgroup: "bloodGroup", medicalnotes: "medicalNotes",
+  admissionnumber: "admissionNumber", admissionno: "admissionNumber", admissiondate: "admissionDate",
+  qualifications: "qualifications", qualification: "qualifications", specialization: "specialization", subject: "specialization",
+  experience: "experience", joiningdate: "joiningDate", employeeid: "employeeId", bio: "bio",
+  occupation: "occupation", studentid: "studentId", childid: "studentId", studentrollnumber: "studentRollNumber", childrollno: "studentRollNumber",
+  emergencycontact: "emergencyContact",
+};
+
+function canonicalHeader(h: string): string {
+  const key = h.replace(/^\uFEFF/, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return ALIASES[key] ?? h.trim();
+}
+
+function rowsFromMatrix(matrix: string[][]): RawRow[] {
+  if (matrix.length === 0) return [];
+  const headers = matrix[0].map(canonicalHeader);
+  return matrix
+    .slice(1)
+    .filter((r) => r.some((c) => String(c ?? "").trim() !== ""))
+    .map((r) => Object.fromEntries(headers.map((h, i) => [h, String(r[i] ?? "").trim()])));
+}
+
+export function parseCSV(csvText: string): RawRow[] {
+  return rowsFromMatrix(splitRecords(csvText).map(parseCSVLine));
+}
+
+export function parseSpreadsheet(buffer: Buffer): RawRow[] {
+  const book = XLSX.read(buffer, { type: "buffer", cellDates: false });
+  const sheet = book.Sheets[book.SheetNames[0]];
+  if (!sheet) return [];
+  const matrix = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, raw: false, defval: "" });
+  return rowsFromMatrix(matrix.map((r) => r.map((c) => String(c ?? ""))));
+}
+
+/** Accepts an uploaded file (CSV / XLSX / XLS) or raw CSV text. */
+export function parseImportInput(input: { file?: { buffer: Buffer; originalname: string; mimetype: string }; csv?: string }): RawRow[] {
+  let rows: RawRow[];
+  if (input.file) {
+    const isSheet = /\.(xlsx|xls)$/i.test(input.file.originalname) || /spreadsheet|ms-excel/.test(input.file.mimetype);
+    rows = isSheet ? parseSpreadsheet(input.file.buffer) : parseCSV(input.file.buffer.toString("utf8"));
+  } else if (input.csv && input.csv.trim()) {
+    rows = parseCSV(input.csv);
+  } else {
+    throw ApiError.badRequest('Provide a CSV/XLSX file (multipart field "file") or CSV text in "csv"', "IMPORT_NO_DATA");
+  }
+  if (rows.length === 0) throw ApiError.badRequest("The file has no data rows", "IMPORT_EMPTY");
+  if (rows.length > MAX_IMPORT_ROWS) {
+    throw ApiError.badRequest(`Too many rows (${rows.length}). Import at most ${MAX_IMPORT_ROWS} rows at a time.`, "IMPORT_TOO_LARGE");
+  }
+  return rows;
+}
+
+// ── Field helpers ────────────────────────────────
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function parseGender(v?: string): UserGender | null {
+  const s = (v || "").trim().toUpperCase();
+  if (["M", "MALE", "BOY"].includes(s)) return "MALE";
+  if (["F", "FEMALE", "GIRL"].includes(s)) return "FEMALE";
+  if (s === "OTHER") return "OTHER";
+  return null;
+}
+
+function parseRelation(v?: string): ParentRelation {
+  const s = (v || "").trim().toUpperCase();
+  return (["FATHER", "MOTHER", "GUARDIAN", "SIBLING", "OTHER"] as ParentRelation[]).includes(s as ParentRelation) ? (s as ParentRelation) : "GUARDIAN";
+}
+
+/** Accepts YYYY-MM-DD, DD/MM/YYYY and DD-MM-YYYY (the common formats in Pakistan). */
+export function parseDate(v?: string): Date | null | "invalid" {
+  const s = (v || "").trim();
+  if (!s) return null;
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+  let y: number, mo: number, d: number;
+  if (m) [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  else if ((m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s))) [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  else return "invalid";
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d ? date : "invalid";
+}
+
+function validPhone(v?: string): string | null {
+  if (!v) return null;
+  const p = normalizePhone(v);
+  return p.replace(/\D/g, "").length >= 10 ? p : null;
+}
+
+function splitName(full: string): { firstName: string; lastName: string } {
+  const parts = full.trim().split(/\s+/);
+  return { firstName: parts[0] || full.trim(), lastName: parts.slice(1).join(" ") };
+}
+
+class RowError extends Error {
+  constructor(public field: string, message: string) {
+    super(message);
+  }
+}
+
+function describeDbError(err: unknown): { field: string; message: string } {
+  if (err instanceof RowError) return { field: err.field, message: err.message };
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    const target = ([] as string[]).concat((err.meta?.target as string[] | string) ?? []).join(", ");
+    return { field: target || "row", message: `Already exists (${target || "duplicate"})` };
+  }
+  return { field: "row", message: "Could not save this row" };
+}
+
+async function loadTenant(tenantId: string) {
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, code: true, maxStudents: true, maxTeachers: true } });
+  if (!tenant) throw ApiError.notFound("School not found", "TENANT_NOT_FOUND");
+  return tenant;
+}
+
+async function credentials(defaultPassword?: string): Promise<{ passwordHash: string; passwordSetupRequired: boolean }> {
+  if (defaultPassword) {
+    if (defaultPassword.length < 8) throw ApiError.badRequest("Default password must be at least 8 characters", "WEAK_PASSWORD");
+    return { passwordHash: await hashPassword(defaultPassword), passwordSetupRequired: false };
+  }
+  // Nobody knows this secret: the account can only be opened through the OTP password-setup flow.
+  return { passwordHash: await hashPassword(crypto.randomBytes(32).toString("hex")), passwordSetupRequired: true };
+}
+
+function emptyResult(total: number): ImportResult {
+  return { success: true, totalRows: total, imported: 0, failed: 0, errors: [], warnings: [], created: [] };
+}
+
+function finish(result: ImportResult): ImportResult {
+  result.failed = result.totalRows - result.imported;
+  result.success = result.imported > 0 || result.totalRows === 0;
+  return result;
+}
+
+// ── Students (+ parents) ─────────────────────────
+
+export async function importStudents(tenantId: string, rows: RawRow[], defaultPassword?: string, createdBy?: string): Promise<ImportResult> {
+  const result = emptyResult(rows.length);
+  const tenant = await loadTenant(tenantId);
+  const creds = await credentials(defaultPassword);
+  const parentCreds = await credentials(undefined);
+
+  const [classes, sections, currentCount] = await Promise.all([
+    prisma.class.findMany({ where: { tenantId, isActive: true }, select: { id: true, name: true, grade: true } }),
+    prisma.section.findMany({ where: { tenantId, isActive: true }, select: { id: true, name: true, classId: true } }),
+    prisma.student.count({ where: { tenantId, status: "ACTIVE" } }),
+  ]);
+  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, "");
+  const findClass = (n: string) => classes.find((c) => norm(c.name) === norm(n) || norm(c.grade) === norm(n) || norm(`class${c.grade}`) === norm(n));
+  let capacityLeft = tenant.maxStudents - currentCount;
+  const seenRolls = new Set<string>();
 
   for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    const rowNum = i + 2;
+    const r = rows[i];
+    const rowNo = i + 2; // header is row 1
+    const errors: ImportRowError[] = [];
+    const need = (field: string, label: string) => {
+      if (!r[field]) errors.push({ row: rowNo, field, message: `${label} is required` });
+    };
+    need("firstName", "First name");
+    need("rollNumber", "Roll number");
+    need("className", "Class");
+    need("sectionName", "Section");
+
+    let { firstName, lastName } = { firstName: r.firstName || "", lastName: r.lastName || "" };
+    if (firstName && !lastName && firstName.includes(" ")) ({ firstName, lastName } = splitName(firstName));
+
+    const cls = r.className ? findClass(r.className) : undefined;
+    if (r.className && !cls) errors.push({ row: rowNo, field: "className", message: `Class "${r.className}" does not exist` });
+    const section = cls && r.sectionName ? sections.find((s) => s.classId === cls.id && norm(s.name) === norm(r.sectionName)) : undefined;
+    if (cls && r.sectionName && !section) errors.push({ row: rowNo, field: "sectionName", message: `Section "${r.sectionName}" does not exist in ${cls.name}` });
+
+    if (r.email && !EMAIL_RE.test(r.email)) errors.push({ row: rowNo, field: "email", message: "Invalid email" });
+    const dob = parseDate(r.dateOfBirth);
+    if (dob === "invalid") errors.push({ row: rowNo, field: "dateOfBirth", message: "Invalid date (use YYYY-MM-DD or DD/MM/YYYY)" });
+    const guardianPhone = validPhone(r.guardianPhone);
+    if (r.guardianPhone && !guardianPhone) errors.push({ row: rowNo, field: "guardianPhone", message: "Invalid phone number" });
+    if (!r.guardianPhone) errors.push({ row: rowNo, field: "guardianPhone", message: "Parent/guardian phone is required (the parent account signs in with it)" });
+    if (r.guardianEmail && !EMAIL_RE.test(r.guardianEmail)) errors.push({ row: rowNo, field: "guardianEmail", message: "Invalid email" });
+    if (r.rollNumber && seenRolls.has(r.rollNumber)) errors.push({ row: rowNo, field: "rollNumber", message: "Duplicate roll number in this file" });
+    if (errors.length === 0 && capacityLeft <= 0) errors.push({ row: rowNo, field: "row", message: `Student limit of the school's plan reached (${tenant.maxStudents})` });
+
+    if (errors.length > 0) {
+      result.errors.push(...errors);
+      continue;
+    }
+    seenRolls.add(r.rollNumber);
+    const studentPhone = validPhone(r.phone) ?? guardianPhone!;
+    const guardianName = r.guardianName || `Guardian of ${firstName}`;
 
     try {
-      if (!row.firstName) result.errors.push({ row: rowNum, field: "firstName", message: "First name is required" });
-      if (!row.lastName) result.errors.push({ row: rowNum, field: "lastName", message: "Last name is required" });
-      if (!row.email) result.errors.push({ row: rowNum, field: "email", message: "Email is required" });
-      if (!row.phone) result.errors.push({ row: rowNum, field: "phone", message: "Phone is required" });
-      if (!row.studentEmail) result.errors.push({ row: rowNum, field: "studentEmail", message: "Student email is required" });
-
-      if (result.errors.some((e) => e.row === rowNum)) {
-        result.failed++;
-        continue;
-      }
-
-      // Find student by email
-      const studentUser = await prisma.user.findUnique({
-        where: { email_tenantId: { email: row.studentEmail, tenantId } },
-        include: { student: true },
-      });
-
-      if (!studentUser || !studentUser.student) {
-        result.errors.push({ row: rowNum, field: "studentEmail", message: `Student with email '${row.studentEmail}' not found` });
-        result.failed++;
-        continue;
-      }
-
-      // Check if parent user exists
-      let parentUser = await prisma.user.findUnique({
-        where: { email_tenantId: { email: row.email, tenantId } },
-      });
-
-      if (!parentUser) {
-        const passwordHash = await hashPassword(fallbackPassword);
-        const uniqueId = `PRT-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-
-        parentUser = await prisma.user.create({
+      const created = await prisma.$transaction(async (tx) => {
+        if (await tx.student.findFirst({ where: { tenantId, rollNumber: r.rollNumber }, select: { userId: true } })) {
+          throw new RowError("rollNumber", `Roll number ${r.rollNumber} already exists`);
+        }
+        const uniqueId = await generateUniqueId(tx, { role: "STUDENT", tenantId, schoolCode: tenant.code });
+        const user = await tx.user.create({
           data: {
             uniqueId,
-            email: row.email,
-            passwordHash,
-            role: "PARENT",
             tenantId,
-            firstName: row.firstName,
-            lastName: row.lastName,
-            phone: row.phone,
-            gender: row.gender?.toUpperCase() === "MALE" ? "MALE" : row.gender?.toUpperCase() === "FEMALE" ? "FEMALE" : "OTHER",
-            isActive: true,
+            role: "STUDENT",
+            firstName,
+            lastName,
+            email: r.email ? r.email.toLowerCase() : null,
+            phone: studentPhone,
+            gender: parseGender(r.gender),
+            dateOfBirth: dob as Date | null,
+            address: r.address || null,
+            city: r.city || null,
+            ...protectCnic(r.cnic),
+            ...creds,
+            createdBy: createdBy ?? null,
           },
         });
-
-        await prisma.parent.create({
+        const admissionDate = parseDate(r.admissionDate);
+        await tx.student.create({
           data: {
-            userId: parentUser.id,
+            userId: user.id,
             tenantId,
-            occupation: row.occupation,
-            emergencyContact: row.emergencyContact,
+            rollNumber: r.rollNumber,
+            admissionNumber: r.admissionNumber || null,
+            classId: cls!.id,
+            sectionId: section!.id,
+            bloodGroup: r.bloodGroup || null,
+            medicalNotes: r.medicalNotes || null,
+            ...(admissionDate && admissionDate !== "invalid" ? { admissionDate } : {}),
           },
         });
-      }
 
-      // Link parent to student
-      const existingLink = await prisma.studentParent.findUnique({
-        where: { studentId_parentId: { studentId: studentUser.id, parentId: parentUser.id } },
+        // Parent: reuse the sibling's parent (same phone) or create PRT-<same number>.
+        let parent = await tx.user.findFirst({ where: { tenantId, role: "PARENT", phone: guardianPhone!, isDeleted: false }, select: { id: true, uniqueId: true } });
+        let linkedExisting = false;
+        if (parent) linkedExisting = true;
+        else {
+          const g = splitName(guardianName);
+          parent = await tx.user.create({
+            data: {
+              uniqueId: parentIdFromStudentId(uniqueId),
+              tenantId,
+              role: "PARENT",
+              firstName: g.firstName,
+              lastName: g.lastName,
+              email: r.guardianEmail ? r.guardianEmail.toLowerCase() : null,
+              phone: guardianPhone!,
+              ...protectCnic(r.guardianCnic),
+              ...parentCreds,
+              createdBy: createdBy ?? null,
+            },
+            select: { id: true, uniqueId: true },
+          });
+          await tx.parent.create({ data: { userId: parent.id, tenantId, emergencyContact: guardianPhone } });
+        }
+        await tx.studentParent.create({
+          data: { tenantId, studentId: user.id, parentId: parent.id, relation: parseRelation(r.guardianRelation || r.relation), isPrimary: true },
+        });
+        return { uniqueId, parentId: parent.uniqueId, linkedExisting };
       });
-
-      if (!existingLink) {
-        await prisma.studentParent.create({
-          data: {
-            tenantId,
-            studentId: studentUser.id,
-            parentId: parentUser.id,
-            relation: (row.relation?.toUpperCase() as any) || "OTHER",
-            isPrimary: false,
-          },
-        });
-      }
-
+      capacityLeft--;
       result.imported++;
-      logger.info(`[BulkImport] Imported parent ${row.email} (row ${rowNum})`);
-    } catch (err: any) {
-      result.errors.push({ row: rowNum, field: "general", message: err.message });
-      result.failed++;
-      logger.error(`[BulkImport] Failed to import parent row ${rowNum}: ${err.message}`);
+      result.created.push({ row: rowNo, uniqueId: created.uniqueId, name: `${firstName} ${lastName}`.trim(), parentId: created.parentId });
+      if (created.linkedExisting) result.warnings.push({ row: rowNo, message: `Linked to existing parent ${created.parentId} (same phone number)` });
+    } catch (err) {
+      result.errors.push({ row: rowNo, ...describeDbError(err) });
     }
   }
+  return finish(result);
+}
 
-  result.success = result.failed === 0;
-  return result;
+// ── Teachers ─────────────────────────────────────
+
+export async function importTeachers(tenantId: string, rows: RawRow[], defaultPassword?: string, createdBy?: string): Promise<ImportResult> {
+  const result = emptyResult(rows.length);
+  const tenant = await loadTenant(tenantId);
+  const creds = await credentials(defaultPassword);
+  let capacityLeft = tenant.maxTeachers - (await prisma.teacher.count({ where: { tenantId, status: "ACTIVE" } }));
+  const seenPhones = new Set<string>();
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const rowNo = i + 2;
+    const errors: ImportRowError[] = [];
+    let { firstName, lastName } = { firstName: r.firstName || "", lastName: r.lastName || "" };
+    if (firstName && !lastName && firstName.includes(" ")) ({ firstName, lastName } = splitName(firstName));
+    if (!firstName) errors.push({ row: rowNo, field: "firstName", message: "First name is required" });
+    const phone = validPhone(r.phone);
+    if (!phone) errors.push({ row: rowNo, field: "phone", message: r.phone ? "Invalid phone number" : "Phone is required" });
+    if (phone && seenPhones.has(phone)) errors.push({ row: rowNo, field: "phone", message: "Duplicate phone in this file" });
+    if (r.email && !EMAIL_RE.test(r.email)) errors.push({ row: rowNo, field: "email", message: "Invalid email" });
+    const dob = parseDate(r.dateOfBirth);
+    if (dob === "invalid") errors.push({ row: rowNo, field: "dateOfBirth", message: "Invalid date" });
+    const joining = parseDate(r.joiningDate);
+    if (joining === "invalid") errors.push({ row: rowNo, field: "joiningDate", message: "Invalid date" });
+    const experience = r.experience ? Number(r.experience) : null;
+    if (experience !== null && (!Number.isFinite(experience) || experience < 0 || experience > 70)) errors.push({ row: rowNo, field: "experience", message: "Experience must be a number of years" });
+    if (errors.length === 0 && capacityLeft <= 0) errors.push({ row: rowNo, field: "row", message: `Teacher limit of the school's plan reached (${tenant.maxTeachers})` });
+    if (errors.length > 0) {
+      result.errors.push(...errors);
+      continue;
+    }
+    seenPhones.add(phone!);
+
+    try {
+      const uniqueId = await prisma.$transaction(async (tx) => {
+        if (r.email && (await tx.user.findFirst({ where: { tenantId, email: r.email.toLowerCase() }, select: { id: true } }))) {
+          throw new RowError("email", "Email already exists in this school");
+        }
+        if (await tx.user.findFirst({ where: { tenantId, role: "TEACHER", phone: phone!, isDeleted: false }, select: { id: true } })) {
+          throw new RowError("phone", "A teacher with this phone already exists");
+        }
+        const id = await generateUniqueId(tx, { role: "TEACHER", tenantId, schoolCode: tenant.code });
+        const user = await tx.user.create({
+          data: {
+            uniqueId: id,
+            tenantId,
+            role: "TEACHER",
+            firstName,
+            lastName,
+            email: r.email ? r.email.toLowerCase() : null,
+            phone: phone!,
+            gender: parseGender(r.gender),
+            dateOfBirth: dob as Date | null,
+            address: r.address || null,
+            city: r.city || null,
+            ...protectCnic(r.cnic),
+            ...creds,
+            createdBy: createdBy ?? null,
+          },
+        });
+        await tx.teacher.create({
+          data: {
+            userId: user.id,
+            tenantId,
+            employeeId: r.employeeId || null,
+            qualifications: r.qualifications || null,
+            specialization: r.specialization || null,
+            experience: experience === null ? null : Math.round(experience),
+            joiningDate: joining as Date | null,
+            bio: r.bio || null,
+          },
+        });
+        return id;
+      });
+      capacityLeft--;
+      result.imported++;
+      result.created.push({ row: rowNo, uniqueId, name: `${firstName} ${lastName}`.trim() });
+    } catch (err) {
+      result.errors.push({ row: rowNo, ...describeDbError(err) });
+    }
+  }
+  return finish(result);
+}
+
+// ── Parents (link additional guardians to existing students) ──
+
+export async function importParents(tenantId: string, rows: RawRow[], defaultPassword?: string, createdBy?: string): Promise<ImportResult> {
+  const result = emptyResult(rows.length);
+  const tenant = await loadTenant(tenantId);
+  const creds = await credentials(defaultPassword);
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const rowNo = i + 2;
+    const errors: ImportRowError[] = [];
+    let { firstName, lastName } = { firstName: r.firstName || r.guardianName || "", lastName: r.lastName || "" };
+    if (firstName && !lastName && firstName.includes(" ")) ({ firstName, lastName } = splitName(firstName));
+    if (!firstName) errors.push({ row: rowNo, field: "firstName", message: "Name is required" });
+    const phone = validPhone(r.phone || r.guardianPhone);
+    if (!phone) errors.push({ row: rowNo, field: "phone", message: "A valid phone is required" });
+    if (!r.studentId && !r.studentRollNumber) errors.push({ row: rowNo, field: "studentId", message: "studentId (e.g. STD-LHR001-0001) or studentRollNumber is required" });
+    if (r.email && !EMAIL_RE.test(r.email)) errors.push({ row: rowNo, field: "email", message: "Invalid email" });
+    if (errors.length > 0) {
+      result.errors.push(...errors);
+      continue;
+    }
+
+    try {
+      const out = await prisma.$transaction(async (tx) => {
+        const student = await tx.student.findFirst({
+          where: { tenantId, ...(r.studentId ? { user: { uniqueId: r.studentId.trim().toUpperCase() } } : { rollNumber: r.studentRollNumber }) },
+          select: { userId: true, user: { select: { uniqueId: true } } },
+        });
+        if (!student) throw new RowError("studentId", "Student not found in this school");
+
+        let parent = await tx.user.findFirst({ where: { tenantId, role: "PARENT", phone: phone!, isDeleted: false }, select: { id: true, uniqueId: true } });
+        let existing = !!parent;
+        if (!parent) {
+          // Parent ID rule: PRT + the child's number. If that ID is taken (second guardian), allocate the next free number.
+          let uniqueId = parentIdFromStudentId(student.user.uniqueId);
+          if (await tx.user.findUnique({ where: { uniqueId }, select: { id: true } })) {
+            uniqueId = await generateUniqueId(tx, { role: "PARENT", tenantId, schoolCode: tenant.code });
+          }
+          parent = await tx.user.create({
+            data: { uniqueId, tenantId, role: "PARENT", firstName, lastName, email: r.email ? r.email.toLowerCase() : null, phone: phone!, gender: parseGender(r.gender), ...protectCnic(r.cnic), ...creds, createdBy: createdBy ?? null },
+            select: { id: true, uniqueId: true },
+          });
+          await tx.parent.create({ data: { userId: parent.id, tenantId, occupation: r.occupation || null, emergencyContact: r.emergencyContact || null } });
+          existing = false;
+        }
+        const link = await tx.studentParent.findUnique({ where: { studentId_parentId: { studentId: student.userId, parentId: parent.id } } });
+        if (link) throw new RowError("studentId", "This parent is already linked to the student");
+        const hasPrimary = await tx.studentParent.count({ where: { studentId: student.userId, isPrimary: true } });
+        await tx.studentParent.create({ data: { tenantId, studentId: student.userId, parentId: parent.id, relation: parseRelation(r.relation || r.guardianRelation), isPrimary: hasPrimary === 0 } });
+        return { uniqueId: parent.uniqueId, existing };
+      });
+      result.imported++;
+      result.created.push({ row: rowNo, uniqueId: out.uniqueId, name: `${firstName} ${lastName}`.trim() });
+      if (out.existing) result.warnings.push({ row: rowNo, message: `Existing parent ${out.uniqueId} linked to the student` });
+    } catch (err) {
+      result.errors.push({ row: rowNo, ...describeDbError(err) });
+    }
+  }
+  return finish(result);
+}
+
+// ── Templates & reports ──────────────────────────
+
+export const IMPORT_TEMPLATES: Record<ImportEntity, { headers: string[]; sample: string[] }> = {
+  students: {
+    headers: ["firstName", "lastName", "rollNumber", "className", "sectionName", "gender", "dateOfBirth", "phone", "email", "guardianName", "guardianPhone", "guardianRelation", "guardianEmail", "address", "city", "bloodGroup"],
+    sample: ["Ali", "Raza", "101", "Class 5", "A", "MALE", "2014-03-15", "", "", "Imran Raza", "03001234567", "FATHER", "", "House 12, Model Town", "Lahore", "B+"],
+  },
+  teachers: {
+    headers: ["firstName", "lastName", "phone", "email", "gender", "qualifications", "specialization", "experience", "joiningDate", "cnic", "city"],
+    sample: ["Ayesha", "Khan", "03211234567", "ayesha@example.com", "FEMALE", "M.Sc Mathematics", "Mathematics", "6", "2022-08-01", "", "Lahore"],
+  },
+  parents: {
+    headers: ["firstName", "lastName", "phone", "email", "relation", "occupation", "studentId"],
+    sample: ["Sana", "Raza", "03331234567", "", "MOTHER", "Doctor", "STD-LHR001-0001"],
+  },
+};
+
+export function templateCSV(entity: ImportEntity): string {
+  const t = IMPORT_TEMPLATES[entity];
+  return "\uFEFF" + [t.headers.join(","), t.sample.map((v) => (v.includes(",") ? `"${v}"` : v)).join(",")].join("\r\n");
+}
+
+export function generateErrorReport(result: ImportResult): string {
+  const lines = ["Bulk Import Report", "==================", "", `Total rows: ${result.totalRows}`, `Imported: ${result.imported}`, `Failed: ${result.failed}`];
+  if (result.errors.length) lines.push("", "Errors:", ...result.errors.map((e) => `Row ${e.row} [${e.field}]: ${e.message}`));
+  if (result.warnings.length) lines.push("", "Warnings:", ...result.warnings.map((w) => `Row ${w.row}: ${w.message}`));
+  return lines.join("\n");
 }

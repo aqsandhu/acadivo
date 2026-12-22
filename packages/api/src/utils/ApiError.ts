@@ -7,7 +7,7 @@ export class ApiError extends Error {
   public readonly statusCode: number;
   public readonly isOperational: boolean;
   public readonly code: string;
-  public readonly details?: Record<string, string[]>;
+  public readonly details?: unknown;
 
   /**
    * @param message - Human-readable error message
@@ -21,7 +21,7 @@ export class ApiError extends Error {
     statusCode = 500,
     isOperational = true,
     code = "INTERNAL_ERROR",
-    details?: Record<string, string[]>
+    details?: unknown
   ) {
     super(message);
     this.statusCode = statusCode;
@@ -33,8 +33,13 @@ export class ApiError extends Error {
   }
 
   /** 400 Bad Request */
-  static badRequest(message = "Bad Request", code = "BAD_REQUEST"): ApiError {
-    return new ApiError(message, 400, true, code);
+  /** Back-compat alias for `details` (older code reads `err.errors`). */
+  get errors(): unknown {
+    return this.details;
+  }
+
+  static badRequest(message = "Bad Request", code = "BAD_REQUEST", details?: unknown): ApiError {
+    return new ApiError(message, 400, true, code, details);
   }
 
   /** 401 Unauthorized */
@@ -58,6 +63,10 @@ export class ApiError extends Error {
   }
 
   /** 422 Unprocessable Entity */
+  static tooManyRequests(message = "Too many requests", code = "RATE_LIMITED"): ApiError {
+    return new ApiError(message, 429, true, code);
+  }
+
   static unprocessable(message = "Unprocessable Entity", code = "UNPROCESSABLE"): ApiError {
     return new ApiError(message, 422, true, code);
   }

@@ -1,129 +1,136 @@
 /**
  * @file src/services/push.service.ts
- * @description FCM Push Notification service using firebase-admin.
+ * @description Device-token registry (DB) + push sending through the PushProvider interface.
+ * Tokens the provider reports as invalid are deleted automatically.
  */
 
-import admin from "firebase-admin";
-import { prisma } from "../config/database";
-import { redis } from "../config/redis";
+import { prisma } from "../lib/prisma";
 import { logger } from "../utils/logger";
+import { getPushProvider, PushMessage, PushResult } from "./providers/push.provider";
 
-let firebaseInitialized = false;
+export type DevicePlatform = "android" | "ios" | "web";
+const PLATFORMS: DevicePlatform[] = ["android", "ios", "web"];
 
-/**
- * Initialize Firebase Admin SDK if credentials are available.
- */
-function initFirebase() {
-  if (firebaseInitialized) return;
-  const projectId = process.env.FIREBASE_PROJECT_ID;
-  const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n");
-  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
-
-  if (!projectId || !privateKey || !clientEmail) {
-    logger.warn("[Push] Firebase credentials not configured. Push notifications disabled.");
-    return;
-  }
-
-  admin.initializeApp({
-    credential: admin.credential.cert({
-      projectId,
-      privateKey,
-      clientEmail,
-    }),
-  });
-
-  firebaseInitialized = true;
-  logger.info("[Push] Firebase Admin initialized successfully");
+export function normalizePlatform(p?: string | null): DevicePlatform {
+  const v = String(p || "").toLowerCase();
+  return (PLATFORMS as string[]).includes(v) ? (v as DevicePlatform) : "android";
 }
 
 /**
- * Register or update a user's FCM token.
+ * Register (or re-assign) a device token. A token belongs to exactly one user: when another
+ * account signs in on the same device the token moves to the new user.
  */
+export async function registerDeviceToken(input: {
+  userId: string;
+  tenantId: string;
+  token: string;
+  platform?: string;
+  deviceName?: string | null;
+  appVersion?: string | null;
+}) {
+  const data = {
+    userId: input.userId,
+    tenantId: input.tenantId,
+    platform: normalizePlatform(input.platform),
+    deviceName: input.deviceName ?? null,
+    appVersion: input.appVersion ?? null,
+    lastSeenAt: new Date(),
+  };
+  return prisma.deviceToken.upsert({
+    where: { token: input.token },
+    update: data,
+    create: { token: input.token, ...data },
+  });
+}
+
+/** Remove one token of a user, or all of the user's tokens when `token` is omitted (logout everywhere). */
+export async function removeDeviceToken(userId: string, token?: string): Promise<number> {
+  const res = await prisma.deviceToken.deleteMany({ where: { userId, ...(token ? { token } : {}) } });
+  return res.count;
+}
+
+export async function getUserDeviceTokens(userId: string): Promise<string[]> {
+  const rows = await prisma.deviceToken.findMany({ where: { userId }, select: { token: true } });
+  return rows.map((r) => r.token);
+}
+
+export async function listUserDevices(userId: string) {
+  return prisma.deviceToken.findMany({
+    where: { userId },
+    select: { id: true, platform: true, deviceName: true, appVersion: true, lastSeenAt: true, createdAt: true },
+    orderBy: { lastSeenAt: "desc" },
+  });
+}
+
+function toStringMap(data?: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(data ?? {})) {
+    if (v === undefined || v === null) continue;
+    out[k] = typeof v === "string" ? v : JSON.stringify(v);
+  }
+  return out;
+}
+
+export interface PushPayload {
+  title: string;
+  body: string;
+  data?: Record<string, unknown>;
+  sound?: boolean;
+  priority?: "normal" | "high";
+}
+
+/** Send one push message to every device of the given users. Never throws. */
+export async function sendPushToUsers(userIds: string[], payload: PushPayload): Promise<PushResult> {
+  const provider = getPushProvider();
+  const empty: PushResult = { provider: provider.name, successCount: 0, failureCount: 0, invalidTokens: [] };
+  const ids = [...new Set(userIds.filter(Boolean))];
+  if (ids.length === 0) return empty;
+
+  try {
+    const rows = await prisma.deviceToken.findMany({ where: { userId: { in: ids } }, select: { token: true } });
+    if (rows.length === 0) return empty;
+
+    const message: PushMessage = {
+      title: payload.title,
+      body: payload.body,
+      data: toStringMap(payload.data),
+      sound: payload.sound,
+      priority: payload.priority,
+    };
+    const result = await provider.send(rows.map((r) => r.token), message);
+
+    if (result.invalidTokens.length > 0) {
+      await prisma.deviceToken.deleteMany({ where: { token: { in: result.invalidTokens } } });
+      logger.info(`[Push] removed ${result.invalidTokens.length} stale device token(s)`);
+    }
+    return result;
+  } catch (err: any) {
+    logger.error(`[Push] send failed: ${err.message}`);
+    return { ...empty, failureCount: ids.length };
+  }
+}
+
+// ── Legacy API (kept for existing callers) ───────
+export async function sendPushNotification(userId: string, payload: { title: string; body: string; data?: Record<string, string> }) {
+  const res = await sendPushToUsers([userId], payload);
+  return res.successCount > 0
+    ? { sent: true as const, provider: res.provider }
+    : { sent: false as const, reason: res.failureCount > 0 ? "Delivery failed" : "No device token" };
+}
+
+/** @deprecated use registerDeviceToken */
 export async function registerFCMToken(userId: string, token: string, deviceType?: string) {
-  initFirebase();
-
-  // Store in Redis for quick lookup (primary storage for FCM tokens)
-  await redis.setex(`fcm:${userId}`, 30 * 24 * 60 * 60, JSON.stringify({ token, deviceType, registeredAt: new Date().toISOString() }));
-
-  logger.info(`[Push] FCM token registered for user ${userId}`);
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { tenantId: true } });
+  if (!user) throw new Error("User not found");
+  await registerDeviceToken({ userId, tenantId: user.tenantId, token, platform: deviceType });
   return { message: "Token registered successfully" };
 }
 
-/**
- * Send a push notification to a specific user.
- */
-export async function sendPushNotification(userId: string, payload: {
-  title: string;
-  body: string;
-  data?: Record<string, string>;
-}) {
-  initFirebase();
-
-  if (!firebaseInitialized) {
-    logger.warn("[Push] Firebase not initialized. Skipping notification.");
-    return { sent: false, reason: "Firebase not configured" };
-  }
-
-  const tokenData = await redis.get(`fcm:${userId}`);
-  if (!tokenData) {
-    logger.warn(`[Push] No FCM token found for user ${userId}`);
-    return { sent: false, reason: "No token" };
-  }
-
-  let fcmToken: string;
-  try {
-    const parsed = JSON.parse(tokenData);
-    fcmToken = parsed.token;
-  } catch {
-    fcmToken = tokenData;
-  }
-
-  try {
-    const response = await admin.messaging().send({
-      token: fcmToken,
-      notification: {
-        title: payload.title,
-        body: payload.body,
-      },
-      data: payload.data || {},
-      android: {
-        priority: "high",
-        notification: {
-          channelId: "acadivo_default",
-          sound: "default",
-        },
-      },
-      apns: {
-        payload: {
-          aps: {
-            sound: "default",
-            badge: 1,
-          },
-        },
-      },
-    });
-
-    logger.info(`[Push] Notification sent to user ${userId}: ${response}`);
-    return { sent: true, messageId: response };
-  } catch (err: any) {
-    // Handle invalid token
-    if (err.code === "messaging/registration-token-not-registered" || err.code === "messaging/invalid-registration-token") {
-      await redis.del(`fcm:${userId}`);
-      logger.info(`[Push] Removed stale token for user ${userId}`);
-    }
-    logger.error(`[Push] Failed to send notification to user ${userId}: ${err.message}`);
-    return { sent: false, reason: err.message };
-  }
-}
-
-/**
- * Clean up stale FCM tokens.
- */
-export async function cleanupStaleTokens(userIds?: string[]) {
+export async function cleanupStaleTokens(userIds?: string[]): Promise<number> {
   if (userIds && userIds.length > 0) {
-    for (const userId of userIds) {
-      await redis.del(`fcm:${userId}`);
-    }
-    logger.info(`[Push] Cleaned up ${userIds.length} tokens`);
+    return (await prisma.deviceToken.deleteMany({ where: { userId: { in: userIds } } })).count;
   }
+  // Tokens not seen for 90 days are almost certainly dead installs.
+  const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+  return (await prisma.deviceToken.deleteMany({ where: { lastSeenAt: { lt: cutoff } } })).count;
 }

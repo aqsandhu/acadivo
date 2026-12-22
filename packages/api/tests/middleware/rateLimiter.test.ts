@@ -1,170 +1,39 @@
-import { jest } from '@jest/globals';
-import { Request, Response, NextFunction } from 'express';
+import "../setup/env";
+import express from "express";
+import request from "supertest";
+import { createLimiter, generalLimiter } from "../../src/middleware/rateLimiter";
 
-describe('Rate Limiter Middleware', () => {
-  // Simple in-memory rate limiter mock for testing
-  const mockStore = new Map<string, { count: number; resetTime: number }>();
+describe("rate limiters", () => {
+  it("answers 429 in the standard error envelope once the limit is exceeded", async () => {
+    const app = express();
+    app.use(createLimiter({ max: 3, windowMs: 60000, code: "RATE_LIMITED", message: "Too many requests.", enabledInTest: true }));
+    app.get("/", (_req, res) => res.json({ ok: true }));
 
-  function createRateLimiter(maxRequests: number, windowMs: number) {
-    return (req: Request, res: Response, next: NextFunction) => {
-      const key = req.ip || req.headers['x-forwarded-for'] || 'unknown';
-      const now = Date.now();
-      const record = mockStore.get(key as string);
-
-      if (!record || now > record.resetTime) {
-        mockStore.set(key as string, { count: 1, resetTime: now + windowMs });
-        return next();
-      }
-
-      if (record.count >= maxRequests) {
-        return res.status(429).json({
-          message: 'Too many requests',
-          retryAfter: Math.ceil((record.resetTime - now) / 1000),
-        });
-      }
-
-      record.count += 1;
-      return next();
-    };
-  }
-
-  let req: Partial<Request>;
-  let res: Partial<Response>;
-  let next: NextFunction;
-
-  beforeEach(() => {
-    mockStore.clear();
-    req = {
-      ip: '192.168.1.1',
-      headers: {},
-    };
-    res = {
-      status: jest.fn().mockReturnThis(),
-      json: jest.fn().mockReturnThis(),
-      send: jest.fn().mockReturnThis(),
-    };
-    next = jest.fn();
+    for (let i = 0; i < 3; i++) expect((await request(app).get("/")).status).toBe(200);
+    const res = await request(app).get("/");
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({ success: false, message: "Too many requests.", error: { code: "RATE_LIMITED", details: { limit: 3, windowSeconds: 60 } } });
+    expect(res.headers["ratelimit-limit"]).toBe("3");
+    expect(res.headers["retry-after"]).toBeDefined();
   });
 
-  describe('Request Counting', () => {
-    it('should allow requests under the limit', () => {
-      const limiter = createRateLimiter(5, 60000);
+  it("can ignore successful requests (login limiter behaviour)", async () => {
+    const app = express();
+    app.use(createLimiter({ max: 2, windowMs: 60000, code: "LOGIN_RATE_LIMITED", message: "Too many failed logins.", skipSuccessfulRequests: true, enabledInTest: true }));
+    app.get("/ok", (_req, res) => res.json({ ok: true }));
+    app.get("/fail", (_req, res) => res.status(401).json({ ok: false }));
 
-      for (let i = 0; i < 4; i++) {
-        limiter(req as Request, res as Response, next);
-      }
-
-      expect(next).toHaveBeenCalledTimes(4);
-      expect(res.status).not.toHaveBeenCalled();
-    });
-
-    it('should track requests per IP separately', () => {
-      const limiter = createRateLimiter(2, 60000);
-
-      limiter(req as Request, res as Response, next);
-
-      const req2 = { ...req, ip: '192.168.1.2' };
-      limiter(req2 as Request, res as Response, next);
-      limiter(req2 as Request, res as Response, next);
-
-      expect(next).toHaveBeenCalledTimes(3);
-    });
-
-    it('should increment request count correctly', () => {
-      const limiter = createRateLimiter(3, 60000);
-
-      limiter(req as Request, res as Response, next);
-      limiter(req as Request, res as Response, next);
-
-      const record = mockStore.get('192.168.1.1');
-      expect(record?.count).toBe(2);
-    });
+    for (let i = 0; i < 5; i++) expect((await request(app).get("/ok")).status).toBe(200);
+    expect((await request(app).get("/fail")).status).toBe(401);
+    expect((await request(app).get("/fail")).status).toBe(401);
+    expect((await request(app).get("/fail")).status).toBe(429);
   });
 
-  describe('Block After Limit', () => {
-    it('should block requests after limit is reached', () => {
-      const limiter = createRateLimiter(3, 60000);
-
-      for (let i = 0; i < 3; i++) {
-        limiter(req as Request, res as Response, next);
-      }
-
-      // Reset mock to check the 4th call
-      (res.status as jest.Mock).mockClear();
-      (res.json as jest.Mock).mockClear();
-
-      limiter(req as Request, res as Response, next);
-
-      expect(res.status).toHaveBeenCalledWith(429);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'Too many requests',
-        })
-      );
-    });
-
-    it('should include retry-after header', () => {
-      const limiter = createRateLimiter(2, 60000);
-
-      limiter(req as Request, res as Response, next);
-      limiter(req as Request, res as Response, next);
-
-      limiter(req as Request, res as Response, next);
-
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          retryAfter: expect.any(Number),
-        })
-      );
-    });
-
-    it('should reset count after window expires', () => {
-      const windowMs = 100;
-      const limiter = createRateLimiter(2, windowMs);
-
-      limiter(req as Request, res as Response, next);
-      limiter(req as Request, res as Response, next);
-      limiter(req as Request, res as Response, next); // blocked
-
-      expect(res.status).toHaveBeenCalledWith(429);
-
-      // Modify the record to simulate window expiration
-      const record = mockStore.get('192.168.1.1');
-      if (record) {
-        record.resetTime = Date.now() - 1; // expired
-      }
-
-      limiter(req as Request, res as Response, next);
-
-      expect(mockStore.get('192.168.1.1')?.count).toBe(1);
-    });
-  });
-
-  describe('Different Rate Limits', () => {
-    it('should apply stricter limits for auth endpoints', () => {
-      const authLimiter = createRateLimiter(5, 15 * 60 * 1000); // 5 per 15 min
-
-      for (let i = 0; i < 5; i++) {
-        authLimiter(req as Request, res as Response, next);
-      }
-
-      expect(next).toHaveBeenCalledTimes(5);
-
-      authLimiter(req as Request, res as Response, next);
-      expect(res.status).toHaveBeenCalledWith(429);
-    });
-
-    it('should apply standard limits for API endpoints', () => {
-      const apiLimiter = createRateLimiter(100, 60 * 1000); // 100 per min
-
-      for (let i = 0; i < 100; i++) {
-        apiLimiter(req as Request, res as Response, next);
-      }
-
-      expect(next).toHaveBeenCalledTimes(100);
-
-      apiLimiter(req as Request, res as Response, next);
-      expect(res.status).toHaveBeenCalledWith(429);
-    });
+  it("the built-in limiters are inactive under NODE_ENV=test", async () => {
+    const app = express();
+    app.use(generalLimiter);
+    app.get("/", (_req, res) => res.json({ ok: true }));
+    const results = await Promise.all(Array.from({ length: 30 }, () => request(app).get("/")));
+    expect(results.every((r) => r.status === 200)).toBe(true);
   });
 });

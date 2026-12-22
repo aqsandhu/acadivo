@@ -1,30 +1,42 @@
+// ═══════════════════════════════════════════════
+// Result Routes — mounted at /api/v1/result
+// ═══════════════════════════════════════════════
+
 import { Router } from "express";
 import { authenticate, authorize } from "../../middleware/auth";
-import { validateRequest } from "../../middleware/validateRequest";
-import * as controller from "./result.controller";
-import * as validator from "./result.validator";
+import { validate } from "../../middleware/validate";
+import * as C from "./result.controller";
+import * as V from "./result.validator";
 
 const router = Router();
+const ALL = ["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"];
+const STAFF = ["PRINCIPAL", "ADMIN", "SUPER_ADMIN"];
 
 router.use(authenticate);
 
-// ── Results ───────────────────────────────────
-router.get("/student/:studentId", controller.getStudentResults);
-router.get("/class/:classId", controller.getClassResults);
-router.get("/class/:classId/rankings", controller.getClassRankings);
-router.get("/:id", controller.getResultById);
-router.post("/", authorize("PRINCIPAL", "ADMIN", "TEACHER"), validator.compileResult, validateRequest, controller.compileResult);
-router.put("/:id", authorize("PRINCIPAL", "ADMIN"), validator.updateResult, validateRequest, controller.updateResult);
-router.delete("/:id", authorize("PRINCIPAL", "ADMIN"), controller.deleteResult);
+// Grading schemes (the administration's grading formula)
+router.get("/grading-schemes", authorize(...ALL), C.listSchemes);
+router.get("/grading-schemes/active", authorize(...ALL), validate(V.activeSchemeQuery, "query"), C.activeScheme);
+router.post("/grading-schemes", authorize(...STAFF), validate(V.createSchemeSchema), C.createScheme);
+router.put("/grading-schemes/:id", authorize(...STAFF), validate(V.idParam, "params"), validate(V.updateSchemeSchema), C.updateScheme);
+router.put("/grading-schemes/:id/default", authorize(...STAFF), validate(V.idParam, "params"), C.setDefaultScheme);
+router.delete("/grading-schemes/:id", authorize(...STAFF), validate(V.idParam, "params"), C.deleteScheme);
 
-// ── Grading Schemes ───────────────────────────
-router.get("/grading-schemes", controller.getGradingSchemes);
-router.post("/grading-schemes", authorize("PRINCIPAL", "ADMIN"), validator.createGradingScheme, validateRequest, controller.createGradingScheme);
-router.put("/grading-schemes/:id/default", authorize("PRINCIPAL", "ADMIN"), controller.setDefaultGradingScheme);
+// Compile & publish
+router.post("/compile", authorize("TEACHER", ...STAFF), validate(V.termScopeSchema), C.compile);
+router.post("/publish", authorize(...STAFF), validate(V.termScopeSchema), C.publish);
+router.post("/unpublish", authorize(...STAFF), validate(V.termScopeSchema), C.unpublish);
 
-// ── Marks ─────────────────────────────────────
-router.get("/marks/student/:studentId", authorize("PRINCIPAL", "ADMIN", "TEACHER"), controller.getStudentMarks);
-router.get("/marks/class/:classId", authorize("PRINCIPAL", "ADMIN", "TEACHER"), controller.getClassMarks);
-router.get("/marks/analysis", authorize("PRINCIPAL", "ADMIN"), controller.getMarksAnalysis);
+// Views
+router.get("/", authorize(...ALL), validate(V.listQuery, "query"), C.list);
+router.get("/me", authorize("STUDENT"), validate(V.studentQuery, "query"), C.me);
+router.get("/analytics", authorize(...STAFF), validate(V.analyticsQuery, "query"), C.analytics);
+router.get("/student/:studentId", authorize(...ALL), validate(V.studentIdParam, "params"), validate(V.studentQuery, "query"), C.student);
+router.get("/class/:classId/rankings", authorize("TEACHER", ...STAFF), validate(V.classIdParam, "params"), validate(V.rankingsQuery, "query"), C.rankings);
+router.get("/:id", authorize(...ALL), validate(V.idParam, "params"), C.get);
+router.get("/:id/card", authorize(...ALL), validate(V.idParam, "params"), C.card);
+router.get("/:id/card.pdf", authorize(...ALL), validate(V.idParam, "params"), C.cardPdf);
+router.put("/:id/remarks", authorize("TEACHER", ...STAFF), validate(V.idParam, "params"), validate(V.remarksSchema), C.remarks);
+router.delete("/:id", authorize(...STAFF), validate(V.idParam, "params"), C.remove);
 
 export default router;

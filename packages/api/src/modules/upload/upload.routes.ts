@@ -1,111 +1,53 @@
 /**
  * @file src/modules/upload/upload.routes.ts
- * @description Upload endpoints with multer validation.
+ * @description File upload endpoints (mounted at /api/v1/upload behind auth + tenant guard).
+ *   POST /image     field "file"   → images only (avatars, logos, ad banners, photos)
+ *   POST /document  field "file"   → PDF / Office / text
+ *   POST /file      field "file"   → any allowed type (homework attachments, chat files)
+ *   POST /multiple  field "files"  → up to 5 files
+ * Files are stored per tenant: acadivo/<tenantId>/<kind>.
  */
 
-import { Router } from "express";
-import multer from "multer";
+import { Router, Request, Response, RequestHandler } from "express";
 import { ApiError } from "../../utils/ApiError";
-import { uploadToCloudinary, uploadMultipleToCloudinary } from "../../utils/upload";
+import { ApiResponse } from "../../utils/ApiResponse";
+import { asyncHandler } from "../../utils/asyncHandler";
+import { createUploader, storeFile, UploadFile, IMAGE_MIMES, DOCUMENT_MIMES, ALLOWED_MIMES } from "../../utils/upload";
 
 const router = Router();
 
-// ── Multer Configuration ──
-const storage = multer.memoryStorage();
+const anyUpload = createUploader(ALLOWED_MIMES);
+const imageUpload = createUploader(IMAGE_MIMES, 5 * 1024 * 1024);
+const documentUpload = createUploader(DOCUMENT_MIMES);
 
-const fileFilter = (_req: any, file: any, cb: any) => {
-  const allowedMimes = [
-    "image/jpeg",
-    "image/png",
-    "image/gif",
-    "image/webp",
-    "application/pdf",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.ms-excel",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "text/plain",
-  ];
-  if (allowedMimes.includes(file.mimetype)) {
-    cb(null, true);
-  } else {
-    cb(ApiError.badRequest("File type not allowed", "INVALID_FILE_TYPE"), false);
-  }
-};
+const folderFor = (req: Request, kind: string) => `acadivo/${req.user?.tenantId ?? "shared"}/${kind}`;
 
-const upload = multer({
-  storage,
-  limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB max
-  },
-  fileFilter,
-});
+function describe(file: UploadFile, stored: { url: string; provider: string }) {
+  return { url: stored.url, originalName: file.originalname, mimetype: file.mimetype, size: file.size, provider: stored.provider };
+}
 
-// ── Upload Single Image ──
-router.post("/image", upload.single("file"), async (req, res, next) => {
-  try {
-    if (!req.file) {
-      throw ApiError.badRequest("No image file provided", "NO_FILE");
-    }
-    const url = await uploadToCloudinary(req.file, "acadivo/images");
-    res.status(200).json({
-      success: true,
-      message: "Image uploaded successfully",
-      data: {
-        url,
-        originalName: req.file.originalname,
-        mimetype: req.file.mimetype,
-        size: req.file.size,
-      },
-    });
-  } catch (err) {
-    next(err);
-  }
-});
+function single(kind: string, allowed: string[], label: string): RequestHandler {
+  return asyncHandler(async (req: Request, res: Response) => {
+    if (!req.file) throw ApiError.badRequest(`No ${label} provided (multipart field "file")`, "NO_FILE");
+    const stored = await storeFile(req.file, folderFor(req, kind), allowed);
+    return ApiResponse.success(res, describe(req.file, stored), "File uploaded", 201);
+  });
+}
 
-// ── Upload Single Document ──
-router.post("/document", upload.single("file"), async (req, res, next) => {
-  try {
-    if (!req.file) {
-      throw ApiError.badRequest("No document file provided", "NO_FILE");
-    }
-    const url = await uploadToCloudinary(req.file, "acadivo/documents");
-    res.status(200).json({
-      success: true,
-      message: "Document uploaded successfully",
-      data: {
-        url,
-        originalName: req.file.originalname,
-        mimetype: req.file.mimetype,
-        size: req.file.size,
-      },
-    });
-  } catch (err) {
-    next(err);
-  }
-});
+router.post("/image", imageUpload.single("file"), single("images", IMAGE_MIMES, "image"));
+router.post("/document", documentUpload.single("file"), single("documents", DOCUMENT_MIMES, "document"));
+router.post("/file", anyUpload.single("file"), single("files", ALLOWED_MIMES, "file"));
+router.post("/", anyUpload.single("file"), single("files", ALLOWED_MIMES, "file"));
 
-// ── Upload Multiple Files ──
-router.post("/multiple", upload.array("files", 5), async (req, res, next) => {
-  try {
-    if (!req.files || (req.files as any[]).length === 0) {
-      throw ApiError.badRequest("No files provided", "NO_FILES");
-    }
-    const files = req.files as Express.Multer.File[];
-    const urls = await uploadMultipleToCloudinary(files, "acadivo/general");
-    res.status(200).json({
-      success: true,
-      message: `${files.length} files uploaded successfully`,
-      data: files.map((f, i) => ({
-        url: urls[i],
-        originalName: f.originalname,
-        mimetype: f.mimetype,
-        size: f.size,
-      })),
-    });
-  } catch (err) {
-    next(err);
-  }
-});
+router.post(
+  "/multiple",
+  anyUpload.array("files", 5),
+  asyncHandler(async (req: Request, res: Response) => {
+    const files = (req.files as UploadFile[] | undefined) ?? [];
+    if (files.length === 0) throw ApiError.badRequest('No files provided (multipart field "files")', "NO_FILES");
+    const stored = await Promise.all(files.map((f) => storeFile(f, folderFor(req, "files"))));
+    return ApiResponse.success(res, files.map((f, i) => describe(f, stored[i])), `${files.length} file(s) uploaded`, 201);
+  })
+);
 
 export default router;

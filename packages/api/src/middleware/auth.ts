@@ -1,81 +1,157 @@
 /**
  * @file src/middleware/auth.ts
- * @description JWT verification middleware. Extracts Bearer token, verifies it,
- * and attaches { userId, role, tenantId, uniqueId } to req.user.
+ * @description JWT authentication + role authorization.
+ *
+ * `authMiddleware` verifies the Bearer access token, then loads the user from the database so
+ * role / tenant / active state are always current (a demoted or deactivated user loses access
+ * immediately, whatever their token says). It sets:
+ *
+ *   req.user = { id, userId, role, tenantId, uniqueId, permissions, type }   (id === userId)
+ *
+ * `authorize(...roles)` is the role guard used at mount level and inside module routers.
  */
 
-import { Request, Response, NextFunction } from "express";
+import { Request, Response, NextFunction, RequestHandler } from "express";
 import { verifyToken, TokenPayload } from "../utils/jwt";
 import { ApiError } from "../utils/ApiError";
 import { prisma } from "../lib/prisma";
+import { redis } from "../config/redis";
+
+export interface AuthUser extends Omit<TokenPayload, "tenantId"> {
+  /** Same value as userId. */
+  id: string;
+  userId: string;
+  role: string;
+  /** Every account belongs to a tenant (super admins belong to the internal SYSTEM tenant). */
+  tenantId: string;
+  uniqueId: string;
+  /** Super-admin granular permissions ([] / undefined = full access). */
+  permissions?: string[];
+}
 
 declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
-      user?: TokenPayload & { id: string; userId: string; role: string; tenantId: string | null; uniqueId: string };
+      user?: AuthUser;
+      resolvedTenantId?: string;
     }
   }
 }
 
-/**
- * Main authentication middleware.
- * Extracts Bearer token from Authorization header, verifies JWT,
- * checks user existence and active status, and attaches decoded payload to req.user.
- */
-export async function authMiddleware(req: Request, _res: Response, next: NextFunction): Promise<void> {
-  const authHeader = req.headers.authorization;
+/** Redis key helper: auth module may blacklist an access token on logout. */
+export const tokenBlacklistKey = (token: string) => `blacklist:${token}`;
 
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+function extractToken(req: Request): string | null {
+  const header = req.headers.authorization;
+  if (header && header.startsWith("Bearer ")) return header.substring(7).trim() || null;
+  return null;
+}
+
+export async function authMiddleware(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  const token = extractToken(req);
+  if (!token) {
     return next(ApiError.unauthorized("Access token required", "AUTH_NO_TOKEN"));
   }
 
-  const token = authHeader.substring(7); // Remove "Bearer " prefix
-
   try {
-    const decoded = verifyToken(token, "access");
+    const decoded = verifyToken(token, "access") as TokenPayload & Record<string, unknown>;
 
-    // Verify user still exists and is active in the database
+    // Only full access tokens may call the API. Refresh / reset / verify / 2FA-pending tokens are rejected.
+    if (
+      (decoded.type && decoded.type !== "access") ||
+      decoded.twoFactorPending === true ||
+      decoded.pending2FA === true ||
+      decoded.temp === true ||
+      (typeof decoded.purpose === "string" && decoded.purpose !== "access")
+    ) {
+      return next(ApiError.unauthorized("Invalid token type", "AUTH_INVALID_TOKEN"));
+    }
+    if (!decoded.userId) {
+      return next(ApiError.unauthorized("Invalid token", "AUTH_INVALID_TOKEN"));
+    }
+
+    try {
+      if (await redis.get(tokenBlacklistKey(token))) {
+        return next(ApiError.unauthorized("Token has been revoked", "AUTH_TOKEN_REVOKED"));
+      }
+    } catch {
+      /* blacklist store unavailable — continue with DB checks */
+    }
+
     const user = await prisma.user.findUnique({
       where: { id: decoded.userId },
-      select: { id: true, isActive: true },
+      select: {
+        id: true,
+        role: true,
+        tenantId: true,
+        uniqueId: true,
+        isActive: true,
+        isDeleted: true,
+        passwordChangedAt: true,
+        tenant: { select: { status: true, isDeleted: true } },
+      },
     });
-    if (!user || !user.isActive) {
+
+    if (!user || !user.isActive || user.isDeleted) {
       return next(ApiError.unauthorized("User not found or inactive", "AUTH_USER_INVALID"));
     }
 
-    if (decoded.type && decoded.type !== "access") {
-      return next(ApiError.unauthorized("Invalid token type", "AUTH_INVALID_TOKEN"));
+    // Tokens issued before the last password change are no longer valid.
+    const iat = typeof decoded.iat === "number" ? decoded.iat : undefined;
+    if (iat && user.passwordChangedAt && iat * 1000 < user.passwordChangedAt.getTime() - 1000) {
+      return next(ApiError.unauthorized("Password was changed. Please sign in again.", "AUTH_PASSWORD_CHANGED"));
     }
-    req.user = { ...decoded, id: decoded.userId } as any;
+
+    if (user.role !== "SUPER_ADMIN" && user.tenant) {
+      if (user.tenant.isDeleted) {
+        return next(ApiError.forbidden("This institute is no longer available", "TENANT_REMOVED"));
+      }
+      if (user.tenant.status === "SUSPENDED") {
+        return next(ApiError.forbidden("This institute's account is suspended. Please contact Acadivo support.", "TENANT_SUSPENDED"));
+      }
+    }
+
+    const permissions = Array.isArray((decoded as any).permissions) ? ((decoded as any).permissions as string[]) : undefined;
+
+    req.user = {
+      ...(decoded as TokenPayload),
+      id: user.id,
+      userId: user.id,
+      role: user.role,
+      tenantId: user.tenantId,
+      uniqueId: user.uniqueId,
+      permissions,
+      type: "access",
+    };
     next();
   } catch (err) {
     next(err);
   }
 }
 
-/**
- * Alias for authMiddleware for route-level use.
- */
+/** Alias for route-level use. */
 export const authenticate = authMiddleware;
 
 /**
- * Role-based access control middleware factory.
+ * Role guard factory. Accepts roles as arguments or a single array.
+ * 401 when unauthenticated, 403 when the role is not allowed.
  */
-export function authorize(...allowedRoles: string[]) {
+export function authorize(...allowedRoles: Array<string | string[]>): RequestHandler {
+  const roles = allowedRoles.flat();
   return (req: Request, _res: Response, next: NextFunction): void => {
     if (!req.user) {
       return next(ApiError.unauthorized("Authentication required", "AUTH_REQUIRED"));
     }
-    if (!allowedRoles.includes(req.user.role)) {
+    if (!roles.includes(req.user.role)) {
       return next(ApiError.forbidden("You do not have permission to perform this action", "RBAC_FORBIDDEN"));
     }
     next();
   };
 }
 
-/**
- * Require specific role guards (re-exported from RBAC for convenience).
- */
+export const requireRoles = authorize;
+
 export const requireSuperAdmin = authorize("SUPER_ADMIN");
 export const requireAdmin = authorize("ADMIN", "SUPER_ADMIN");
 export const requirePrincipal = authorize("PRINCIPAL", "SUPER_ADMIN");
@@ -84,8 +160,10 @@ export const requireStudent = authorize("STUDENT", "SUPER_ADMIN");
 export const requireParent = authorize("PARENT", "SUPER_ADMIN");
 
 /**
- * AuthRequest type alias for controllers.
+ * Request type for controllers behind `authMiddleware` (user is always present).
+ * Generic parameters mirror Express so `AuthRequest<{ id: string }>` works.
  */
-export interface AuthRequest extends Request {
-  user: TokenPayload & { userId: string; role: string; tenantId: string | null; uniqueId: string };
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export interface AuthRequest<P = any, ResBody = any, ReqBody = any, ReqQuery = any> extends Request<P, ResBody, ReqBody, ReqQuery> {
+  user: AuthUser;
 }

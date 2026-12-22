@@ -1,70 +1,50 @@
-import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
-export function middleware(request: NextRequest) {
-  const token = request.cookies.get("acadivo-tokens")?.value;
-  const userCookie = request.cookies.get("acadivo-user")?.value;
-  const pathname = request.nextUrl.pathname;
+/**
+ * Early redirect for signed-out users and wrong-role areas, using the
+ * non-secret role cookie. Real access control is enforced by the API;
+ * the client AppShell also checks the role.
+ */
+const AREA: Record<string, string> = {
+  "super-admin": "SUPER_ADMIN",
+  principal: "PRINCIPAL",
+  admin: "ADMIN",
+  teacher: "TEACHER",
+  student: "STUDENT",
+  parent: "PARENT",
+};
+const HOME: Record<string, string> = {
+  SUPER_ADMIN: "/super-admin",
+  PRINCIPAL: "/principal",
+  ADMIN: "/admin",
+  TEACHER: "/teacher",
+  STUDENT: "/student",
+  PARENT: "/parent",
+};
+const SHARED = ["notifications", "messages", "notices", "offers", "profile", "payments"];
 
-  // Public routes that don't need auth
-  const publicRoutes = ["/login", "/forgot-password", "/reset-password", "/verify-otp", "/"];
-  if (publicRoutes.some((r) => pathname.startsWith(r))) return NextResponse.next();
+export function middleware(req: NextRequest) {
+  const { pathname } = req.nextUrl;
+  const seg = pathname.split("/").filter(Boolean)[0] ?? "";
+  const role = req.cookies.get("acadivo_role")?.value;
 
-  // Static assets and API routes
-  if (
-    pathname.startsWith("/_next/") ||
-    pathname.startsWith("/api/") ||
-    pathname.startsWith("/static/") ||
-    pathname.match(/\.(ico|png|jpg|jpeg|svg|css|js|woff|woff2|ttf)$/)
-  ) {
-    return NextResponse.next();
+  if (pathname === "/") {
+    return NextResponse.redirect(new URL(role && HOME[role] ? HOME[role]! : "/login", req.url));
   }
-
-  // No token = redirect to login
-  if (!token) {
-    return NextResponse.redirect(new URL("/login", request.url));
-  }
-
-  // Role-based route protection
-  if (userCookie) {
-    try {
-      const user = JSON.parse(userCookie);
-      const role = user.role;
-      const roleRouteMap: Record<string, string> = {
-        superAdmin: "/super-admin",
-        principal: "/principal",
-        admin: "/admin",
-        teacher: "/teacher",
-        student: "/student",
-        parent: "/parent",
-      };
-
-      const allowedPrefix = roleRouteMap[role];
-
-      // Redirect generic dashboard to role-specific dashboard
-      if (pathname === "/dashboard" || pathname === "/dashboard/") {
-        if (allowedPrefix) {
-          return NextResponse.redirect(new URL(allowedPrefix, request.url));
-        }
-      }
-
-      // Check if user is accessing their allowed routes
-      if (
-        allowedPrefix &&
-        !pathname.startsWith(allowedPrefix) &&
-        !pathname.startsWith("/api") &&
-        !pathname.startsWith("/dashboard/profile")
-      ) {
-        return NextResponse.redirect(new URL(allowedPrefix, request.url));
-      }
-    } catch {
-      /* invalid cookie */
+  const owner = AREA[seg];
+  if (owner || SHARED.includes(seg)) {
+    if (!role) {
+      const url = new URL("/login", req.url);
+      url.searchParams.set("next", pathname);
+      return NextResponse.redirect(url);
+    }
+    if (owner && owner !== role && HOME[role]) {
+      return NextResponse.redirect(new URL(HOME[role]!, req.url));
     }
   }
-
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|public).*)"],
+  matcher: ["/((?!_next|api|favicon|.*\\..*).*)"],
 };

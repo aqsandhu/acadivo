@@ -1,146 +1,133 @@
 /**
  * @file src/modules/auth/auth.controller.ts
- * @description Auth HTTP controllers. All handlers are wrapped with asyncHandler.
+ * @description HTTP layer for identity endpoints. Business logic lives in auth.service.
  */
 
 import { Request, Response } from "express";
 import { asyncHandler } from "../../utils/asyncHandler";
-import { successResponse } from "../../utils/ApiResponse";
-import * as authService from "./auth.service";
-import * as twoFAService from "./2fa.service";
+import { ApiResponse } from "../../utils/ApiResponse";
+import { ApiError } from "../../utils/ApiError";
+import * as service from "./auth.service";
 
-// Simple audit logger
-function auditLog(event: string, userId: string | undefined, details: Record<string, any> = {}) {
-  console.log(`[AUDIT] ${new Date().toISOString()} | ${event} | user=${userId ?? "anonymous"} | ${JSON.stringify(details)}`);
+function client(req: Request): service.ClientInfo {
+  return { ipAddress: req.ip, userAgent: req.get("user-agent") ?? undefined };
 }
 
-export const register = asyncHandler(async (req: Request, res: Response) => {
-  const result = await authService.registerSchool(req.body);
-  res.status(201).json(successResponse(result, result.message));
-});
+function me(req: Request) {
+  if (!req.user) throw ApiError.unauthorized("Authentication required", "AUTH_REQUIRED");
+  return { id: req.user.userId ?? req.user.id, tenantId: req.user.tenantId as string, role: req.user.role };
+}
 
 export const login = asyncHandler(async (req: Request, res: Response) => {
-  const result = await authService.loginUser({
-    ...req.body,
-    ipAddress: req.ip || (req.headers["x-forwarded-for"] as string) || "0.0.0.0",
-    userAgent: req.headers["user-agent"] || "",
-  });
-  if ("requires2FA" in result && result.requires2FA) {
-    auditLog("LOGIN_2FA_REQUIRED", undefined, { ip: req.ip });
-    return res.status(200).json(successResponse(result, result.message));
+  const result = await service.login({ identifier: req.body.identifier, password: req.body.password }, client(req));
+  if (result.requires2FA) {
+    return ApiResponse.success(res, result, "Enter the 6-digit code from your authenticator app");
   }
-  auditLog("LOGIN_SUCCESS", result.user?.id, { role: result.user?.role, tenantId: result.user?.tenantId });
-  res.status(200).json(successResponse(result, result.message));
-});
-
-export const refresh = asyncHandler(async (req: Request, res: Response) => {
-  const { refreshToken } = req.body;
-  const result = await authService.refreshAccessToken(refreshToken);
-  res.status(200).json(successResponse(result, result.message));
-});
-
-export const logout = asyncHandler(async (req: Request, res: Response) => {
-  const { refreshToken } = req.body;
-  const userId = req.user?.userId;
-  auditLog("LOGOUT", userId, {});
-  const result = await authService.logoutUser(userId!, refreshToken);
-  res.status(200).json(successResponse(result, result.message));
-});
-
-export const forgotPassword = asyncHandler(async (req: Request, res: Response) => {
-  const { email } = req.body;
-  auditLog("PASSWORD_RESET_REQUESTED", undefined, { email });
-  const result = await authService.forgotPassword(email);
-  res.status(200).json(successResponse(result, result.message));
-});
-
-export const resetPassword = asyncHandler(async (req: Request, res: Response) => {
-  auditLog("PASSWORD_RESET_EXECUTED", undefined, {});
-  const result = await authService.resetPassword(req.body);
-  res.status(200).json(successResponse(result, result.message));
-});
-
-export const changePassword = asyncHandler(async (req: Request, res: Response) => {
-  const userId = req.user?.userId!;
-  auditLog("PASSWORD_CHANGED", userId, {});
-  const result = await authService.changePassword({ ...req.body, userId });
-  res.status(200).json(successResponse(result, result.message));
-});
-
-export const verifyOTP = asyncHandler(async (req: Request, res: Response) => {
-  const { phone, otp } = req.body;
-  const result = await authService.verifyPhoneOTP(phone, otp);
-  res.status(200).json(successResponse(result, result.message));
-});
-
-export const resendOTP = asyncHandler(async (req: Request, res: Response) => {
-  const { phone } = req.body;
-  const result = await authService.resendOTP(phone);
-  res.status(200).json(successResponse(result, result.message));
-});
-
-export const setup2FA = asyncHandler(async (req: Request, res: Response) => {
-  const userId = req.user?.userId!;
-  const result = await authService.setup2FA(userId);
-  res.status(200).json(successResponse(result, result.message));
-});
-
-export const verify2FA = asyncHandler(async (req: Request, res: Response) => {
-  const { code, tempToken } = req.body;
-  const userId = req.user?.userId;
-  const result = await authService.verify2FA(userId || "", code, tempToken);
-  if ("tokens" in result) {
-    auditLog("LOGIN_2FA_SUCCESS", result.user?.id, { role: result.user?.role });
-    return res.status(200).json(successResponse(result, result.message));
-  }
-  res.status(200).json(successResponse(result, result.message));
-});
-
-export const disable2FA = asyncHandler(async (req: Request, res: Response) => {
-  const userId = req.user?.userId!;
-  auditLog("2FA_DISABLED", userId, {});
-  const { code } = req.body;
-  const result = await authService.disable2FA(userId, code);
-  res.status(200).json(successResponse(result, result.message));
+  return ApiResponse.success(res, { user: result.user, tokens: result.tokens, requires2FA: false }, "Login successful");
 });
 
 export const verify2FALogin = asyncHandler(async (req: Request, res: Response) => {
-  const { code, tempToken } = req.body;
-  const result = await authService.verify2FA("", code, tempToken);
-  if ("tokens" in result) {
-    auditLog("LOGIN_2FA_SUCCESS", result.user?.id, { role: result.user?.role });
-  }
-  res.status(200).json(successResponse(result, result.message));
+  const result = await service.verifyTwoFactorLogin(req.body.twoFactorToken, req.body.code, client(req));
+  if (result.requires2FA) throw ApiError.internal("Unexpected 2FA state");
+  return ApiResponse.success(
+    res,
+    { user: result.user, tokens: result.tokens, usedBackupCode: result.usedBackupCode },
+    "Login successful"
+  );
+});
+
+export const refresh = asyncHandler(async (req: Request, res: Response) => {
+  const result = await service.refresh(req.body.refreshToken, client(req));
+  return ApiResponse.success(res, result, "Token refreshed");
+});
+
+export const logout = asyncHandler(async (req: Request, res: Response) => {
+  const u = me(req);
+  const result = await service.logout(u.id, u.tenantId, req.body?.refreshToken, !!req.body?.allDevices, client(req));
+  return ApiResponse.success(res, result, "Logged out");
+});
+
+export const logoutAll = asyncHandler(async (req: Request, res: Response) => {
+  const u = me(req);
+  const result = await service.logout(u.id, u.tenantId, undefined, true, client(req));
+  return ApiResponse.success(res, result, "Logged out from all devices");
+});
+
+export const requestPasswordSetup = asyncHandler(async (req: Request, res: Response) => {
+  const result = await service.requestPasswordSetup(req.body.identifier, client(req));
+  return ApiResponse.success(res, result, `A 6-digit code has been sent to ${result.maskedPhone}`);
+});
+
+export const completePasswordSetup = asyncHandler(async (req: Request, res: Response) => {
+  const result = await service.completePasswordSetup(req.body.identifier, req.body.code, req.body.newPassword, client(req));
+  if (result.requires2FA) return ApiResponse.success(res, result, "Password set. Enter your authentication code.");
+  return ApiResponse.success(res, { user: result.user, tokens: result.tokens, requires2FA: false }, "Password set successfully");
+});
+
+export const forgotPassword = asyncHandler(async (req: Request, res: Response) => {
+  const result = await service.forgotPassword(req.body.identifier, req.body.channel, client(req));
+  return ApiResponse.success(res, result, result.message);
+});
+
+export const resetPassword = asyncHandler(async (req: Request, res: Response) => {
+  const { identifier, code, token, newPassword } = req.body;
+  const result = token
+    ? await service.resetPasswordWithToken(token, newPassword, client(req))
+    : await service.resetPasswordWithOtp(identifier, code, newPassword, client(req));
+  return ApiResponse.success(res, result, result.message);
+});
+
+export const changePassword = asyncHandler(async (req: Request, res: Response) => {
+  const u = me(req);
+  const result = await service.changePassword(u.id, req.body.currentPassword, req.body.newPassword, client(req));
+  return ApiResponse.success(res, result, "Password changed. Other devices have been signed out.");
 });
 
 export const getMe = asyncHandler(async (req: Request, res: Response) => {
-  const userId = req.user?.userId!;
-  const result = await authService.getProfile(userId);
-  res.status(200).json(successResponse(result, "Profile retrieved successfully"));
+  const u = me(req);
+  return ApiResponse.success(res, await service.buildUserPayload(u.id), "Profile retrieved");
 });
 
 export const updateMe = asyncHandler(async (req: Request, res: Response) => {
-  const userId = req.user?.userId!;
-  const avatarFile = (req as (Request & { file?: any })).file;
-  auditLog("PROFILE_UPDATED", userId, { fields: Object.keys(req.body) });
-  const result = await authService.updateProfile(userId, { ...req.body, avatarFile });
-  res.status(200).json(successResponse(result, "Profile updated successfully"));
+  const u = me(req);
+  return ApiResponse.success(res, await service.updateProfile(u.id, u.tenantId, req.body), "Profile updated");
 });
 
-export const setupParentPassword = asyncHandler(async (req: Request, res: Response) => {
-  const { phone, otp, newPassword } = req.body;
-  const result = await authService.setupParentPassword({ phone, otp, newPassword });
-  res.status(200).json(successResponse(result, result.message));
+export const setup2FA = asyncHandler(async (req: Request, res: Response) => {
+  const u = me(req);
+  return ApiResponse.success(res, await service.setup2FA(u.id), "Scan the QR code with your authenticator app, then confirm with a code");
 });
 
-export const initiateParentPasswordSetup = asyncHandler(async (req: Request, res: Response) => {
-  const { parentId } = req.body;
-  const result = await authService.initiateParentPasswordSetup(parentId);
-  res.status(200).json(successResponse(result, result.message));
+export const enable2FA = asyncHandler(async (req: Request, res: Response) => {
+  const u = me(req);
+  const result = await service.enable2FA(u.id, u.tenantId, req.body.code, client(req));
+  return ApiResponse.success(res, result, "Two-factor authentication enabled. Save your recovery codes in a safe place.");
 });
 
-export const verifyParentOTPAndSetPassword = asyncHandler(async (req: Request, res: Response) => {
-  const { parentId, otp, newPassword } = req.body;
-  const result = await authService.verifyParentOTPAndSetPassword(parentId, otp, newPassword);
-  res.status(200).json(successResponse(result, result.message));
+export const disable2FA = asyncHandler(async (req: Request, res: Response) => {
+  const u = me(req);
+  const result = await service.disable2FA(u.id, u.tenantId, req.body.password, req.body.code, client(req));
+  return ApiResponse.success(res, result, "Two-factor authentication disabled");
+});
+
+export const twoFactorStatus = asyncHandler(async (req: Request, res: Response) => {
+  const u = me(req);
+  return ApiResponse.success(res, await service.twoFactorStatus(u.id), "Two-factor status");
+});
+
+export const regenerateBackupCodes = asyncHandler(async (req: Request, res: Response) => {
+  const u = me(req);
+  return ApiResponse.success(res, await service.regenerateBackupCodes(u.id, req.body.code), "New recovery codes generated");
+});
+
+export const listSessions = asyncHandler(async (req: Request, res: Response) => {
+  const u = me(req);
+  return ApiResponse.success(res, await service.listSessions(u.id), "Active sessions");
+});
+
+export const revokeSession = asyncHandler(async (req: Request, res: Response) => {
+  const u = me(req);
+  const ok = await service.revokeSession(u.id, req.params.id);
+  if (!ok) throw ApiError.notFound("Session not found", "SESSION_NOT_FOUND");
+  return ApiResponse.success(res, { revoked: true }, "Session signed out");
 });

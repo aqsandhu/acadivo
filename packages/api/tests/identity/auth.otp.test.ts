@@ -1,0 +1,171 @@
+import request from "supertest";
+import {
+  buildApp,
+  createSchool,
+  createUser,
+  disconnect,
+  lastOtpFor,
+  lastResetTokenFor,
+  prisma,
+  testOutbox,
+  TSchool,
+} from "./fixtures";
+
+const app = buildApp();
+let school: TSchool;
+
+beforeAll(async () => {
+  school = await createSchool();
+});
+afterAll(disconnect);
+
+const post = (path: string, body: Record<string, unknown>) => request(app).post(`/api/v1/auth${path}`).send(body);
+const age = (userId: string, ms: number) =>
+  prisma.otpCode.updateMany({ where: { userId }, data: { createdAt: new Date(Date.now() - ms) } });
+
+describe("first login: set password with SMS OTP to the stored phone", () => {
+  it("sends an OTP, sets the password and logs the parent in", async () => {
+    const parent = await createUser(school, "PARENT", { password: null });
+    const req1 = await post("/first-login/request-otp", { identifier: parent.uniqueId });
+    expect(req1.status).toBe(200);
+    expect(req1.body.data.maskedPhone).toMatch(/^03\d{2}\*+\d{2}$/);
+    expect(req1.body.data.maskedPhone.slice(-2)).toBe(parent.phone.slice(-2));
+    expect(req1.body.data.expiresInSeconds).toBeGreaterThan(250);
+
+    const code = lastOtpFor(parent.phone);
+    expect(code).toMatch(/^\d{6}$/);
+    // Stored hashed, never in plain text
+    const row = await prisma.otpCode.findFirst({ where: { userId: parent.id }, orderBy: { createdAt: "desc" } });
+    expect(row?.codeHash).not.toContain(code as string);
+    expect(row?.codeHash).toHaveLength(64);
+
+    const res = await post("/first-login/set-password", { identifier: parent.uniqueId, code, newPassword: "MeraPass123" });
+    expect(res.status).toBe(200);
+    expect(res.body.data.user.uniqueId).toBe(parent.uniqueId);
+    expect(res.body.data.tokens.accessToken).toBeTruthy();
+
+    const u = await prisma.user.findUnique({ where: { id: parent.id } });
+    expect(u?.passwordSetupRequired).toBe(false);
+    expect(u?.isVerified).toBe(true);
+    // The code is single use, and the account now logs in normally
+    expect((await post("/first-login/set-password", { identifier: parent.uniqueId, code, newPassword: "Another123" })).status).toBe(400);
+    expect((await post("/login", { identifier: parent.uniqueId, password: "MeraPass123" })).status).toBe(200);
+    expect(await prisma.auditLog.count({ where: { entityId: parent.id, newValues: { path: ["event"], equals: "PASSWORD_SET_FIRST_LOGIN" } } })).toBe(1);
+  });
+
+  it("supports the legacy parent endpoints (parentId / otp field names)", async () => {
+    const parent = await createUser(school, "PARENT", { password: null });
+    expect((await post("/parent/initiate-password-setup", { parentId: parent.uniqueId })).status).toBe(200);
+    const res = await post("/parent/verify-otp-set-password", { parentId: parent.uniqueId, otp: lastOtpFor(parent.phone), newPassword: "Legacy1234" });
+    expect(res.status).toBe(200);
+  });
+
+  it("does not reveal whether an ID exists or already has a password", async () => {
+    const withPw = await createUser(school, "TEACHER");
+    const a = await post("/first-login/request-otp", { identifier: `PRT-${school.code}-9998` });
+    const b = await post("/first-login/request-otp", { identifier: withPw.uniqueId });
+    expect(a.status).toBe(400);
+    expect(b.status).toBe(400);
+    expect(a.body.error.code).toBe("SETUP_NOT_AVAILABLE");
+    expect(b.body).toEqual(a.body);
+  });
+
+  it("enforces wrong-code attempts, expiry and resend cooldown", async () => {
+    const parent = await createUser(school, "PARENT", { password: null });
+    expect((await post("/first-login/request-otp", { identifier: parent.uniqueId })).status).toBe(200);
+    const code = lastOtpFor(parent.phone) as string;
+    const wrong = code === "000000" ? "111111" : "000000";
+
+    // Resend too soon → 429 with retryAfterSeconds
+    const again = await post("/first-login/request-otp", { identifier: parent.uniqueId });
+    expect(again.status).toBe(429);
+    expect(again.body.error.code).toBe("OTP_COOLDOWN");
+    expect(again.body.error.details.retryAfterSeconds).toBeGreaterThan(0);
+
+    for (let i = 0; i < 4; i++) {
+      const r = await post("/first-login/set-password", { identifier: parent.uniqueId, code: wrong, newPassword: "Passw0rd99" });
+      expect(r.status).toBe(400);
+      expect(r.body.error.code).toBe("OTP_INVALID");
+    }
+    const fifth = await post("/first-login/set-password", { identifier: parent.uniqueId, code: wrong, newPassword: "Passw0rd99" });
+    expect(fifth.body.error.code).toBe("OTP_ATTEMPTS_EXCEEDED");
+    // Even the right code is burned now
+    expect((await post("/first-login/set-password", { identifier: parent.uniqueId, code, newPassword: "Passw0rd99" })).status).toBe(400);
+
+    // New code after cooldown; expired codes are rejected
+    await age(parent.id, 2 * 60 * 1000);
+    expect((await post("/first-login/request-otp", { identifier: parent.uniqueId })).status).toBe(200);
+    const fresh = lastOtpFor(parent.phone) as string;
+    await prisma.otpCode.updateMany({ where: { userId: parent.id, consumedAt: null }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await post("/first-login/set-password", { identifier: parent.uniqueId, code: fresh, newPassword: "Passw0rd99" })).status).toBe(400);
+  });
+
+  it("limits OTP sends to 5 per hour", async () => {
+    const parent = await createUser(school, "PARENT", { password: null });
+    for (let i = 0; i < 5; i++) {
+      await age(parent.id, 2 * 60 * 1000);
+      expect((await post("/first-login/request-otp", { identifier: parent.uniqueId })).status).toBe(200);
+    }
+    await age(parent.id, 2 * 60 * 1000);
+    expect((await post("/first-login/request-otp", { identifier: parent.uniqueId })).status).toBe(429);
+  });
+
+  it("rejects weak passwords", async () => {
+    const parent = await createUser(school, "PARENT", { password: null });
+    await post("/first-login/request-otp", { identifier: parent.uniqueId });
+    const res = await post("/first-login/set-password", { identifier: parent.uniqueId, code: lastOtpFor(parent.phone), newPassword: "12345678" });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("VALIDATION_ERROR");
+  });
+});
+
+describe("forgot / reset password", () => {
+  it("returns the same generic response for unknown and known IDs", async () => {
+    const t = await createUser(school, "TEACHER");
+    const before = testOutbox.length;
+    const unknown = await post("/forgot-password", { identifier: `TCH-${school.code}-8888` });
+    expect(testOutbox.length).toBe(before);
+    const known = await post("/forgot-password", { identifier: t.uniqueId });
+    expect(unknown.status).toBe(200);
+    expect(known.status).toBe(200);
+    expect(known.body).toEqual(unknown.body);
+    expect(lastOtpFor(t.phone)).toMatch(/^\d{6}$/);
+    // Cooldown is silent too
+    expect((await post("/forgot-password", { identifier: t.uniqueId })).body).toEqual(unknown.body);
+  });
+
+  it("resets with the SMS code, revokes sessions and unlocks the account", async () => {
+    const t = await createUser(school, "TEACHER");
+    const session = (await post("/login", { identifier: t.uniqueId, password: t.password })).body.data.tokens;
+    await prisma.user.update({ where: { id: t.id }, data: { lockUntil: new Date(Date.now() + 600000) } });
+    await post("/forgot-password", { identifier: t.uniqueId });
+    const code = lastOtpFor(t.phone);
+    const bad = await post("/reset-password", { identifier: t.uniqueId, code: "123", newPassword: "Reset12345" });
+    expect(bad.status).toBe(400);
+    const res = await post("/reset-password", { identifier: t.uniqueId, code, newPassword: "Reset12345" });
+    expect(res.status).toBe(200);
+    expect((await post("/refresh", { refreshToken: session.refreshToken })).status).toBe(401);
+    expect((await post("/login", { identifier: t.uniqueId, password: "Reset12345" })).status).toBe(200);
+    expect(await prisma.auditLog.count({ where: { entityId: t.id, newValues: { path: ["event"], equals: "PASSWORD_RESET" } } })).toBe(1);
+  });
+
+  it("sends an email link when asked and the account has an email", async () => {
+    const email = `reset.${Date.now()}@school.pk`;
+    const t = await createUser(school, "TEACHER", { email });
+    await post("/forgot-password", { identifier: email, channel: "email" });
+    const token = lastResetTokenFor(email);
+    expect(token).toBeTruthy();
+    const res = await post("/reset-password", { token, newPassword: "ByEmail123" });
+    expect(res.status).toBe(200);
+    expect((await post("/reset-password", { token, newPassword: "ByEmail456" })).status).toBe(400);
+    expect((await post("/login", { identifier: t.uniqueId, password: "ByEmail123" })).status).toBe(200);
+  });
+
+  it("lets a user who never set a password complete setup through forgot-password", async () => {
+    const parent = await createUser(school, "PARENT", { password: null });
+    await post("/forgot-password", { identifier: parent.uniqueId });
+    const res = await post("/reset-password", { identifier: parent.uniqueId, code: lastOtpFor(parent.phone), newPassword: "Forgot1234" });
+    expect(res.status).toBe(200);
+    expect((await post("/login", { identifier: parent.uniqueId, password: "Forgot1234" })).status).toBe(200);
+  });
+});

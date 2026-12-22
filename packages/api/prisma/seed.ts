@@ -1,1040 +1,685 @@
-import { PrismaClient, UserRole, TenantType, TenantStatus, SubscriptionPlan, StudentStatus, ParentRelation, AttendanceStatus, FeeType, FeeFrequency, FeeStatus, PaymentMethod, AnnouncementPriority, AnnouncementTargetAudience, NotificationType, MessageType, ExamType, HomeworkSubmissionStatus, ResultTerm, ResultStatus, ReportRequestStatus, ReportRequestType, SchoolSubscriptionStatus, AdStatus, LoginStatus, SettingCategory } from '@prisma/client';
+/**
+ * Acadivo demo seed
+ * ─────────────────
+ * Creates a complete, realistic demo data set:
+ *   • Platform: plans, SYSTEM tenant, super admin SA-0001, two advertisements
+ *   • LHR001  Allama Iqbal Public School, Lahore   (school:  Class 5, 8, 10 — sections A/B)
+ *   • KHI001  Quaid-e-Azam Science College, Karachi (college: First/Second Year — Pre-Medical/Pre-Engineering)
+ *   Each with principal, administration, teachers, subjects, timetable, students, parents,
+ *   attendance (last 30 days), homework, exams + marks + published results, fees, notices,
+ *   messages, Q&A and notifications.
+ *
+ * ID rule: ROLE-SCHOOLCODE-NNNN; a parent's ID is the child's ID with PRT instead of STD
+ * (STD-LHR001-0001 → PRT-LHR001-0001). Siblings share one parent account.
+ *
+ * Every demo account uses the password  Acadivo@123  (override with SEED_PASSWORD).
+ *
+ * The seed WIPES all existing data first. It refuses to run in production unless
+ * SEED_ALLOW_PRODUCTION=true.
+ *
+ *   npm run db:seed          (from packages/api)
+ */
+
+import "../src/config/env";
+import bcrypt from "bcryptjs";
+import { AttendanceStatus, FeeStatus, Prisma, PrismaClient, TenantType, UserGender, UserRole } from "@prisma/client";
+import { generateUniqueId, parentIdFromStudentId } from "../src/utils/idGenerator";
+import { protectCnic } from "../src/modules/auth/identity.utils";
 
 const prisma = new PrismaClient();
 
-// ── Helper: generate display ID ──
-function makeId(role: string, schoolCode: string, num: number): string {
-  const pad = (n: number) => String(n).padStart(3, '0');
-  return `${role}-${schoolCode}-${pad(num)}`;
+export const DEMO_PASSWORD = process.env.SEED_PASSWORD || "Acadivo@123";
+const ACADEMIC_YEAR = "2026-2027";
+const DAY = 86400000;
+
+// ── Deterministic randomness (same data on every run) ──
+let seedState = 20261222;
+function rand(): number {
+  seedState |= 0;
+  seedState = (seedState + 0x6d2b79f5) | 0;
+  let t = Math.imul(seedState ^ (seedState >>> 15), 1 | seedState);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const pick = <T>(arr: T[]): T => arr[Math.floor(rand() * arr.length)];
+const between = (min: number, max: number) => Math.floor(rand() * (max - min + 1)) + min;
+
+// ── Dates (calendar days stored as UTC midnight) ──
+function today(): Date {
+  const pk = new Date(Date.now() + 5 * 3600000);
+  return new Date(Date.UTC(pk.getUTCFullYear(), pk.getUTCMonth(), pk.getUTCDate()));
+}
+const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY);
+const isSchoolDay = (d: Date) => d.getUTCDay() !== 0 && d.getUTCDay() !== 6; // Mon–Fri
+
+function gradeFor(pct: number): string {
+  if (pct >= 90) return "A+";
+  if (pct >= 80) return "A";
+  if (pct >= 70) return "B";
+  if (pct >= 60) return "C";
+  if (pct >= 50) return "D";
+  if (pct >= 33) return "E";
+  return "F";
+}
+
+const GRADES = [
+  { grade: "A+", minPercentage: 90, maxPercentage: 100, gpa: 4.0, remarks: "Outstanding" },
+  { grade: "A", minPercentage: 80, maxPercentage: 89.99, gpa: 3.7, remarks: "Excellent" },
+  { grade: "B", minPercentage: 70, maxPercentage: 79.99, gpa: 3.0, remarks: "Very good" },
+  { grade: "C", minPercentage: 60, maxPercentage: 69.99, gpa: 2.0, remarks: "Good" },
+  { grade: "D", minPercentage: 50, maxPercentage: 59.99, gpa: 1.0, remarks: "Fair" },
+  { grade: "E", minPercentage: 33, maxPercentage: 49.99, gpa: 0.5, remarks: "Pass" },
+  { grade: "F", minPercentage: 0, maxPercentage: 32.99, gpa: 0.0, remarks: "Fail" },
+];
+
+const BOY_NAMES = ["Ali", "Ahmed", "Hamza", "Bilal", "Usman", "Hassan", "Zain", "Saad", "Daniyal", "Fahad", "Ibrahim", "Taha", "Rayyan", "Shayan", "Moiz", "Arham"];
+const GIRL_NAMES = ["Ayesha", "Fatima", "Zainab", "Maryam", "Hira", "Sana", "Noor", "Amna", "Iqra", "Laiba", "Mahnoor", "Anaya", "Eman", "Hania", "Rida", "Zoya"];
+const FATHER_NAMES = ["Imran", "Tariq", "Khalid", "Asif", "Nadeem", "Shahid", "Javed", "Rashid", "Kamran", "Naveed", "Faisal", "Waqar", "Salman", "Adnan", "Irfan", "Zahid"];
+const SURNAMES = ["Khan", "Ahmed", "Malik", "Hussain", "Sheikh", "Butt", "Chaudhry", "Qureshi", "Siddiqui", "Raza", "Iqbal", "Mirza", "Abbasi", "Farooqi", "Baig", "Ansari"];
+
+interface SchoolSpec {
+  code: string;
+  name: string;
+  type: TenantType;
+  city: string;
+  province: string;
+  address: string;
+  phone: string;
+  email: string;
+  phoneBlock: string; // unique digits used to build phone numbers
+  plan: "STANDARD" | "PREMIUM";
+  principal: { firstName: string; lastName: string; gender: UserGender };
+  admin: { firstName: string; lastName: string; gender: UserGender };
+  teachers: Array<{ firstName: string; lastName: string; gender: UserGender; subject: string; qualifications: string }>;
+  subjects: Array<{ name: string; code: string }>;
+  classes: Array<{ name: string; grade: string; sections: string[]; fee: number; skip?: Record<string, string> }>;
+  studentsPerSection: number;
+}
+
+const SCHOOLS: SchoolSpec[] = [
+  {
+    code: "LHR001",
+    name: "Allama Iqbal Public School",
+    type: "SCHOOL",
+    city: "Lahore",
+    province: "Punjab",
+    address: "45-B, Main Boulevard, Gulberg III, Lahore",
+    phone: "+924235870001",
+    email: "info@aips.edu.pk",
+    phoneBlock: "11",
+    plan: "STANDARD",
+    principal: { firstName: "Farah", lastName: "Naqvi", gender: "FEMALE" },
+    admin: { firstName: "Rizwan", lastName: "Akhtar", gender: "MALE" },
+    teachers: [
+      { firstName: "Sadia", lastName: "Malik", gender: "FEMALE", subject: "English", qualifications: "M.A. English, B.Ed" },
+      { firstName: "Muhammad", lastName: "Aslam", gender: "MALE", subject: "Urdu", qualifications: "M.A. Urdu, B.Ed" },
+      { firstName: "Ayesha", lastName: "Siddiqui", gender: "FEMALE", subject: "Mathematics", qualifications: "M.Sc. Mathematics" },
+      { firstName: "Kashif", lastName: "Mehmood", gender: "MALE", subject: "Science", qualifications: "M.Sc. Physics, B.Ed" },
+      { firstName: "Hafiz", lastName: "Abdullah", gender: "MALE", subject: "Islamiyat", qualifications: "M.A. Islamic Studies" },
+      { firstName: "Nida", lastName: "Farooq", gender: "FEMALE", subject: "Computer Science", qualifications: "BS Computer Science" },
+    ],
+    subjects: [
+      { name: "English", code: "ENG" },
+      { name: "Urdu", code: "URD" },
+      { name: "Mathematics", code: "MATH" },
+      { name: "Science", code: "SCI" },
+      { name: "Islamiyat", code: "ISL" },
+      { name: "Computer Science", code: "CS" },
+    ],
+    classes: [
+      { name: "Class 5", grade: "5", sections: ["A", "B"], fee: 4500 },
+      { name: "Class 8", grade: "8", sections: ["A", "B"], fee: 5500 },
+      { name: "Class 10", grade: "10", sections: ["A", "B"], fee: 6500 },
+    ],
+    studentsPerSection: 5,
+  },
+  {
+    code: "KHI001",
+    name: "Quaid-e-Azam Science College",
+    type: "COLLEGE",
+    city: "Karachi",
+    province: "Sindh",
+    address: "Plot 12, Block 5, Gulshan-e-Iqbal, Karachi",
+    phone: "+922134980002",
+    email: "info@qasc.edu.pk",
+    phoneBlock: "22",
+    plan: "PREMIUM",
+    principal: { firstName: "Anwar", lastName: "Hussain", gender: "MALE" },
+    admin: { firstName: "Saima", lastName: "Rehman", gender: "FEMALE" },
+    teachers: [
+      { firstName: "Rabia", lastName: "Zaidi", gender: "FEMALE", subject: "English", qualifications: "M.Phil English Literature" },
+      { firstName: "Shahzad", lastName: "Alam", gender: "MALE", subject: "Urdu", qualifications: "M.A. Urdu" },
+      { firstName: "Tariq", lastName: "Jameel", gender: "MALE", subject: "Physics", qualifications: "M.Phil Physics" },
+      { firstName: "Uzma", lastName: "Ghani", gender: "FEMALE", subject: "Chemistry", qualifications: "M.Sc. Chemistry" },
+      { firstName: "Sara", lastName: "Memon", gender: "FEMALE", subject: "Biology", qualifications: "M.Sc. Zoology" },
+      { firstName: "Imtiaz", lastName: "Soomro", gender: "MALE", subject: "Mathematics", qualifications: "M.Sc. Mathematics" },
+    ],
+    subjects: [
+      { name: "English", code: "ENG" },
+      { name: "Urdu", code: "URD" },
+      { name: "Physics", code: "PHY" },
+      { name: "Chemistry", code: "CHEM" },
+      { name: "Biology", code: "BIO" },
+      { name: "Mathematics", code: "MATH" },
+    ],
+    classes: [
+      { name: "First Year", grade: "11", sections: ["Pre-Medical", "Pre-Engineering"], fee: 8500, skip: { "Pre-Medical": "Mathematics", "Pre-Engineering": "Biology" } },
+      { name: "Second Year", grade: "12", sections: ["Pre-Medical", "Pre-Engineering"], fee: 9000, skip: { "Pre-Medical": "Mathematics", "Pre-Engineering": "Biology" } },
+    ],
+    studentsPerSection: 5,
+  },
+];
+
+const PERIODS = [
+  ["08:00", "08:40"],
+  ["08:40", "09:20"],
+  ["09:20", "10:00"],
+  ["10:30", "11:10"],
+  ["11:10", "11:50"],
+  ["11:50", "12:30"],
+];
+
+async function wipe() {
+  const tables = await prisma.$queryRaw<Array<{ tablename: string }>>`
+    SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+  if (tables.length === 0) return;
+  const list = tables.map((t) => `"public"."${t.tablename}"`).join(", ");
+  await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`);
+}
+
+interface Account {
+  role: string;
+  school: string;
+  uniqueId: string;
+  name: string;
+  phone: string;
+  email: string | null;
 }
 
 async function main() {
-  console.log('🌱  Seeding Acadivo database…');
-
-  // ───────────────────────────────────────────
-  // 1. Subscription Plans
-  // ───────────────────────────────────────────
-  const planFree = await prisma.platformPlan.upsert({
-    where: { name: 'Free' },
-    update: {},
-    create: {
-      name: 'Free',
-      priceMonthly: 0,
-      priceYearly: 0,
-      maxSchools: 1,
-      maxUsersPerSchool: 50,
-      features: JSON.stringify(['basic_dashboard', '1_school']),
-    },
-  });
-
-  const planStandard = await prisma.platformPlan.upsert({
-    where: { name: 'Standard' },
-    update: {},
-    create: {
-      name: 'Standard',
-      priceMonthly: 4999.99,
-      priceYearly: 49999.99,
-      maxSchools: 1,
-      maxUsersPerSchool: 500,
-      features: JSON.stringify(['advanced_dashboard', 'sms_notifications', 'fee_management', 'result_generation']),
-    },
-  });
-
-  // ───────────────────────────────────────────
-  // 2. Super Admin (global — no tenant)
-  // ───────────────────────────────────────────
-  const superAdmin = await prisma.user.upsert({
-    where: { uniqueId: 'ADM-SYS-001' },
-    update: {},
-    create: {
-      uniqueId: 'ADM-SYS-001',
-      email: 'superadmin@acadivo.com',
-      passwordHash: '$2b$10$superadmin.hashplaceholder', // bcrypt hash in production
-      role: UserRole.SUPER_ADMIN,
-      tenantId: '00000000-0000-0000-0000-000000000000', // dummy tenant for SA
-      firstName: 'Super',
-      lastName: 'Admin',
-      phone: '+92-300-0000000',
-      cnic: '00000-0000000-0',
-      isActive: true,
-      isVerified: true,
-    },
-  });
-
-  // ───────────────────────────────────────────
-  // 3. Sample School Tenant
-  // ───────────────────────────────────────────
-  const school = await prisma.tenant.upsert({
-    where: { code: 'LHR001' },
-    update: {},
-    create: {
-      name: 'Pakistan Grammar School — Lahore',
-      code: 'LHR001',
-      type: TenantType.SCHOOL,
-      city: 'Lahore',
-      address: '123 Main Boulevard, Gulberg III, Lahore, Punjab, Pakistan',
-      phone: '+92-42-35870001',
-      email: 'info@pgs.edu.pk',
-      status: TenantStatus.ACTIVE,
-      subscriptionPlan: SubscriptionPlan.STANDARD,
-      subscriptionExpiry: new Date('2025-12-31'),
-      maxTeachers: 50,
-      maxStudents: 1000,
-      createdBy: superAdmin.id,
-    },
-  });
-
-  // Dummy tenant record for Super Admin
-  await prisma.tenant.upsert({
-    where: { code: 'SYSTEM' },
-    update: {},
-    create: {
-      name: 'System',
-      code: 'SYSTEM',
-      type: TenantType.SCHOOL,
-      city: 'Islamabad',
-      address: 'System Tenant',
-      phone: '0000000000',
-      email: 'system@acadivo.com',
-      status: TenantStatus.ACTIVE,
-      subscriptionPlan: SubscriptionPlan.PREMIUM,
-      maxTeachers: 9999,
-      maxStudents: 9999,
-      createdBy: superAdmin.id,
-    },
-  });
-
-  // ───────────────────────────────────────────
-  // 4. School Subscription
-  // ───────────────────────────────────────────
-  await prisma.schoolSubscription.upsert({
-    where: {
-      id: '00000000-0000-0000-0000-000000000001',
-    },
-    update: {},
-    create: {
-      id: '00000000-0000-0000-0000-000000000001',
-      tenantId: school.id,
-      planId: planStandard.id,
-      status: SchoolSubscriptionStatus.ACTIVE,
-      startDate: new Date('2024-01-01'),
-      endDate: new Date('2025-12-31'),
-      amountPaid: 49999.99,
-      paymentMethod: 'BANK_TRANSFER',
-      autoRenew: true,
-    },
-  });
-
-  // ───────────────────────────────────────────
-  // 5. Principal
-  // ───────────────────────────────────────────
-  const principalUser = await prisma.user.upsert({
-    where: { uniqueId: makeId('PRL', 'LHR001', 1) },
-    update: {},
-    create: {
-      uniqueId: makeId('PRL', 'LHR001', 1),
-      email: 'principal@pgs.edu.pk',
-      passwordHash: '$2b$10$principal.hashplaceholder',
-      role: UserRole.PRINCIPAL,
-      tenantId: school.id,
-      firstName: 'Ahmed',
-      lastName: 'Khan',
-      phone: '+92-300-1111111',
-      cnic: '35201-1234567-1',
-      gender: 'MALE',
-      city: 'Lahore',
-      isActive: true,
-      isVerified: true,
-    },
-  });
-
-  await prisma.principal.upsert({
-    where: { userId: principalUser.id },
-    update: {},
-    create: {
-      userId: principalUser.id,
-      tenantId: school.id,
-      qualifications: 'M.Ed, M.Sc Mathematics',
-      experience: 20,
-      joiningDate: new Date('2015-03-01'),
-      bio: 'Experienced educator with 20 years of leadership in Pakistani schools.',
-    },
-  });
-
-  // ───────────────────────────────────────────
-  // 6. School Admin
-  // ───────────────────────────────────────────
-  const adminUser = await prisma.user.upsert({
-    where: { uniqueId: makeId('ADM', 'LHR001', 1) },
-    update: {},
-    create: {
-      uniqueId: makeId('ADM', 'LHR001', 1),
-      email: 'admin@pgs.edu.pk',
-      passwordHash: '$2b$10$admin.hashplaceholder',
-      role: UserRole.ADMIN,
-      tenantId: school.id,
-      firstName: 'Sara',
-      lastName: 'Malik',
-      phone: '+92-300-2222222',
-      cnic: '35201-2345678-2',
-      gender: 'FEMALE',
-      city: 'Lahore',
-      isActive: true,
-      isVerified: true,
-    },
-  });
-
-  await prisma.schoolAdmin.upsert({
-    where: { userId: adminUser.id },
-    update: {},
-    create: {
-      userId: adminUser.id,
-      tenantId: school.id,
-      department: 'Academic Affairs',
-      permissions: JSON.stringify(['manage_students', 'manage_teachers', 'manage_fees', 'view_reports']),
-      joiningDate: new Date('2018-07-15'),
-    },
-  });
-
-  // ───────────────────────────────────────────
-  // 7. Classes
-  // ───────────────────────────────────────────
-  const class10 = await prisma.class.upsert({
-    where: { id: 'cls-10-lhr001' },
-    update: {},
-    create: {
-      id: 'cls-10-lhr001',
-      tenantId: school.id,
-      name: '10th Grade',
-      grade: '10',
-      roomNumber: '101',
-      capacity: 40,
-      academicYear: '2024-2025',
-      isActive: true,
-    },
-  });
-
-  const class11 = await prisma.class.upsert({
-    where: { id: 'cls-11-lhr001' },
-    update: {},
-    create: {
-      id: 'cls-11-lhr001',
-      tenantId: school.id,
-      name: '11th Grade',
-      grade: '11',
-      roomNumber: '201',
-      capacity: 35,
-      academicYear: '2024-2025',
-      isActive: true,
-    },
-  });
-
-  // ───────────────────────────────────────────
-  // 8. Sections
-  // ───────────────────────────────────────────
-  const sec10A = await prisma.section.upsert({
-    where: { id: 'sec-10a-lhr001' },
-    update: {},
-    create: {
-      id: 'sec-10a-lhr001',
-      tenantId: school.id,
-      classId: class10.id,
-      name: 'A',
-      roomNumber: '101-A',
-      capacity: 20,
-      isActive: true,
-    },
-  });
-
-  const sec10B = await prisma.section.upsert({
-    where: { id: 'sec-10b-lhr001' },
-    update: {},
-    create: {
-      id: 'sec-10b-lhr001',
-      tenantId: school.id,
-      classId: class10.id,
-      name: 'B',
-      roomNumber: '101-B',
-      capacity: 20,
-      isActive: true,
-    },
-  });
-
-  const sec11A = await prisma.section.upsert({
-    where: { id: 'sec-11a-lhr001' },
-    update: {},
-    create: {
-      id: 'sec-11a-lhr001',
-      tenantId: school.id,
-      classId: class11.id,
-      name: 'A',
-      roomNumber: '201-A',
-      capacity: 18,
-      isActive: true,
-    },
-  });
-
-  // ───────────────────────────────────────────
-  // 9. Subjects
-  // ───────────────────────────────────────────
-  const subjectsData = [
-    { id: 'sub-math', name: 'Mathematics', code: 'MATH', creditHours: 4 },
-    { id: 'sub-phy', name: 'Physics', code: 'PHY', creditHours: 4 },
-    { id: 'sub-chem', name: 'Chemistry', code: 'CHEM', creditHours: 4 },
-    { id: 'sub-bio', name: 'Biology', code: 'BIO', creditHours: 4 },
-    { id: 'sub-eng', name: 'English', code: 'ENG', creditHours: 3 },
-    { id: 'sub-urdu', name: 'Urdu', code: 'URD', creditHours: 3 },
-    { id: 'sub-pk', name: 'Pakistan Studies', code: 'PKST', creditHours: 2 },
-    { id: 'sub-cs', name: 'Computer Science', code: 'CS', creditHours: 3 },
-  ];
-
-  const subjects: Record<string, any> = {};
-  for (const s of subjectsData) {
-    subjects[s.id] = await prisma.subject.upsert({
-      where: { id: s.id },
-      update: {},
-      create: {
-        id: s.id,
-        tenantId: school.id,
-        name: s.name,
-        code: s.code,
-        creditHours: s.creditHours,
-        isActive: true,
-      },
-    });
+  if (process.env.NODE_ENV === "production" && process.env.SEED_ALLOW_PRODUCTION !== "true") {
+    throw new Error("Refusing to seed a production database (set SEED_ALLOW_PRODUCTION=true to override).");
   }
+  console.log("🌱 Seeding Acadivo demo data …");
+  await wipe();
 
-  // ───────────────────────────────────────────
-  // 10. Teachers
-  // ───────────────────────────────────────────
-  const teacherUsers: any[] = [];
-  const teacherData = [
-    { i: 1, fname: 'Imran', lname: 'Hussain', spec: 'Mathematics', sub: 'sub-math', phone: '+92-300-3333331' },
-    { i: 2, fname: 'Nadia', lname: 'Pervez', spec: 'Physics', sub: 'sub-phy', phone: '+92-300-3333332' },
-    { i: 3, fname: 'Tariq', lname: 'Mehmood', spec: 'Chemistry', sub: 'sub-chem', phone: '+92-300-3333333' },
-    { i: 4, fname: 'Faisal', lname: 'Raza', spec: 'English', sub: 'sub-eng', phone: '+92-300-3333334', classTeacher: true },
-  ];
+  const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
+  const accounts: Account[] = [];
+  const now = new Date();
+  const t0 = today();
+  let phoneSeq = 0;
+  const nextPhone = (block: string) => `+9230${block}${String(++phoneSeq).padStart(6, "0")}`;
 
-  for (const t of teacherData) {
-    const u = await prisma.user.upsert({
-      where: { uniqueId: makeId('TCH', 'LHR001', t.i) },
-      update: {},
-      create: {
-        uniqueId: makeId('TCH', 'LHR001', t.i),
-        email: `teacher${t.i}@pgs.edu.pk`,
-        passwordHash: `$2b$10$teacher${t.i}.hashplaceholder`,
-        role: UserRole.TEACHER,
-        tenantId: school.id,
-        firstName: t.fname,
-        lastName: t.lname,
-        phone: t.phone,
-        cnic: `35201-${String(t.i).padStart(4, '0')}567-${t.i}`,
-        gender: t.i === 2 ? 'FEMALE' : 'MALE',
-        city: 'Lahore',
-        isActive: true,
-        isVerified: true,
-      },
-    });
+  const baseUser = { passwordHash, isActive: true, isVerified: true, passwordSetupRequired: false, passwordChangedAt: addDays(now, -30) };
 
-    const teacherProfile = await prisma.teacher.upsert({
-      where: { userId: u.id },
-      update: {},
-      create: {
-        userId: u.id,
-        tenantId: school.id,
-        specialization: t.spec,
-        qualifications: `M.${t.spec}, B.Ed`,
-        experience: 5 + t.i,
-        joiningDate: new Date(`2020-0${t.i}-15`),
-        bio: `${t.fname} is a dedicated ${t.spec} teacher with ${5 + t.i} years of experience.`,
-        isClassTeacher: t.classTeacher || false,
-        assignedClassId: t.classTeacher ? class10.id : null,
-        assignedSectionId: t.classTeacher ? sec10A.id : null,
-      },
-    });
+  // ── Platform plans ──────────────────────────────
+  const plans = await Promise.all(
+    [
+      { name: "Free", priceMonthly: 0, priceYearly: 0, maxUsersPerSchool: 100, features: ["Attendance", "Homework", "Notices"] },
+      { name: "Basic", priceMonthly: 5000, priceYearly: 50000, maxUsersPerSchool: 500, features: ["Everything in Free", "Fee management", "Results", "Parent app"] },
+      { name: "Standard", priceMonthly: 12000, priceYearly: 120000, maxUsersPerSchool: 1500, features: ["Everything in Basic", "Chat & Q&A", "Reports (PDF)", "SMS alerts"] },
+      { name: "Premium", priceMonthly: 25000, priceYearly: 250000, maxUsersPerSchool: 5000, features: ["Everything in Standard", "Priority support", "Custom branding", "Unlimited storage"] },
+    ].map((p) => prisma.platformPlan.create({ data: p }))
+  );
+  const planByName = Object.fromEntries(plans.map((p) => [p.name.toUpperCase(), p]));
 
-    teacherUsers.push({ user: u, profile: teacherProfile, subjectId: t.sub });
-  }
-
-  // ───────────────────────────────────────────
-  // 11. Teacher Subjects (junction)
-  // ───────────────────────────────────────────
-  for (const t of teacherUsers) {
-    await prisma.teacherSubject.upsert({
-      where: {
-        teacherId_subjectId_classId_sectionId_academicYear: {
-          teacherId: t.user.id,
-          subjectId: t.subjectId,
-          classId: class10.id,
-          sectionId: sec10A.id,
-          academicYear: '2024-2025',
-        },
-      },
-      update: {},
-      create: {
-        teacherId: t.user.id,
-        subjectId: t.subjectId,
-        classId: class10.id,
-        sectionId: sec10A.id,
-        tenantId: school.id,
-        academicYear: '2024-2025',
-        isActive: true,
-      },
-    });
-  }
-
-  // ───────────────────────────────────────────
-  // 12. Students
-  // ───────────────────────────────────────────
-  const studentUsers: any[] = [];
-  const studentData = [
-    { i: 1, fname: 'Ali', lname: 'Hassan', roll: '101', gender: 'MALE', guardian: 'Hassan Raza', gPhone: '+92-300-4444441' },
-    { i: 2, fname: 'Aisha', lname: 'Noor', roll: '102', gender: 'FEMALE', guardian: 'Noor Ahmed', gPhone: '+92-300-4444442' },
-    { i: 3, fname: 'Bilal', lname: 'Khalid', roll: '103', gender: 'MALE', guardian: 'Khalid Mehmood', gPhone: '+92-300-4444443' },
-    { i: 4, fname: 'Fatima', lname: 'Sohail', roll: '104', gender: 'FEMALE', guardian: 'Sohail Akram', gPhone: '+92-300-4444444' },
-    { i: 5, fname: 'Usman', lname: 'Tariq', roll: '105', gender: 'MALE', guardian: 'Tariq Ali', gPhone: '+92-300-4444445' },
-  ];
-
-  for (const s of studentData) {
-    const u = await prisma.user.upsert({
-      where: { uniqueId: makeId('STD', 'LHR001', s.i) },
-      update: {},
-      create: {
-        uniqueId: makeId('STD', 'LHR001', s.i),
-        email: `student${s.i}@pgs.edu.pk`,
-        passwordHash: `$2b$10$student${s.i}.hashplaceholder`,
-        role: UserRole.STUDENT,
-        tenantId: school.id,
-        firstName: s.fname,
-        lastName: s.lname,
-        phone: s.gPhone,
-        gender: s.gender as any,
-        dateOfBirth: new Date(`2008-0${(s.i % 9) + 1}-15`),
-        city: 'Lahore',
-        isActive: true,
-        isVerified: true,
-      },
-    });
-
-    const studentProfile = await prisma.student.upsert({
-      where: { userId: u.id },
-      update: {},
-      create: {
-        userId: u.id,
-        tenantId: school.id,
-        rollNumber: s.roll,
-        classId: class10.id,
-        sectionId: sec10A.id,
-        admissionDate: new Date('2022-03-01'),
-        guardianName: s.guardian,
-        guardianPhone: s.gPhone,
-        guardianRelation: 'Father',
-        guardianCNIC: `35201-${String(s.i).padStart(4, '0')}111-1`,
-        bloodGroup: s.i % 2 === 0 ? 'B+' : 'O+',
-        medicalNotes: 'No known allergies',
-        status: StudentStatus.ACTIVE,
-      },
-    });
-
-    studentUsers.push({ user: u, profile: studentProfile });
-  }
-
-  // ───────────────────────────────────────────
-  // 13. Parents
-  // ═══════════════════════════════════════════════════
-  const parentUsers: any[] = [];
-  for (let i = 1; i <= 3; i++) {
-    const p = await prisma.user.upsert({
-      where: { uniqueId: makeId('PAR', 'LHR001', i) },
-      update: {},
-      create: {
-        uniqueId: makeId('PAR', 'LHR001', i),
-        email: `parent${i}@pgs.edu.pk`,
-        passwordHash: `$2b$10$parent${i}.hashplaceholder`,
-        role: UserRole.PARENT,
-        tenantId: school.id,
-        firstName: i === 2 ? 'Saima' : 'Muhammad',
-        lastName: i === 2 ? 'Khalid' : `Parent${i}`,
-        phone: `+92-300-555555${i}`,
-        gender: i === 2 ? 'FEMALE' : 'MALE',
-        city: 'Lahore',
-        isActive: true,
-        isVerified: true,
-      },
-    });
-
-    const parentProfile = await prisma.parent.upsert({
-      where: { userId: p.id },
-      update: {},
-      create: {
-        userId: p.id,
-        tenantId: school.id,
-        occupation: i === 1 ? 'Businessman' : i === 2 ? 'Doctor' : 'Engineer',
-        emergencyContact: `+92-300-666666${i}`,
-        emergencyRelation: 'Brother',
-      },
-    });
-
-    parentUsers.push({ user: p, profile: parentProfile });
-  }
-
-  // ───────────────────────────────────────────
-  // 14. Student-Parent Links
-  // ───────────────────────────────────────────
-  const links = [
-    { studentIdx: 0, parentIdx: 0, relation: ParentRelation.FATHER, isPrimary: true },
-    { studentIdx: 1, parentIdx: 1, relation: ParentRelation.MOTHER, isPrimary: true },
-    { studentIdx: 2, parentIdx: 0, relation: ParentRelation.FATHER, isPrimary: true },
-    { studentIdx: 3, parentIdx: 1, relation: ParentRelation.MOTHER, isPrimary: true },
-    { studentIdx: 4, parentIdx: 2, relation: ParentRelation.GUARDIAN, isPrimary: true },
-  ];
-
-  for (const l of links) {
-    await prisma.studentParent.upsert({
-      where: {
-        studentId_parentId: {
-          studentId: studentUsers[l.studentIdx].user.id,
-          parentId: parentUsers[l.parentIdx].user.id,
-        },
-      },
-      update: {},
-      create: {
-        studentId: studentUsers[l.studentIdx].user.id,
-        parentId: parentUsers[l.parentIdx].user.id,
-        relation: l.relation,
-        isPrimary: l.isPrimary,
-        canPickup: true,
-        tenantId: school.id,
-      },
-    });
-  }
-
-  // ───────────────────────────────────────────
-  // 15. Class Schedule (Timetable)
-  // ───────────────────────────────────────────
-  const scheduleSlots = [
-    { day: 1, period: 1, sub: 'sub-math', tch: 0 },
-    { day: 1, period: 2, sub: 'sub-phy', tch: 1 },
-    { day: 1, period: 3, sub: 'sub-eng', tch: 3 },
-    { day: 2, period: 1, sub: 'sub-chem', tch: 2 },
-    { day: 2, period: 2, sub: 'sub-math', tch: 0 },
-    { day: 2, period: 3, sub: 'sub-urdu', tch: 3 },
-    { day: 3, period: 1, sub: 'sub-bio', tch: 2 },
-    { day: 3, period: 2, sub: 'sub-cs', tch: 0 },
-    { day: 3, period: 3, sub: 'sub-pk', tch: 3 },
-  ];
-
-  for (const [idx, slot] of scheduleSlots.entries()) {
-    await prisma.classSchedule.upsert({
-      where: { id: `sched-${idx}-lhr001` },
-      update: {},
-      create: {
-        id: `sched-${idx}-lhr001`,
-        tenantId: school.id,
-        classId: class10.id,
-        sectionId: sec10A.id,
-        subjectId: subjects[slot.sub].id,
-        teacherId: teacherUsers[slot.tch].user.id,
-        dayOfWeek: slot.day,
-        periodNumber: slot.period,
-        startTime: `${8 + slot.period}:00`,
-        endTime: `${9 + slot.period}:00`,
-        roomNumber: '101-A',
-        academicYear: '2024-2025',
-        isActive: true,
-      },
-    });
-  }
-
-  // ───────────────────────────────────────────
-  // 16. Attendance
-  // ───────────────────────────────────────────
-  const today = new Date();
-  for (const [idx, stu] of studentUsers.entries()) {
-    await prisma.attendance.upsert({
-      where: {
-        studentId_date_periodNumber: {
-          studentId: stu.user.id,
-          date: today,
-          periodNumber: 1,
-        },
-      },
-      update: {},
-      create: {
-        tenantId: school.id,
-        studentId: stu.user.id,
-        classId: class10.id,
-        sectionId: sec10A.id,
-        date: today,
-        status: idx === 2 ? AttendanceStatus.ABSENT : AttendanceStatus.PRESENT,
-        markedBy: teacherUsers[3].user.id,
-        periodNumber: 1,
-        remarks: idx === 2 ? 'Absent without leave' : undefined,
-      },
-    });
-  }
-
-  // ───────────────────────────────────────────
-  // 17. Homework
-  // ───────────────────────────────────────────
-  const homework = await prisma.homework.upsert({
-    where: { id: 'hw-001-lhr001' },
-    update: {},
-    create: {
-      id: 'hw-001-lhr001',
-      tenantId: school.id,
-      teacherId: teacherUsers[0].user.id,
-      classId: class10.id,
-      sectionId: sec10A.id,
-      subjectId: subjects['sub-math'].id,
-      title: 'Quadratic Equations Exercise 4.1',
-      description: 'Solve all problems from Exercise 4.1 in your Mathematics textbook. Show all working steps.',
-      attachments: JSON.stringify([{ name: 'exercise_4_1.pdf', url: '/uploads/exercise_4_1.pdf' }]),
-      dueDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
-      maxMarks: 20,
-      isActive: true,
-      academicYear: '2024-2025',
+  // ── SYSTEM tenant + super admin ─────────────────
+  const system = await prisma.tenant.create({
+    data: {
+      name: "Acadivo Platform",
+      code: "SYSTEM",
+      type: "SCHOOL",
+      city: "Islamabad",
+      address: "Acadivo HQ",
+      phone: "+925100000000",
+      email: "platform@acadivo.pk",
+      status: "ACTIVE",
+      subscriptionPlan: "PREMIUM",
+      maxTeachers: 0,
+      maxStudents: 0,
     },
   });
+  const superAdmin = await prisma.user.create({
+    data: {
+      ...baseUser,
+      uniqueId: await generateUniqueId(prisma, { role: "SUPER_ADMIN" }),
+      tenantId: system.id,
+      role: "SUPER_ADMIN",
+      firstName: "Abdul",
+      lastName: "Qadir",
+      email: "superadmin@acadivo.pk",
+      phone: "+923000000001",
+      gender: "MALE",
+      city: "Islamabad",
+    },
+  });
+  await prisma.superAdminProfile.create({ data: { userId: superAdmin.id, isOwner: true } });
+  await prisma.tenant.update({ where: { id: system.id }, data: { createdBy: superAdmin.id } });
+  accounts.push({ role: "SUPER_ADMIN", school: "Platform", uniqueId: superAdmin.uniqueId, name: "Abdul Qadir", phone: superAdmin.phone, email: superAdmin.email });
 
-  // Homework submissions
-  for (const [idx, stu] of studentUsers.entries()) {
-    await prisma.homeworkSubmission.upsert({
-      where: {
-        homeworkId_studentId: {
-          homeworkId: homework.id,
-          studentId: stu.user.id,
-        },
-      },
-      update: {},
-      create: {
-        tenantId: school.id,
-        homeworkId: homework.id,
-        studentId: stu.user.id,
-        submissionText: idx === 2 ? undefined : 'Completed all problems.',
-        attachments: idx === 2 ? undefined : JSON.stringify([{ name: 'submission.pdf', url: '/uploads/submission.pdf' }]),
-        submittedAt: idx === 2 ? undefined : new Date(),
-        status: idx === 2 ? HomeworkSubmissionStatus.PENDING : HomeworkSubmissionStatus.SUBMITTED,
-        marks: idx === 2 ? undefined : 18,
-        feedback: idx === 2 ? undefined : 'Excellent work! Minor calculation error in Q3.',
-        gradedBy: idx === 2 ? undefined : teacherUsers[0].user.id,
-        gradedAt: idx === 2 ? undefined : new Date(),
-      },
-    });
-  }
-
-  // ───────────────────────────────────────────
-  // 18. Marks
-  // ───────────────────────────────────────────
-  for (const [idx, stu] of studentUsers.entries()) {
-    const obtained = 75 + idx * 5;
-    await prisma.mark.upsert({
-      where: { id: `mark-math-${idx}-lhr001` },
-      update: {},
-      create: {
-        id: `mark-math-${idx}-lhr001`,
-        tenantId: school.id,
-        studentId: stu.user.id,
-        subjectId: subjects['sub-math'].id,
-        classId: class10.id,
-        sectionId: sec10A.id,
-        teacherId: teacherUsers[0].user.id,
-        examType: ExamType.QUIZ,
-        totalMarks: 100,
-        obtainedMarks: obtained,
-        percentage: obtained,
-        grade: obtained >= 80 ? 'A' : obtained >= 70 ? 'B' : 'C',
-        remarks: 'Good performance',
-        academicYear: '2024-2025',
+  // ── Schools ─────────────────────────────────────
+  for (const spec of SCHOOLS) {
+    console.log(`  • ${spec.name} (${spec.code})`);
+    const tenant = await prisma.tenant.create({
+      data: {
+        name: spec.name,
+        code: spec.code,
+        type: spec.type,
+        city: spec.city,
+        province: spec.province,
+        address: spec.address,
+        phone: spec.phone,
+        email: spec.email,
+        status: "ACTIVE",
+        subscriptionPlan: spec.plan,
+        subscriptionExpiry: addDays(t0, 240),
+        maxTeachers: 100,
+        maxStudents: 2000,
+        createdBy: superAdmin.id,
       },
     });
-  }
-
-  // ───────────────────────────────────────────
-  // 19. Result (compiled)
-  // ───────────────────────────────────────────
-  for (const [idx, stu] of studentUsers.entries()) {
-    const total = 600;
-    const obtained = 450 + idx * 20;
-    const percentage = (obtained / total) * 100;
-
-    const result = await prisma.result.upsert({
-      where: {
-        studentId_academicYear_term: {
-          studentId: stu.user.id,
-          academicYear: '2024-2025',
-          term: ResultTerm.FIRST,
-        },
-      },
-      update: {},
-      create: {
-        tenantId: school.id,
-        studentId: stu.user.id,
-        classId: class10.id,
-        sectionId: sec10A.id,
-        academicYear: '2024-2025',
-        term: ResultTerm.FIRST,
-        totalMarks: total,
-        obtainedMarks: obtained,
-        percentage,
-        grade: percentage >= 80 ? 'A' : percentage >= 70 ? 'B' : 'C',
-        rank: idx + 1,
-        status: ResultStatus.PASS,
-        teacherRemarks: 'Consistent performer. Keep up the good work.',
-        principalRemarks: 'Satisfactory overall performance.',
-        generatedBy: teacherUsers[3].user.id,
-      },
+    const tenantId = tenant.id;
+    await prisma.schoolSubscription.create({
+      data: { tenantId, planId: planByName[spec.plan].id, status: "ACTIVE", startDate: addDays(t0, -125), endDate: addDays(t0, 240), amountPaid: planByName[spec.plan].priceYearly, paymentMethod: "BANK_TRANSFER", autoRenew: true },
     });
 
-    // Result details
-    for (const subKey of ['sub-math', 'sub-phy', 'sub-chem', 'sub-eng', 'sub-urdu', 'sub-pk']) {
-      const subTotal = 100;
-      const subObtained = 70 + Math.floor(Math.random() * 25);
-      await prisma.resultDetail.upsert({
-        where: {
-          id: `rd-${result.id}-${subKey}`,
-        },
-        update: {},
-        create: {
-          id: `rd-${result.id}-${subKey}`,
-          tenantId: school.id,
-          resultId: result.id,
-          subjectId: subjects[subKey].id,
-          totalMarks: subTotal,
-          obtainedMarks: subObtained,
-          grade: subObtained >= 80 ? 'A' : subObtained >= 70 ? 'B' : subObtained >= 60 ? 'C' : 'D',
-          remarks: subObtained >= 80 ? 'Excellent' : subObtained >= 60 ? 'Good' : 'Needs improvement',
+    const mkUser = async (role: UserRole, d: { firstName: string; lastName: string; gender?: UserGender | null; email?: string | null; phone?: string; dateOfBirth?: Date; cnic?: string; uniqueId?: string; address?: string }) => {
+      const uniqueId = d.uniqueId ?? (await generateUniqueId(prisma, { role, tenantId, schoolCode: spec.code }));
+      const user = await prisma.user.create({
+        data: {
+          ...baseUser,
+          uniqueId,
+          tenantId,
+          role,
+          firstName: d.firstName,
+          lastName: d.lastName,
+          gender: d.gender ?? null,
+          email: d.email ?? null,
+          phone: d.phone ?? nextPhone(spec.phoneBlock),
+          dateOfBirth: d.dateOfBirth ?? null,
+          address: d.address ?? null,
+          city: spec.city,
+          ...(d.cnic ? protectCnic(d.cnic) : {}),
+          createdBy: superAdmin.id,
         },
       });
+      return user;
+    };
+    const domain = spec.email.split("@")[1];
+
+    // Principal + administration
+    const principal = await mkUser("PRINCIPAL", { ...spec.principal, email: `principal@${domain}`, cnic: `35202${spec.phoneBlock}000001` });
+    await prisma.principal.create({ data: { userId: principal.id, tenantId, qualifications: "M.Phil Education", experience: 18, joiningDate: new Date("2015-04-01") } });
+    accounts.push({ role: "PRINCIPAL", school: spec.code, uniqueId: principal.uniqueId, name: `${principal.firstName} ${principal.lastName}`, phone: principal.phone, email: principal.email });
+
+    const admin = await mkUser("ADMIN", { ...spec.admin, email: `admin@${domain}` });
+    await prisma.schoolAdmin.create({ data: { userId: admin.id, tenantId, department: "Administration", joiningDate: new Date("2018-08-15") } });
+    accounts.push({ role: "ADMIN", school: spec.code, uniqueId: admin.uniqueId, name: `${admin.firstName} ${admin.lastName}`, phone: admin.phone, email: admin.email });
+
+    // Settings + grading scheme
+    await prisma.setting.createMany({
+      data: [
+        { tenantId, key: "academic_year", value: ACADEMIC_YEAR, category: "ACADEMIC", description: "Current academic year" },
+        { tenantId, key: "school_days", value: "MON,TUE,WED,THU,FRI", category: "ACADEMIC", description: "Working days" },
+        { tenantId, key: "passing_percentage", value: "33", category: "ACADEMIC", description: "Minimum passing percentage" },
+        { tenantId, key: "fee_due_day", value: "10", category: "FEE", description: "Day of month when fee is due" },
+        { tenantId, key: "late_fee_per_day", value: "50", category: "FEE", description: "Late fee per day (PKR)" },
+      ],
+    });
+    const gradingScheme = await prisma.gradingScheme.create({ data: { tenantId, name: "Standard grading", isDefault: true, grades: GRADES, academicYear: ACADEMIC_YEAR } });
+
+    // Subjects
+    const subjects = await Promise.all(spec.subjects.map((s) => prisma.subject.create({ data: { tenantId, name: s.name, code: s.code, creditHours: 3 } })));
+    const subjectByName = Object.fromEntries(subjects.map((s) => [s.name, s]));
+
+    // Teachers
+    const teachers: Array<{ id: string; uniqueId: string; subject: string; name: string }> = [];
+    for (let i = 0; i < spec.teachers.length; i++) {
+      const t = spec.teachers[i];
+      const user = await mkUser("TEACHER", { firstName: t.firstName, lastName: t.lastName, gender: t.gender, email: `${t.firstName}.${t.lastName}@${domain}`.toLowerCase() });
+      await prisma.teacher.create({
+        data: { userId: user.id, tenantId, employeeId: `EMP-${String(i + 1).padStart(3, "0")}`, qualifications: t.qualifications, specialization: t.subject, experience: between(3, 15), joiningDate: new Date(`20${between(16, 23)}-0${between(1, 9)}-01`) },
+      });
+      teachers.push({ id: user.id, uniqueId: user.uniqueId, subject: t.subject, name: `${t.firstName} ${t.lastName}` });
+      if (i < 2) accounts.push({ role: "TEACHER", school: spec.code, uniqueId: user.uniqueId, name: `${t.firstName} ${t.lastName} (${t.subject})`, phone: user.phone, email: user.email });
     }
-  }
+    const teacherBySubject = Object.fromEntries(teachers.map((t) => [t.subject, t]));
 
-  // ───────────────────────────────────────────
-  // 20. Fee Structures
-  // ───────────────────────────────────────────
-  const feeStructuresData = [
-    { id: 'fs-tuition-10', type: FeeType.TUITION, amount: 8000, freq: FeeFrequency.MONTHLY, dueDay: 10 },
-    { id: 'fs-admission-10', type: FeeType.ADMISSION, amount: 15000, freq: FeeFrequency.ONE_TIME, dueDay: null },
-    { id: 'fs-exam-10', type: FeeType.EXAM, amount: 2000, freq: FeeFrequency.QUARTERLY, dueDay: 1 },
-    { id: 'fs-lab-10', type: FeeType.LAB, amount: 3000, freq: FeeFrequency.YEARLY, dueDay: 5 },
-  ];
+    // Classes, sections, assignments, timetable
+    interface SectionCtx {
+      classId: string;
+      className: string;
+      sectionId: string;
+      sectionName: string;
+      subjectNames: string[];
+      classTeacherId: string;
+      fee: number;
+      index: number;
+    }
+    const sectionsCtx: SectionCtx[] = [];
+    let sectionIndex = 0;
+    let classTeacherCursor = 0;
+    for (const c of spec.classes) {
+      const cls = await prisma.class.create({ data: { tenantId, name: c.name, grade: c.grade, academicYear: ACADEMIC_YEAR, capacity: 80, roomNumber: `R-${c.grade}` } });
+      for (const sName of c.sections) {
+        const section = await prisma.section.create({ data: { tenantId, classId: cls.id, name: sName, capacity: 40, roomNumber: `R-${c.grade}${sName[0]}` } });
+        const subjectNames = spec.subjects.map((s) => s.name).filter((n) => n !== c.skip?.[sName]);
+        const classTeacher = teachers[classTeacherCursor % teachers.length];
+        classTeacherCursor++;
+        sectionsCtx.push({ classId: cls.id, className: c.name, sectionId: section.id, sectionName: sName, subjectNames, classTeacherId: classTeacher.id, fee: c.fee, index: sectionIndex++ });
 
-  const feeStructures: any[] = [];
-  for (const fs of feeStructuresData) {
-    feeStructures.push(
-      await prisma.feeStructure.upsert({
-        where: { id: fs.id },
-        update: {},
-        create: {
-          id: fs.id,
-          tenantId: school.id,
-          classId: class10.id,
-          feeType: fs.type,
-          amount: fs.amount,
-          frequency: fs.freq,
-          dueDay: fs.dueDay,
-          lateFeePerDay: fs.type === FeeType.TUITION ? 50 : null,
-          isActive: true,
-          academicYear: '2024-2025',
+        await prisma.teacherSubject.createMany({
+          data: subjectNames.map((n) => ({ tenantId, teacherId: teacherBySubject[n].id, subjectId: subjectByName[n].id, classId: cls.id, sectionId: section.id, academicYear: ACADEMIC_YEAR })),
+        });
+      }
+    }
+    // One class teacher per class (Teacher.assignedClassId is unique): first section's teacher.
+    const seenClass = new Set<string>();
+    for (const s of sectionsCtx) {
+      if (seenClass.has(s.classId)) continue;
+      seenClass.add(s.classId);
+      await prisma.teacher.update({ where: { userId: s.classTeacherId }, data: { isClassTeacher: true, assignedClassId: s.classId, assignedSectionId: s.sectionId } });
+    }
+
+    // Timetable: Latin-square rotation → a teacher is never in two rooms in the same period.
+    const allSubjectNames = spec.subjects.map((s) => s.name);
+    const schedule: Prisma.ClassScheduleCreateManyInput[] = [];
+    for (const s of sectionsCtx) {
+      for (let day = 1; day <= 5; day++) {
+        for (let p = 0; p < PERIODS.length; p++) {
+          const subjectName = allSubjectNames[(p + day + s.index) % allSubjectNames.length];
+          if (!s.subjectNames.includes(subjectName)) continue; // free period
+          schedule.push({ tenantId, classId: s.classId, sectionId: s.sectionId, subjectId: subjectByName[subjectName].id, teacherId: teacherBySubject[subjectName].id, dayOfWeek: day, periodNumber: p + 1, startTime: PERIODS[p][0], endTime: PERIODS[p][1], roomNumber: `R-${s.index + 1}`, academicYear: ACADEMIC_YEAR });
+        }
+      }
+    }
+    await prisma.classSchedule.createMany({ data: schedule });
+
+    // Students + parents
+    interface StudentCtx {
+      id: string;
+      uniqueId: string;
+      name: string;
+      firstName: string;
+      section: SectionCtx;
+      parentId: string;
+    }
+    const students: StudentCtx[] = [];
+    let roll = 100;
+    let lastParent: { id: string; surname: string; fatherName: string; phone: string } | null = null;
+    for (const s of sectionsCtx) {
+      for (let i = 0; i < spec.studentsPerSection; i++) {
+        const isBoy = rand() < 0.5;
+        // Every 7th student is a sibling of the previous one (same parent account, linked by phone).
+        const sibling = lastParent !== null && students.length % 7 === 6;
+        const surname = sibling ? lastParent!.surname : pick(SURNAMES);
+        const fatherName = sibling ? lastParent!.fatherName : pick(FATHER_NAMES);
+        const firstName = pick(isBoy ? BOY_NAMES : GIRL_NAMES);
+        const age = Number(spec.classes.find((c) => c.name === s.className)!.grade) + 5;
+
+        const student = await mkUser("STUDENT", {
+          firstName,
+          lastName: surname,
+          gender: isBoy ? "MALE" : "FEMALE",
+          dateOfBirth: new Date(Date.UTC(t0.getUTCFullYear() - age, between(0, 11), between(1, 28))),
+          address: `House ${between(1, 250)}, Street ${between(1, 40)}, ${spec.city}`,
+        });
+        await prisma.student.create({
+          data: { userId: student.id, tenantId, rollNumber: String(++roll), admissionNumber: `ADM-${spec.code}-${roll}`, classId: s.classId, sectionId: s.sectionId, admissionDate: new Date("2026-04-01"), bloodGroup: pick(["A+", "B+", "O+", "AB+", "O-"]) },
+        });
+
+        let parentId: string;
+        if (sibling) {
+          parentId = lastParent!.id;
+        } else {
+          const parent = await mkUser("PARENT", { firstName: fatherName, lastName: surname, gender: "MALE", uniqueId: parentIdFromStudentId(student.uniqueId) });
+          await prisma.parent.create({ data: { userId: parent.id, tenantId, occupation: pick(["Businessman", "Engineer", "Doctor", "Teacher", "Government officer", "Shopkeeper", "Banker"]), emergencyContact: parent.phone, emergencyRelation: "FATHER" } });
+          parentId = parent.id;
+          lastParent = { id: parent.id, surname, fatherName, phone: parent.phone };
+          if (students.length < 2) accounts.push({ role: "PARENT", school: spec.code, uniqueId: parent.uniqueId, name: `${fatherName} ${surname} (parent of ${firstName})`, phone: parent.phone, email: null });
+        }
+        await prisma.studentParent.create({ data: { tenantId, studentId: student.id, parentId, relation: "FATHER", isPrimary: true, isEmergencyContact: true } });
+        if (students.length < 2) accounts.push({ role: "STUDENT", school: spec.code, uniqueId: student.uniqueId, name: `${firstName} ${surname} (${s.className}-${s.sectionName})`, phone: student.phone, email: null });
+        students.push({ id: student.id, uniqueId: student.uniqueId, name: `${firstName} ${surname}`, firstName, section: s, parentId });
+      }
+    }
+
+    // Attendance: last 30 days, Mon–Fri. The 3rd student has been absent for the last 3 school days.
+    const schoolDays: Date[] = [];
+    for (let d = 30; d >= 0; d--) {
+      const day = addDays(t0, -d);
+      if (isSchoolDay(day)) schoolDays.push(day);
+    }
+    const lastThree = new Set(schoolDays.slice(-3).map((d) => d.getTime()));
+    const attendance: Prisma.AttendanceCreateManyInput[] = [];
+    students.forEach((st, idx) => {
+      for (const day of schoolDays) {
+        let status: AttendanceStatus = "PRESENT";
+        const r = rand();
+        if (idx === 2 && lastThree.has(day.getTime())) status = "ABSENT";
+        else if (idx === 2) status = "PRESENT";
+        else if (r < 0.04) status = "ABSENT";
+        else if (r < 0.07) status = "LATE";
+        else if (r < 0.09) status = "LEAVE";
+        attendance.push({ tenantId, studentId: st.id, classId: st.section.classId, sectionId: st.section.sectionId, date: day, periodNumber: 0, status, markedBy: st.section.classTeacherId, method: "MANUAL", remarks: status === "LEAVE" ? "Leave application approved" : null });
+      }
+    });
+    await prisma.attendance.createMany({ data: attendance });
+
+    // Homework (3 per section) + submissions
+    for (const s of sectionsCtx) {
+      const sectionStudents = students.filter((st) => st.section.sectionId === s.sectionId);
+      const specs = [
+        { subject: s.subjectNames[0], title: "Essay: My favourite season", description: "Write a 200-word essay. Pay attention to tenses and punctuation.", due: -3, graded: true },
+        { subject: s.subjectNames[2], title: "Exercise 4.2 — Questions 1 to 10", description: "Solve all questions in your notebook and upload a clear photo.", due: 2, graded: false },
+        { subject: s.subjectNames[3], title: "Chapter 5 review questions", description: "Answer the short questions at the end of Chapter 5.", due: 5, graded: false },
+      ];
+      for (const h of specs) {
+        const teacher = teacherBySubject[h.subject];
+        const hw = await prisma.homework.create({
+          data: { tenantId, teacherId: teacher.id, classId: s.classId, sectionId: s.sectionId, subjectId: subjectByName[h.subject].id, title: h.title, description: h.description, dueDate: addDays(t0, h.due), maxMarks: 10, status: "ACTIVE", createdAt: addDays(now, h.due - 5) },
+        });
+        const subs: Prisma.HomeworkSubmissionCreateManyInput[] = [];
+        sectionStudents.forEach((st, i) => {
+          if (h.graded) {
+            if (i === sectionStudents.length - 1) return; // one student never submitted
+            const late = i === 1;
+            subs.push({ tenantId, homeworkId: hw.id, studentId: st.id, submissionText: "Completed. Please find my work attached.", submittedAt: addDays(now, h.due - (late ? -1 : 1)), status: "GRADED", marks: between(6, 10), feedback: pick(["Well done!", "Good effort — improve handwriting.", "Excellent work.", "Revise the grammar rules."]), gradedBy: teacher.id, gradedAt: addDays(now, h.due + 1) });
+          } else if (h.due === 2 && i < 2) {
+            subs.push({ tenantId, homeworkId: hw.id, studentId: st.id, submissionText: "Solved all questions.", submittedAt: addDays(now, -1), status: "SUBMITTED" });
+          }
+        });
+        if (subs.length) await prisma.homeworkSubmission.createMany({ data: subs });
+      }
+    }
+
+    // Exams, marks and published first-term results
+    for (const s of sectionsCtx) {
+      const sectionStudents = students.filter((st) => st.section.sectionId === s.sectionId);
+      const totals = new Map<string, { obtained: number; total: number; details: Array<{ subjectId: string; obtained: number }> }>();
+      for (const subjectName of s.subjectNames) {
+        const subject = subjectByName[subjectName];
+        let exam = await prisma.exam.findFirst({ where: { tenantId, classId: s.classId, subjectId: subject.id, type: "MIDTERM" } });
+        if (!exam) {
+          exam = await prisma.exam.create({
+            data: { tenantId, name: `Mid-Term — ${subjectName}`, type: "MIDTERM", classId: s.classId, subjectId: subject.id, startDate: addDays(t0, -40), endDate: addDays(t0, -40), maxMarks: 100, passingMarks: 33, weightage: 40, status: "COMPLETED", academicYear: ACADEMIC_YEAR },
+          });
+        }
+        const marks: Prisma.MarkCreateManyInput[] = sectionStudents.map((st) => {
+          const obtained = between(38, 97);
+          const e = totals.get(st.id) ?? { obtained: 0, total: 0, details: [] };
+          e.obtained += obtained;
+          e.total += 100;
+          e.details.push({ subjectId: subject.id, obtained });
+          totals.set(st.id, e);
+          return { tenantId, studentId: st.id, subjectId: subject.id, classId: s.classId, sectionId: s.sectionId, teacherId: teacherBySubject[subjectName].id, examId: exam!.id, gradingSchemeId: gradingScheme.id, examType: "MIDTERM", totalMarks: 100, obtainedMarks: obtained, percentage: obtained, grade: gradeFor(obtained), academicYear: ACADEMIC_YEAR };
+        });
+        await prisma.mark.createMany({ data: marks });
+      }
+      const ranked = [...totals.entries()].sort((a, b) => b[1].obtained - a[1].obtained);
+      for (let i = 0; i < ranked.length; i++) {
+        const [studentId, e] = ranked[i];
+        const pct = Math.round((e.obtained / e.total) * 10000) / 100;
+        await prisma.result.create({
+          data: {
+            tenantId, studentId, classId: s.classId, sectionId: s.sectionId, academicYear: ACADEMIC_YEAR, term: "FIRST",
+            totalMarks: e.total, obtainedMarks: e.obtained, percentage: pct, grade: gradeFor(pct), rank: i + 1,
+            status: e.details.every((d) => d.obtained >= 33) ? "PASS" : "FAIL",
+            teacherRemarks: pct >= 80 ? "Excellent performance. Keep it up!" : pct >= 60 ? "Good work. Can do even better with regular revision." : "Needs to focus more on studies.",
+            isPublished: true, publishedAt: addDays(now, -25), generatedBy: admin.id,
+            resultDetails: { create: e.details.map((d) => ({ tenantId, subjectId: d.subjectId, totalMarks: 100, obtainedMarks: d.obtained, grade: gradeFor(d.obtained) })) },
+          },
+        });
+      }
+    }
+
+    // Fees: monthly tuition per class; last month mostly paid, this month mixed, one overdue.
+    const monthStart = new Date(Date.UTC(t0.getUTCFullYear(), t0.getUTCMonth(), 1));
+    const prevMonthStart = new Date(Date.UTC(t0.getUTCFullYear(), t0.getUTCMonth() - 1, 1));
+    const monthLabel = (d: Date) => d.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+    let receipt = 0;
+    const feeByClass = new Map<string, { id: string; amount: number }>();
+    for (const s of sectionsCtx) {
+      if (feeByClass.has(s.classId)) continue;
+      const fs = await prisma.feeStructure.create({ data: { tenantId, name: `Monthly tuition — ${s.className}`, description: "Monthly tuition fee", classId: s.classId, feeType: "TUITION", amount: s.fee, frequency: "MONTHLY", dueDay: 10, lateFeePerDay: 50, academicYear: ACADEMIC_YEAR } });
+      feeByClass.set(s.classId, { id: fs.id, amount: s.fee });
+    }
+    for (let idx = 0; idx < students.length; idx++) {
+      const st = students[idx];
+      const fs = feeByClass.get(st.section.classId)!;
+      const discount = idx % 9 === 4 ? Math.round(fs.amount * 0.1) : 0; // 10% sibling / merit discount for some
+      const payable = fs.amount - discount;
+      for (const [start, isCurrent] of [[prevMonthStart, false], [monthStart, true]] as Array<[Date, boolean]>) {
+        const dueDate = addDays(start, 9);
+        let status: FeeStatus = "PAID";
+        let paid = payable;
+        if (isCurrent) {
+          const r = idx % 5;
+          if (r === 0) { status = "UNPAID"; paid = 0; }
+          else if (r === 1) { status = "PARTIAL"; paid = Math.round(payable / 2); }
+        } else if (idx === 3) { status = "OVERDUE"; paid = 0; }
+        const record = await prisma.feeRecord.create({
+          data: {
+            tenantId, studentId: st.id, feeStructureId: fs.id, amount: fs.amount,
+            discountAmount: discount || null, discountReason: discount ? "10% sibling discount" : null,
+            finalAmount: payable, paidAmount: paid, balance: payable - paid, status, dueDate,
+            paidDate: paid > 0 ? addDays(dueDate, -between(1, 6)) : null,
+            paymentMethod: paid > 0 ? pick(["CASH", "BANK_TRANSFER", "JAZZCASH", "EASYPAYSA"] as const) : null,
+            receiptNumber: paid > 0 ? `RCP-${spec.code}-${String(++receipt).padStart(5, "0")}` : null,
+            period: start.toISOString().slice(0, 7),
+            remarks: `Tuition fee for ${monthLabel(start)}`,
+          },
+        });
+        if (paid > 0) {
+          await prisma.feePayment.create({
+            data: { tenantId, feeRecordId: record.id, studentId: st.id, amount: paid, method: record.paymentMethod!, status: "COMPLETED", receiptNumber: record.receiptNumber, paidAt: record.paidDate, receivedBy: admin.id, remarks: status === "PARTIAL" ? "Part payment" : "Paid in full" },
+          });
+        }
+      }
+      if (discount) {
+        await prisma.feeDiscount.create({ data: { tenantId, studentId: st.id, feeStructureId: fs.id, amount: discount, percentage: 10, reason: "Sibling discount", approvedBy: principal.id, effectiveDate: new Date("2026-04-01") } });
+      }
+    }
+
+    // Noticeboard
+    await prisma.announcement.createMany({
+      data: [
+        { tenantId, postedBy: principal.id, title: "Winter vacation schedule", content: `Winter vacation will be observed from 25 December to 5 January. ${spec.type === "COLLEGE" ? "College" : "School"} reopens on Monday, 6 January.`, priority: "HIGH", targetAudience: "ALL", category: "HOLIDAY", isPinned: true, pinnedAt: addDays(now, -2), createdAt: addDays(now, -2) },
+        { tenantId, postedBy: admin.id, title: "Second-term examination date sheet", content: "Second-term examinations begin on 20 January. The detailed date sheet is available with class teachers.", priority: "HIGH", targetAudience: "ALL", category: "EXAM", createdAt: addDays(now, -5) },
+        { tenantId, postedBy: principal.id, title: "Parent-teacher meeting", content: "A parent-teacher meeting will be held on Saturday at 10:00 AM. All parents are requested to attend.", priority: "NORMAL", targetAudience: "PARENTS", category: "EVENT", expiresAt: addDays(t0, 10), createdAt: addDays(now, -1) },
+        { tenantId, postedBy: principal.id, title: "Staff meeting on Friday", content: "All teaching staff are required to attend the monthly staff meeting on Friday at 1:30 PM in the conference room.", priority: "NORMAL", targetAudience: "TEACHERS", category: "GENERAL", createdAt: addDays(now, -3) },
+        { tenantId, postedBy: admin.id, title: "Fee submission reminder", content: "Monthly fee is due by the 10th of every month. A late fee of Rs. 50 per day applies afterwards.", priority: "NORMAL", targetAudience: "PARENTS", category: "GENERAL", createdAt: addDays(now, -12) },
+      ],
+    });
+
+    // Messages (parent ↔ class teacher) and a Q&A thread
+    const firstStudent = students[0];
+    const classTeacherId = firstStudent.section.classTeacherId;
+    const conversation = await prisma.conversation.create({
+      data: {
+        tenantId,
+        type: "DIRECT",
+        createdBy: firstStudent.parentId,
+        lastMessageAt: addDays(now, -1),
+        lastMessagePreview: `Wa-Alaikum-Assalam. ${firstStudent.firstName} is doing well and participates actively.`,
+        members: {
+          create: [
+            { tenantId, userId: firstStudent.parentId, role: "MEMBER", lastReadAt: addDays(now, -2) },
+            { tenantId, userId: classTeacherId, role: "MEMBER", lastReadAt: addDays(now, -1) },
+          ],
         },
-      }),
-    );
-  }
-
-  // ───────────────────────────────────────────
-  // 21. Fee Records
-  // ───────────────────────────────────────────
-  for (const [idx, stu] of studentUsers.entries()) {
-    const finalAmt = 8000;
-    const paid = idx === 4 ? 4000 : 8000; // one partial
-    await prisma.feeRecord.upsert({
-      where: { id: `fr-${stu.user.id}-jan` },
-      update: {},
-      create: {
-        id: `fr-${stu.user.id}-jan`,
-        tenantId: school.id,
-        studentId: stu.user.id,
-        feeStructureId: feeStructures[0].id,
-        amount: 8000,
-        discountAmount: idx === 0 ? 500 : 0,
-        discountReason: idx === 0 ? 'Sibling discount' : undefined,
-        finalAmount: finalAmt - (idx === 0 ? 500 : 0),
-        paidAmount: paid - (idx === 0 ? 500 : 0),
-        balance: idx === 4 ? 4000 : 0,
-        status: idx === 4 ? FeeStatus.PARTIAL : FeeStatus.PAID,
-        dueDate: new Date('2025-01-10'),
-        paidDate: new Date('2025-01-05'),
-        paymentMethod: idx === 1 ? PaymentMethod.JAZZCASH : idx === 2 ? PaymentMethod.EASYPAYSA : PaymentMethod.CASH,
-        transactionId: `TXN-${stu.user.id.slice(0, 8)}`,
-        receiptNumber: `RCP-${stu.user.id.slice(0, 8)}`,
-        remarks: 'Fee paid for January 2025',
       },
     });
-  }
-
-  // ───────────────────────────────────────────
-  // 22. Announcements
-  // ───────────────────────────────────────────
-  await prisma.announcement.upsert({
-    where: { id: 'ann-001-lhr001' },
-    update: {},
-    create: {
-      id: 'ann-001-lhr001',
-      tenantId: school.id,
-      postedBy: principalUser.id,
-      title: 'Winter Vacations Notice',
-      content: 'School will remain closed from December 20, 2024 to January 5, 2025 for winter vacations. Classes will resume on January 6, 2025.',
-      priority: AnnouncementPriority.HIGH,
-      targetAudience: AnnouncementTargetAudience.ALL,
-      isPinned: true,
-      expiresAt: new Date('2025-01-06'),
-    },
-  });
-
-  await prisma.announcement.upsert({
-    where: { id: 'ann-002-lhr001' },
-    update: {},
-    create: {
-      id: 'ann-002-lhr001',
-      tenantId: school.id,
-      postedBy: adminUser.id,
-      title: 'Mid-Term Examination Schedule',
-      content: 'Mid-term examinations for Grade 10 will commence from February 10, 2025. Please check the detailed schedule on the notice board.',
-      priority: AnnouncementPriority.URGENT,
-      targetAudience: AnnouncementTargetAudience.STUDENTS,
-      targetClassId: class10.id,
-      isPinned: false,
-      expiresAt: new Date('2025-02-15'),
-    },
-  });
-
-  // ───────────────────────────────────────────
-  // 23. Messages
-  // ───────────────────────────────────────────
-  await prisma.message.upsert({
-    where: { id: 'msg-001-lhr001' },
-    update: {},
-    create: {
-      id: 'msg-001-lhr001',
-      tenantId: school.id,
-      senderId: parentUsers[0].user.id,
-      receiverId: teacherUsers[3].user.id,
-      content: 'Assalamu Alaikum, I would like to discuss my child\'s progress in English. Can we schedule a meeting?',
-      messageType: MessageType.TEXT,
-      isRead: false,
-    },
-  });
-
-  await prisma.message.upsert({
-    where: { id: 'msg-002-lhr001' },
-    update: {},
-    create: {
-      id: 'msg-002-lhr001',
-      tenantId: school.id,
-      senderId: teacherUsers[3].user.id,
-      receiverId: parentUsers[0].user.id,
-      content: 'Wa Alaikum Assalam. Yes, I am available on Thursday after 2 PM.',
-      messageType: MessageType.TEXT,
-      isRead: true,
-      readAt: new Date(),
-    },
-  });
-
-  // ───────────────────────────────────────────
-  // 24. Notifications
-  // ───────────────────────────────────────────
-  await prisma.notification.upsert({
-    where: { id: 'notif-001-lhr001' },
-    update: {},
-    create: {
-      id: 'notif-001-lhr001',
-      tenantId: school.id,
-      userId: studentUsers[0].user.id,
-      title: 'New Homework Assigned',
-      body: 'Mathematics: Quadratic Equations Exercise 4.1. Due in 3 days.',
-      type: NotificationType.HOMEWORK,
-      data: JSON.stringify({ homeworkId: homework.id, subject: 'Mathematics' }),
-      senderId: teacherUsers[0].user.id,
-    },
-  });
-
-  // ───────────────────────────────────────────
-  // 25. Grading Scheme
-  // ───────────────────────────────────────────
-  await prisma.gradingScheme.upsert({
-    where: { id: 'gs-default-lhr001' },
-    update: {},
-    create: {
-      id: 'gs-default-lhr001',
-      tenantId: school.id,
-      name: 'Default Pakistani Grading',
-      isDefault: true,
-      grades: JSON.stringify([
-        { grade: 'A+', minPercentage: 90, maxPercentage: 100, gpa: 4.0 },
-        { grade: 'A', minPercentage: 80, maxPercentage: 89.99, gpa: 3.7 },
-        { grade: 'B', minPercentage: 70, maxPercentage: 79.99, gpa: 3.0 },
-        { grade: 'C', minPercentage: 60, maxPercentage: 69.99, gpa: 2.0 },
-        { grade: 'D', minPercentage: 50, maxPercentage: 59.99, gpa: 1.0 },
-        { grade: 'F', minPercentage: 0, maxPercentage: 49.99, gpa: 0.0 },
-      ]),
-      academicYear: '2024-2025',
-    },
-  });
-
-  // ───────────────────────────────────────────
-  // 26. Settings
-  // ───────────────────────────────────────────
-  const settingsData = [
-    { key: 'school_name', value: 'Pakistan Grammar School — Lahore', category: SettingCategory.GENERAL },
-    { key: 'school_phone', value: '+92-42-35870001', category: SettingCategory.GENERAL },
-    { key: 'attendance_start_time', value: '08:00', category: SettingCategory.ACADEMIC },
-    { key: 'attendance_end_time', value: '14:00', category: SettingCategory.ACADEMIC },
-    { key: 'fee_currency', value: 'PKR', category: SettingCategory.FEE },
-    { key: 'late_fee_enabled', value: 'true', category: SettingCategory.FEE },
-    { key: 'sms_notifications_enabled', value: 'true', category: SettingCategory.NOTIFICATION },
-    { key: 'email_notifications_enabled', value: 'true', category: SettingCategory.NOTIFICATION },
-    { key: 'parent_messaging_enabled', value: 'true', category: SettingCategory.COMMUNICATION },
-  ];
-
-  for (const s of settingsData) {
-    await prisma.setting.upsert({
-      where: {
-        tenantId_key: {
-          tenantId: school.id,
-          key: s.key,
-        },
-      },
-      update: {},
-      create: {
-        tenantId: school.id,
-        key: s.key,
-        value: s.value,
-        category: s.category,
-        description: `${s.key} configuration for ${school.name}`,
-      },
+    await prisma.message.createMany({
+      data: [
+        { tenantId, conversationId: conversation.id, senderId: firstStudent.parentId, receiverId: classTeacherId, content: `Assalam-o-Alaikum. How is ${firstStudent.firstName} doing in class these days?`, isRead: true, readAt: addDays(now, -1), createdAt: addDays(now, -2) },
+        { tenantId, conversationId: conversation.id, senderId: classTeacherId, receiverId: firstStudent.parentId, content: `Wa-Alaikum-Assalam. ${firstStudent.firstName} is doing well and participates actively. Please make sure the homework is submitted on time.`, isRead: false, createdAt: addDays(now, -1) },
+      ],
     });
+    await prisma.conversationMember.updateMany({ where: { conversationId: conversation.id, userId: firstStudent.parentId }, data: { unreadCount: 1 } });
+    const qaSubject = firstStudent.section.subjectNames[2];
+    await prisma.question.createMany({
+      data: [
+        { tenantId, studentId: firstStudent.id, teacherId: teacherBySubject[qaSubject].id, subjectId: subjectByName[qaSubject].id, classId: firstStudent.section.classId, sectionId: firstStudent.section.sectionId, title: "Question about Exercise 4.2", content: "Sir/Madam, I could not understand how to solve question 7. Could you please explain?", status: "ANSWERED", answer: "First take the common factor out, then simplify both sides. We will also revise it in class tomorrow.", answeredAt: addDays(now, -1), isSharedWithClass: true, sharedAt: addDays(now, -1), createdAt: addDays(now, -2) },
+        { tenantId, studentId: students[1].id, teacherId: teacherBySubject[qaSubject].id, subjectId: subjectByName[qaSubject].id, classId: students[1].section.classId, sectionId: students[1].section.sectionId, title: "Test syllabus", content: "Which chapters are included in next week's test?", status: "OPEN", createdAt: addDays(now, -1) },
+      ],
+    });
+
+    // Report request (parent → class teacher)
+    await prisma.reportRequest.create({ data: { tenantId, parentId: firstStudent.parentId, studentId: firstStudent.id, teacherId: classTeacherId, reportType: "PROGRESS", status: "PENDING" } });
+
+    // Notification history
+    const notif: Prisma.NotificationCreateManyInput[] = [];
+    for (const st of students) {
+      notif.push({ tenantId, userId: st.id, title: "New homework", body: "Exercise 4.2 — Questions 1 to 10 has been assigned.", type: "HOMEWORK", senderId: null, createdAt: addDays(now, -3) });
+      notif.push({ tenantId, userId: st.id, title: "Result published", body: "Your first-term result has been published.", type: "RESULT", isRead: true, readAt: addDays(now, -24), createdAt: addDays(now, -25) });
+    }
+    for (const parentId of new Set(students.map((s) => s.parentId))) {
+      notif.push({ tenantId, userId: parentId, title: "Winter vacation schedule", body: "Winter vacation will be observed from 25 December to 5 January.", type: "ANNOUNCEMENT", priority: "HIGH", senderId: principal.id, createdAt: addDays(now, -2) });
+      notif.push({ tenantId, userId: parentId, title: "Result published", body: "Your child's first-term result has been published.", type: "RESULT", createdAt: addDays(now, -25) });
+    }
+    for (const t of teachers) notif.push({ tenantId, userId: t.id, title: "Staff meeting on Friday", body: "Monthly staff meeting on Friday at 1:30 PM.", type: "ANNOUNCEMENT", senderId: principal.id, createdAt: addDays(now, -3) });
+    await prisma.notification.createMany({ data: notif });
+
+    console.log(`    ${teachers.length} teachers, ${sectionsCtx.length} sections, ${students.length} students, ${new Set(students.map((s) => s.parentId)).size} parents`);
   }
 
-  // ───────────────────────────────────────────
-  // 27. Report Request
-  // ───────────────────────────────────────────
-  await prisma.reportRequest.upsert({
-    where: { id: 'rr-001-lhr001' },
-    update: {},
-    create: {
-      id: 'rr-001-lhr001',
-      tenantId: school.id,
-      parentId: parentUsers[0].user.id,
-      studentId: studentUsers[0].user.id,
-      teacherId: teacherUsers[3].user.id,
-      status: 'PENDING',
-      reportType: ReportRequestType.PROGRESS,
-      teacherRemarks: null,
-      pdfUrl: null,
-    },
+  // ── Advertisements (shown only as a notification + on the Ads/Offers page) ──
+  await prisma.advertisement.createMany({
+    data: [
+      { title: "Back-to-school uniform sale — 20% off", description: "Quality school uniforms and shoes at 20% discount for Acadivo families. Offer valid at all Lahore outlets.", linkUrl: "https://example.com/uniform-sale", targetAudience: "PARENTS", targetCities: ["Lahore"], targetRoles: ["PARENT"], advertiserName: "Uniform House", ctaLabel: "View offer", placement: "BANNER", startDate: addDays(t0, -5), endDate: addDays(t0, 25), priority: 5, status: "ACTIVE", publishedAt: addDays(now, -5), createdBy: superAdmin.id },
+      { title: "MDCAT / ECAT preparation classes", description: "Evening entry-test preparation sessions for intermediate students. Limited seats.", linkUrl: "https://example.com/entry-test", targetAudience: "STUDENTS", targetCities: ["Karachi"], targetSchoolTypes: ["COLLEGE"], targetRoles: ["STUDENT", "PARENT"], advertiserName: "Success Academy", ctaLabel: "Register", placement: "BANNER", startDate: addDays(t0, -2), endDate: addDays(t0, 40), priority: 3, status: "ACTIVE", publishedAt: addDays(now, -2), createdBy: superAdmin.id },
+    ],
   });
 
-  // ───────────────────────────────────────────
-  // 28. Audit Log
-  // ───────────────────────────────────────────
-  await prisma.auditLog.create({
-    data: {
-      tenantId: school.id,
-      userId: adminUser.id,
-      action: 'SCHOOL_CREATED',
-      entityType: 'Tenant',
-      entityId: school.id,
-      oldValues: null,
-      newValues: JSON.stringify({ name: school.name, code: school.code }),
-      ipAddress: '127.0.0.1',
-    },
-  });
+  await prisma.$disconnect();
 
-  // ───────────────────────────────────────────
-  // 29. Login History
-  // ───────────────────────────────────────────
-  await prisma.loginHistory.create({
-    data: {
-      userId: principalUser.id,
-      ipAddress: '192.168.1.100',
-      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0',
-      deviceType: 'Desktop',
-      location: 'Lahore, Punjab, Pakistan',
-      status: LoginStatus.SUCCESS,
-    },
-  });
+  // ── Derived data through the real jobs: monthly summaries + the 3-day absence alert ──
+  const jobs = await import("../src/jobs/cron.jobs");
+  const { closeRedis } = await import("../src/config/redis");
+  const { prisma: appPrisma } = await import("../src/lib/prisma");
+  try {
+    const cur = await jobs.generateMonthlyAttendanceSummary(jobs.monthKey(jobs.pkToday()));
+    const prev = await jobs.generateMonthlyAttendanceSummary(jobs.previousMonth());
+    const alerts = await jobs.runAbsenceAlerts();
+    console.log(`  • attendance summaries: ${cur.students + prev.students}, absence alerts sent: ${alerts.alerted}`);
+  } finally {
+    await appPrisma.$disconnect();
+    await closeRedis();
+  }
 
-  // ───────────────────────────────────────────
-  // 30. Advertisement (Super Admin managed)
-  // ───────────────────────────────────────────
-  await prisma.advertisement.upsert({
-    where: { id: 'ad-001-acadivo' },
-    update: {},
-    create: {
-      id: 'ad-001-acadivo',
-      title: 'Upgrade to Premium',
-      description: 'Unlock unlimited students, advanced analytics, and custom branding with Acadivo Premium.',
-      imageUrl: 'https://cdn.acadivo.com/ads/premium-banner.jpg',
-      linkUrl: 'https://acadivo.com/pricing',
-      targetAudience: 'ADMIN',
-      targetCities: JSON.stringify(['Lahore', 'Karachi', 'Islamabad']),
-      targetSchoolTypes: JSON.stringify(['SCHOOL', 'COLLEGE']),
-      startDate: new Date('2024-01-01'),
-      endDate: new Date('2024-12-31'),
-      priority: 10,
-      status: 'ACTIVE',
-      createdBy: superAdmin.id,
-    },
-  });
-
-  console.log('✅  Seed completed successfully!');
-  console.log(`   → Subscription Plans: 2`);
-  console.log(`   → Tenants: 2 (System + LHR001)`);
-  console.log(`   → Users: 1 Super Admin + 1 Principal + 1 Admin + 4 Teachers + 5 Students + 3 Parents = 15`);
-  console.log(`   → Classes: 2, Sections: 3, Subjects: 8`);
-  console.log(`   → Timetable entries: ${scheduleSlots.length}`);
-  console.log(`   → Fee Structures: ${feeStructures.length}`);
-  console.log(`   → Results: ${studentUsers.length}`);
+  // ── Summary ──
+  console.log("\n✅ Seed complete. Demo accounts (password for all: " + DEMO_PASSWORD + ")\n");
+  const pad = (s: string, n: number) => s.padEnd(n);
+  console.log(pad("ROLE", 12) + pad("SCHOOL", 10) + pad("LOGIN ID", 18) + pad("PHONE", 16) + "NAME");
+  for (const a of accounts) console.log(pad(a.role, 12) + pad(a.school, 10) + pad(a.uniqueId, 18) + pad(a.phone, 16) + a.name);
+  console.log("\nParent ID rule: STD-LHR001-0001 ↔ PRT-LHR001-0001 (same number, different prefix).");
 }
 
 main()
-  .catch((e) => {
-    console.error('❌  Seed failed:', e);
-    process.exit(1);
-  })
-  .finally(async () => {
-
-  // ───────────────────────────────────────────
-  // 14. Default Pakistani Grading Scheme
-  // ───────────────────────────────────────────
-  await prisma.gradingScheme.upsert({
-    where: { id: '00000000-0000-0000-0000-000000000010' },
-    update: {},
-    create: {
-      id: '00000000-0000-0000-0000-000000000010',
-      tenantId: school.id,
-      name: 'Pakistani Standard Grading',
-      isDefault: true,
-      grades: JSON.stringify([
-        { grade: 'A+', minPercentage: 90, maxPercentage: 100, gpa: 4.0 },
-        { grade: 'A', minPercentage: 80, maxPercentage: 89, gpa: 3.7 },
-        { grade: 'B', minPercentage: 70, maxPercentage: 79, gpa: 3.0 },
-        { grade: 'C', minPercentage: 60, maxPercentage: 69, gpa: 2.0 },
-        { grade: 'D', minPercentage: 50, maxPercentage: 59, gpa: 1.0 },
-        { grade: 'F', minPercentage: 0, maxPercentage: 49, gpa: 0.0 },
-      ]),
-      academicYear: '2024-2025',
-    },
-  });
-
-  console.log('✅  Pakistani grading scheme seeded');
-}
-
-main()
-  .catch((e) => {
-    console.error('❌  Seed failed:', e);
-    process.exit(1);
-  })
-  .finally(async () => {
+  .catch(async (e) => {
+    console.error("❌ Seed failed:", e);
     await prisma.$disconnect();
-  });
+    process.exit(1);
+  })
+  .then(() => process.exit(0));

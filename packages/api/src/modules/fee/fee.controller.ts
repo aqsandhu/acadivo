@@ -1,152 +1,77 @@
-import { Response } from "express";
-import { AuthRequest } from "../../middleware/auth";
+// ═══════════════════════════════════════════════
+// Fee Controller — thin HTTP layer over fee.service
+// ═══════════════════════════════════════════════
+
+import { Request, Response } from "express";
 import { ApiResponse } from "../../utils/ApiResponse";
-import { asyncHandler } from "../../lib/asyncHandler";
-import * as feeService from "./fee.service";
+import { asyncHandler } from "../../utils/asyncHandler";
+import { getActor, pageMeta } from "../academic-common/access";
+import * as S from "./fee.service";
 
-// ──────────────────────────────────────────────
-// Fee Structures
-// ──────────────────────────────────────────────
+const ok = (res: Response, data: unknown, message: string, status = 200) => ApiResponse.success(res, data, message, status);
+const q = (req: Request) => req.query as any;
 
-export const getFeeStructures = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await feeService.getFeeStructures(
-    tenantId,
-    req.query.academicYear as string,
-    req.query.classId as string
-  );
-  return ApiResponse.success(res, result, "Fee structures fetched");
+// Structures
+export const listStructures = asyncHandler(async (req, res) => ok(res, await S.listStructures(getActor(req), q(req)), "Fee structures"));
+export const getStructure = asyncHandler(async (req, res) => ok(res, await S.getStructure(getActor(req), req.params.id), "Fee structure"));
+export const createStructure = asyncHandler(async (req, res) => ok(res, await S.createStructure(getActor(req), req.body), "Fee structure created", 201));
+export const updateStructure = asyncHandler(async (req, res) => ok(res, await S.updateStructure(getActor(req), req.params.id, req.body), "Fee structure updated"));
+export const deleteStructure = asyncHandler(async (req, res) => ok(res, await S.deleteStructure(getActor(req), req.params.id), "Fee structure removed"));
+
+// Records
+export const generate = asyncHandler(async (req, res) => ok(res, await S.generateRecords(getActor(req), req.body), "Fees generated", 201));
+export const createRecord = asyncHandler(async (req, res) => ok(res, await S.createRecord(getActor(req), req.body), "Fee record created", 201));
+export const listRecords = asyncHandler(async (req: Request, res: Response) => {
+  const f = q(req);
+  const data = await S.listRecords(getActor(req), f);
+  return ApiResponse.success(res, data.items, "Fee records", 200, { ...pageMeta(f.page, f.limit, data.total), totals: data.totals } as any);
 });
+export const getRecord = asyncHandler(async (req, res) => ok(res, await S.getRecord(getActor(req), req.params.id), "Fee record"));
+export const updateRecord = asyncHandler(async (req, res) => ok(res, await S.updateRecord(getActor(req), req.params.id, req.body), "Fee record updated"));
+export const waive = asyncHandler(async (req, res) => ok(res, await S.waiveRecord(getActor(req), req.params.id, req.body.reason), "Fee waived"));
+export const deleteRecord = asyncHandler(async (req, res) => ok(res, await S.deleteRecord(getActor(req), req.params.id), "Fee record deleted"));
+export const remind = asyncHandler(async (req, res) => ok(res, await S.remindRecord(getActor(req), req.params.id, req.body?.message), "Reminder sent"));
 
-export const getFeeStructureById = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await feeService.getFeeStructureById(req.params.id, tenantId);
-  return ApiResponse.success(res, result, "Fee structure fetched");
+// Instalments
+export const createInstallments = asyncHandler(async (req, res) => ok(res, await S.createInstallments(getActor(req), req.params.id, req.body), "Instalment plan created", 201));
+export const listInstallments = asyncHandler(async (req, res) => ok(res, await S.listInstallments(getActor(req), req.params.id), "Instalments"));
+
+// Payments
+export const recordPayment = asyncHandler(async (req, res) => ok(res, await S.recordPayment(getActor(req), req.params.id, req.body), "Payment recorded", 201));
+export const listPayments = asyncHandler(async (req: Request, res: Response) => {
+  const f = q(req);
+  const data = await S.listPayments(getActor(req), f);
+  return ApiResponse.success(res, data.items, "Payments", 200, { ...pageMeta(f.page, f.limit, data.total), totalAmount: data.totalAmount } as any);
 });
-
-export const createFeeStructure = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await feeService.createFeeStructure(tenantId, req.body);
-  return ApiResponse.success(res, result, "Fee structure created", 201);
+export const receipt = asyncHandler(async (req, res) => ok(res, await S.getReceipt(getActor(req), req.params.paymentId), "Receipt"));
+export const receiptPdf = asyncHandler(async (req: Request, res: Response) => {
+  const { filename, buffer } = await S.getReceiptPdf(getActor(req), req.params.paymentId);
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+  res.setHeader("Cache-Control", "private, no-store");
+  return res.status(200).send(buffer);
 });
+export const payOnline = asyncHandler(async (req, res) => ok(res, await S.initiateOnlinePayment(getActor(req), req.params.id, req.body), "Payment started", 201));
+export const confirmMock = asyncHandler(async (req, res) => ok(res, await S.confirmMockPayment(getActor(req), req.params.paymentId, req.body.success), "Payment processed"));
+export const getOnline = asyncHandler(async (req, res) => ok(res, await S.getOnlinePayment(getActor(req), req.params.paymentId), "Payment"));
 
-export const updateFeeStructure = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await feeService.updateFeeStructure(req.params.id, tenantId, req.body);
-  return ApiResponse.success(res, result, "Fee structure updated");
+// Discounts
+export const listDiscounts = asyncHandler(async (req, res) => ok(res, await S.listDiscounts(getActor(req), q(req)), "Discounts"));
+export const createDiscount = asyncHandler(async (req, res) => ok(res, await S.createDiscount(getActor(req), req.body), "Discount added", 201));
+export const siblingDiscount = asyncHandler(async (req, res) => ok(res, await S.applySiblingDiscount(getActor(req), req.body), "Sibling discount applied", 201));
+export const updateDiscount = asyncHandler(async (req, res) => ok(res, await S.updateDiscount(getActor(req), req.params.id, req.body), "Discount updated"));
+export const deleteDiscount = asyncHandler(async (req, res) => ok(res, await S.deleteDiscount(getActor(req), req.params.id), "Discount removed"));
+
+// Pages & reports
+export const my = asyncHandler(async (req, res) => ok(res, await S.getMyFees(getActor(req)), "My fees"));
+export const studentFees = asyncHandler(async (req, res) => ok(res, await S.getStudentFees(getActor(req), req.params.studentId), "Student fees"));
+export const defaulters = asyncHandler(async (req: Request, res: Response) => {
+  const f = q(req);
+  const data = await S.getDefaulters(getActor(req), f);
+  return ApiResponse.success(res, data.items, "Fee defaulters", 200, { ...pageMeta(f.page, f.limit, data.total), totalOutstanding: data.totalOutstanding, asOf: data.asOf } as any);
 });
-
-export const deactivateFeeStructure = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await feeService.deactivateFeeStructure(req.params.id, tenantId);
-  return ApiResponse.success(res, result, "Fee structure deactivated");
-});
-
-// ──────────────────────────────────────────────
-// Fee Records
-// ──────────────────────────────────────────────
-
-export const getFeeRecords = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const userRole = req.user!.role;
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 20;
-
-  // Parents can only see their own children's records
-  let studentId: string | undefined;
-  if (userRole === "PARENT") {
-    studentId = req.query.studentId as string;
-  }
-
-  const result = await feeService.getFeeRecords(tenantId, {
-    studentId: studentId || (req.query.studentId as string),
-    status: req.query.status as any,
-    academicYear: req.query.academicYear as string,
-    page,
-    pageSize,
-  });
-
-  return ApiResponse.paginated(res, result.records, page, pageSize, result.totalCount, "Fee records fetched");
-});
-
-export const getFeeRecordById = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await feeService.getFeeRecordById(req.params.id, tenantId);
-  return ApiResponse.success(res, result, "Fee record fetched");
-});
-
-export const createFeeRecord = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await feeService.createFeeRecord(tenantId, req.body);
-  return ApiResponse.success(res, result, "Fee record created", 201);
-});
-
-export const updateFeeRecord = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await feeService.updateFeeRecord(req.params.id, tenantId, req.body);
-  return ApiResponse.success(res, result, "Fee record updated");
-});
-
-export const recordPayment = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await feeService.recordPayment(req.params.id, tenantId, req.body);
-  return ApiResponse.success(res, result, "Payment recorded");
-});
-
-export const getDefaulters = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 20;
-
-  const result = await feeService.getDefaulters(tenantId, {
-    classId: req.query.classId as string,
-    daysOverdue: req.query.daysOverdue ? parseInt(req.query.daysOverdue as string) : undefined,
-    page,
-    pageSize,
-  });
-
-  return ApiResponse.paginated(res, result.records, page, pageSize, result.totalCount, "Defaulters fetched");
-});
-
-export const getFeeSummary = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await feeService.getFeeSummary(tenantId, req.query.academicYear as string);
-  return ApiResponse.success(res, result, "Fee summary fetched");
-});
-
-// ──────────────────────────────────────────────
-// Installments
-// ──────────────────────────────────────────────
-
-export const createInstallments = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await feeService.createInstallments(req.params.id, tenantId, req.body);
-  return ApiResponse.success(res, result, "Installments created", 201);
-});
-
-export const getInstallments = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const result = await feeService.getInstallments(req.params.id, tenantId);
-  return ApiResponse.success(res, result, "Installments fetched");
-});
-
-export const createInstallmentPlan = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const { feeRecordId, numberOfInstallments, startDate, intervalDays } = req.body;
-  const result = await feeService.createInstallmentPlan(tenantId, feeRecordId, numberOfInstallments, startDate, intervalDays);
-  return ApiResponse.success(res, result, "Installment plan created", 201);
-});
-
-export const payInstallment = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId!;
-  const { installmentId, amount, method, transactionId, remarks } = req.body;
-  const result = await feeService.payInstallment(tenantId, installmentId, amount, method, transactionId, remarks);
-  return ApiResponse.success(res, result, "Installment paid");
-});
-
-export const getInstallmentSummary = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const tenantId = req.user!.tenantId;
-  const { studentId } = req.params;
-  const result = await feeService.getInstallmentSummary(studentId, tenantId || undefined);
-  return ApiResponse.success(res, result, "Installment summary fetched");
+export const summary = asyncHandler(async (req, res) => ok(res, await S.getFeeSummary(getActor(req), q(req)), "Fee summary"));
+export const sendReminders = asyncHandler(async (req, res) => {
+  const actor = getActor(req);
+  return ok(res, await S.sendFeeDueReminders(actor.tenantId, req.body.date, { classId: req.body.classId, senderId: actor.userId }), "Reminders sent");
 });

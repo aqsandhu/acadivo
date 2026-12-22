@@ -1,0 +1,24 @@
+import { createSchool, createUser, createClassWithSection, disconnect, randomPhone, lastOtpFor } from "./fixtures";
+import request from "supertest";
+import { createApp } from "../../src/app";
+afterAll(disconnect);
+it("admin creates a student, parent sets password via SMS OTP and sees the child (real app wiring)", async () => {
+  const app = createApp();
+  const s = await createSchool(); const a = await createUser(s, "ADMIN"); const c = await createClassWithSection(s);
+  const login = await request(app).post("/api/v1/auth/login").send({ identifier: a.uniqueId, password: a.password });
+  expect(login.status).toBe(200);
+  const tok = login.body.data.tokens.accessToken;
+  const phone = randomPhone();
+  const st = await request(app).post("/api/v1/school-admin/students").set("Authorization", `Bearer ${tok}`).send({ firstName: "Ali", classId: c.classId, sectionId: c.sectionId, parent: { firstName: "Abba", phone } });
+  expect(st.status).toBe(201);
+  const pid = st.body.data.credentials.parentId;
+  expect((await request(app).post("/api/v1/auth/first-login/request-otp").send({ identifier: pid })).status).toBe(200);
+  const done = await request(app).post("/api/v1/auth/first-login/set-password").send({ identifier: pid, code: lastOtpFor(phone), newPassword: "Parent123" });
+  expect(done.status).toBe(200);
+  const me = await request(app).get("/api/v1/auth/me").set("Authorization", `Bearer ${done.body.data.tokens.accessToken}`);
+  expect(me.body.data.children).toHaveLength(1);
+  const r = await request(app).get("/api/v1/school-admin/dashboard").set("Authorization", `Bearer ${tok}`);
+  expect(r.status).toBe(200);
+  const forb = await request(app).get("/api/v1/school-admin/dashboard").set("Authorization", `Bearer ${done.body.data.tokens.accessToken}`);
+  expect(forb.status).toBe(403);
+});

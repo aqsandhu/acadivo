@@ -1,63 +1,87 @@
 /**
  * @file src/modules/super-admin/super-admin.routes.ts
- * @description Super Admin route definitions with RBAC protection.
+ * @description /api/v1/super-admin — platform owner panel. Every route requires
+ * authentication, the SUPER_ADMIN role and the specific platform permission(s).
  */
 
 import { Router } from "express";
-import * as controller from "./super-admin.controller";
-import * as validator from "./super-admin.validator";
-import { validateBody, validateQuery } from "../../middleware/validateRequest";
-import { authMiddleware } from "../../middleware/auth";
-import { rbacMiddleware } from "../../middleware/rbac";
-import { requireSuperAdminPermission } from "../../middleware/superAdminPermissions";
-import { tenantGuard } from "../../middleware/tenantGuard";
-import { uploadSingle } from "../../middleware/uploadMiddleware";
-import { UserRole } from "@prisma/client";
+import { authMiddleware, authorize } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import {
+  requireAnySuperAdminPermission as any,
+  requireSuperAdminAccess,
+  requireSuperAdminOwner,
+  requireSuperAdminPermission as need,
+} from "../../middleware/superAdminPermissions";
+import { adsAdminRouter } from "../advertisement/advertisement.routes";
+import * as c from "./super-admin.controller";
+import * as v from "./super-admin.validator";
 
 const router = Router();
+const id = validate(v.idParam, "params");
 
-// All super-admin routes require authentication + SUPER_ADMIN role
-router.use(authMiddleware);
-router.use(rbacMiddleware([UserRole.SUPER_ADMIN]));
+router.use(authMiddleware, authorize("SUPER_ADMIN"), requireSuperAdminAccess);
 
-// Dashboard
-router.get("/dashboard", controller.getDashboard);
+// ── Me ──
+router.get("/me", c.getMe);
+router.get("/permissions", c.getPermissionCatalog);
 
-// Schools
-router.get("/schools", controller.listSchools);
-router.get("/schools/:id", controller.getSchool);
-router.post("/schools", uploadSingle("logo"), validateBody(validator.onboardSchoolValidator), controller.onboardSchool);
-router.put("/schools/:id", uploadSingle("logo"), validateBody(validator.updateSchoolValidator), controller.updateSchool);
-router.put("/schools/:id/status", validateBody(validator.updateSchoolStatusValidator), controller.updateSchoolStatus);
-router.delete("/schools/:id", requireSuperAdminPermission("manage:schools"), controller.deleteSchool);
+// ── Dashboard & analytics ──
+router.get("/dashboard", need("ANALYTICS_VIEW"), c.getDashboard);
+router.get("/analytics", need("ANALYTICS_VIEW"), validate(v.analyticsQuery, "query"), c.getAnalytics);
 
-// Subscriptions
-router.get("/subscriptions", controller.listSubscriptions);
-router.put("/subscriptions/:id", requireSuperAdminPermission("manage:subscriptions"), validateBody(validator.updateSubscriptionValidator), controller.updateSubscription);
+// ── Schools ──
+const canSeeSchools = any("SCHOOLS_MANAGE", "SUBSCRIPTIONS_MANAGE", "ANALYTICS_VIEW", "ANNOUNCEMENTS_SEND", "ADS_MANAGE", "USERS_DATA_VIEW");
+router.get("/schools", canSeeSchools, validate(v.listSchoolsQuery, "query"), c.listSchools);
+router.get("/schools/suggest-code", need("SCHOOLS_MANAGE"), validate(v.suggestCodeQuery, "query"), c.suggestCode);
+router.post("/schools", need("SCHOOLS_MANAGE"), validate(v.onboardSchoolSchema), c.onboardSchool);
+router.get("/schools/:id", any("SCHOOLS_MANAGE", "SUBSCRIPTIONS_MANAGE", "USERS_DATA_VIEW"), id, c.getSchool);
+router.put("/schools/:id", need("SCHOOLS_MANAGE"), id, validate(v.updateSchoolSchema), c.updateSchool);
+router.patch("/schools/:id", need("SCHOOLS_MANAGE"), id, validate(v.updateSchoolSchema), c.updateSchool);
+router.patch("/schools/:id/status", need("SCHOOLS_MANAGE"), id, validate(v.schoolStatusSchema), c.setSchoolStatus);
+router.put("/schools/:id/status", need("SCHOOLS_MANAGE"), id, validate(v.schoolStatusSchema), c.setSchoolStatus);
+router.delete("/schools/:id", need("SCHOOLS_MANAGE"), id, validate(v.deleteSchoolSchema), c.deleteSchool);
+router.post("/schools/:id/restore", need("SCHOOLS_MANAGE"), id, c.restoreSchool);
+router.get("/schools/:id/accounts", any("SCHOOLS_MANAGE", "USERS_DATA_VIEW"), id, c.listSchoolAccounts);
+router.post("/schools/:id/accounts", need("SCHOOLS_MANAGE"), id, validate(v.createSchoolAccountSchema), c.createSchoolAccount);
+router.get("/schools/:id/usage", any("SCHOOLS_MANAGE", "SUBSCRIPTIONS_MANAGE"), id, c.getSchoolUsage);
+router.post("/schools/:id/subscription", need("SUBSCRIPTIONS_MANAGE"), id, validate(v.assignSubscriptionSchema), c.assignSubscription);
 
-// Analytics
-router.get("/analytics", controller.getAnalytics);
+// ── Plans & subscriptions ──
+router.get("/plans", any("SUBSCRIPTIONS_MANAGE", "SCHOOLS_MANAGE"), validate(v.listPlansQuery, "query"), c.listPlans);
+router.post("/plans", need("SUBSCRIPTIONS_MANAGE"), validate(v.createPlanSchema), c.createPlan);
+router.put("/plans/:id", need("SUBSCRIPTIONS_MANAGE"), id, validate(v.updatePlanSchema), c.updatePlan);
+router.patch("/plans/:id", need("SUBSCRIPTIONS_MANAGE"), id, validate(v.updatePlanSchema), c.updatePlan);
+router.delete("/plans/:id", need("SUBSCRIPTIONS_MANAGE"), id, c.deactivatePlan);
+router.get("/subscriptions", need("SUBSCRIPTIONS_MANAGE"), validate(v.listSubscriptionsQuery, "query"), c.listSubscriptions);
+router.post("/subscriptions/expire-due", need("SUBSCRIPTIONS_MANAGE"), c.expireDue);
+router.patch("/subscriptions/:id", need("SUBSCRIPTIONS_MANAGE"), id, validate(v.updateSubscriptionSchema), c.updateSubscription);
+router.put("/subscriptions/:id", need("SUBSCRIPTIONS_MANAGE"), id, validate(v.updateSubscriptionSchema), c.updateSubscription);
 
-// Users
-router.get("/users", controller.listUsers);
+// ── All users' data ──
+router.get("/users", need("USERS_DATA_VIEW"), validate(v.searchUsersQuery, "query"), c.searchUsers);
+router.get("/users/:id", need("USERS_DATA_VIEW"), id, c.getUser);
 
-// Announcements
-router.post("/announcements", validateBody(validator.createAnnouncementValidator), controller.createAnnouncement);
+// ── System-wide announcements ──
+router.get("/announcements", need("ANNOUNCEMENTS_SEND"), validate(v.listBroadcastsQuery, "query"), c.listAnnouncements);
+router.post("/announcements", need("ANNOUNCEMENTS_SEND"), validate(v.createAnnouncementSchema), c.sendAnnouncement);
+router.post("/announcements/preview", need("ANNOUNCEMENTS_SEND"), validate(v.audiencePreviewSchema), c.previewAudience);
 
-// Advertisements
-router.get("/advertisements", controller.listAds);
-router.post("/advertisements", uploadSingle("image"), validateBody(validator.createAdValidator), controller.createAd);
-router.put("/advertisements/:id", uploadSingle("image"), validateBody(validator.updateAdValidator), controller.updateAd);
-router.delete("/advertisements/:id", requireSuperAdminPermission("manage:ads"), controller.deleteAd);
-router.get("/advertisements/:id/stats", controller.getAdStats);
-router.post("/ads/:id/toggle", controller.toggleAd);
+// ── Advertisements (same handlers as /api/v1/advertisement/admin; ADS_MANAGE enforced inside) ──
+router.use("/advertisements", adsAdminRouter);
 
-// Bulk Users
-router.post("/users/bulk", requireSuperAdminPermission("bulk:operations"), controller.bulkCreateUsers);
+// ── Super admin accounts ──
+router.get("/admins", need("SUPER_ADMINS_MANAGE"), c.listSuperAdmins);
+router.post("/admins", need("SUPER_ADMINS_MANAGE"), validate(v.createSuperAdminSchema), c.createSuperAdmin);
+router.patch("/admins/:id/permissions", need("SUPER_ADMINS_MANAGE"), id, validate(v.updatePermissionsSchema), c.updateSuperAdminPermissions);
+router.patch("/admins/:id/status", need("SUPER_ADMINS_MANAGE"), id, validate(v.superAdminStatusSchema), c.setSuperAdminStatus);
 
-// System-wide Settings
-router.get("/settings", controller.getSystemSettings);
-router.put("/settings", validateBody(validator.updateSystemSettingValidator), controller.updateSystemSetting);
-router.delete("/settings/:key", controller.deleteSystemSetting);
+// ── Audit log ──
+router.get("/audit-logs", need("AUDIT_VIEW"), validate(v.auditQuery, "query"), c.listAuditLogs);
+
+// ── Platform settings (owner only) ──
+router.get("/settings", requireSuperAdminOwner, c.getSettings);
+router.put("/settings", requireSuperAdminOwner, validate(v.settingSchema), c.upsertSetting);
+router.delete("/settings/:key", requireSuperAdminOwner, validate(v.settingKeyParam, "params"), c.deleteSetting);
 
 export default router;

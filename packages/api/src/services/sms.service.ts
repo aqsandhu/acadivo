@@ -1,130 +1,67 @@
-// ═══════════════════════════════════════════════════
-// Unified SMS Service
-// Tries Twilio first (for international), falls back to Pakistani gateway for +92 numbers.
-// Uses a provider pattern so more gateways can be added easily.
-// ═══════════════════════════════════════════════════
+/**
+ * @file src/services/sms.service.ts
+ * @description SMS sending for the whole API. Goes through the SmsProvider selected by
+ * SMS_PROVIDER (mock | twilio | jazz | zong | telenor) — see services/providers/sms.provider.ts.
+ * Functions never throw: a failed SMS must not break the business action around it.
+ */
 
-import twilio from "twilio";
-import { env } from "../config/env";
 import { logger } from "../utils/logger";
-import {
-  getPakistaniGateway,
-  isPakistaniNumber,
-  SMSGateway,
-  SMSResult,
-} from "./sms/pakistani.gateway";
+import { getSmsProvider, normalizePhone, SmsResult } from "./providers/sms.provider";
+import { isPakistaniNumber } from "./sms/pakistani.gateway";
 
-// ── Twilio client (lazy init) ──
-let twilioClient: twilio.Twilio | null = null;
-
-function getTwilioClient(): twilio.Twilio | null {
-  if (!twilioClient && env.TWILIO_SID && env.TWILIO_AUTH_TOKEN) {
-    twilioClient = twilio(env.TWILIO_SID, env.TWILIO_AUTH_TOKEN);
+/** Send one SMS. Returns the full provider result. */
+export async function sendSmsMessage(to: string, body: string): Promise<SmsResult> {
+  const provider = getSmsProvider();
+  const phone = normalizePhone(to || "");
+  if (!phone || phone.replace(/\D/g, "").length < 7) {
+    return { success: false, provider: provider.name, error: "Invalid phone number" };
   }
-  return twilioClient;
+  try {
+    return await provider.send(phone, body);
+  } catch (err: any) {
+    logger.error(`[SMS] ${provider.name} threw for ${phone}: ${err.message}`);
+    return { success: false, provider: provider.name, error: err.message };
+  }
 }
 
-// ── Unified send ──
-
+/**
+ * Legacy signature kept for existing callers: resolves to the provider message id,
+ * or "FAILED" when the message could not be sent.
+ */
 export async function sendSMS(to: string, body: string): Promise<string> {
-  const pakistani = isPakistaniNumber(to);
-
-  // For Pakistani numbers, prefer the configured Pakistani gateway
-  if (pakistani) {
-    const provider = env.PAK_SMS_PROVIDER;
-
-    if (provider === "twilio" && getTwilioClient() && env.TWILIO_PHONE_NUMBER) {
-      // Admin explicitly wants Twilio even for Pakistan
-      return sendViaTwilio(to, body);
-    }
-
-    // Try the configured Pakistani provider
-    return sendViaPakistaniGateway(to, body, provider);
-  }
-
-  // International numbers → Twilio first
-  return sendViaTwilio(to, body);
+  const res = await sendSmsMessage(to, body);
+  return res.success ? res.messageId || "OK" : "FAILED";
 }
 
-// ── Twilio sender ──
-
-async function sendViaTwilio(to: string, body: string): Promise<string> {
-  const client = getTwilioClient();
-  if (!client || !env.TWILIO_PHONE_NUMBER) {
-    logger.warn(`[Twilio SMS UNCONFIGURED] To: ${to} | Body: ${body}`);
-    return "SIMULATED";
+export async function sendBulkSMS(recipients: string[], body: string): Promise<{ sent: number; failed: number }> {
+  let sent = 0;
+  let failed = 0;
+  for (const to of new Set(recipients.filter(Boolean))) {
+    (await sendSmsMessage(to, body)).success ? sent++ : failed++;
   }
-
-  try {
-    const message = await client.messages.create({
-      body,
-      from: env.TWILIO_PHONE_NUMBER,
-      to,
-    });
-    logger.info(`Twilio SMS sent to ${to}: ${message.sid}`);
-    return message.sid;
-  } catch (err: any) {
-    logger.error(`Twilio SMS failed for ${to}: ${err.message}`);
-
-    // Fallback to Pakistani gateway if number is Pakistani
-    if (isPakistaniNumber(to)) {
-      logger.info(`Falling back to Pakistani gateway for ${to}`);
-      return sendViaPakistaniGateway(to, body, env.PAK_SMS_PROVIDER);
-    }
-
-    logger.warn(`[SMS FALLBACK] To: ${to} | Body: ${body}`);
-    return "FALLBACK_SIMULATED";
-  }
+  return { sent, failed };
 }
 
-// ── Pakistani gateway sender ──
-
-async function sendViaPakistaniGateway(
-  to: string,
-  body: string,
-  provider: string
-): Promise<string> {
-  try {
-    const gateway: SMSGateway = getPakistaniGateway(provider);
-    const result: SMSResult = await gateway.sendSMS(to, body);
-
-    if (result.success) {
-      logger.info(`${gateway.name.toUpperCase()} SMS sent to ${to}: ${result.messageId}`);
-      return result.messageId || `${provider.toUpperCase()}_OK`;
-    } else {
-      logger.error(`${gateway.name.toUpperCase()} SMS failed for ${to}: ${result.error}`);
-
-      // Try next available Pakistani provider in chain
-      const fallbackProviders = ["jazz", "zong", "telenor"].filter((p) => p !== provider);
-      for (const fallback of fallbackProviders) {
-        try {
-          const fallbackGateway = getPakistaniGateway(fallback);
-          const fallbackResult = await fallbackGateway.sendSMS(to, body);
-          if (fallbackResult.success) {
-            logger.info(`Fallback ${fallback.toUpperCase()} SMS sent to ${to}: ${fallbackResult.messageId}`);
-            return fallbackResult.messageId || `${fallback.toUpperCase()}_OK`;
-          }
-        } catch (fallbackErr: any) {
-          logger.warn(`Fallback ${fallback} also failed: ${fallbackErr.message}`);
-        }
-      }
-
-      logger.warn(`[PAK SMS FALLBACK SIMULATED] To: ${to} | Body: ${body}`);
-      return "PAK_FALLBACK_SIMULATED";
-    }
-  } catch (err: any) {
-    logger.error(`Pakistani gateway error for ${to}: ${err.message}`);
-    logger.warn(`[PAK SMS FALLBACK SIMULATED] To: ${to} | Body: ${body}`);
-    return "PAK_FALLBACK_SIMULATED";
-  }
-}
-
-// ── OTP wrapper ──
-
+// ── Templates ────────────────────────────────────
 export async function sendOTPSMS(to: string, otp: string): Promise<string> {
-  const body = `Your Acadivo verification code is: ${otp}. It will expire in 10 minutes. Do not share it with anyone.`;
-  return sendSMS(to, body);
+  return sendSMS(to, `Your Acadivo verification code is ${otp}. It expires in 10 minutes. Do not share it with anyone.`);
 }
 
-// ── Re-export for external use ──
-export { isPakistaniNumber };
+export async function sendFeeReminderSMS(to: string, studentName: string, amount: number, dueDate: string): Promise<string> {
+  return sendSMS(to, `Fee reminder: Rs. ${amount.toLocaleString("en-PK")} for ${studentName} is due on ${dueDate}. Please pay on time. - Acadivo`);
+}
+
+export async function sendAttendanceAlertSMS(to: string, studentName: string, days: number): Promise<string> {
+  return sendSMS(to, `Attendance alert: ${studentName} has been absent for ${days} consecutive school days. Please contact the school. - Acadivo`);
+}
+
+export async function sendWelcomeSMS(to: string, name: string, role: string): Promise<string> {
+  return sendSMS(to, `Welcome to Acadivo, ${name}! Your ${role.toLowerCase()} account is ready. Sign in at ${process.env.WEB_URL || "the Acadivo app"}.`);
+}
+
+export async function sendReportReadySMS(to: string, studentName: string, reportType: string): Promise<string> {
+  return sendSMS(to, `The ${reportType.toLowerCase()} report for ${studentName} is ready. Open Acadivo to view it.`);
+}
+
+export { isPakistaniNumber, normalizePhone };
+export type { SmsResult };

@@ -1,150 +1,201 @@
 /**
  * @file src/modules/super-admin/super-admin.controller.ts
- * @description Super Admin HTTP controllers for platform management.
+ * @description HTTP handlers for the platform (super admin) panel. Validation runs in the
+ * router (Zod), so handlers receive parsed values.
  */
 
 import { Request, Response } from "express";
 import { asyncHandler } from "../../utils/asyncHandler";
-import { successResponse } from "../../utils/ApiResponse";
-import * as service from "./super-admin.service";
+import { ApiResponse } from "../../utils/ApiResponse";
+import { ApiError } from "../../utils/ApiError";
+import { SA_PERMISSION_CATALOG } from "../../middleware/superAdminPermissions";
+import * as svc from "./super-admin.service";
+import type * as V from "./super-admin.validator";
+
+const actorId = (req: Request) => req.user!.userId;
+const access = (req: Request) => {
+  if (!req.superAdmin) throw ApiError.forbidden("Super Admin access required", "SA_ONLY");
+  return req.superAdmin;
+};
+const paged = (res: Response, items: unknown[], total: number, page: number, limit: number, message: string) =>
+  ApiResponse.success(res, items, message, 200, { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) });
+
+// ── Me / permissions ──
+
+export const getMe = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.getMe(access(req)), "Your super admin access");
+});
+
+export const getPermissionCatalog = asyncHandler(async (_req: Request, res: Response) => {
+  ApiResponse.success(res, SA_PERMISSION_CATALOG, "Permission catalog");
+});
+
+// ── Dashboard & analytics ──
 
 export const getDashboard = asyncHandler(async (_req: Request, res: Response) => {
-  const result = await service.getDashboardStats();
-  res.status(200).json(successResponse(result, "Dashboard stats retrieved"));
-});
-
-export const listSchools = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.listSchools({
-    status: req.query.status as any,
-    city: req.query.city as string | undefined,
-    plan: req.query.plan as any,
-    search: req.query.search as string | undefined,
-    page: Number(req.query.page) || 1,
-    limit: Number(req.query.limit) || 20,
-  });
-  res.status(200).json(successResponse(result.data, "Schools retrieved", result.meta));
-});
-
-export const getSchool = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.getSchoolById(req.params.id);
-  res.status(200).json(successResponse(result, "School retrieved"));
-});
-
-export const onboardSchool = asyncHandler(async (req: Request, res: Response) => {
-  const createdBy = req.user?.userId!;
-  const logoFile = (req as (Request & { file?: any })).file;
-  const result = await service.onboardSchool({ ...req.body, logoFile }, createdBy);
-  res.status(201).json(successResponse(result, "School onboarded successfully"));
-});
-
-export const updateSchool = asyncHandler(async (req: Request, res: Response) => {
-  const logoFile = (req as (Request & { file?: any })).file;
-  const result = await service.updateSchool(req.params.id, { ...req.body, logoFile });
-  res.status(200).json(successResponse(result, "School updated successfully"));
-});
-
-export const updateSchoolStatus = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.updateSchoolStatus(req.params.id, req.body.status);
-  res.status(200).json(successResponse(result, "School status updated"));
-});
-
-export const deleteSchool = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.softDeleteSchool(req.params.id);
-  res.status(200).json(successResponse(result, result.message));
-});
-
-export const listSubscriptions = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.listSubscriptions(
-    Number(req.query.page) || 1,
-    Number(req.query.limit) || 20
-  );
-  res.status(200).json(successResponse(result.data, "Subscriptions retrieved", result.meta));
-});
-
-export const updateSubscription = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.updateSubscription(req.params.id, req.body);
-  res.status(200).json(successResponse(result, "Subscription updated"));
+  ApiResponse.success(res, await svc.getDashboard(), "Dashboard");
 });
 
 export const getAnalytics = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.getPlatformAnalytics(req.query.period as any || "30d");
-  res.status(200).json(successResponse(result, "Analytics retrieved"));
+  ApiResponse.success(res, await svc.getAnalytics(req.query as unknown as V.AnalyticsQuery), "Platform analytics");
 });
 
-export const listUsers = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.listAllUsers({
-    role: req.query.role as any,
-    tenantId: req.query.tenantId as string | undefined,
-    search: req.query.search as string | undefined,
-    page: Number(req.query.page) || 1,
-    limit: Number(req.query.limit) || 20,
-  });
-  res.status(200).json(successResponse(result.data, "Users retrieved", result.meta));
+// ── Schools ──
+
+export const listSchools = asyncHandler(async (req: Request, res: Response) => {
+  const q = req.query as unknown as V.ListSchoolsQuery;
+  const { items, total } = await svc.listSchools(q);
+  paged(res, items, total, q.page, q.limit, "Schools");
 });
 
-export const createAnnouncement = asyncHandler(async (req: Request, res: Response) => {
-  const postedBy = req.user?.userId!;
-  const result = await service.createSystemAnnouncement(req.body, postedBy);
-  res.status(201).json(successResponse(result, "Announcement created"));
+export const suggestCode = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, { code: await svc.suggestSchoolCode(String(req.query.city)) }, "Suggested school code");
 });
 
-export const listAds = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.listAds(
-    Number(req.query.page) || 1,
-    Number(req.query.limit) || 20,
-    req.query.status as any
-  );
-  res.status(200).json(successResponse(result.data, "Advertisements retrieved", result.meta));
+export const getSchool = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.getSchool(req.params.id), "School");
 });
 
-export const createAd = asyncHandler(async (req: Request, res: Response) => {
-  const creatorId = req.user?.userId!;
-  const imageFile = (req as (Request & { file?: any })).file;
-  const result = await service.createAd({ ...req.body, imageFile }, creatorId);
-  res.status(201).json(successResponse(result, "Advertisement created"));
+export const onboardSchool = asyncHandler(async (req: Request, res: Response) => {
+  const result = await svc.onboardSchool(req.body, actorId(req), req);
+  ApiResponse.success(res, result, "School onboarded", 201);
 });
 
-export const updateAd = asyncHandler(async (req: Request, res: Response) => {
-  const imageFile = (req as (Request & { file?: any })).file;
-  const result = await service.updateAd(req.params.id, { ...req.body, imageFile });
-  res.status(200).json(successResponse(result, "Advertisement updated"));
+export const updateSchool = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.updateSchool(req.params.id, req.body, req), "School updated");
 });
 
-export const deleteAd = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.deleteAd(req.params.id);
-  res.status(200).json(successResponse(result, result.message));
+export const setSchoolStatus = asyncHandler(async (req: Request, res: Response) => {
+  const { status, reason, notify } = req.body;
+  ApiResponse.success(res, await svc.setSchoolStatus(req.params.id, status, reason, notify, actorId(req), req), `School is now ${status}`);
 });
 
-export const getAdStats = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.getAdStats(req.params.id);
-  res.status(200).json(successResponse(result, "Ad stats retrieved"));
+export const deleteSchool = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.softDeleteSchool(req.params.id, req.body?.reason, actorId(req), req), "School deleted");
 });
 
-export const toggleAd = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.toggleAdStatus(req.params.id);
-  res.status(200).json(successResponse(result, result.message));
+export const restoreSchool = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.restoreSchool(req.params.id, actorId(req), req), "School restored");
 });
 
-// ── Bulk User Creation ──
-
-export const bulkCreateUsers = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.bulkCreateUsers(req.body.users);
-  res.status(201).json(successResponse(result, `${result.success} users created, ${result.failed} failed`));
+export const listSchoolAccounts = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.listSchoolAccounts(req.params.id), "School admin accounts");
 });
 
-// ── System-wide Settings ──
-
-export const getSystemSettings = asyncHandler(async (_req: Request, res: Response) => {
-  const result = await service.getSystemSettings();
-  res.status(200).json(successResponse(result, "System settings retrieved"));
+export const createSchoolAccount = asyncHandler(async (req: Request, res: Response) => {
+  const { user, temporaryPassword } = await svc.createSchoolAccount(req.params.id, req.body, actorId(req), req);
+  ApiResponse.success(res, { ...user, temporaryPassword }, "Account created", 201);
 });
 
-export const updateSystemSetting = asyncHandler(async (req: Request, res: Response) => {
-  const result = await service.updateSystemSetting(req.body.key, req.body.value, req.body.category);
-  res.status(200).json(successResponse(result, "System setting updated"));
+export const getSchoolUsage = asyncHandler(async (req: Request, res: Response) => {
+  await svc.getSchool(req.params.id); // 404 for unknown / platform tenant
+  ApiResponse.success(res, await svc.getTenantLimits(req.params.id), "Plan usage");
 });
 
-export const deleteSystemSetting = asyncHandler(async (req: Request, res: Response) => {
-  await service.deleteSystemSetting(req.params.key);
-  res.status(200).json(successResponse(null, "System setting deleted"));
+// ── Plans & subscriptions ──
+
+export const listPlans = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.listPlans(Boolean(req.query.includeInactive)), "Plans");
+});
+
+export const createPlan = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.createPlan(req.body, req), "Plan created", 201);
+});
+
+export const updatePlan = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.updatePlan(req.params.id, req.body, req), "Plan updated");
+});
+
+export const deactivatePlan = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.deactivatePlan(req.params.id, req), "Plan deactivated");
+});
+
+export const listSubscriptions = asyncHandler(async (req: Request, res: Response) => {
+  const q = req.query as unknown as V.ListSubscriptionsQuery;
+  const { items, total } = await svc.listSubscriptions(q);
+  paged(res, items, total, q.page, q.limit, "Subscriptions");
+});
+
+export const assignSubscription = asyncHandler(async (req: Request, res: Response) => {
+  const result = await svc.assignSubscription(req.params.id, req.body, actorId(req), req);
+  ApiResponse.success(res, result, `Subscription ${result.change.toLowerCase()} applied`, 201);
+});
+
+export const updateSubscription = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.updateSubscription(req.params.id, req.body, actorId(req), req), "Subscription updated");
+});
+
+export const expireDue = asyncHandler(async (_req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.expireDueSubscriptions(), "Expired subscriptions updated");
+});
+
+// ── Users data ──
+
+export const searchUsers = asyncHandler(async (req: Request, res: Response) => {
+  const q = req.query as unknown as V.SearchUsersQuery;
+  const { items, total } = await svc.searchUsers(q);
+  paged(res, items, total, q.page, q.limit, "Users");
+});
+
+export const getUser = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.getUserProfile(req.params.id, req), "User profile");
+});
+
+// ── Announcements ──
+
+export const sendAnnouncement = asyncHandler(async (req: Request, res: Response) => {
+  const result = await svc.sendPlatformAnnouncement(req.body, actorId(req), req);
+  ApiResponse.success(res, result, `Sent to ${result.delivery.recipientCount} users in ${result.schools} schools`, 201);
+});
+
+export const previewAudience = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.previewAudience(req.body.filters), "Audience preview");
+});
+
+export const listAnnouncements = asyncHandler(async (req: Request, res: Response) => {
+  const page = Number(req.query.page) || 1;
+  const limit = Number(req.query.limit) || 20;
+  const { items, total } = await svc.listPlatformBroadcasts(page, limit);
+  paged(res, items, total, page, limit, "Announcements");
+});
+
+// ── Super admins ──
+
+export const listSuperAdmins = asyncHandler(async (_req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.listSuperAdmins(), "Super admins");
+});
+
+export const createSuperAdmin = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.createSuperAdmin(req.body, access(req), req.user!.tenantId!, req), "Super admin created", 201);
+});
+
+export const updateSuperAdminPermissions = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.updateSuperAdminPermissions(req.params.id, req.body.permissions, access(req), req), "Permissions updated");
+});
+
+export const setSuperAdminStatus = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.setSuperAdminStatus(req.params.id, req.body.isActive, access(req), req), "Status updated");
+});
+
+// ── Audit ──
+
+export const listAuditLogs = asyncHandler(async (req: Request, res: Response) => {
+  const q = req.query as unknown as V.AuditQuery;
+  const { items, total } = await svc.listAuditLogs(q);
+  paged(res, items, total, q.page, q.limit, "Audit log");
+});
+
+// ── Platform settings ──
+
+export const getSettings = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.getPlatformSettings(req.user!.tenantId!), "Platform settings");
+});
+
+export const upsertSetting = asyncHandler(async (req: Request, res: Response) => {
+  const { key, value, category } = req.body;
+  ApiResponse.success(res, await svc.upsertPlatformSetting(req.user!.tenantId!, key, value, category, actorId(req)), "Setting saved");
+});
+
+export const deleteSetting = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.deletePlatformSetting(req.user!.tenantId!, req.params.key), "Setting deleted");
 });
