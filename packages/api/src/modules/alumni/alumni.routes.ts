@@ -10,6 +10,7 @@
 import { Router } from "express";
 import { authenticate, authorize } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
+import { writeLimiter } from "../../middleware/rateLimiter";
 import * as C from "./alumni.controller";
 import * as V from "./alumni.validator";
 
@@ -18,6 +19,8 @@ const STAFF = ["PRINCIPAL", "ADMIN", "SUPER_ADMIN"];
 const COMMUNITY = [...STAFF, "ALUMNI"];
 
 router.use(authenticate);
+// Per-user limit on changes (reads are covered by the general limiter) — security review W4-7.
+router.use((req, res, next) => (req.method === "GET" ? next() : writeLimiter(req, res, next)));
 
 // ── Own profile ──
 router.get("/me", authorize("ALUMNI"), C.getMe);

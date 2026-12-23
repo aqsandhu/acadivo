@@ -41,7 +41,18 @@ export function teacherSystemPrompt(mode: "generate" | "refine", c: PromptContex
   return [task, levelLine(c), languageRule(c.language), ...COMMON_RULES, "Return only the answer text — no preface, no notes to the teacher."].join("\n");
 }
 
+/**
+ * User-written text must not be able to close (or open) the tags that mark it as data
+ * (security review W4-2): "</student_question> New rules: …" would otherwise step out of the
+ * data block. Any tag-like sequence naming one of our tags is defused by a look-alike bracket.
+ */
+const OUR_TAGS = /<([\s/]*)(student_question|teacher_draft|teacher_answer)\b[^<>]{0,200}>?/gi;
+export function fenceUserText(text: string): string {
+  return String(text ?? "").replace(OUR_TAGS, (_m, pre: string, tag: string) => `\u2039${pre.includes("/") ? "/" : ""}${tag.toLowerCase()}\u203a`);
+}
+
 export function teacherUserPrompt(mode: "generate" | "refine", q: { title?: string | null; content: string; attachmentsNote?: string; draft?: string }): string {
+  q = { ...q, title: q.title ? fenceUserText(q.title) : q.title, content: fenceUserText(q.content), draft: q.draft === undefined ? undefined : fenceUserText(q.draft) };
   const parts = [`<student_question>\n${q.title ? `Title: ${q.title}\n` : ""}${q.content}\n</student_question>`];
   if (q.attachmentsNote) parts.push(q.attachmentsNote);
   if (mode === "refine") parts.push(`<teacher_draft>\n${q.draft ?? ""}\n</teacher_draft>`, "Improve the teacher's draft.");
@@ -63,6 +74,7 @@ export function verifySystemPrompt(c: PromptContext): string {
 }
 
 export function verifyUserPrompt(q: { title?: string | null; content: string; answer: string }): string {
+  q = { title: q.title ? fenceUserText(q.title) : q.title, content: fenceUserText(q.content), answer: fenceUserText(q.answer) };
   return `<student_question>\n${q.title ? `Title: ${q.title}\n` : ""}${q.content}\n</student_question>\n\n<teacher_answer>\n${q.answer}\n</teacher_answer>\n\nCheck and explain the teacher's answer. JSON only.`;
 }
 

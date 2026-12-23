@@ -39,9 +39,9 @@ import { env } from "../config/env";
 import { logger } from "../utils/logger";
 import { notify } from "../services/notification.service";
 import { cleanupStaleTokens } from "../services/push.service";
-import { checkConsecutiveAbsences, generateMonthlyAttendanceSummary as generateTenantMonthlySummary } from "../modules/attendance/attendance.service";
+import { checkConsecutiveAbsences, DAILY_PERIOD, generateMonthlyAttendanceSummary as generateTenantMonthlySummary } from "../modules/attendance/attendance.service";
 import { sendFeeDueReminders } from "../modules/fee/fee.service";
-import { dateFromKey, schoolDateKey } from "../modules/academic-common/dates";
+import { dateFromKey, schoolDateKey, schoolDayStart } from "../modules/academic-common/dates";
 import { expireDueSubscriptions } from "../modules/super-admin/subscriptions.service";
 import { dispatchScheduledAdNotifications, expireEndedAds } from "../modules/advertisement/advertisement.service";
 import { archiveExpiredAnnouncements } from "../modules/school-admin/noticeboard.service";
@@ -155,7 +155,8 @@ export async function resolveEndedAbsenceAlerts(now: Date = new Date(), tenantId
   let resolved = 0;
   for (const a of open) {
     const back = await prisma.attendance.findFirst({
-      where: { studentId: a.studentId, date: { gt: a.startDate }, status: { not: "ABSENT" } },
+      // Daily attendance only, and never a row that was deleted (a removed "present" mark does not end the streak).
+      where: { studentId: a.studentId, periodNumber: DAILY_PERIOD, isDeleted: false, date: { gt: a.startDate }, status: { not: "ABSENT" } },
       select: { id: true },
     });
     if (back) {
@@ -191,8 +192,9 @@ export async function runSubscriptionExpiryWarnings(now: Date = new Date()): Pro
   const today = pkToday(now);
   let warned = 0;
   for (const daysLeft of [7, 3, 1]) {
-    const from = new Date(today.getTime() + daysLeft * DAY_MS);
-    const to = new Date(from.getTime() + DAY_MS);
+    // subscriptionExpiry is a real instant: match the whole school day it falls on (Asia/Karachi).
+    const from = schoolDayStart(dayKey(new Date(today.getTime() + daysLeft * DAY_MS)));
+    const to = schoolDayStart(dayKey(new Date(today.getTime() + (daysLeft + 1) * DAY_MS)));
     const tenants = await prisma.tenant.findMany({
       where: { status: "ACTIVE", code: { not: "SYSTEM" }, subscriptionExpiry: { gte: from, lt: to } },
       select: { id: true, name: true, subscriptionExpiry: true },
@@ -203,7 +205,7 @@ export async function runSubscriptionExpiryWarnings(now: Date = new Date()): Pro
           tenantId: t.id,
           audience: { roles: ["PRINCIPAL", "ADMIN"] },
           title: "Subscription expiring soon",
-          body: `${t.name}'s Acadivo subscription expires in ${daysLeft} day${daysLeft === 1 ? "" : "s"} (${formatDate(t.subscriptionExpiry!)}). Please renew to avoid interruption.`,
+          body: `${t.name}'s Acadivo subscription expires in ${daysLeft} day${daysLeft === 1 ? "" : "s"} (${formatDate(dateFromKey(schoolDateKey(t.subscriptionExpiry!)))}). Please renew to avoid interruption.`,
           type: "ANNOUNCEMENT",
           priority: daysLeft === 1 ? "URGENT" : "HIGH",
           data: { kind: "SUBSCRIPTION_EXPIRY", daysLeft },

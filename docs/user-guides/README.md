@@ -2,6 +2,7 @@
 
 Simple step-by-step guides for each role, in English and Urdu. They describe the website; the
 mobile app has the same features as tiles on its home screen (names in brackets where they differ).
+The van driver guide is about the mobile app, because trips run only in the app.
 
 | Role | English | اردو |
 |---|---|---|
@@ -11,12 +12,26 @@ mobile app has the same features as tiles on its home screen (names in brackets 
 | Student | [student.md](./student.md) | [student.ur.md](./student.ur.md) |
 | Parent | [parent.md](./parent.md) | [parent.ur.md](./parent.ur.md) |
 | Super Admin (platform owner) | [super-admin.md](./super-admin.md) | [super-admin.ur.md](./super-admin.ur.md) |
+| Van driver | [driver.md](./driver.md) | [driver.ur.md](./driver.ur.md) |
+| Alumni (former students) | [alumni.md](./alumni.md) | [alumni.ur.md](./alumni.ur.md) |
+
+## What is free and what needs a plan
+
+Normal use of Acadivo is **free** for every school, college and university, with no limit on students
+or teachers: attendance, homework, marks and results, fees, messages, notices, timetable, library,
+canteen, school-van tracking, parent-teacher meetings and the alumni network.
+
+A paid plan (Basic, Standard, Premium) adds **AI help for teachers' answers**, **SMS alerts** and
+**online classes**; the plans differ by the quality of the AI model. Students can buy their own small
+**AI study helper** plan (or a parent buys it for them). Owners and principals: see *Plan & billing* in the
+[Administration guide](./administration.md#plan--billing-ai-and-premium-features).
 
 ## Signing in — the same for everyone
 
 1. **Your ID** is printed on your school card or in the welcome SMS. It looks like
    `STD-LHR001-0123`: the first letters are your role (`PRN` principal, `ADM` administration,
-   `TCH` teacher, `STD` student, `PRT` parent), then your school's code, then your number.
+   `TCH` teacher, `STD` student, `PRT` parent, `DRV` van driver, `ALM` alumni), then your school's code,
+   then your number.
    A parent's ID is the child's ID with `PRT` instead of `STD` (`STD-LHR001-0123` → `PRT-LHR001-0123`).
 2. **First time?** On the log-in page tap **"First time here? Set your password"**, type your ID and
    tap continue. A 6-digit code is sent by SMS to the phone number your school has on record (it works
@@ -26,7 +41,8 @@ mobile app has the same features as tiles on its home screen (names in brackets 
    website and in the mobile app. Acadivo opens your own dashboard automatically.
 4. **Forgot your password?** Tap **Forgot password?**, type your ID, and use the SMS code (or the
    email link) to choose a new one.
-5. After several wrong passwords the account is locked for 15 minutes. Your school office can unlock it.
+5. After several wrong passwords you have to wait a few minutes before trying again from that phone or
+   network. **Forgot password?** always works, and your school office can **unlock** the account.
 6. **Language and look:** switch English / اردو and light / dark mode from the top bar (website) or
    the **More** tab (app).
 7. **Extra safety (optional):** Profile → Two-step verification (app: More → Two-step sign in) lets you add a code from an

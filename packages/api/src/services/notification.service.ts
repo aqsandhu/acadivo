@@ -293,6 +293,8 @@ export async function notify(input: NotifyInput, db: PrismaClient = defaultPrism
           ...(input.data ?? {}),
           type: input.type,
           tenantId: input.tenantId,
+          // The app opens a chat with the sender when a chat-message push is tapped.
+          ...(input.senderId ? { senderId: input.senderId } : {}),
           ...(group.length === 1 && notificationIdByUser.get(group[0]) ? { notificationId: notificationIdByUser.get(group[0]) } : {}),
         },
       });

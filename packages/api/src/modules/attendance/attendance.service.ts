@@ -670,20 +670,27 @@ export async function checkConsecutiveAbsences(
     }
     if (streak < ABSENCE_ALERT_DAYS) continue;
 
-    const existing = await prisma.attendanceAlert.findFirst({
-      where: { tenantId, studentId: a.studentId, startDate: streakStart, isDeleted: false },
-    });
-    if (existing) {
-      if (existing.consecutiveDays !== streak || (existing.endDate?.getTime() ?? 0) !== day.getTime()) {
-        await prisma.attendanceAlert.update({ where: { id: existing.id }, data: { consecutiveDays: streak, endDate: day } });
-        alertsUpdated++;
+    // One alert per streak even when two checks run at once (sheet saved from web and phone, or the
+    // 18:30 job while a teacher saves): the find-or-create runs under a per-student lock.
+    const outcome = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`absence-alert:${tenantId}:${a.studentId}`}))`;
+      const existing = await tx.attendanceAlert.findFirst({
+        where: { tenantId, studentId: a.studentId, startDate: streakStart, isDeleted: false },
+      });
+      if (existing) {
+        if (existing.consecutiveDays !== streak || (existing.endDate?.getTime() ?? 0) !== day.getTime()) {
+          await tx.attendanceAlert.update({ where: { id: existing.id }, data: { consecutiveDays: streak, endDate: day } });
+          return "updated" as const;
+        }
+        return "unchanged" as const;
       }
-      continue;
-    }
-
-    await prisma.attendanceAlert.create({
-      data: { tenantId, studentId: a.studentId, consecutiveDays: streak, startDate: streakStart, endDate: day },
+      await tx.attendanceAlert.create({
+        data: { tenantId, studentId: a.studentId, consecutiveDays: streak, startDate: streakStart, endDate: day },
+      });
+      return "created" as const;
     });
+    if (outcome === "updated") alertsUpdated++;
+    if (outcome !== "created") continue;
     alertsCreated++;
 
     const [student, parents, classTeacher] = await Promise.all([

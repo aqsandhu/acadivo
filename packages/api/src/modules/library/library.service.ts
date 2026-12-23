@@ -15,6 +15,7 @@ import { LibraryCopyStatus, LibraryFineStatus, LibraryLoanStatus, Prisma, UserRo
 import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { logger } from "../../utils/logger";
+import { isHttpUrl } from "../../utils/safeUrl";
 import { Actor, assertStudentAccess, fullName, getParentChildIds, getParentsByStudent, isStaff } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
 import { addDays, daysBetween, keyOf, toDateOnly, todayDateOnly } from "../academic-common/dates";
@@ -407,7 +408,7 @@ export function importTemplateCsv(): string {
 }
 
 const splitList = (v?: string) => (v ? v.split(/[;|]/).map((s) => s.trim()).filter(Boolean) : []);
-const isHttp = (v: string) => /^https?:\/\/[^\s]+$/i.test(v);
+const isHttp = (v: string) => isHttpUrl(v);
 
 export async function importCatalogue(actor: Actor, input: { file?: { buffer: Buffer; originalname: string; mimetype: string }; csv?: string }) {
   await requireLibrarian(actor);
@@ -835,17 +836,31 @@ async function chargeFineToFee(actor: Actor, loanId: string): Promise<string> {
   // The library desk (a librarian teacher or staff) acts here; the fee module itself only lets
   // school staff create fee records, so the record is created as a school-staff action.
   const feeActor: Actor = isStaff(actor) ? actor : { ...actor, role: "ADMIN" };
-  const record: any = await feeService.createRecord(feeActor, {
-    studentId: loan.borrowerId,
-    feeStructureId: structure.id,
-    amount: 0,
-    fineAmount: num(loan.fineAmount),
-    fineReason: `Library: ${book?.title ?? "book"}${loan.status === "LOST" ? " (lost)" : " (late return)"}`.slice(0, 190),
-    dueDate: keyOf(addDays(today, 14)),
-    period: `LIB-${loan.id.slice(0, 8).toUpperCase()}`,
-    remarks: `Library loan ${loan.id}`,
+  // Claim the fine first (security review W4-1): two desks / two clicks at once must never put
+  // the same fine on the student's fee twice. Only the request that flips UNPAID wins.
+  const claimed = await prisma.libraryLoan.updateMany({
+    where: { id: loanId, tenantId: actor.tenantId, fineStatus: "UNPAID" },
+    data: { fineStatus: "CHARGED_TO_FEE", feeRecordId: null, fineSettledAt: new Date(), fineSettledBy: actor.userId },
   });
-  await prisma.libraryLoan.update({ where: { id: loanId }, data: { fineStatus: "CHARGED_TO_FEE", feeRecordId: record.id, fineSettledAt: new Date(), fineSettledBy: actor.userId } });
+  if (claimed.count !== 1) throw ApiError.conflict("There is no unpaid fine on this loan", "NO_UNPAID_FINE");
+  let record: any;
+  try {
+    record = await feeService.createRecord(feeActor, {
+      studentId: loan.borrowerId,
+      feeStructureId: structure.id,
+      amount: 0,
+      fineAmount: num(loan.fineAmount),
+      fineReason: `Library: ${book?.title ?? "book"}${loan.status === "LOST" ? " (lost)" : " (late return)"}`.slice(0, 190),
+      dueDate: keyOf(addDays(today, 14)),
+      period: `LIB-${loan.id.slice(0, 8).toUpperCase()}`,
+      remarks: `Library loan ${loan.id}`,
+    });
+  } catch (err) {
+    // The fee record was not created: the fine is unpaid again.
+    await prisma.libraryLoan.updateMany({ where: { id: loanId, tenantId: actor.tenantId, fineStatus: "CHARGED_TO_FEE", feeRecordId: null }, data: { fineStatus: "UNPAID", fineSettledAt: null, fineSettledBy: null } });
+    throw err;
+  }
+  await prisma.libraryLoan.update({ where: { id: loanId }, data: { feeRecordId: record.id } });
   return record.id;
 }
 

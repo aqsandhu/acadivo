@@ -445,8 +445,11 @@ export async function completeTopup(tenantId: string, gatewayRef: string, verdic
   if (!t) throw ApiError.notFound("Top-up not found", "TOPUP_NOT_FOUND");
   if (t.status !== "PENDING") return { transaction: formatTxn(t), alreadyProcessed: true };
   if (verdict.status === "FAILED") {
-    const failed = await prisma.canteenWalletTxn.update({ where: { id: t.id }, data: { status: "FAILED" } });
-    return { transaction: formatTxn(failed), alreadyProcessed: false };
+    // Guarded on PENDING: a "failed" verdict racing a completed one must never relabel money
+    // that was already credited (security review W4-3).
+    const failed = await prisma.canteenWalletTxn.updateMany({ where: { id: t.id, status: "PENDING" }, data: { status: "FAILED" } });
+    const now = await prisma.canteenWalletTxn.findUniqueOrThrow({ where: { id: t.id } });
+    return { transaction: formatTxn(now), alreadyProcessed: failed.count !== 1 };
   }
   const done = await prisma.$transaction(async (tx) => {
     const claimed = await tx.canteenWalletTxn.updateMany({ where: { id: t.id, status: "PENDING" }, data: { status: "COMPLETED", transactionId: verdict.transactionId } });
@@ -471,6 +474,8 @@ export async function confirmMockTopup(actor: Actor, txnId: string, success: boo
   const t = await prisma.canteenWalletTxn.findFirst({ where: { id: txnId, tenantId: actor.tenantId } });
   if (!t || !t.gatewayRef) throw ApiError.notFound("Top-up not found", "TOPUP_NOT_FOUND");
   if (t.initiatedBy !== actor.userId) throw ApiError.forbidden("Only the person who started this top-up can confirm it", "NOT_OWNER");
+  // A top-up started through a real gateway is confirmed by that gateway only.
+  if (t.gateway !== gateway.name) throw ApiError.badRequest("This top-up is confirmed by the payment provider, not here", "CONFIRM_NOT_ALLOWED");
   const verdict = await gateway.verify({ gatewayRef: t.gatewayRef, success });
   return completeTopup(actor.tenantId, t.gatewayRef, verdict);
 }
@@ -666,8 +671,9 @@ export async function cancelOrder(actor: Actor, id: string, reason?: string | nu
   }
   const refund = num(o.total);
   await prisma.$transaction(async (tx) => {
+    // A family may cancel only while the kitchen has not started (re-checked atomically, W4-4).
     const res = await tx.canteenOrder.updateMany({
-      where: { id, status: { notIn: ["CANCELLED", "COLLECTED"] } },
+      where: { id, tenantId: actor.tenantId, status: manage ? { notIn: ["CANCELLED", "COLLECTED"] } : "PLACED" },
       data: { status: "CANCELLED", cancelledAt: new Date(), cancelledBy: actor.userId, cancelReason: reason ?? null, refundedAmount: refund },
     });
     if (res.count !== 1) throw ApiError.conflict("This order just changed, try again", "CONFLICT");

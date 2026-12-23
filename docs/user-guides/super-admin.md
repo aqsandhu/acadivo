@@ -17,10 +17,11 @@ Schools (active), users (active today / this month), messages and notifications 
 ## Onboard a school, college or university
 
 1. **Schools & colleges** → **Onboard a school**.
-2. Institute name, type (school / college / university), city, province, address, phone, email,
+2. Institute name, type (school / college / university / institute / academy), city, province, address, phone, email,
    contact person. **Code**: leave empty and tap **Suggest** to create one from the city (e.g. `LHR001`);
    it becomes part of every ID in that school.
-3. Plan, billing (monthly / yearly), free trial days, limits (max students / teachers).
+3. Plan (start most schools on **Free** — normal use is free), billing (monthly / yearly), free trial days.
+   The student / teacher numbers are only a safety ceiling against abuse, not a sales limit.
 4. **First account (principal or administration)**: name and phone. Leave the password empty — they
    get an SMS code to set it. Their ID (`PRN-LHR001-0001` / `ADM-LHR001-0001`) is shown after saving.
 5. Open a school to see **Usage** (students, teachers, storage, SMS this month), its **Subscription**
@@ -34,10 +35,45 @@ the school) or **Delete school** (all its users lose access). Deleted schools ca
 
 ## Plans and subscriptions
 
-**Plans & subscriptions** → **Plans**: set Free, Basic, Standard and Premium — monthly and yearly
-price (Rs), max students and teachers, storage, SMS per month, features. **Subscriptions** lists every
-school's plan with start/end; schools are warned 7, 3 and 1 day before expiry, and ended plans expire
-automatically (**Expire overdue plans** runs it now).
+The pricing model: **normal use is free** for every institution and user. Schools pay only for AI and
+premium features, and the paid plans differ by the quality of the AI model.
+
+**Plans & billing** (app: **Plans & subscriptions**) → **Plans**: Free, Basic, Standard and Premium —
+monthly and yearly price (Rs; defaults 0 / 2,999 / 6,999 / 14,999 a month), storage, SMS per month,
+the feature lines shown to schools, and the safety ceilings for students and teachers.
+**Subscriptions** lists every school's plan with start/end; schools are warned 7, 3 and 1 day before
+expiry, and ended plans expire automatically (**Expire overdue plans** runs it now).
+
+Schools buy a plan themselves on their **Plan & billing** page. Until an online payment gateway
+(JazzCash / EasyPaisa) is connected, a school's **Go to payment** fails with "Online payment is not set up on this server yet":
+take the payment by bank transfer and set the plan on the school → **Subscription** → **Change plan**.
+
+## AI & pricing
+
+**AI & pricing** (permission: manage subscriptions) has two tabs.
+
+**Settings**
+
+1. The top line says **Test mode** (AI answers are simulated, nothing is charged) or **Live** (real AI
+   providers). This is switched on the server (`AI_PROVIDER_MODE`), not on this page.
+2. **AI providers**: DeepSeek, OpenAI, Anthropic, OpenRouter, Groq, Gemini or a custom one. Each shows
+   **Ready**, **No API key on the server** or **Paused after errors**. Switch a provider off to stop all
+   calls to it. API keys are never typed here — they live only in the server's settings
+   (`AI_PROVIDER_DEEPSEEK_API_KEY`, `AI_PROVIDER_ANTHROPIC_API_KEY`, …).
+3. **AI model for each plan** (Basic, Standard, Premium): **Provider**, **Model**, **Name shown to
+   schools** (e.g. "Standard AI"), **Requests a month** per school, and what is **Included in this plan**.
+   Default: Basic = DeepSeek (cheap), Standard = a better model, Premium = the most capable model.
+4. **Teacher AI helper is on** — the main switch for teachers' "write / improve with AI".
+5. **Student AI plan**: **Student AI plan is on sale**, **Price a month (Rs)** (default 199),
+   **Checks a month** (default 100) and the model used.
+6. **Premium features**: tick what needs a paid plan — AI help for teachers, SMS alerts, online classes.
+   Everything not ticked is free for every school.
+7. **Limits and cost estimate**: longest AI answer, provider prices per million tokens and **1 US dollar
+   in rupees**, used for the cost estimate. → **Save**.
+
+**Usage by school**: choose a **Month** → total AI requests and **Estimated AI cost this month**, a split
+**By plan**, active student plans, and a table per school (teacher AI, student checks, tokens, estimated
+cost). Use it to see whether a plan's price covers its AI cost.
 
 ## System-wide broadcast (notification, SMS, email)
 

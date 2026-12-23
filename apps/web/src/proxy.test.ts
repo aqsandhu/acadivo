@@ -115,6 +115,14 @@ describe("proxy routing (role cookie is only a routing hint)", () => {
     expect(routeFor("/teacher/marks", "TEACHER")).toBeNull();
     expect(routeFor("/messages", "STUDENT")).toBeNull();
   });
+  it("knows the van driver and alumni roles (W5 review: no /login loop)", () => {
+    expect(routeFor("/notifications", "DRIVER")).toBeNull();
+    expect(routeFor("/profile", "ALUMNI")).toBeNull();
+    expect(routeFor("/", "DRIVER")).toBe("/driver");
+    expect(routeFor("/", "ALUMNI")).toBe("/alumni");
+    expect(routeFor("/driver", "STUDENT")).toBe("/student");
+    expect(routeFor("/teacher", "ALUMNI")).toBe("/alumni");
+  });
   it("treats an unknown role value as signed out", () => {
     expect(routeFor("/admin", "HACKER")).toBe("/login?next=%2Fadmin");
   });

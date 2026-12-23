@@ -9,6 +9,7 @@
 import fs from "fs";
 import path from "path";
 import PDFDocument from "pdfkit";
+import { schoolDateKey } from "../academic-common/dates";
 
 export interface ReportSubjectRow {
   subject: string;
@@ -342,7 +343,7 @@ export function renderProgressReport(data: ReportData): Promise<Buffer> {
       doc.y = sy + 6;
       write(doc, data.teacher.name, { bold: true, size: 10, width: 260, align: "left" });
       doc.font("Helvetica").fontSize(9).fillColor(COLORS.muted).text(`Teacher (${data.teacher.uniqueId})`, left, doc.y);
-      doc.text(`Issued: ${new Date(data.generatedAt).toISOString().slice(0, 10)}`, left, sy + 4, { width, align: "right" });
+      doc.text(`Issued: ${schoolDateKey(new Date(data.generatedAt))}`, left, sy + 4, { width, align: "right" });
 
       // ── Footer on every page ──
       const range = doc.bufferedPageRange();

@@ -50,12 +50,17 @@ export function jitsiToken(roomName: string, user: { id: string; name: string; m
   const secret = process.env.JITSI_APP_SECRET;
   if (!appId || !secret) return null;
   const now = Math.floor(Date.now() / 1000);
-  const exp = Math.max(now + 300, Math.floor(expiresAt.getTime() / 1000));
+  // Short-lived (security review W4-6): the token sits in the join URL, so a copied link must not
+  // admit anyone for hours. It ends at the meeting's end or after JITSI_JWT_TTL_MINUTES (default
+  // 90), whichever comes first — a client simply asks /join again for a fresh link.
+  const ttl = intEnv("JITSI_JWT_TTL_MINUTES", 90, 5, 24 * 60) * 60;
+  const exp = Math.max(now + 300, Math.min(now + ttl, Math.floor(expiresAt.getTime() / 1000)));
   return jwt.sign(
     {
       aud: process.env.JITSI_JWT_AUDIENCE || "jitsi",
       iss: appId,
-      sub: jitsiDomain(),
+      // Prosody compares `sub` with the XMPP domain: the host name without a port.
+      sub: jitsiDomain().replace(/:\d+$/, ""),
       room: roomName,
       nbf: now - 60,
       exp,

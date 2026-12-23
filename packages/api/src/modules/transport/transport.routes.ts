@@ -9,6 +9,7 @@
 import { Router } from "express";
 import { authenticate, authorize } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
+import { writeLimiter } from "../../middleware/rateLimiter";
 import * as C from "./transport.controller";
 import * as V from "./transport.validator";
 import "./transport.realtime";
@@ -18,6 +19,8 @@ const STAFF = ["PRINCIPAL", "ADMIN", "SUPER_ADMIN"];
 const FAMILY = ["PARENT", "STUDENT"];
 
 router.use(authenticate);
+// Per-user limit on changes (reads are covered by the general limiter) — security review W4-7.
+router.use((req, res, next) => (req.method === "GET" ? next() : writeLimiter(req, res, next)));
 
 // ── Parent / student ──
 router.get("/my", authorize(...FAMILY), C.myTransport);

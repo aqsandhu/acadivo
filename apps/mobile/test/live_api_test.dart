@@ -785,6 +785,29 @@ void writeFlows(String? skip) {
     await expectLater(hApi.get(ApiConstants.superAds), throwsA(isA<ApiException>()));
   }, skip: skip);
 
+  // Needs the socket origin at compile time (see below). W5 review: a handshake refused for an
+  // expired token used to leave realtime dead until the app restarted.
+  test('realtime · a refused handshake (expired token) recovers with a fresh token', () async {
+    final (tApi, _) = await signIn(_teacher);
+    final good = tApi.tokens.accessToken!;
+    final tokens = MemoryTokenStore(accessToken: 'expired.${good.substring(8)}', refreshToken: tApi.tokens.refreshToken);
+    final rt = RealtimeService(tokens);
+    var refreshed = 0;
+    rt.freshToken = () async {
+      refreshed++;
+      await tokens.save(accessToken: good, refreshToken: tokens.refreshToken);
+      return good;
+    };
+    addTearDown(rt.dispose);
+    rt.connect();
+    final end = DateTime.now().add(const Duration(seconds: 15));
+    while (!rt.connected.value) {
+      if (DateTime.now().isAfter(end)) fail('socket never reconnected after the refused handshake');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(refreshed, greaterThanOrEqualTo(1));
+  }, skip: skip);
+
   // Needs the socket origin at compile time:
   //   flutter test --dart-define=API_BASE_URL=$ACADIVO_LIVE_API test/live_api_test.dart
   test('realtime · presence, typing, new message and read receipt over the real socket', () async {

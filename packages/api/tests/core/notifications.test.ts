@@ -139,6 +139,12 @@ describe("notifications API", () => {
       expect(await prisma.deviceToken.count({ where: { userId: parent.user.id } })).toBe(1);
     });
 
+    it("a chat push carries the sender so the app can open that chat (W5 review)", async () => {
+      push().reset();
+      await notify({ tenantId: parent.tenant.id, recipientIds: [parent.user.id], title: "New message", body: "Hi", type: "MESSAGE", senderId: other.user.id, skipTenantCheck: true, data: { kind: "MESSAGE", conversationId: "c1" } });
+      expect(push().sent[0].message.data).toMatchObject({ type: "MESSAGE", kind: "MESSAGE", senderId: other.user.id });
+    });
+
     it("removes a device token (logout) — only my own", async () => {
       const foreign = await request(app).delete(`${API}/device-token`).set(other.auth).send({ token });
       expect(foreign.body.data.removed).toBe(0);

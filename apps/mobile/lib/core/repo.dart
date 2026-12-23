@@ -97,9 +97,27 @@ class DataRepo {
     }
   }
 
+  /// Flushes running right now, per account. Coming back online and the app
+  /// resuming usually happen together; without this both would send the first
+  /// queued write (a sheet marked twice, absence alerts checked twice).
+  static final Map<String, Future<int>> _flushing = {};
+
   /// Tries to send queued writes in order. Returns how many were sent.
-  /// Stops at the first network failure; drops writes the server rejects.
-  Future<int> flushQueue() async {
+  /// Stops at the first network failure or temporary server problem (5xx, 429)
+  /// and keeps the rest; drops writes the server rejects (4xx).
+  /// A call made while a flush is running joins that flush.
+  Future<int> flushQueue() {
+    final running = _flushing[userId];
+    if (running != null) return running;
+    // Block body: returning the removed future from whenComplete would make it wait on itself.
+    final f = _flush().whenComplete(() {
+      _flushing.remove(userId);
+    });
+    _flushing[userId] = f;
+    return f;
+  }
+
+  Future<int> _flush() async {
     final q = pendingWrites;
     var sent = 0;
     while (q.isNotEmpty) {
@@ -108,7 +126,8 @@ class DataRepo {
         await api.request(jStr(w, ['method'], 'POST'), jStr(w, ['path']), body: w['body']);
         sent++;
       } on ApiException catch (e) {
-        if (e.isNetwork) break;
+        final status = e.statusCode ?? 0;
+        if (e.isNetwork || status >= 500 || status == 429) break;
       }
       q.removeAt(0);
       await store.putJson(_queueKey, q);

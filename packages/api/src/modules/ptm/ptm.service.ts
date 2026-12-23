@@ -375,11 +375,15 @@ export async function createSlots(actor: Actor, input: CreateSlotsInput) {
   if (first.getTime() > Date.now() + 366 * DAY) throw ApiError.badRequest("Too far ahead", "START_TOO_FAR");
   const step = (input.durationMinutes + (input.gapMinutes ?? 0)) * MIN;
   const times = Array.from({ length: count }, (_, i) => ({ startAt: new Date(first.getTime() + i * step), endAt: new Date(first.getTime() + i * step + input.durationMinutes * MIN) }));
-  const clash = await prisma.ptmSlot.findFirst({
+  // Every open slot in the span: with a gap between new slots, an existing one can sit in the gap
+  // (no clash) while another one overlaps — checking only the first found would miss it.
+  const nearby = await prisma.ptmSlot.findMany({
     where: { tenantId: actor.tenantId, teacherId, status: "OPEN", startAt: { lt: times[times.length - 1].endAt }, endAt: { gt: times[0].startAt } },
     select: { id: true, startAt: true, endAt: true },
+    orderBy: { startAt: "asc" },
   });
-  if (clash && times.some((t) => overlaps(t, clash))) {
+  const clash = nearby.find((e) => times.some((t) => overlaps(t, e)));
+  if (clash) {
     throw new ApiError(`Overlaps an existing slot at ${formatSchoolDateTime(clash.startAt)}`, 409, true, "PTM_SLOT_CONFLICT", { conflictId: clash.id });
   }
   const mode = input.mode ?? "IN_PERSON";

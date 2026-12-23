@@ -132,6 +132,17 @@ async function loadRecord(actor: Actor, id: string, include: Prisma.FeeRecordInc
   return r;
 }
 
+/**
+ * paidAt is a real instant: a [from, to] filter of school calendar days must use the instants at
+ * which those days start in the school time zone (a payment at 02:00 PKT belongs to that PKT day).
+ */
+export function paidAtRange(from?: string, to?: string): Prisma.DateTimeFilter {
+  return {
+    ...(from ? { gte: schoolDayStart(keyOf(toDateOnly(from))) } : {}),
+    ...(to ? { lt: schoolDayStart(keyOf(addDays(toDateOnly(to), 1))) } : {}),
+  };
+}
+
 /** Keep stored statuses honest: unpaid/partial records past due become OVERDUE. */
 export async function refreshOverdueStatuses(tenantId: string, date: Date | string = todayDateOnly()): Promise<number> {
   const today = toDateOnly(date);
@@ -955,7 +966,7 @@ export async function listPayments(actor: Actor, f: { studentId?: string; feeRec
   const where: Prisma.FeePaymentWhereInput = { tenantId: actor.tenantId, status: f.status ?? "COMPLETED" };
   if (f.feeRecordId) where.feeRecordId = f.feeRecordId;
   if (f.method) where.method = f.method;
-  if (f.from || f.to) where.paidAt = { ...(f.from ? { gte: toDateOnly(f.from) } : {}), ...(f.to ? { lt: addDays(toDateOnly(f.to), 1) } : {}) };
+  if (f.from || f.to) where.paidAt = paidAtRange(f.from, f.to);
   const scoped = await scopedStudentIds(actor, f.studentId);
   if (scoped) where.studentId = { in: scoped };
   const [items, total, agg] = await Promise.all([
@@ -1303,7 +1314,7 @@ export async function getFeeSummary(actor: Actor, f: { academicYear?: string; fr
   const payWhere: Prisma.FeePaymentWhereInput = {
     tenantId: actor.tenantId,
     status: "COMPLETED",
-    ...(f.from || f.to ? { paidAt: { ...(f.from ? { gte: toDateOnly(f.from) } : {}), ...(f.to ? { lt: addDays(toDateOnly(f.to), 1) } : {}) } } : {}),
+    ...(f.from || f.to ? { paidAt: paidAtRange(f.from, f.to) } : {}),
     ...(f.classId || f.academicYear
       ? { feeRecord: { ...(f.classId ? { student: { classId: f.classId } } : {}), ...(f.academicYear ? { feeStructure: { academicYear: f.academicYear } } : {}) } }
       : {}),

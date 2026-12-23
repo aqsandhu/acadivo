@@ -143,9 +143,17 @@ export async function deactivatePlan(id: string, req?: Request) {
 function addDays(d: Date, days: number) {
   return new Date(d.getTime() + days * 86400000);
 }
-function addMonths(d: Date, months: number) {
+/**
+ * Calendar months later, keeping the time of day and clamping to the month's last day
+ * (31 Jan + 1 month = 28/29 Feb, not 2/3 Mar as Date#setMonth would give).
+ */
+export function addMonths(d: Date, months: number): Date {
   const r = new Date(d);
-  r.setMonth(r.getMonth() + months);
+  const day = r.getUTCDate();
+  r.setUTCDate(1);
+  r.setUTCMonth(r.getUTCMonth() + months);
+  const lastDay = new Date(Date.UTC(r.getUTCFullYear(), r.getUTCMonth() + 1, 0)).getUTCDate();
+  r.setUTCDate(Math.min(day, lastDay));
   return r;
 }
 

@@ -14,6 +14,7 @@
 
 import crypto from "crypto";
 import ExcelJS from "exceljs";
+import { inflateRawSync } from "zlib";
 import { parse as parseCsvMatrix } from "csv-parse/sync";
 import { ParentRelation, Prisma, UserGender } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
@@ -125,8 +126,56 @@ function cellText(cell: ExcelJS.Cell): string {
 const MAX_SHEET_BYTES = 10 * 1024 * 1024;
 const MAX_SHEET_COLUMNS = 100;
 
+/** Most bytes an .xlsx may unpack to (a 1,000-row sheet is well under 2 MB). */
+const MAX_SHEET_UNPACKED_BYTES = 40 * 1024 * 1024;
+const MAX_SHEET_ENTRIES = 2000;
+
+/**
+ * Zip-bomb guard (security review W4-8): an .xlsx is a ZIP, and a few hundred KB can unpack to
+ * gigabytes, which the spreadsheet reader would hold in memory. Every entry is inflated here with
+ * a hard output cap before the reader sees the file; the sizes the archive claims are not trusted.
+ */
+export function assertSpreadsheetUnpacksSafely(buf: Buffer): void {
+  const tooBig = () => ApiError.badRequest("The spreadsheet is too large or damaged. Save it again as .xlsx or .csv (max 1,000 rows).", "IMPORT_TOO_LARGE");
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 0xffff); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw ApiError.badRequest("Could not read the spreadsheet. Save it as .xlsx (Excel Workbook) or .csv and try again.", "IMPORT_BAD_FILE");
+  const entries = buf.readUInt16LE(eocd + 10);
+  const cdOffset = buf.readUInt32LE(eocd + 16);
+  if (entries === 0xffff || cdOffset === 0xffffffff || entries > MAX_SHEET_ENTRIES) throw tooBig(); // ZIP64 or absurd entry counts
+  let budget = MAX_SHEET_UNPACKED_BYTES;
+  let p = cdOffset;
+  for (let n = 0; n < entries; n++) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) throw tooBig();
+    const method = buf.readUInt16LE(p + 10);
+    const compressed = buf.readUInt32LE(p + 20);
+    const local = buf.readUInt32LE(p + 42);
+    p += 46 + buf.readUInt16LE(p + 28) + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
+    if (local + 30 > buf.length || buf.readUInt32LE(local) !== 0x04034b50) throw tooBig();
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const data = buf.subarray(start, Math.min(buf.length, start + compressed));
+    let size: number;
+    if (method === 0) size = data.length;
+    else if (method === 8) {
+      try {
+        size = inflateRawSync(data, { maxOutputLength: budget + 1 }).length;
+      } catch {
+        throw tooBig();
+      }
+    } else throw tooBig();
+    budget -= size;
+    if (budget < 0) throw tooBig();
+  }
+}
+
 /** First worksheet of an .xlsx file → rows. Legacy binary .xls is not supported (ask for .xlsx/.csv). */
 export async function parseSpreadsheet(buffer: Buffer): Promise<RawRow[]> {
+  assertSpreadsheetUnpacksSafely(buffer);
   const book = new ExcelJS.Workbook();
   try {
     await book.xlsx.load(buffer as unknown as ArrayBuffer);

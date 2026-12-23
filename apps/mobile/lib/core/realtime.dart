@@ -83,6 +83,7 @@ class RealtimeService {
       );
       s.onConnect((_) {
         connected.value = true;
+        _rejections = 0;
         // Presence rooms are per connection: ask again after every (re)connect.
         if (_watched.isNotEmpty) _subscribePresence(_watched.keys.toList());
         for (final id in _vehicles.keys) {
@@ -92,6 +93,10 @@ class RealtimeService {
       s.onDisconnect((_) => connected.value = false);
       // The access token may have been refreshed since the last attempt.
       s.onConnectError((_) => s.auth = {'token': _tokens.accessToken ?? ''});
+      // The server refused the handshake (usually: the access token ran out while the phone
+      // was offline). socket_io_client reports that as `error` and never retries by itself,
+      // so realtime would stay dead until the app restarts. Get a fresh token and reconnect.
+      s.on('error', (_) => handshakeRejected(s));
       // The server warns before closing a socket whose token ran out: answer
       // with a fresh token and the connection simply continues.
       s.on(SocketEvents.authExpired, (_) async {
@@ -111,6 +116,31 @@ class RealtimeService {
   }
 
   /// Feeds an event into the stream (also used by tests).
+  int _rejections = 0;
+  Timer? _retry;
+
+  /// Recovers from a refused handshake: drop the socket, refresh the token and connect again
+  /// (backing off 2 s, 4 s … up to 60 s while the server keeps refusing). Does nothing once
+  /// signed out (no token).
+  @visibleForTesting
+  Future<void> handshakeRejected([io.Socket? which]) async {
+    if (_disposed || (which != null && !identical(which, _socket))) return;
+    final s = _socket;
+    _socket = null;
+    connected.value = false;
+    s?.dispose();
+    String? token;
+    try {
+      token = await freshToken?.call();
+    } catch (_) {}
+    token ??= _tokens.accessToken;
+    if (_disposed || _socket != null || token == null || token.isEmpty) return;
+    final wait = Duration(seconds: (2 << _rejections.clamp(0, 5)).clamp(2, 60));
+    _rejections++;
+    _retry?.cancel();
+    _retry = Timer(wait, connect);
+  }
+
   void emitLocal(String name, dynamic data) {
     final j = asJson(data);
     if (name == SocketEvents.presence) _setPresence([j]);
@@ -197,6 +227,9 @@ class RealtimeService {
   }
 
   void disconnect() {
+    _retry?.cancel();
+    _retry = null;
+    _rejections = 0;
     _socket?.dispose();
     _socket = null;
     connected.value = false;

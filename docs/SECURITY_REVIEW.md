@@ -16,6 +16,9 @@ that touches identity numbers, results, fees or private messages was treated as 
 **Update after wave 3 (section 7):** six of the eight open items are fixed; the two left (dependencies, web token
 storage + CSP) are owned by the API-DEPS and WEB-PLATFORM agents.
 
+**Update after wave 4 (section 8):** billing, AI, online classes, PTM, library, canteen, transport and
+alumni reviewed — 14 findings (7 Medium, 7 Low), all fixed, 48 new tests; six Low design notes left open.
+
 - The authorization model built in wave 1 held up: **no unauthenticated route, no cross-tenant read or write, and no
   cross-family read or write was found** by the automated sweeps (roughly 9,000 requests across 423 routes).
 - The serious problems were elsewhere: fees could be marked paid without money on a live server, a limited platform
@@ -209,3 +212,96 @@ tenant guard in throwing mode.
 - Throttle counters live in Redis (in-process fallback on a single node): with several API nodes, Redis is required for them to be shared.
 - Not done on purpose: PostgreSQL row-level security (owner's pending decision); a school-level audit-log screen for principals (the trail is complete, but only the platform can read it today).
 
+
+---
+
+## 8. Wave 4 review (W5-SECURITY, 2026-12-23)
+
+Scope: the wave-4 code that had no independent security review — `billing`, `ai` (+ `services/ai`,
+`super-admin/ai-settings.routes.ts`), `live-class`, `ptm`, `library`, `canteen`, `transport`
+(+ `transport.realtime.ts`), `alumni`, `duties`, the DRIVER and ALUMNI roles and the new cron jobs.
+Method: code reading of every route and service in scope, then attack tests against the real
+API, database and sockets (parallel requests for every money path, a real HTTP payload capture for
+the AI provider, crafted ZIP archives, live socket rooms).
+
+| Wave 4 | Found | Fixed | Open |
+|---|---|---|---|
+| High | 0 | 0 | 0 |
+| Medium | 7 | 7 | 0 |
+| Low | 7 | 7 | 6 (design notes, below) |
+
+What held up without change: the route matrix (DRIVER / ALUMNI reach transport / alumni and their own
+account only, re-proved by sweeping every GET route as each role); tenant scoping of every new
+query; ownership (a parent never reaches another family's wallet, order, loan, booking, live class
+or van); mock payments off in production unless `ALLOW_MOCK_PAYMENTS=true`; server-side prices
+(amounts in request bodies are ignored); atomic confirmation of billing and canteen payments (one
+activation / one credit under 20 parallel confirmations); wallet debits that cannot go negative;
+refunds paid once; atomic AI quotas (institution and student, under parallel requests); cached AI
+verifications keyed to the caller; provider keys only in the environment (never in the database or
+a response), provider error bodies never forwarded; base URLs env-only (no SSRF surface in the
+settings); room names of 128 random bits; https-only meeting / recording / apply links; PTM
+bookings single-winner through unique keys; duties granted by principal / administration only;
+alumni directory opt-in applied to every list, search, filter and count; job posts moderated
+before anyone sees them; van positions only during an active trip; socket subscriptions authorised
+server-side per vehicle.
+
+### Findings fixed
+
+| # | Sev. | Issue | File | Fix | Test (`tests/security/…`) |
+|---|---|---|---|---|---|
+| W4-1 | Medium | **Library fine charged to fees twice.** Two simultaneous "add to fees" clicks (or two desks) both passed the UNPAID check and each created a fee record — the family was billed twice. | `library/library.service.ts` (`chargeFineToFee`) | The fine is claimed atomically (UNPAID → CHARGED_TO_FEE) before the fee record is created; rolled back if creation fails. Also guards PAY vs CHARGE races. | `wave4-money` › library fines |
+| W4-2 | Medium | **Prompt-injection delimiter escape.** Student / teacher text containing `</student_question>` (or `</teacher_answer>`, `</teacher_draft>`) closed the data block and could pose as instructions or as a fake teacher answer. | `ai/ai.prompts.ts` | `fenceUserText()` turns any tag-like form of our three tags in user text into look-alike brackets (‹ ›) before it is placed in the prompt; ordinary `<` / `>` untouched; linear-time regex. | `wave4-ai` › prompt injection |
+| W4-3 | Low | Canteen top-up: a "failed" verdict racing a successful confirmation relabelled a credited top-up as FAILED (books disagree with the wallet); a top-up created through a real gateway could be confirmed through the mock. | `canteen/canteen.service.ts` | FAILED only from PENDING (conditional update); mock confirmation only for mock-gateway top-ups (`400 CONFIRM_NOT_ALLOWED`). | `wave4-money` › canteen wallet |
+| W4-4 | Low | Refund abuse window: a family's cancel checked "not started" on a stale read, so a cancel racing the kitchen's PREPARING still refunded. | `canteen/canteen.service.ts` (`cancelOrder`) | For families the status `PLACED` is part of the atomic update. | `wave4-money` › parallel orders / cancel |
+| W4-5 | Medium | **Stale checkout confirmable later**, e.g. at last month's lower price after a price change (mock flow; real gateways verify their own sessions). | `billing/billing.service.ts` | A pending payment older than `BILLING_CHECKOUT_TTL_MINUTES` (30) is marked FAILED → `409 PAYMENT_EXPIRED`. | `wave4-money` › stale checkout |
+| W4-6 | Medium | **Jitsi JWT lived until the class end + 60 min** (up to 5 h); the token sits in the join URL, so a forwarded link admitted anyone for hours. `sub` carried the port when `JITSI_DOMAIN` had one (prosody rejects it). | `live-class/meeting.ts` | Expiry = min(meeting end, `JITSI_JWT_TTL_MINUTES` = 90), never under 5 min; `sub` = host without port. HS256, room claim, moderator only for the class's teacher re-verified. | `wave4-meetings-import` › JWT |
+| W4-7 | Low | No per-user write limit on library, canteen, transport and alumni changes (only the general per-IP limiter). | `{library,canteen,transport,alumni}.routes.ts` | Non-GET requests go through `writeLimiter` (`RATE_LIMIT_WRITE_MAX`, 300 / 15 min per user), as live classes and PTM already did. AI endpoints already had `aiLimiter` (10 / min / user). | config (limiters are off under `NODE_ENV=test`) |
+| W4-8 | Medium | **XLSX zip bomb (memory DoS).** A ~100 KB .xlsx unpacking to gigabytes was loaded whole by the spreadsheet reader; the library import made this reachable by a librarian teacher (before: principal / admin only). | `import/import.service.ts` | `assertSpreadsheetUnpacksSafely()` inflates every entry with a hard output cap (40 MB total, ≤ 2,000 entries, no ZIP64) before the reader sees the file; declared sizes are not trusted. Applies to every importer. | `wave4-meetings-import` › zip bomb (incl. lying central directory) |
+| W4-9 | Medium | **Stale live-location subscription.** Room membership was checked once at subscribe; a parent unlinked from the child (or a student who left without a transport change) kept receiving the van's position on an open socket. | `transport/transport.trips.ts` | `revalidateWatchers()` re-checks every socket in the van's room before a trip goes live and removes those no longer allowed (route / vehicle / assignment changes already evicted). | `wave4-transport-alumni` › sockets (fails without the fix) |
+| W4-10 | Medium | **Payment confirmation fell over under a burst.** Queries on the global client inside the activation transaction needed a second pool connection while the row was locked: 20 simultaneous confirmations → every request `500 DATABASE_ERROR`, plan not activated. | `billing/billing.service.ts` (`activate`) | Plan and settings are loaded before the transaction; the transaction uses only `tx`. | `wave4-money` › 20 simultaneous confirmations |
+| W4-11 | Low | PII redaction missed ALM- (alumni) IDs and IDs with a non-numeric serial. | `ai/ai.safety.ts` | ID pattern covers every role prefix incl. ALM / DRV and alphanumeric serials. | `wave4-ai` › live provider payload |
+| W4-12 | Low | A parent could buy the Student AI plan for a child who has left (graduated / inactive) — money for nothing. | `billing/billing.service.ts` | Checkout only for an active student account (`400 STUDENT_NOT_ACTIVE`). | `wave4-money` › student AI plan |
+| W4-13 | Low | AI settings accepted model ids such as `../../x` (encoded in URLs today, but needless). | `billing/settings.ts` | Model ids may not contain `..`, a leading `/` or `//`. | `wave4-ai` › settings |
+| W4-14 | Low | Library import checked cover links with a looser regex than the rest of the API (quotes / control characters). | `library/library.service.ts` | Uses `isHttpUrl` like every other link field. | `wave4-meetings-import` › import |
+
+### Tests added
+
+Five suites, **48 tests**, all in the normal `npm test`: `wave4-money` (20 — billing, student AI plan,
+canteen wallet / orders / refunds, duty escalation, library fines), `wave4-ai` (9 — injection, real
+provider payload capture: names / IDs / phones / CNIC / e-mail absent and the key only in the auth
+header, provider error hygiene, parallel quotas, cached-result ownership, settings cannot hold keys
+or URLs), `wave4-transport-alumni` (12 — DRIVER / ALUMNI reach, minimal rider fields, other drivers
+refused, GPS bounds, position only during a trip, socket guessing and W4-9, directory privacy in
+every list / search / filter / count, moderation incl. re-review after an edit, mentorship),
+`wave4-meetings-import` (6 — https-only links, room entropy, join window, JWT claims and lifetime,
+PTM booking race, zip bombs, row limits), `wave4-data-exposure` (1 — every GET route as driver,
+alumnus, teacher, a non-riding family and the platform admin: no secrets, provider keys, Jitsi
+secret, CNIC, addresses or van coordinates where they do not belong).
+
+### Behaviour changes the apps must know
+
+| Endpoint | Change | Who must act |
+|---|---|---|
+| `POST /billing/payments/:id/confirm` | `409 PAYMENT_EXPIRED` for a checkout older than 30 min | Web / mobile: on this code, start the checkout again. |
+| `POST /billing/student-ai/checkout` | `400 STUDENT_NOT_ACTIVE` for a child who has left | Hide "Buy" for such children; show `message`. |
+| `POST /canteen/topups/:txnId/confirm` | `400 CONFIRM_NOT_ALLOWED` when the top-up did not use the mock gateway | None (only the mock checkout page calls it). |
+| `POST /canteen/orders/:id/cancel` (family) | `409 CONFLICT` if the kitchen started at that moment | Show `message`, refresh the order. |
+| `POST /live-classes/:id/join`, `/ptm/bookings/:id/join` | self-hosted Jitsi token expires after ≤ 90 min | Do not cache the join URL; call `/join` again to rejoin. |
+| `POST /library/import`, `/import/*` (.xlsx) | `400 IMPORT_TOO_LARGE` when the file unpacks to > 40 MB | None for real files (1,000 rows is ~1–2 MB). |
+| library / canteen / transport / alumni writes | `429 WRITE_RATE_LIMITED` above 300 changes / 15 min per user | Show `message`. A very busy library desk may need a higher `RATE_LIMIT_WRITE_MAX`. |
+| `PUT /super-admin/ai/settings` | model ids with `..` → 400 | None. |
+
+New optional env (documented in `/.env.example`): `BILLING_CHECKOUT_TTL_MINUTES` (30), `JITSI_JWT_TTL_MINUTES` (90).
+Edits outside the reviewed modules, as the contract asks: `src/modules/import/import.service.ts`
+(zip-bomb guard, shared by every importer), `/.env.example`. No schema change. Nothing deleted.
+
+### Left open (design notes, all Low)
+
+| # | Note | Recommendation |
+|---|---|---|
+| O-W4-1 | With the default public `meet.jit.si`, a class / PTM room is protected only by its 128-bit name: whoever is given a join link can enter until the meeting ends. | Production: self-hosted Jitsi with `JITSI_APP_ID` / `JITSI_APP_SECRET` (token auth) — then W4-6 applies. |
+| O-W4-2 | Every family on a route sees all stops of that route (names + coordinates) on the van map. | Name stops by landmark ("Model Town C Block chowk"), never by a family's house. Office guide note for W5-DOCS. |
+| O-W4-3 | The mentors list shows alumni who opted into mentorship even when they are hidden from the directory (mentorship opt-in = visible to current students). | Keep; the profile screen should say so next to the mentorship switch. |
+| O-W4-4 | Cash top-ups and "fine paid at the desk" by a CANTEEN_MANAGER / LIBRARIAN teacher are trusted (no second approval); every change is in the audit trail and the family is notified. | Principal reviews the canteen / library reports; add a daily cash summary later. |
+| O-W4-5 | AI moderation is a local keyword pre-check (English, Urdu, Roman Urdu) plus the provider's own safety; it is not a full classifier. Two parallel checks of the *same* question both count against the student's quota (no bypass, just double use). | Acceptable for launch; revisit with usage data. |
+| O-W4-6 | The tenant-isolation snapshot does not list the wave-4 billing / AI tables (`BillingPayment`, `AiInteraction`, `StudentAiSubscription`, `AiUsage`); cross-school access to them is covered by `wave4-money` / `wave4-ai` instead. | Add them to the snapshot list when the fixtures seed those rows. |

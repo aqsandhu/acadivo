@@ -16,8 +16,8 @@ import { SOCKET_EVENTS, useSocketEvent } from "./RealtimeProvider";
 
 /** Sections that exist for staff roles; anything else falls back to their home. */
 const STAFF_SECTIONS: Partial<Record<Role, string[]>> = {
-  PRINCIPAL: ["parents", "reports", "send", "students", "teachers", "transport", "alumni"],
-  ADMIN: ["analytics", "attendance", "classes", "exams", "fees", "grading", "parents", "send", "settings", "students", "subjects", "teacher-activity", "teachers", "timetable", "transport", "alumni"],
+  PRINCIPAL: ["alumni", "billing", "canteen", "exams", "fees", "grading", "library", "live-classes", "meetings", "parents", "reports", "send", "students", "teachers", "timetable", "transport"],
+  ADMIN: ["alumni", "analytics", "attendance", "billing", "canteen", "classes", "exams", "fees", "grading", "library", "live-classes", "meetings", "parents", "send", "settings", "students", "subjects", "teacher-activity", "teachers", "timetable", "transport"],
   SUPER_ADMIN: ["ads", "analytics", "audit", "broadcast", "schools", "subscriptions", "team", "users"],
 };
 
@@ -60,7 +60,18 @@ function rawHref(n: Rec, role: Role | undefined): string {
     case "QA_QUESTION":
       return role === "TEACHER" ? `${base}/questions` : "/notifications";
     case "QA_ANSWERED":
+    case "QA_SHARED":
+    case "STUDENT_AI_ACTIVE":
+      // Q&A notices are of type MESSAGE with a sender, but they are not a chat.
       return role === "STUDENT" ? `${base}/questions` : "/notifications";
+    case "AI_REVIEW_SUGGESTED":
+    case "AI_SAFEGUARDING":
+      return role === "TEACHER" ? `${base}/questions` : "/notifications";
+    case "ptm_booking":
+    case "ptm_event":
+      return role === "STUDENT" ? "/notifications" : withChild(`${base}/meetings`);
+    case "live_class":
+      return withChild(`${base}/live-classes`);
     case "MESSAGE":
       if (data.conversationId) return `/messages?c=${encodeURIComponent(String(data.conversationId))}`;
       break;

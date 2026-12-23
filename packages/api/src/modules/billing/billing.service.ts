@@ -12,7 +12,7 @@ import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { Actor, assertParentOwnsChild } from "../communication/access";
 import { getPaymentGateway, PaymentGateway } from "../fee/payment.gateway";
-import { listPlans, resolvePlan, startSubscription } from "../super-admin/subscriptions.service";
+import { addMonths, listPlans, resolvePlan, startSubscription } from "../super-admin/subscriptions.service";
 import { writeAudit } from "../super-admin/platform.helpers";
 import { notifyUsers } from "../communication/notify.adapter";
 import { getUsage, nextMonthStart } from "../ai/ai.usage";
@@ -22,10 +22,10 @@ import { getAiSettings, PAID_TIERS, PaidTier, Tier } from "./settings";
 
 const TIERS: Tier[] = ["FREE", ...PAID_TIERS];
 
-function addMonths(d: Date, months: number) {
-  const r = new Date(d);
-  r.setMonth(r.getMonth() + months);
-  return r;
+/** How long a started checkout may be confirmed (minutes, default 30 = the gateway session). */
+function checkoutTtlMs(): number {
+  const v = Number(process.env.BILLING_CHECKOUT_TTL_MINUTES);
+  return (Number.isFinite(v) && v > 0 ? v : 30) * 60 * 1000;
 }
 
 function gatewayOrThrow(): PaymentGateway {
@@ -160,6 +160,12 @@ async function resolveStudent(actor: Actor, studentId?: string): Promise<string>
   return student.userId;
 }
 
+/** Only a current student can use the plan: never charge for a child who has left (alumni / inactive). */
+async function assertCurrentStudent(tenantId: string, studentId: string) {
+  const ok = await prisma.student.findFirst({ where: { tenantId, userId: studentId, isDeleted: false, status: "ACTIVE", user: { role: "STUDENT", isActive: true } }, select: { userId: true } });
+  if (!ok) throw ApiError.badRequest("The Student AI plan is only for current students", "STUDENT_NOT_ACTIVE");
+}
+
 export async function studentAi(actor: Actor, studentId?: string) {
   const sid = await resolveStudent(actor, studentId);
   const [settings, s] = await Promise.all([getAiSettings(), studentAiState(actor.tenantId, sid)]);
@@ -168,6 +174,7 @@ export async function studentAi(actor: Actor, studentId?: string) {
 
 export async function checkoutStudentAi(actor: Actor, studentId?: string) {
   const sid = await resolveStudent(actor, studentId);
+  await assertCurrentStudent(actor.tenantId, sid);
   const settings = await getAiSettings();
   if (!settings.student.enabled) throw new ApiError("The Student AI plan is not available right now", 402, true, "FEATURE_NOT_IN_PLAN", { feature: "AI_STUDENT_VERIFY" });
   return initiate(actor, "STUDENT_AI", settings.student.priceMonthly, "Acadivo Student AI — 1 month", { studentId: sid });
@@ -183,6 +190,12 @@ export async function confirmPayment(actor: Actor, paymentId: string, success: b
   if (!gateway.isMock || payment.gateway !== gateway.name) throw ApiError.badRequest("This payment is confirmed by the payment provider, not here", "CONFIRM_NOT_ALLOWED");
   if (payment.status === "COMPLETED") return { paymentId, status: "COMPLETED", alreadyConfirmed: true };
   if (payment.status !== "PENDING") throw ApiError.conflict("This payment can no longer be confirmed", "PAYMENT_NOT_PENDING");
+  // A checkout session is short-lived (the gateway's own expiry). An old pending payment must not
+  // be confirmable later, e.g. at yesterday's price after a price change (security review W4-5).
+  if (Date.now() - payment.createdAt.getTime() > checkoutTtlMs()) {
+    await prisma.billingPayment.updateMany({ where: { id: paymentId, tenantId: actor.tenantId, status: "PENDING" }, data: { status: "FAILED" } });
+    throw ApiError.conflict("This checkout has expired. Please start the payment again.", "PAYMENT_EXPIRED");
+  }
 
   const verified = await gateway.verify({ gatewayRef: payment.gatewayRef, success });
   if (verified.status !== "COMPLETED") {
@@ -195,20 +208,27 @@ export async function confirmPayment(actor: Actor, paymentId: string, success: b
 /** Mark a pending payment paid and switch on what it bought. Safe against double confirmation. */
 async function activate(paymentId: string, actor: Actor, transactionId: string | null, gatewayName: string, req?: Request) {
   const now = new Date();
+  // Everything read outside `tx` is loaded BEFORE the transaction (security review W4-10): a query
+  // on the global client inside it needs a second pool connection while this one holds the row
+  // lock, so a burst of simultaneous confirmations exhausted the pool and every request failed.
+  const pre = await prisma.billingPayment.findFirst({ where: { id: paymentId, tenantId: actor.tenantId }, select: { kind: true, tier: true } });
+  if (!pre) throw ApiError.notFound("Payment not found", "PAYMENT_NOT_FOUND");
+  const prePlan = pre.kind === "INSTITUTION" ? await resolvePlan({ tier: pre.tier as PaidTier }) : null;
+  const preSettings = await getAiSettings();
   const outcome = await prisma.$transaction(async (tx) => {
     const claimed = await tx.billingPayment.updateMany({ where: { id: paymentId, tenantId: actor.tenantId, status: "PENDING" }, data: { status: "COMPLETED", paidAt: now, transactionId } });
     if (claimed.count !== 1) return null;
     const p = await tx.billingPayment.findUniqueOrThrow({ where: { id: paymentId } });
     if (p.kind === "INSTITUTION") {
       const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: p.tenantId }, select: { subscriptionPlan: true, subscriptionExpiry: true } });
-      const plan = await resolvePlan({ tier: p.tier as PaidTier });
+      const plan = prePlan!;
       // Renewing the same tier before it ends keeps the days already paid for.
       const stillRunning = tenant.subscriptionPlan === plan.tier && tenant.subscriptionExpiry && tenant.subscriptionExpiry > now;
       const endDate = addMonths(stillRunning ? tenant.subscriptionExpiry! : now, 1);
       const sub = await startSubscription(tx, p.tenantId, plan, { startDate: now, endDate, status: "ACTIVE", amountPaid: Number(p.amount), paymentMethod: gatewayName.toUpperCase(), actorId: actor.userId });
       return { kind: p.kind, previousTier: tenant.subscriptionPlan, tier: plan.tier, planName: plan.name, endDate, entityId: sub.id, amount: Number(p.amount) };
     }
-    const settings = await getAiSettings();
+    const settings = preSettings;
     const existing = await tx.studentAiSubscription.findUnique({ where: { studentId: p.studentId! } });
     const running = existing && existing.status === "ACTIVE" && existing.periodEnd > now;
     // Renewing early keeps what is left and extends the period.

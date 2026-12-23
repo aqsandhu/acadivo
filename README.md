@@ -2,23 +2,31 @@
 
 **One platform for every school, college and university in Pakistan** — a multi-tenant school
 management and communication system with one website and one mobile app (Android + iOS).
-Each institute is its own private tenant; principals, administration, teachers, students and
-parents sign in with the ID their institute gives them and see their own dashboard, in English or Urdu.
+Each institute is its own private tenant; principals, administration, teachers, students,
+parents, van drivers and alumni sign in with the ID their institute gives them and see their own
+dashboard, in English or Urdu.
 
-> Status (2026-12-22): rebuilt end to end — see [docs/BUILD_LOG.md](docs/BUILD_LOG.md)
-> ([اردو](docs/BUILD_LOG.ur.md)) for the status of every requirement and the accounts the owner
-> still needs to open for production.
+**Normal use is free** for every school, college and university, with no limit on students or teachers.
+A paid plan (Basic Rs 2,999 · Standard Rs 6,999 · Premium Rs 14,999 a month) adds AI help for teachers,
+SMS alerts and online classes; the plans differ by the quality of the AI model. Students can buy their own
+small AI study-helper plan (default Rs 199 a month for 100 checks). All prices are editable by the super admin.
+
+> Status (2026-12-23): rebuilt end to end, plus AI, billing and the Phase 2 modules — see
+> [docs/BUILD_LOG.md](docs/BUILD_LOG.md) ([اردو](docs/BUILD_LOG.ur.md)) for the status of every requirement,
+> and [docs/GO_LIVE.md](docs/GO_LIVE.md) ([اردو](docs/GO_LIVE.ur.md)) for the steps to production.
 
 ## Features by role
 
 | Role | What they can do |
 |---|---|
-| **Super Admin** (platform owner) | Onboard schools/colleges/universities, create their principal and administration accounts, subscription plans (Free, Basic, Standard, Premium), activate / suspend / delete schools, platform analytics, system-wide notifications by in-app, push, SMS and email, advertisements targeted by role and area (shown only as a notification and on the Offers page), view any user's data, audit log, and **other super admins with only the permissions you give them**. |
-| **Principal** | Notify or message teachers, students and parents individually, by class or the whole school; noticeboard with pinned and archived notices; school attendance and academic reports, fee defaulters, teacher activity, report requests. |
-| **Administration** | Create teacher, student and parent accounts (IDs generated automatically, the parent account is created with the student), bulk import, classes, sections, subjects, teacher assignments, timetable, exams and grading formula, fees (structures, discounts, installments, payments, receipts, reminders), notifications, noticeboard, reports and analytics, settings. |
-| **Teacher** | Daily attendance, homework with files and deadlines, grading and feedback, subject marks (grades calculated automatically), answer student questions (optionally share with the class), progress reports and parent report requests (PDF), timetable, message students and parents of their classes. |
-| **Student** | Dashboard, ask teachers questions any time, homework view and online submission, timetable, attendance history, results and marks, fees, notices and notifications. |
-| **Parent** | One account per child-ID (brothers and sisters share it): attendance, homework status, results, timetable, fees with reminders and receipts, message teachers, request a progress report with one button and download the PDF; automatic alert after 3 days' absence. |
+| **Super Admin** (platform owner) | Onboard schools/colleges/universities/institutes/academies, create their principal and administration accounts, plans (Free, Basic, Standard, Premium) and subscriptions, **AI & pricing** (provider and model per plan, monthly AI quotas, student AI plan price, which features are premium, AI usage and cost per school), activate / suspend / delete schools, platform analytics, system-wide notifications by in-app, push, SMS and email, advertisements targeted by role and area (shown only as a notification and on the Offers page), view any user's data, audit log, and **other super admins with only the permissions you give them**. |
+| **Principal** | Notify or message teachers, students and parents individually, by class or the whole school; noticeboard; attendance and academic reports, fee defaulters, teacher activity, report requests; **timetable, exams, grading and fees pages**; **Plan & billing**; overview of online classes; PTM days; library, canteen, transport and alumni. |
+| **Administration** | Create teacher, student and parent accounts (IDs generated automatically, the parent account is created with the student), bulk import, classes, sections, subjects, teacher assignments, timetable, exams and grading formula, fees (structures, discounts, installments, payments, receipts, reminders), notifications, noticeboard, reports and analytics, settings; **Plan & billing**; **PTM days**, **library** (catalogue, issue/return, fines, reservations), **canteen** (menu, orders, wallets), **transport** (drivers, vans, routes and stops on a map, live map, van attendance), **alumni** (move graduates, events, job moderation, mentorship approvals). |
+| **Teacher** | Daily attendance, homework with files and deadlines, grading and feedback, subject marks (grades calculated automatically), answer student questions (optionally share with the class) — **with AI: write the whole answer or improve their own, always reviewed before sending**; progress reports and parent report requests (PDF), timetable, **live online classes with automatic attendance (Jitsi)**, **parent-meeting times and notes**, library (and the library desk / canteen counter if given the duty), message students and parents of their classes. |
+| **Student** | Dashboard, ask teachers questions any time, **AI check & explanation of the teacher's answer (own plan)**, homework view and online submission, timetable, attendance history, results and marks, fees, **online classes**, **library**, **canteen orders**, **school van live location**, **alumni mentors and jobs**, notices and notifications. |
+| **Parent** | One account per child-ID (brothers and sisters share it): attendance, homework status, results, timetable, fees with reminders and receipts, message teachers, request a progress report and download the PDF; automatic alert after 3 days' absence; **book parent-teacher meetings**, **the child's online classes**, **school van on a live map with "approaching" alerts**, **canteen orders, wallet and daily limit**, **library books**, **AI study helper for the child**. |
+| **Van driver** (`DRV-…`) | Mobile app: my van, route and students; start the morning pickup / afternoon drop, share live location only during the trip, mark each child boarded / dropped / absent, report a delay, end the trip. |
+| **Alumni** (`ALM-…`, former students) | Events and news with RSVP, directory with opt-in privacy, jobs and internships (posts reviewed by the institution), mentoring current students, own profile. |
 
 Everyone: realtime chat with seen/unseen receipts, notification history, push notifications, Urdu
 (right-to-left) and English, dark mode, password reset by SMS or email, optional two-factor login.
@@ -29,9 +37,9 @@ Everyone: realtime chat with seen/unseen receipts, notification history, push no
 |---|---|
 | API | Node.js 20+, Express 4, TypeScript (strict), Prisma 5, Zod, JWT, Socket.io (embedded), node-cron, PDFKit |
 | Database | PostgreSQL 15/16 (row-level multi-tenancy), Redis 7 (optional; needed for several API servers) |
-| Website | Next.js 14 (App Router), React 18, Tailwind CSS, Radix UI, socket.io-client |
-| Mobile | Flutter 3.24+ (Riverpod, go_router, dio, Hive offline cache, Firebase Cloud Messaging) |
-| Providers | FCM push, SMS (Jazz / Zong / Telenor / Twilio), email (SMTP / SendGrid), Cloudinary files, JazzCash / EasyPaisa — each behind an interface with a mock default |
+| Website | Next.js 16 (App Router), React 19, Tailwind CSS, Radix UI, socket.io-client, Leaflet maps |
+| Mobile | Flutter 3.24+ (Riverpod, go_router, dio, Hive offline cache, Firebase Cloud Messaging, geolocator, flutter_map) |
+| Providers | FCM push, SMS (Jazz / Zong / Telenor / Twilio), email (SMTP / SendGrid), files on disk or S3-compatible storage, AI (DeepSeek, Anthropic, OpenAI, OpenRouter, Groq, Gemini), Jitsi video, OpenStreetMap tiles, payment gateway (JazzCash / EasyPaisa to come) — each behind an interface with a mock / free default |
 | Ops | Docker, docker-compose, nginx + Let's Encrypt, Prometheus/Grafana, Terraform/K8s starters |
 
 ## Quick start (local)
@@ -59,8 +67,9 @@ cd apps/mobile && flutter pub get
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5000/api/v1
 ```
 
-Without SMS/email/push accounts everything still works: messages and OTP codes are printed in the
-API's console (mock providers).
+Without SMS/email/push/AI/payment accounts everything still works in development: messages and OTP
+codes are printed in the API's console, AI answers come from a built-in mock and payments use a simulated
+checkout page (mock providers). In production the mock AI and mock payments are switched off.
 
 ## Demo logins
 
@@ -76,9 +85,19 @@ Password for every demo account: **`Acadivo@123`** (demo data only; `SEED_PASSWO
 | Parent | `PRT-LHR001-0001` (parent of `STD-LHR001-0001`), … | `PRT-KHI001-0001`, … |
 
 **ID format**: `ROLE-SCHOOLCODE-NNNN` — `PRN` principal, `ADM` administration, `TCH` teacher, `STD`
-student, `PRT` parent. A parent's ID is the child's student ID with `PRT` instead of `STD`; siblings
-share one parent account, so a few `PRT` numbers do not exist. `PRT-LHR001-0003` shows a 3-day
-absence alert.
+student, `PRT` parent, `DRV` van driver, `ALM` alumni. A parent's ID is the child's student ID with `PRT`
+instead of `STD`; siblings share one parent account, so a few `PRT` numbers do not exist.
+`PRT-LHR001-0003` shows a 3-day absence alert. Both demo schools are on paid plans (LHR001 Standard,
+KHI001 Premium), so AI help and online classes can be tried; in development AI answers come from the mock.
+
+The seed creates **no van driver or alumni accounts** and no library, canteen, transport, PTM or live-class
+data. To try them: sign in as `ADM-LHR001-0001` → **Transport → Drivers → Add driver** (the new `DRV-…`
+ID sets its password with the SMS code printed in the API console), and **Alumni → Move students to alumni**
+(the student keeps the password `Acadivo@123` and signs in as `ALM-…`).
+
+**Never run the seed on a production server** — it deletes all data and creates accounts with a known
+password. The production owner account is created as described in
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#first-super-admin-production).
 
 ## Repository layout
 
@@ -103,7 +122,9 @@ docs/               documentation, openapi.yaml, user guides
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how the system fits together (diagram) |
 | [docs/API.md](docs/API.md) · [docs/openapi.yaml](docs/openapi.yaml) | REST API (Swagger UI at `/api/docs`) |
 | [docs/DATABASE.md](docs/DATABASE.md) | data model and tenant isolation |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | environment variables, Docker, HTTPS, backups, scaling |
+| [docs/GO_LIVE.md](docs/GO_LIVE.md) · [Urdu](docs/GO_LIVE.ur.md) | owner's ordered checklist from domain to the first school |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | environment variables, Docker, first owner account, HTTPS, backups, monitoring, scaling |
+| [docs/AI_AND_BILLING_CONTRACT.md](docs/AI_AND_BILLING_CONTRACT.md) | pricing model, AI and billing endpoints |
 | [docs/MOBILE.md](docs/MOBILE.md) | app builds, Firebase, signing, store release |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | changes |
 

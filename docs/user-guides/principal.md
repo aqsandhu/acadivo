@@ -23,7 +23,8 @@ active this week; latest notices.
 1. Open **Send notification**.
 2. Choose **A group** — teachers, students, parents (any mix), the **Whole school**, or **Only this class**
    / a section — or **Specific people** and search them by name or ID.
-3. Write a title and message, choose the importance. Tick **Also send as SMS** for people without the app.
+3. Write a title and message, choose the importance. Tick **Also send as SMS** for people without the app
+   (SMS needs a paid plan; without it the notification still reaches everyone in the app and on the website).
 4. **Preview** shows how many people it reaches → **Send now**. It arrives on their phones and on the
    website and stays in their notification history. **Recently sent** lists what you sent.
 
@@ -54,8 +55,63 @@ Open **Reports** and choose a tab:
 ## People
 
 **Teachers**, **Students** and **Parents** list everyone in the school with search and class filters.
-Use **Message** or **Notify** on a person. Accounts, classes, the timetable and fee structures are
-managed by your school administration (see the [Administration guide](./administration.md)).
+Use **Message** or **Notify** on a person. Accounts, classes and subjects are created by your school
+administration (see the [Administration guide](./administration.md)).
+
+## Timetable, exams, grading and fees
+
+You have the same pages as the administration, so you can check and change them yourself:
+
+- **Timetable**: choose class and section → tap an empty slot → **Add period** (day, period, time,
+  subject, teacher, room). Clashes are shown before saving; teachers and students are told about changes.
+- **Exams** and **Grading**: create exams, set the grading formula, then **Compile results** →
+  **Publish results** for a class and term.
+- **Fees**: fee heads, bills, discounts, instalments, payments and receipts, **Defaulters** with
+  **Remind**.
+
+Step-by-step instructions are in the [Administration guide](./administration.md) (sections
+Timetable, Grading and exams, Fees).
+
+## Plan & billing (AI for your teachers)
+
+Acadivo is **free for normal school work** — no limit on students or teachers. A paid plan adds AI help
+for teachers, SMS alerts and online classes; the plans differ by the quality of the AI model
+(Basic Rs 2,999, Standard Rs 6,999, Premium Rs 14,999 a month — always check the page).
+
+1. Open **Plan & billing**: current plan, renewal date and **AI use this month**.
+2. **Compare plans** → **Choose …** → **Go to payment**. The plan starts when the payment is done.
+3. **Cancel plan** returns to Free at the end of the paid period.
+
+With a plan, a teacher answering a student's question can let AI **write the whole answer** or
+**improve the teacher's own answer**. The teacher always reads and edits it before sending, and the
+answer shows a small **AI-assisted** badge.
+
+## Online classes (paid plan)
+
+**Online classes** shows classes **Live now**, **Upcoming**, those held in the last 30 days, the
+**Average attendance** and a table **By teacher**. **Observe** opens a running class; you can also
+**Cancel class**, **End class** and check its **Attendance** (taken automatically when students join).
+
+## Parent-teacher meetings
+
+**Parent meetings** → **PTM days** → **Create PTM day**: title, date, from/to, minutes per meeting, break,
+place, at school or online, which teachers → save. Slots are created for every teacher and parents book
+from their phones. **Bookings report** shows how full each teacher's day is. Full steps: the
+[Administration guide](./administration.md#parent-teacher-meetings-ptm-day).
+
+## Library, canteen, transport and alumni
+
+These are free and run by you or the administration (full steps in the
+[Administration guide](./administration.md)):
+
+- **Library**: catalogue, **Issue & return**, fines, reservations, reports. Give the desk to a teacher
+  under **Rules → Librarians**.
+- **Canteen**: menu, lunch orders paid from each child's wallet, **Record a top-up** for cash, reports.
+  **Rules → Canteen managers** gives the counter to a staff member.
+- **Transport**: drivers (they get a `DRV-…` ID and use the app), vehicles, routes with stops on the map,
+  students per stop, a **Live map** of vans on a trip, and **Van attendance**.
+- **Alumni**: **Move students to alumni** when a class graduates (`STD-…` → `ALM-…`), post events and
+  news, approve job posts and students' mentorship requests.
 
 ## Notifications and offers
 

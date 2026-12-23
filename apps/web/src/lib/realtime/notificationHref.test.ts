@@ -12,6 +12,18 @@ describe("notificationHref", () => {
     expect(notificationHref({ type: "MESSAGE", data: { kind: "QA_QUESTION" } }, "TEACHER")).toBe("/teacher/questions");
     expect(notificationHref({ type: "MESSAGE", data: { kind: "QA_ANSWERED" } }, "STUDENT")).toBe("/student/questions");
   });
+  it("Q&A and AI notices of type MESSAGE never open a chat (W5 review)", () => {
+    expect(notificationHref({ type: "MESSAGE", senderId: "t1", data: { kind: "QA_SHARED", questionId: "q1" } }, "STUDENT")).toBe("/student/questions");
+    expect(notificationHref({ type: "MESSAGE", data: { kind: "AI_REVIEW_SUGGESTED", questionId: "q1" } }, "TEACHER")).toBe("/teacher/questions");
+    expect(notificationHref({ type: "MESSAGE", data: { kind: "AI_SAFEGUARDING", questionId: "q1" } }, "PRINCIPAL")).toBe("/notifications");
+    expect(notificationHref({ type: "MESSAGE", data: { kind: "STUDENT_AI_ACTIVE" } }, "STUDENT")).toBe("/student/questions");
+  });
+  it("meetings and live classes open their own pages; principal fees exist (W5 review)", () => {
+    expect(notificationHref({ type: "TIMETABLE_CHANGE", data: { kind: "ptm_booking", bookingId: "b1" } }, "PARENT")).toBe("/parent/meetings");
+    expect(notificationHref({ type: "TIMETABLE_CHANGE", data: { kind: "ptm_booking", bookingId: "b1" } }, "TEACHER")).toBe("/teacher/meetings");
+    expect(notificationHref({ type: "TIMETABLE_CHANGE", data: { kind: "live_class", liveClassId: "l1" } }, "STUDENT")).toBe("/student/live-classes");
+    expect(notificationHref({ type: "FEE_DUE", data: {} }, "PRINCIPAL")).toBe("/principal/fees");
+  });
   it("selects the child for parents", () => {
     expect(notificationHref({ type: "ATTENDANCE_ALERT", data: { studentId: "kid" } }, "PARENT")).toBe("/parent/attendance?child=kid");
     expect(notificationHref({ type: "REPORT_READY", data: { kind: "REPORT_READY", studentId: "kid" } }, "PARENT")).toBe("/parent/reports?child=kid");

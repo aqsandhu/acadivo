@@ -26,7 +26,11 @@ enum NotificationTarget { offers, chat, notifications }
 NotificationTarget targetForNotification(Json n) {
   final type = jStr(n, ['type', 'data.type']).toUpperCase();
   if (type == NotificationTypes.advertisement) return NotificationTarget.offers;
-  if (type == NotificationTypes.message && jStr(n, ['senderId', 'data.senderId']).isNotEmpty) {
+  // Only a chat message opens the chat. Q&A, report-request and AI notices are also of type
+  // MESSAGE and carry a sender, but their `data.kind` says what they are (QA_ANSWERED, …).
+  final kind = jStr(n, ['data.kind', 'kind']).toUpperCase();
+  final isChat = kind.isEmpty || kind == 'MESSAGE';
+  if (type == NotificationTypes.message && isChat && jStr(n, ['senderId', 'data.senderId']).isNotEmpty) {
     return NotificationTarget.chat;
   }
   return NotificationTarget.notifications;

@@ -137,6 +137,32 @@ void main() {
       expect(repo.pendingWrites, isEmpty);
     });
 
+    test('two flushes at once send each queued write only once (W5 review)', () async {
+      adapter.handler = FakeAdapter.offline;
+      await repo.write('POST', ApiConstants.attendanceMark, body: {'classId': 'c1'}, queueable: true);
+      adapter.requests.clear();
+      adapter.handler = (r) async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        return (201, ok({}));
+      };
+      // Back online + app resumed fire together.
+      final results = await Future.wait([repo.flushQueue(), repo.flushQueue()]);
+      expect(results, [1, 1]);
+      expect(adapter.to(ApiConstants.attendanceMark), hasLength(1));
+      expect(repo.pendingWrites, isEmpty);
+    });
+
+    test('a temporary server problem keeps the write queued (W5 review)', () async {
+      adapter.handler = FakeAdapter.offline;
+      await repo.write('POST', ApiConstants.attendanceMark, body: {}, queueable: true);
+      adapter.handler = (r) => (503, err('Service unavailable'));
+      expect(await repo.flushQueue(), 0);
+      expect(repo.pendingWrites, hasLength(1));
+      adapter.handler = (r) => (201, ok({}));
+      expect(await repo.flushQueue(), 1);
+      expect(repo.pendingWrites, isEmpty);
+    });
+
     test('a write the server rejects is dropped from the queue', () async {
       adapter.handler = FakeAdapter.offline;
       await repo.write('POST', ApiConstants.attendanceMark, body: {}, queueable: true);

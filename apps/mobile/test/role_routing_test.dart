@@ -86,6 +86,14 @@ void main() {
       expect(targetForNotification({'type': 'MESSAGE', 'senderId': 'u2'}), NotificationTarget.chat);
       expect(targetForNotification({'type': 'MESSAGE'}), NotificationTarget.notifications);
       expect(targetForNotification({'type': 'FEE_DUE'}), NotificationTarget.notifications);
+      // A chat push carries the sender in its data.
+      expect(targetForNotification({'type': 'MESSAGE', 'kind': 'MESSAGE', 'senderId': 'u2'}), NotificationTarget.chat);
+    });
+    test('Q&A / report notices (type MESSAGE with a sender) never open a chat (W5 review)', () {
+      for (final kind in ['QA_QUESTION', 'QA_ANSWERED', 'QA_SHARED', 'REPORT_REQUESTED', 'REPORT_REJECTED']) {
+        expect(targetForNotification({'type': 'MESSAGE', 'senderId': 'u2', 'data': {'kind': kind}}), NotificationTarget.notifications, reason: kind);
+      }
+      expect(targetForNotification({'type': 'MESSAGE', 'senderId': 'u2', 'data': {'kind': 'MESSAGE'}}), NotificationTarget.chat);
     });
   });
 

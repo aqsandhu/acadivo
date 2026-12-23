@@ -92,3 +92,4 @@ tmp/
 # API local storage (uploads, DB backups)
 packages/api/uploads/
 packages/api/backups/
+dump.rdb

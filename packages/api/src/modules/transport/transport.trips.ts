@@ -15,7 +15,7 @@ import { ApiError } from "../../utils/ApiError";
 import { logger } from "../../utils/logger";
 import { academicNotify } from "../academic-common/notify";
 import { getParentChildIds, getParentsByStudent } from "../academic-common/access";
-import { emitToRole, emitToRoom, emitToUsers, rooms, SOCKET_EVENTS } from "../../realtime";
+import { emitToRole, emitToRoom, emitToUsers, getIO, rooms, SOCKET_EVENTS } from "../../realtime";
 import { estimateEta, haversineMeters } from "./transport.geo";
 import { isTransportStaff, peopleById, TActor } from "./transport.service";
 
@@ -178,6 +178,7 @@ export async function startTrip(actor: TActor, input: { type: TransportTripType;
     include: tripInclude,
   });
 
+  await revalidateWatchers(vehicle.id);
   emitToRoom(rooms.transportVehicle(vehicle.id), SOCKET_EVENTS.TRANSPORT_TRIP, tripPayload(trip, "started"));
   for (const role of ["PRINCIPAL", "ADMIN"]) emitToRole(actor.tenantId, role, SOCKET_EVENTS.TRANSPORT_TRIP, tripPayload(trip, "started"));
   const van = labelOf(vehicle);
@@ -398,6 +399,39 @@ export async function canWatchVehicle(user: { userId: string; role: string; tena
   if (user.role === "DRIVER") return vehicle.driverId === user.userId;
   if (user.role === "PARENT" || user.role === "STUDENT") return (await ridersOfUserOnVehicle(user, vehicleId)).length > 0;
   return false;
+}
+
+/**
+ * Before a van goes live, every socket still in its room is checked again (security review
+ * W4-9). Membership is granted once at subscribe time; a parent unlinked from the child, a
+ * student who left, or a staff member who changed role since then is dropped here, so a stale
+ * subscription never outlives the next trip.
+ */
+export async function revalidateWatchers(vehicleId: string): Promise<number> {
+  const io = getIO();
+  if (!io) return 0;
+  let dropped = 0;
+  try {
+    const room = rooms.transportVehicle(vehicleId);
+    const sockets = await io.in(room).fetchSockets();
+    const verdict = new Map<string, boolean>();
+    for (const sock of sockets) {
+      const u = (sock.data as { user?: { userId: string; role: string; tenantId: string } } | undefined)?.user;
+      let ok = false;
+      if (u?.userId) {
+        const key = `${u.userId}:${u.role}:${u.tenantId}`;
+        if (!verdict.has(key)) verdict.set(key, await canWatchVehicle(u, vehicleId));
+        ok = verdict.get(key) === true;
+      }
+      if (!ok) {
+        sock.leave(room);
+        dropped += 1;
+      }
+    }
+  } catch (err) {
+    logger.warn(`[transport] watcher re-check failed: ${(err as Error)?.message}`);
+  }
+  return dropped;
 }
 
 /** Current trip of a vehicle (null when it is not on a trip → no position is disclosed). */

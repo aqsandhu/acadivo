@@ -21,7 +21,13 @@ export type Tier = "FREE" | PaidTier;
 
 const providerId = z.enum(AI_PROVIDER_IDS as [AiProviderId, ...AiProviderId[]]);
 const feature = z.enum(PREMIUM_FEATURES);
-const modelId = z.string().trim().min(1).max(120).regex(/^[\w.:\/@-]+$/, "Model id may contain letters, digits and . : / @ - _ only");
+const modelId = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .regex(/^[\w.:\/@-]+$/, "Model id may contain letters, digits and . : / @ - _ only")
+  .refine((v) => !v.includes("..") && !v.startsWith("/") && !v.includes("//"), "Model id may not contain '..' or empty path segments");
 const price = z.coerce.number().min(0).max(1_000_000);
 
 const modelConfig = z.object({

@@ -6,6 +6,7 @@
 import { Router } from "express";
 import { authenticate, authorize } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
+import { writeLimiter } from "../../middleware/rateLimiter";
 import * as C from "./canteen.controller";
 import * as V from "./canteen.validator";
 
@@ -17,6 +18,8 @@ const DESK = [...STAFF, "TEACHER"];
 const FAMILY = ["PARENT", "STUDENT"];
 
 router.use(authenticate);
+// Per-user limit on changes (reads are covered by the general limiter) — security review W4-7.
+router.use((req, res, next) => (req.method === "GET" ? next() : writeLimiter(req, res, next)));
 
 router.get("/access", authorize(...ALL), C.access);
 router.get("/settings", authorize(...ALL), C.getSettings);

@@ -69,13 +69,14 @@ function behaviourLabel(rating: number | null) {
 
 // ── Data assembly ──────────────────────────────
 
-function defaultRange(from?: string, to?: string) {
+export function defaultRange(from?: string, to?: string) {
   const end = to ?? todayInSchoolTz().isoDate;
   let start = from;
   if (!start) {
+    // Day 1 first: on the 29th-31st, stepping the month back first would overflow (30 Jun - 4 months = "30 Feb" = 2 Mar).
     const d = new Date(`${end}T00:00:00Z`);
-    d.setUTCMonth(d.getUTCMonth() - 4);
     d.setUTCDate(1);
+    d.setUTCMonth(d.getUTCMonth() - 4);
     start = d.toISOString().slice(0, 10);
   }
   return { from: start, to: end };
@@ -526,6 +527,6 @@ export async function downloadPdf(actor: Actor, id: string) {
     if (!r.pdfKey) await prisma.reportRequest.update({ where: { id }, data: { pdfKey: key } });
   }
   const safeId = (r.student.user.uniqueId || "student").replace(/[^A-Za-z0-9_-]/g, "");
-  const date = (r.completedAt ?? new Date()).toISOString().slice(0, 10);
+  const date = todayInSchoolTz(r.completedAt ?? new Date()).isoDate;
   return { pdf, filename: `${r.reportType.toLowerCase()}-report-${safeId}-${date}.pdf` };
 }

@@ -2,7 +2,8 @@
 
 PostgreSQL 16 (15+ works) accessed through **Prisma 5**. The schema is
 `packages/api/prisma/schema.prisma`; migrations are in `packages/api/prisma/migrations`
-(baseline `20261222000000_init`). Demo data: `packages/api/prisma/seed.ts`.
+(`20261222000000_init` baseline, `20261222120000_auth_hardening`, `20261223130000_phase2_ai_billing`).
+Demo data: `packages/api/prisma/seed.ts` (development / demo servers only — never production).
 
 ```bash
 cd packages/api
@@ -42,8 +43,13 @@ One database, shared schema, **row-level tenancy**: every table holding school d
    `[code, tenantId]` for subjects, `[email, tenantId]`, …), so two schools can reuse the same values.
 
 Super admins belong to an internal `SYSTEM` tenant (code `SYSTEM`) and may query across tenants.
-Platform-level tables without a tenant: `PlatformPlan`, `Advertisement` (targets tenants through
-`targetTenantIds`), `IdCounter`, `RefreshToken`, `OtpCode`, `SuperAdminProfile`.
+Platform-level tables without a tenant: `PlatformPlan`, `PlatformSetting` (AI / billing configuration,
+no secrets), `Advertisement` (targets tenants through `targetTenantIds`), `IdCounter`, `RefreshToken`,
+`OtpCode`, `SuperAdminProfile`, and role profiles keyed by `userId`.
+
+The Phase 2 and AI tables (live classes, PTM, library, canteen, transport, alumni, AI usage, billing
+payments) keep `tenantId` as a plain indexed column without a back-relation on `Tenant`/`User`; every
+query filters by it in the service layer and the tenant guard checks bulk queries.
 
 > The owner's brief asked for "each school's data in a separate tenant". Row-level tenancy gives
 > that separation with one database to operate and back up. If a customer ever needs a physically
@@ -55,8 +61,8 @@ Platform-level tables without a tenant: `PlatformPlan`, `Advertisement` (targets
 
 | Model | Purpose / key fields |
 |---|---|
-| `Tenant` | A school, college or university: `name`, `code` (e.g. `LHR001`, used in IDs), `type` (SCHOOL/COLLEGE/UNIVERSITY), `city`, `province`, `status` (ACTIVE/SUSPENDED/PENDING/INACTIVE), `subscriptionPlan`, `subscriptionExpiry`, quotas (`maxStudents`, `maxTeachers`, `maxStorageMb`, `smsQuotaMonthly`) and usage counters. |
-| `User` | Every account. `uniqueId` (login ID, unique), `role` (SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT), `tenantId`, names, `phone`, `email`, `passwordHash`, `passwordSetupRequired` (true until first-login OTP), lockout (`loginAttempts`, `lockUntil`), 2FA fields, preferences (`language`, `darkMode`, `soundEnabled`). |
+| `Tenant` | A school, college, university, institute or academy: `name`, `code` (e.g. `LHR001`, used in IDs), `type` (SCHOOL/COLLEGE/UNIVERSITY/INSTITUTE/ACADEMY), `city`, `province`, `status` (ACTIVE/SUSPENDED/PENDING/INACTIVE), `subscriptionPlan` (FREE/BASIC/STANDARD/PREMIUM), `subscriptionExpiry`, safety ceilings (`maxStudents`, `maxTeachers` — normal use is unlimited), `maxStorageMb`, `smsQuotaMonthly` and usage counters. |
+| `User` | Every account. `uniqueId` (login ID, unique), `role` (SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI), `tenantId`, names, `phone`, `email`, `passwordHash`, `passwordSetupRequired` (true until first-login OTP), `mustChangePassword` (temporary password), `loginAttempts`, 2FA fields, preferences (`language`, `darkMode`, `soundEnabled`). |
 | `Principal`, `SchoolAdmin`, `Teacher`, `Student`, `Parent` | Role profiles. `Student`: `rollNumber`, `admissionNumber`, `classId`, `sectionId`, `status`. `Teacher`: `employeeId`, class-teacher assignment, `status`. `SchoolAdmin.permissions` (JSON). |
 | `SuperAdminProfile` | `isOwner` and granular `permissions[]` for super-admin sub-accounts. |
 | `StudentParent` | Links a student to one or more parents (`relation`, `isPrimary`). Siblings share a parent. |
@@ -64,7 +70,7 @@ Platform-level tables without a tenant: `PlatformPlan`, `Advertisement` (targets
 | `RefreshToken` | Hashed rotating refresh tokens grouped in families (reuse detection), device info. |
 | `OtpCode` | Hashed SMS codes / email tokens for first login and password reset (expiry, attempts). |
 | `LoginHistory`, `AuditLog` | Sign-ins (success/failure, IP, device) and the audit trail of changes. |
-| `PlatformPlan`, `SchoolSubscription` | Subscription plans (FREE/BASIC/STANDARD/PREMIUM with prices and limits) and each school's subscription periods. |
+| `PlatformPlan`, `SchoolSubscription` | Subscription plans (FREE/BASIC/STANDARD/PREMIUM with prices, storage/SMS and safety ceilings; created automatically when missing) and each school's subscription periods. |
 | `Setting` | Per-school key/value settings (`[tenantId, key]` unique). |
 
 ### Academic structure
@@ -120,6 +126,59 @@ Platform-level tables without a tenant: `PlatformPlan`, `Advertisement` (targets
 | `Advertisement` | Ad content (image/video/text, link, call-to-action), targeting (roles, provinces, cities, school types, specific schools), schedule, status, counters. |
 | `AdImpression` | View/click events per user for statistics. |
 
+### AI and billing
+
+| Model | Purpose |
+|---|---|
+| `PlatformSetting` | Platform key/value settings; key `ai` holds the AI / billing configuration (tier → provider, model, label, monthly requests, features; student plan price and quota; premium feature list; cost rates). Never API keys. |
+| `AiUsage` | Monthly counters per tenant (`month` YYYY-MM, `scope` TEACHER = the institution quota, STUDENT = reporting): requests, tokens, estimated cost (micro-USD). |
+| `AiInteraction` | Audit row per AI call: kind (TEACHER_GENERATE / TEACHER_REFINE / STUDENT_VERIFY), status, tier, provider, model, input (PII-redacted), output, verdict, tokens, cost, latency. |
+| `StudentAiSubscription` | A student's own AI plan (`studentId` = the student's user id): period, quota, used, who bought it. |
+| `BillingPayment` | Payments for Acadivo itself: kind INSTITUTION (tier) or STUDENT_AI, amount, status PENDING/COMPLETED/FAILED, gateway reference. |
+
+### Online classes and parent-teacher meetings
+
+| Model | Purpose |
+|---|---|
+| `LiveClass` | A live class for a class/section/subject: title, start/end, provider JITSI (random `roomName`) or EXTERNAL (`externalUrl`), `recordingUrl`, status SCHEDULED/LIVE/ENDED/CANCELLED, `seriesId` for weekly series. |
+| `LiveClassAttendance` | Per student: PRESENT/LATE/ABSENT/EXCUSED, source AUTO (joined) or MANUAL, first/last join, join count, `joinedVia` STUDENT/PARENT. |
+| `PtmEvent` | A PTM day (school-wide or a teacher's): date, cancel cut-off hours, status. |
+| `PtmSlot` | A teacher's bookable time: start/end, mode IN_PERSON/ONLINE, place or room, status. |
+| `PtmBooking` | Parent + child + slot: agenda, status BOOKED/CANCELLED/COMPLETED/NO_SHOW, teacher notes (optionally visible to the parent), reminder stamps. `activeSlotKey` / `activeChildKey` unique keys make double booking impossible. |
+
+### Library and canteen
+
+| Model | Purpose |
+|---|---|
+| `StaffModuleGrant` | Extra duty for a staff account: LIBRARIAN or CANTEEN_MANAGER. |
+| `LibrarySettings` | Per school: loan days and limits per role, renewals, fine per day / max, grace days, lost charge, hold days, reminder days, charge fines to fees. |
+| `LibraryBook`, `LibraryCopy` | Titles and numbered copies (accession no., barcode, status AVAILABLE/ON_LOAN/ON_HOLD/LOST/DAMAGED/WITHDRAWN). |
+| `LibraryLoan` | Issue → return/renew/lost with due date, fine and fine status (NONE/UNPAID/PAID/WAIVED/CHARGED_TO_FEE). |
+| `LibraryHold` | Reservation queue (WAITING/READY/FULFILLED/CANCELLED/EXPIRED). |
+| `CanteenSettings` | Open flag, same-day cutoff, days ahead, student self-ordering, low-balance alert, open days. |
+| `CanteenItem`, `CanteenMenuDay` | Menu items (EN/UR names, price, category, weekdays, daily stock, tags) and per-date menus. |
+| `CanteenWallet`, `CanteenWalletTxn` | Per-student balance and daily limit; transactions TOPUP/ORDER/REFUND/ADJUSTMENT. |
+| `CanteenOrder`, `CanteenOrderItem` | Orders for a date: PLACED → PREPARING → READY → COLLECTED or CANCELLED (refunded). |
+
+### Transport
+
+| Model | Purpose |
+|---|---|
+| `Driver` | Profile of a DRIVER user (`DRV-…`): licence number and expiry, notes. |
+| `TransportVehicle` | Plate, name, seats, driver, helper name/phone. |
+| `TransportRoute`, `TransportStop` | Routes (vehicle, optional transport fee structure) with ordered stops (lat/lng, pickup/drop times). |
+| `TransportAssignment` | One route + stop per student (`studentId` unique). |
+| `TransportTrip`, `TransportTripRider` | A PICKUP or DROP trip (ACTIVE/COMPLETED/CANCELLED, delay, last position) and each rider's status WAITING/BOARDED/DROPPED/ABSENT. |
+| `TransportPosition` | The GPS track; deleted after `TRANSPORT_TRACK_RETENTION_DAYS` (default 30). |
+
+### Alumni
+
+| Model | Purpose |
+|---|---|
+| `AlumniProfile` | For an ALUMNI user: batch year, reason (GRADUATED/LEFT), former student ID, now city/occupation/organisation/university/LinkedIn/bio, an opt-in switch per field (`showInDirectory`, `showCity`, …), mentorship opt-in and topics. |
+| `AlumniPost`, `AlumniComment`, `AlumniRsvp` | Institution events/news and alumni job/internship posts (PENDING/APPROVED/REJECTED moderation), comments, RSVPs (GOING/MAYBE/NOT_GOING). |
+| `MentorshipRequest` | Student → mentor request: PENDING_ADMIN → PENDING_MENTOR → ACCEPTED/DECLINED (or REJECTED/CANCELLED), school note, mentor's reply. |
+
 ## Enums
 
 Defined at the top of `schema.prisma`: `UserRole`, `TenantType`, `TenantStatus`, `SubscriptionPlan`,
@@ -128,7 +187,12 @@ Defined at the top of `schema.prisma`: `UserRole`, `TenantType`, `TenantStatus`,
 `MessageType`, `NotificationType`, `NotificationPriority`, `NotificationCategory`, `AnnouncementCategory`,
 `AnnouncementPriority`, `AnnouncementTargetAudience`, `FeeType`, `FeeFrequency`, `FeeStatus`,
 `PaymentMethod`, `AdTargetAudience`, `AdStatus`, `AdPlacement`, `AdImpressionType`, `OtpPurpose`,
-`OtpChannel`, `AuditAction`, `AuditSeverity`, … The OpenAPI component schemas use the same values.
+`OtpChannel`, `AuditAction`, `AuditSeverity`; Phase 2: `LiveClassProvider`, `LiveClassStatus`,
+`LiveAttendanceStatus`, `PtmMode`, `PtmEventStatus`, `PtmSlotStatus`, `PtmBookingStatus`,
+`StaffModulePermission`, `LibraryCopyStatus`, `LibraryLoanStatus`, `LibraryFineStatus`, `LibraryHoldStatus`,
+`CanteenOrderStatus`, `CanteenTxnType`, `TransportTripType`, `TransportTripStatus`, `TransportRiderStatus`,
+`AlumniLeaveReason`, `AlumniPostKind`, `AlumniPostStatus`, `AlumniRsvpStatus`, `MentorshipRequestStatus`.
+The OpenAPI component schemas use the same values.
 
 ## Backups and restore
 

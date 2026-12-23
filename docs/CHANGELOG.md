@@ -4,6 +4,61 @@ All notable changes to the Acadivo platform will be documented in this file.
 
 ---
 
+## [2.1.0] - 2026-12-23 — Pricing model, AI, Phase 2 modules, hardening
+
+Status per requirement and test counts: [BUILD_LOG.md](./BUILD_LOG.md). Go-live steps: [GO_LIVE.md](./GO_LIVE.md).
+
+### Pricing and AI
+- Owner's pricing model: **normal use is free** for every institution and user (no student/teacher
+  limits, only configurable abuse ceilings). Paid tiers BASIC (Rs 2,999), STANDARD (Rs 6,999) and PREMIUM
+  (Rs 14,999) a month differ by AI model quality (Basic = DeepSeek-class, Standard/Premium = stronger models).
+- Configurable premium features (default: teacher AI, SMS copies of notifications, online classes) with an
+  entitlements helper (`402 FEATURE_NOT_IN_PLAN`).
+- **Teacher AI**: generate a full answer or refine the teacher's own; the teacher always edits and sends;
+  "AI-assisted" badge. **Student AI**: a separate student plan (default Rs 199 / 100 checks a month, bought
+  by the student or a parent) checks and explains the teacher's answer; "needs review" privately notifies
+  the teacher. Safety moderation with urgent safeguarding notices; PII redaction in the AI audit log.
+- AI providers DeepSeek, Anthropic, OpenAI, OpenRouter, Groq, Gemini and any OpenAI-compatible endpoint
+  (keys only in env, `AI_PROVIDER_*`), timeouts, retries, circuit breaker, per-user rate limit, monthly
+  quotas, cost estimate. Mock mode for development; refused in production unless `ALLOW_MOCK_AI=true`.
+- Super admin → **AI & pricing** (provider/model/quota per tier, student plan, premium list, usage and cost
+  per school); principal/administration → **Plan & billing** (compare, checkout, cancel, AI usage); parent →
+  **AI study helper**.
+
+### Phase 2 modules
+- **Online classes** (premium): scheduling with weekly series, Jitsi rooms (optional JWT) or external links,
+  join windows, automatic attendance, recordings, reminders, staff overview.
+- **Parent-teacher meetings** (free): school PTM days with generated slots, teachers' own slots, race-safe
+  booking, reschedule/cancel cut-off, online meetings, teacher notes, reminders, reports.
+- **Library**: catalogue with copies and barcodes, CSV/XLSX import, issue/return/renew, fines (optionally to
+  fees), reservations, reminders, reports, librarian duty for teachers.
+- **Canteen**: bilingual menu, per-day menus, pre-orders with cutoff, per-student wallet (office top-up,
+  online top-up through the gateway, parent daily limit), order states and refunds, reports, canteen-manager duty.
+- **Transport** with the new **DRIVER** role (`DRV-…`): vehicles, routes with stops on a map, student
+  assignment, driver app trips with live GPS (foreground service, offline batching), boarded/dropped marks,
+  delay reports, "approaching" alerts, live fleet map, van attendance, 30-day track retention, stale-trip close.
+- **Alumni network** with the new **ALUMNI** role (`ALM-…`, same number, old ID still signs in): opt-in
+  directory, events/news with RSVP and comments, moderated jobs/internships, mentorship with school approval.
+- Migration `20261223130000_phase2_ai_billing`.
+
+### Platform and security
+- Principal gets the timetable, exams, grading and fees pages (web and mobile).
+- Web session: access token in memory, refresh token in the API's HttpOnly `acadivo_rt` cookie with CSRF
+  checks (website and API must be same-site); strict nonce CSP incl. Jitsi and map-tile hosts.
+- Private uploads with signed links (`FILE_URL_TTL_SECONDS`), S3-compatible storage (`STORAGE_DRIVER=s3`),
+  public assets only for logos/ads. Throttling instead of account lockout; temporary passwords must be
+  changed at first sign-in; tenant guard (`TENANT_GUARD`); production refuses unsafe configuration and the
+  mock payment gateway (`ALLOW_MOCK_PAYMENTS`). Library upgrades with 0 known vulnerabilities (Next.js 16,
+  React 19). Details: [SECURITY_REVIEW.md](./SECURITY_REVIEW.md).
+
+### Docs
+- User guides updated for every role (English + Urdu) and new guides for **van drivers** and **alumni**.
+- New owner checklist **GO_LIVE.md / GO_LIVE.ur.md**; DEPLOYMENT (all new env vars, same-site cookie rule,
+  first owner account without the seed, monitoring), ARCHITECTURE, API, DATABASE, MOBILE (driver location,
+  store declarations) and README updated.
+
+---
+
 ## [2.0.0] - 2026-12-22 — Rebuild to a working, end-to-end platform
 
 The April 2026 code did not run (API crashed on start with 571 type errors, the website did not
