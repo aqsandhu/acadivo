@@ -1,0 +1,40 @@
+/**
+ * Plan descriptions and feature lines live in the database (the super admin can edit them) and
+ * are written in English. The built-in texts the platform ships with are translated here, so an
+ * Urdu screen shows Urdu; anything the super admin wrote themselves is shown as written.
+ */
+import type { Locale } from "@/lib/i18n/core";
+
+const BUILT_IN: Record<string, string> = {
+  "Everything a school, college or university needs for daily work — free.": "اسکول، کالج یا یونیورسٹی کے روزمرہ کام کی ہر چیز، مفت۔",
+  "Adds the AI teaching assistant (basic AI), SMS alerts and online classes.": "AI تدریسی معاون (بنیادی AI)، SMS الرٹس اور آن لائن کلاسز شامل۔",
+  "A better AI model for the teaching assistant, plus more SMS and storage.": "تدریسی معاون کے لیے بہتر AI ماڈل، مزید SMS اور اسٹوریج۔",
+  "The best AI model for the teaching assistant, most SMS and storage, priority support.": "تدریسی معاون کے لیے بہترین AI ماڈل، سب سے زیادہ SMS اور اسٹوریج، ترجیحی مدد۔",
+  "All daily-work features": "روزمرہ کام کی تمام سہولیات",
+  "Unlimited students and teachers": "لامحدود طلبہ اور اساتذہ",
+  "Everything in Free": "مفت پلان کی ہر چیز",
+  "Everything in Basic": "بنیادی پلان کی ہر چیز",
+  "Everything in Standard": "اسٹینڈرڈ پلان کی ہر چیز",
+  "AI teaching assistant (Basic AI)": "AI تدریسی معاون (بنیادی AI)",
+  "AI teaching assistant (Standard AI)": "AI تدریسی معاون (اسٹینڈرڈ AI)",
+  "AI teaching assistant (Premium AI)": "AI تدریسی معاون (پریمیم AI)",
+  "SMS alerts": "SMS الرٹس",
+  "Online classes": "آن لائن کلاسز",
+  "More SMS and storage": "مزید SMS اور اسٹوریج",
+  "Priority support": "ترجیحی مدد",
+  "Fee management": "فیس کا انتظام",
+  Results: "نتائج",
+};
+
+const PLAN_NAMES: Record<string, string> = { Free: "مفت", Basic: "بنیادی", Standard: "اسٹینڈرڈ", Premium: "پریمیم" };
+
+export function planText(text: unknown, locale: Locale): string {
+  const s = String(text ?? "");
+  if (locale !== "ur") return s;
+  return BUILT_IN[s.trim()] ?? s;
+}
+
+export function planName(name: unknown, locale: Locale): string {
+  const s = String(name ?? "");
+  return locale === "ur" ? PLAN_NAMES[s.trim()] ?? s : s;
+}

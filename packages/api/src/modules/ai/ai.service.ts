@@ -13,6 +13,7 @@ import { ApiError } from "../../utils/ApiError";
 import { logger } from "../../utils/logger";
 import { Actor, assertParentOwnsChild } from "../communication/access";
 import { notifyUsers } from "../communication/notify.adapter";
+import { tpl } from "../../i18n/notificationTemplates";
 import { aiComplete, AiCallResult, AiProviderError, AiProviderId } from "../../services/ai";
 import { featureNotInPlan, getTenantFeatures } from "../billing/entitlements";
 import { getAiSettings } from "../billing/settings";
@@ -97,8 +98,7 @@ async function safeguardingAlert(q: QuestionRow): Promise<void> {
     await notifyUsers({
       tenantId: q.tenantId,
       userIds: [q.teacherId, ...classTeachers.map((t) => t.userId), ...principals.map((p) => p.id)],
-      title: "A student may need support",
-      body: "A question sent by a student may point to a wellbeing concern. Please open it and check on the student.",
+      template: tpl("ai.safeguarding"),
       type: "MESSAGE",
       priority: "URGENT",
       data: { kind: "AI_SAFEGUARDING", questionId: q.id, private: true },
@@ -364,8 +364,7 @@ export async function studentVerify(actor: Actor, questionId: string, input: { l
     await notifyUsers({
       tenantId: actor.tenantId,
       userIds: [q.teacherId],
-      title: "A student would like you to look at an answer again",
-      body: "The study assistant suggested that one of your answers could use a second look. Please review it when you can.",
+      template: tpl("ai.reviewSuggested"),
       type: "MESSAGE",
       priority: "NORMAL",
       data: { kind: "AI_REVIEW_SUGGESTED", questionId, private: true },

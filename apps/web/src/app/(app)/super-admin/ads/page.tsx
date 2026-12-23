@@ -245,7 +245,7 @@ function AdForm({ ad, onClose }: { ad: Rec | null; onClose: () => void }) {
     linkUrl: form.linkUrl || null,
     ctaLabel: form.ctaLabel || null,
     startDate: dateInputToISO(form.startDate),
-    endDate: form.endDate ? new Date(`${form.endDate}T23:59:59`).toISOString() : undefined,
+    endDate: form.endDate ? dateInputToISO(`${form.endDate}T23:59:59`) : undefined,
     priority: Number(form.priority || 0),
     ...targeting,
   });

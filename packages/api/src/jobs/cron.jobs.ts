@@ -37,7 +37,7 @@ import { prisma } from "../lib/prisma";
 import { redis } from "../config/redis";
 import { env } from "../config/env";
 import { logger } from "../utils/logger";
-import { notify } from "../services/notification.service";
+import { notify, tpl } from "../services/notification.service";
 import { cleanupStaleTokens } from "../services/push.service";
 import { checkConsecutiveAbsences, DAILY_PERIOD, generateMonthlyAttendanceSummary as generateTenantMonthlySummary } from "../modules/attendance/attendance.service";
 import { sendFeeDueReminders } from "../modules/fee/fee.service";
@@ -204,8 +204,7 @@ export async function runSubscriptionExpiryWarnings(now: Date = new Date()): Pro
         await notify({
           tenantId: t.id,
           audience: { roles: ["PRINCIPAL", "ADMIN"] },
-          title: "Subscription expiring soon",
-          body: `${t.name}'s Acadivo subscription expires in ${daysLeft} day${daysLeft === 1 ? "" : "s"} (${formatDate(dateFromKey(schoolDateKey(t.subscriptionExpiry!)))}). Please renew to avoid interruption.`,
+          template: tpl("billing.subscriptionExpiring", { school: t.name, daysLeft, expiresAt: schoolDateKey(t.subscriptionExpiry!) }),
           type: "ANNOUNCEMENT",
           priority: daysLeft === 1 ? "URGENT" : "HIGH",
           data: { kind: "SUBSCRIPTION_EXPIRY", daysLeft },

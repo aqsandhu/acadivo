@@ -181,7 +181,8 @@ export async function refreshTokens(): Promise<boolean> {
 }
 
 async function rawRequest(method: Method, path: string, opts: RequestOptions): Promise<Response> {
-  const headers: Record<string, string> = { Accept: "application/json", ...WEB_CLIENT_HEADER, ...(opts.headers ?? {}) };
+  // The API writes error messages in this language (error codes never change).
+  const headers: Record<string, string> = { Accept: "application/json", "Accept-Language": documentLocale(), ...WEB_CLIENT_HEADER, ...(opts.headers ?? {}) };
   const token = tokenStore.getAccess();
   if (token) headers.Authorization = `Bearer ${token}`;
 
@@ -305,12 +306,18 @@ export const api = {
 };
 
 /** Upload one file; returns the stored file's URL (field names vary between providers). */
-export async function uploadFile(file: File, kind: "image" | "document" = "document"): Promise<{ url: string; name: string }> {
+export async function uploadFile(
+  file: File,
+  kind: "image" | "document" = "document",
+  /** `logo` stores a world-readable image (school logo on PDFs and the app header); staff only. */
+  opts: { purpose?: "logo" } = {}
+): Promise<{ url: string; name: string }> {
   const fd = new FormData();
   fd.append("file", file);
   const { data } = await request<Record<string, unknown>>("POST", kind === "image" ? "/upload/image" : "/upload/document", {
     body: fd,
     timeoutMs: 120_000,
+    ...(opts.purpose ? { query: { purpose: opts.purpose } } : {}),
   });
   const d = (data ?? {}) as Record<string, unknown>;
   const url = String(d.url ?? d.secureUrl ?? d.secure_url ?? d.location ?? d.path ?? "");

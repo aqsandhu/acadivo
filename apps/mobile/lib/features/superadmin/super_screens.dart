@@ -17,6 +17,7 @@ import '../common/form_page.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
 import '../common/app_image.dart';
+import '../ai/billing_screens.dart';
 
 const _roleChoices = [
   Choice('ALL', 'Everyone'),
@@ -216,7 +217,7 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
                     StatusChip(status),
                   ]),
                   Text(
-                      [jStr(s, ['code']), jStr(s, ['city']), context.tr(statusLabel(jStr(s, ['type']))), jStr(s, ['subscriptionPlan'])]
+                      [jStr(s, ['code']), jStr(s, ['city']), context.tr(statusLabel(jStr(s, ['type']))), if (jStr(s, ['subscriptionPlan']).isNotEmpty) context.tr(tierName(jStr(s, ['subscriptionPlan'])))]
                           .where((e) => e.isNotEmpty)
                           .join(' · '),
                       style: t.textTheme.bodySmall),

@@ -11,13 +11,18 @@
 import { NotificationPriority, NotificationType } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { logger } from "../../utils/logger";
+import { normalizeLang } from "../../i18n/lang";
 import * as notificationService from "../../services/notification.service";
+import { TemplateRef, renderTemplate } from "../../i18n/notificationTemplates";
 
 export interface AcademicNotifyInput {
   tenantId: string;
   userIds: string[];
-  title: string;
-  body: string;
+  /** System text: rendered per recipient in their own language (preferred). */
+  template?: TemplateRef;
+  /** Text people wrote themselves; with a template these are filled with the English text. */
+  title?: string;
+  body?: string;
   type: NotificationType;
   priority?: NotificationPriority;
   senderId?: string | null;
@@ -26,13 +31,14 @@ export interface AcademicNotifyInput {
 }
 
 /** Hook for tests: every call is reported here (after delivery). */
-export const notifyLog: AcademicNotifyInput[] = [];
+export const notifyLog: Array<AcademicNotifyInput & { title: string; body: string }> = [];
 
 /** Returns the number of distinct recipients. */
 export async function academicNotify(input: AcademicNotifyInput): Promise<number> {
   const userIds = Array.from(new Set(input.userIds.filter(Boolean)));
   if (userIds.length === 0) return 0;
-  const payload = { ...input, userIds, priority: input.priority ?? "NORMAL" };
+  const en = input.template ? renderTemplate(input.template, "en") : { title: input.title ?? "", body: input.body ?? "" };
+  const payload = { ...input, title: en.title, body: en.body, userIds, priority: input.priority ?? "NORMAL" };
   if (process.env.NODE_ENV === "test") notifyLog.push(payload);
 
   const coreNotify = (notificationService as any).notify;
@@ -43,6 +49,7 @@ export async function academicNotify(input: AcademicNotifyInput): Promise<number
         userIds,
         title: payload.title,
         body: payload.body,
+        template: payload.template,
         type: payload.type,
         priority: payload.priority,
         senderId: payload.senderId ?? undefined,
@@ -55,24 +62,29 @@ export async function academicNotify(input: AcademicNotifyInput): Promise<number
   }
 
   try {
+    const content = notificationService.contentFor(payload);
+    const langs = new Map(
+      (await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, language: true } })).map((u) => [u.id, normalizeLang(u.language)])
+    );
+    const fallbackData = notificationService.dataWithTemplate(payload.data, payload.template);
     await prisma.notification.createMany({
       data: userIds.map((userId) => ({
         tenantId: payload.tenantId,
         userId,
-        title: payload.title,
-        body: payload.body,
+        title: content(langs.get(userId) ?? "en").title,
+        body: content(langs.get(userId) ?? "en").body,
         type: payload.type,
         priority: payload.priority,
         senderId: payload.senderId ?? null,
-        data: payload.data ? JSON.parse(JSON.stringify(payload.data)) : undefined,
+        data: fallbackData ? JSON.parse(JSON.stringify(fallbackData)) : undefined,
       })),
     });
     const io = (global as any).io;
     if (io) {
       for (const userId of userIds) {
         io.to(`user:${userId}`).emit("notification:new", {
-          title: payload.title,
-          body: payload.body,
+          title: content(langs.get(userId) ?? "en").title,
+          body: content(langs.get(userId) ?? "en").body,
           type: payload.type,
           data: payload.data ?? null,
         });

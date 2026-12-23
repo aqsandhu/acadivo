@@ -14,7 +14,7 @@ router.use(ensureAuth);
 
 router.get("/teachers", authorize("STUDENT"), h(C.teachers));
 router.get("/class-feed", authorize("STUDENT", "PARENT", "TEACHER", "PRINCIPAL", "ADMIN"), validate(V.classFeed, "query"), h(C.classFeed));
-router.get("/questions", authorize("STUDENT", "TEACHER", "PRINCIPAL", "ADMIN"), validate(V.listQuestions, "query"), h(C.list));
+router.get("/questions", authorize("STUDENT", "PARENT", "TEACHER", "PRINCIPAL", "ADMIN"), validate(V.listQuestions, "query"), h(C.list));
 router.post("/questions", authorize("STUDENT"), validate(V.askQuestion), h(C.ask));
 router.get("/questions/:id", authorize("STUDENT", "PARENT", "TEACHER", "PRINCIPAL", "ADMIN"), validate(V.idParam, "params"), h(C.get));
 router.post("/questions/:id/answer", authorize("TEACHER"), validate(V.idParam, "params"), validate(V.answerQuestion), h(C.answer));

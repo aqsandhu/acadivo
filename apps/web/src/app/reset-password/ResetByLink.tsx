@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
@@ -20,7 +20,24 @@ export function ResetByLink() {
   const [pw2, setPw2] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState<string | null>(token ? null : t("auth.resetLinkInvalid"));
+  const [error, setError] = useState<string | null>(null);
+  // Say straight away when the link is used or expired, instead of after a new password is typed.
+  const [linkBad, setLinkBad] = useState(!token);
+  useEffect(() => {
+    if (!token) return;
+    let live = true;
+    api
+      .post<{ valid?: boolean }>(E.auth.resetPasswordCheck, { token }, { skipAuthRefresh: true })
+      .then((r) => {
+        if (live && r.data?.valid === false) setLinkBad(true);
+      })
+      .catch(() => {
+        /* offline / old server: the submit still checks the link */
+      });
+    return () => {
+      live = false;
+    };
+  }, [token]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -32,7 +49,8 @@ export function ResetByLink() {
       await api.post(E.auth.resetPassword, { token, newPassword: pw }, { skipAuthRefresh: true });
       setDone(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t("common.errorBody"));
+      if (err instanceof ApiError && err.code === "RESET_TOKEN_INVALID") setLinkBad(true);
+      else setError(err instanceof ApiError ? err.message : t("common.errorBody"));
     } finally {
       setBusy(false);
     }
@@ -50,14 +68,19 @@ export function ResetByLink() {
         </div>
       ) : (
         <form onSubmit={submit} className="space-y-5" noValidate>
-          <FormError message={error} />
+          <FormError message={error ?? (linkBad ? t("auth.resetLinkInvalid") : null)} />
+          {linkBad && (
+            <Button asChild variant="outline" size="lg" className="w-full">
+              <Link href="/forgot-password">{t("auth.requestNewLink")}</Link>
+            </Button>
+          )}
           <Field label={t("auth.newPassword")} hint={t("auth.passwordRules")}>
             <PasswordInput autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
           </Field>
           <Field label={t("auth.confirmPassword")}>
             <PasswordInput autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
           </Field>
-          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!token || !pw || !pw2}>
+          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={linkBad || !pw || !pw2}>
             {t("auth.setPasswordButton")}
           </Button>
           <Link href="/login" className="block text-center text-sm font-medium text-muted-foreground hover:text-foreground">

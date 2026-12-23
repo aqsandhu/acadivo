@@ -21,6 +21,7 @@ import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { Actor, fullName, getParentChildIds, getTeacherSections, isStaff, pageParams, teachesSection } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
+import { tpl } from "../../i18n/notificationTemplates";
 import { dateFromKey, keyOf, schoolDateKey, schoolDayStart } from "../academic-common/dates";
 import { getUserIdsByRoles } from "../../services/notification.service";
 import { buildJoin, formatSchoolDateTime, intEnv, isSafeMeetingUrl, JoinInfo, newRoomName } from "../live-class/meeting";
@@ -198,8 +199,7 @@ export async function createEvent(actor: Actor, input: CreateEventInput) {
     notified = await academicNotify({
       tenantId: actor.tenantId,
       userIds: recipients,
-      title: `Parent-teacher meeting: ${input.title}`,
-      body: `On ${formatSchoolDateTime(first)} – ${formatSchoolDateTime(last).split(", ").pop()}. Parents can now book a time with each teacher.`,
+      template: tpl("ptm.eventCreated", { title: input.title, firstAt: first, lastAt: last }),
       type: "TIMETABLE_CHANGE",
       data: { kind: "ptm_event", eventId: event.id },
       senderId: actor.userId,
@@ -276,8 +276,7 @@ export async function cancelEvent(actor: Actor, id: string, reason?: string | nu
   const notified = await academicNotify({
     tenantId: actor.tenantId,
     userIds: [...active.map((b) => b.parentId), ...active.map((b) => b.teacherId)],
-    title: `PTM cancelled: ${ev.title}`,
-    body: `The parent-teacher meeting on ${keyOf(ev.date)} is cancelled${reason ? `: ${reason}` : ""}. Your booking is cancelled.`,
+    template: tpl("ptm.eventCancelled", { title: ev.title, date: keyOf(ev.date), reason: reason ?? null }),
     type: "TIMETABLE_CHANGE",
     priority: "HIGH",
     data: { kind: "ptm_event", eventId: ev.id },
@@ -470,8 +469,7 @@ export async function cancelSlot(actor: Actor, id: string, reason?: string | nul
     await academicNotify({
       tenantId: actor.tenantId,
       userIds: [active.parentId],
-      title: "Meeting cancelled",
-      body: `Your meeting with ${names.get(slot.teacherId)} on ${formatSchoolDateTime(slot.startAt)} was cancelled${reason ? `: ${reason}` : ""}. Please book another time.`,
+      template: tpl("ptm.slotCancelled", { teacher: names.get(slot.teacherId) ?? "", startAt: slot.startAt, reason: reason ?? null }),
       type: "TIMETABLE_CHANGE",
       priority: "HIGH",
       data: { kind: "ptm_booking", bookingId: active.id },
@@ -648,8 +646,7 @@ export async function createBooking(actor: Actor, input: { slotId: string; stude
   await academicNotify({
     tenantId: actor.tenantId,
     userIds: [slot.teacherId],
-    title: "New parent meeting booked",
-    body: `${view.parentName} (parent of ${view.studentName}) booked ${formatSchoolDateTime(slot.startAt)}${input.agenda ? `: ${input.agenda.slice(0, 120)}` : ""}`,
+    template: tpl("ptm.booked", { parent: view.parentName, student: view.studentName, startAt: slot.startAt, agenda: input.agenda ? input.agenda.slice(0, 120) : null }),
     type: "TIMETABLE_CHANGE",
     senderId: actor.userId,
     data: { kind: "ptm_booking", bookingId: booking.id },
@@ -672,8 +669,7 @@ export async function cancelBooking(actor: Actor, id: string, reason?: string | 
   await academicNotify({
     tenantId: actor.tenantId,
     userIds: [actor.role === "PARENT" ? b.teacherId : b.parentId, ...(isStaff(actor) ? [b.teacherId] : [])],
-    title: "Parent meeting cancelled",
-    body: `The meeting about ${view.studentName} on ${formatSchoolDateTime(b.slot.startAt)} was cancelled${reason ? `: ${reason}` : ""}`,
+    template: tpl("ptm.bookingCancelled", { student: view.studentName, startAt: b.slot.startAt, reason: reason ?? null }),
     type: "TIMETABLE_CHANGE",
     data: { kind: "ptm_booking", bookingId: b.id },
   });
@@ -709,8 +705,7 @@ export async function rescheduleBooking(actor: Actor, id: string, input: { slotI
   await academicNotify({
     tenantId: actor.tenantId,
     userIds: [b.teacherId],
-    title: "Parent meeting moved",
-    body: `${view.parentName} moved the meeting about ${view.studentName} from ${formatSchoolDateTime(b.slot.startAt)} to ${formatSchoolDateTime(slot.startAt)}`,
+    template: tpl("ptm.bookingMoved", { parent: view.parentName, student: view.studentName, fromAt: b.slot.startAt, toAt: slot.startAt }),
     type: "TIMETABLE_CHANGE",
     data: { kind: "ptm_booking", bookingId: b.id },
   });
@@ -729,8 +724,7 @@ export async function updateBooking(actor: Actor, id: string, input: { status?: 
     await academicNotify({
       tenantId: actor.tenantId,
       userIds: [b.parentId],
-      title: "Meeting notes from the teacher",
-      body: `${view.teacherName} shared notes from your meeting about ${view.studentName}`,
+      template: tpl("ptm.notesShared", { teacher: view.teacherName, student: view.studentName }),
       type: "TIMETABLE_CHANGE",
       data: { kind: "ptm_booking", bookingId: b.id },
     });
@@ -777,12 +771,11 @@ export async function sendPtmReminders(now: Date = new Date()): Promise<{ dayRem
   });
   let day = 0;
   let hour = 0;
-  const send = async (b: PtmBooking & { slot: PtmSlot }, title: string) => {
+  const send = async (b: PtmBooking & { slot: PtmSlot }, when: "day" | "hour") => {
     const people = await prisma.user.findMany({ where: { tenantId: b.tenantId, id: { in: [b.teacherId, b.studentId, b.parentId] } }, select: { id: true, firstName: true, lastName: true } });
     const name = (id: string) => fullName(people.find((p) => p.id === id));
-    const where = b.slot.mode === "ONLINE" ? "online (join from the app)" : b.slot.location ? `at ${b.slot.location}` : "at school";
-    await academicNotify({ tenantId: b.tenantId, userIds: [b.parentId], title, body: `Meeting with ${name(b.teacherId)} about ${name(b.studentId)} at ${formatSchoolDateTime(b.slot.startAt)}, ${where}`, type: "TIMETABLE_CHANGE", data: { kind: "ptm_booking", bookingId: b.id, reminder: true } });
-    await academicNotify({ tenantId: b.tenantId, userIds: [b.teacherId], title, body: `Meeting with ${name(b.parentId)} (parent of ${name(b.studentId)}) at ${formatSchoolDateTime(b.slot.startAt)}`, type: "TIMETABLE_CHANGE", data: { kind: "ptm_booking", bookingId: b.id, reminder: true } });
+    await academicNotify({ tenantId: b.tenantId, userIds: [b.parentId], template: tpl("ptm.reminderParent", { when, teacher: name(b.teacherId), student: name(b.studentId), startAt: b.slot.startAt, mode: b.slot.mode, location: b.slot.location ?? null }), type: "TIMETABLE_CHANGE", data: { kind: "ptm_booking", bookingId: b.id, reminder: true } });
+    await academicNotify({ tenantId: b.tenantId, userIds: [b.teacherId], template: tpl("ptm.reminderTeacher", { when, parent: name(b.parentId), student: name(b.studentId), startAt: b.slot.startAt }), type: "TIMETABLE_CHANGE", data: { kind: "ptm_booking", bookingId: b.id, reminder: true } });
   };
   for (const b of dayDue) {
     // booked within the last day → the booking itself was the notice; only the 1-hour reminder follows
@@ -792,13 +785,13 @@ export async function sendPtmReminders(now: Date = new Date()): Promise<{ dayRem
     }
     const claimed = await prisma.ptmBooking.updateMany({ where: { id: b.id, tenantId: b.tenantId, dayReminderSentAt: null }, data: { dayReminderSentAt: now } });
     if (claimed.count === 0) continue;
-    await send(b, "Reminder: parent-teacher meeting");
+    await send(b, "day");
     day++;
   }
   for (const b of hourDue) {
     const claimed = await prisma.ptmBooking.updateMany({ where: { id: b.id, tenantId: b.tenantId, hourReminderSentAt: null }, data: { hourReminderSentAt: now, dayReminderSentAt: b.dayReminderSentAt ?? now } });
     if (claimed.count === 0) continue;
-    await send(b, "Parent-teacher meeting in 1 hour");
+    await send(b, "hour");
     hour++;
   }
   return { dayReminders: day, hourReminders: hour };

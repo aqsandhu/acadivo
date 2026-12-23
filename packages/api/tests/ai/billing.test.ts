@@ -95,6 +95,10 @@ describe("institution subscription — checkout, confirm, cancel", () => {
     paymentId = res.body.data.paymentId;
     expect(res.body.data).toMatchObject({ amount: 6999, currency: "PKR", isMock: true });
     expect(res.body.data.checkoutUrl).toContain("/payments/mock/");
+    const q = new URL(res.body.data.checkoutUrl).searchParams;
+    expect(q.get("amount")).toBe("6999");
+    expect(q.get("kind")).toBe("plan");
+    expect(q.get("item")).toBeTruthy();
     expect((await getTenantTier(sc.tenantId)).tier).toBe("FREE");
     const sub = await request(app).get(`${B}/subscription`).set(auth(sc.admin)).expect(200);
     expect(sub.body.data).toMatchObject({ tier: "FREE", status: "FREE", renewsAt: null, aiUsage: { requests: 0, limit: 0 } });

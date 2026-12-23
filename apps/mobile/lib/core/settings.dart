@@ -89,6 +89,12 @@ class SettingsController extends StateNotifier<AppSettings> {
 
   void setTheme(ThemeMode m) => _set(state.copyWith(themeMode: m));
   void setLocale(Locale l) => _set(state.copyWith(locale: l, languageChosen: true));
+
+  /// Follows the language saved on the account (after sign-in on a device where no language
+  /// was picked yet), without marking it as chosen here.
+  void applyServerLocale(Locale l) {
+    if (l.languageCode != state.locale.languageCode) _set(state.copyWith(locale: l));
+  }
   void setSoundEnabled(bool v) => _set(state.copyWith(soundEnabled: v), sound: true);
   void setCategorySound(String category, bool on) {
     final muted = {...state.mutedCategories};

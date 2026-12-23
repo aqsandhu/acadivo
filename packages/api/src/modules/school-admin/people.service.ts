@@ -19,6 +19,7 @@ import { NO_PASSWORD } from "../auth/auth.service";
 import { revokeAllForUser } from "../auth/token.service";
 import { cnicLookupHash, maskCnic, maskPhone, normalizePkPhone, protectCnic, revealCnic } from "../auth/identity.utils";
 import { sendNotification } from "./notify.adapter";
+import { tpl } from "../../i18n/notificationTemplates";
 import type { ListQuery } from "./school-admin.validator";
 
 type Tx = Prisma.TransactionClient;
@@ -686,8 +687,7 @@ export async function createStudent(actor: Actor, input: StudentInput) {
     await sendNotification({
       tenantId: school.id,
       userIds: [result.parent.id],
-      title: "Child added to your account",
-      body: `${childName} (${result.user.uniqueId}) is now linked to your account.`,
+      template: tpl("people.childLinked", { child: childName, uniqueId: result.user.uniqueId }),
       type: "ANNOUNCEMENT",
       senderId: actor.id,
       data: { kind: "CHILD_LINKED", studentId: result.user.id },
@@ -788,8 +788,7 @@ export async function linkParent(
     await sendNotification({
       tenantId: actor.tenantId,
       userIds: [res.parent.id],
-      title: "Child added to your account",
-      body: `${student.fullName} (${student.uniqueId}) is now linked to your account.`,
+      template: tpl("people.childLinked", { child: student.fullName, uniqueId: student.uniqueId }),
       type: "ANNOUNCEMENT",
       senderId: actor.id,
       data: { kind: "CHILD_LINKED", studentId },

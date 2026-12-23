@@ -14,6 +14,7 @@ import { ChipGroup } from "@/components/ui/chips";
 import { Field, FormError, FormGrid } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
+import { SchoolProfilePanel } from "@/components/feature/school/SchoolProfile";
 import { ErrorState, Spinner } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
 
@@ -96,6 +97,9 @@ export default function SchoolSettings() {
   return (
     <div className="page-container max-w-4xl">
       <PageHeader icon={<Settings />} title={t("school.settings.title")} description={t("school.settings.subtitle")} />
+      <div className="mb-6">
+        <SchoolProfilePanel />
+      </div>
       {q.initialLoading ? (
         <Spinner />
       ) : q.error && !q.data ? (

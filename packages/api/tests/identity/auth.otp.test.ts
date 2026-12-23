@@ -162,8 +162,13 @@ describe("forgot / reset password", () => {
     await post("/forgot-password", { identifier: email, channel: "email" });
     const token = lastResetTokenFor(email);
     expect(token).toBeTruthy();
+    // The reset page checks the link on load (without using it up).
+    expect((await post("/reset-password/check", { token })).body.data).toEqual({ valid: true });
+    expect((await post("/reset-password/check", { token: "not-a-real-token-0000000000" })).body.data).toEqual({ valid: false });
+    expect((await post("/reset-password/check", {})).status).toBe(400);
     const res = await post("/reset-password", { token, newPassword: "ByEmail123" });
     expect(res.status).toBe(200);
+    expect((await post("/reset-password/check", { token })).body.data).toEqual({ valid: false });
     expect((await post("/reset-password", { token, newPassword: "ByEmail456" })).status).toBe(400);
     expect((await post("/login", { identifier: t.uniqueId, password: "ByEmail123" })).status).toBe(200);
   });

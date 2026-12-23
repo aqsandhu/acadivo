@@ -12,7 +12,7 @@
  */
 
 import { NotificationPriority, NotificationType } from "@prisma/client";
-import { notify, NotificationChannel } from "../../services/notification.service";
+import { notify, NotificationChannel, TemplateRef } from "../../services/notification.service";
 import { emitToUser } from "../../realtime";
 import { logger } from "../../utils/logger";
 
@@ -29,8 +29,11 @@ export interface Recipient {
 
 export interface DeliveryInput {
   recipients: Recipient[];
-  title: string;
-  body: string;
+  /** System text, rendered per recipient in their own language (preferred). */
+  template?: TemplateRef;
+  /** Text people wrote themselves (a broadcast, an ad) — used when there is no template. */
+  title?: string;
+  body?: string;
   type: NotificationType;
   priority?: NotificationPriority;
   senderId?: string | null;
@@ -83,6 +86,7 @@ export async function deliverNotifications(input: DeliveryInput): Promise<Delive
   const base = {
     title: input.title,
     body: input.body,
+    template: input.template,
     type: input.type,
     priority: input.priority ?? "NORMAL",
     senderId: input.senderId ?? null,

@@ -213,7 +213,7 @@ export default function TeacherMarks() {
                       <td className="hidden px-3 py-2 sm:table-cell">
                         <Checkbox aria-label={`${t("classroom.marks.absent")} – ${s.name}`} checked={e.absent} disabled={isLocked} onChange={(ev) => set({ absent: ev.target.checked })} />
                       </td>
-                      <td className="hidden px-3 py-2 md:table-cell">{s.grade ? <Badge tone="outline">{String(s.grade)}</Badge> : "—"}</td>
+                      <td className="hidden px-3 py-2 md:table-cell">{s.grade ? <Badge tone="outline"><bdi dir="ltr">{String(s.grade)}</bdi></Badge> : "—"}</td>
                       <td className="hidden px-3 py-2 lg:table-cell">
                         <Input className="h-10" aria-label={`${t("common.remarks")} – ${s.name}`} maxLength={500} disabled={isLocked} value={e.remarks} onChange={(ev) => set({ remarks: ev.target.value })} />
                       </td>
@@ -224,7 +224,7 @@ export default function TeacherMarks() {
             </table>
           </div>
           <FormError message={save.error?.message} />
-          <div className="fixed inset-x-0 bottom-16 z-30 border-t bg-card/95 p-3 backdrop-blur lg:bottom-0 lg:start-[264px] no-print">
+          <div data-toast-avoid className="fixed inset-x-0 bottom-16 z-30 border-t bg-card/95 p-3 backdrop-blur lg:bottom-0 lg:start-[264px] no-print">
             <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">{t("classroom.marks.entered", { a: f.number(filled), b: f.number(students.length) })}</p>
               <Button onClick={() => void save.run()} loading={save.pending} disabled={invalid || editableFilled === 0}>

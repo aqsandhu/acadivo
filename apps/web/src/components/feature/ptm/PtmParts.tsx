@@ -13,7 +13,7 @@ import type { Rec } from "@/lib/api/types";
 import { useTeachersList } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { cn } from "@/lib/utils";
+import { cn, isoToDateInput, todayISODate } from "@/lib/utils";
 import { JoinButton } from "@/components/feature/live/LiveParts";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,18 +32,14 @@ import { useToast } from "@/components/ui/toaster";
 
 export const bookingTone = (s?: string): Tone => (s === "BOOKED" ? "info" : s === "COMPLETED" ? "success" : s === "NO_SHOW" ? "danger" : s === "CANCELLED" ? "warning" : "neutral");
 const refreshPtm = () => invalidate("/ptm");
-const pad = (n: number) => String(n).padStart(2, "0");
-const todayLocal = (plus = 0) => {
-  const d = new Date(Date.now() + plus * 86400000);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
+/** PKT calendar day, `plus` days from today (slots are school-time days on the server too). */
+const todayLocal = (plus = 0) => todayISODate(new Date(Date.now() + plus * 86400000));
 
 /** Group items by local calendar day (for slot pickers and agendas). */
 function byDay<T extends Rec>(items: T[], key = "startAt"): Array<[string, T[]]> {
   const m = new Map<string, T[]>();
   for (const it of items) {
-    const d = new Date(String(it[key]));
-    const k = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const k = isoToDateInput(String(it[key]));
     m.set(k, [...(m.get(k) ?? []), it]);
   }
   return [...m.entries()];

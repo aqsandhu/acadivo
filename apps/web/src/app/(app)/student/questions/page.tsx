@@ -8,7 +8,6 @@ import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, fullName, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { useFormat } from "@/lib/i18n/format";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
@@ -25,8 +24,8 @@ import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { fieldErrorUnder } from "@/lib/utils";
-import { AiAssistedBadge, isAiAssisted } from "@/components/feature/ai/AiNotice";
 import { StudentAiCheck } from "@/components/feature/ai/StudentAiCheck";
+import { ClassFeed, QuestionCard } from "@/components/learner/QuestionCards";
 
 type Tab = "mine" | "feed";
 
@@ -59,34 +58,6 @@ export default function StudentQuestions() {
       {tab === "mine" ? <MyQuestions onAsk={() => setAsking(true)} /> : <ClassFeed path={E.qa.classFeed} />}
       {asking && <AskModal onClose={() => setAsking(false)} />}
     </div>
-  );
-}
-
-function QuestionCard({ q, children }: { q: Rec; children?: React.ReactNode }) {
-  const { t, tx } = useI18n();
-  const f = useFormat();
-  return (
-    <li className="surface p-4">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        {q.subject && <Badge tone="primary">{pickStr(q, "subject.name")}</Badge>}
-        <Badge tone={toneFor(String(q.status))}>{tx(`enums.question.${q.status}`)}</Badge>
-        <span className="ms-auto text-xs text-muted-foreground">{f.relative(q.createdAt)}</span>
-      </div>
-      {q.title && <p className="font-semibold">{String(q.title)}</p>}
-      <p className="whitespace-pre-wrap text-[15px]">{String(q.content ?? "")}</p>
-      <AttachmentList value={q.attachments} className="mt-2 flex flex-wrap gap-2" />
-      {q.answer && (
-        <div className="mt-3 rounded-xl border border-primary/30 bg-primary/5 p-3">
-          <p className="mb-1 flex flex-wrap items-center gap-2 text-xs font-semibold text-primary">
-            {t("classroom.qa.answeredBy", { name: fullName(q.teacher as Rec) })}
-            {isAiAssisted(q) && <AiAssistedBadge />}
-          </p>
-          <p className="whitespace-pre-wrap text-[15px]">{String(q.answer)}</p>
-          <AttachmentList value={q.answerAttachments} className="mt-2 flex flex-wrap gap-2" />
-        </div>
-      )}
-      {children}
-    </li>
   );
 }
 
@@ -134,37 +105,6 @@ function MyQuestions({ onAsk }: { onAsk: () => void }) {
       {q.meta && q.meta.totalPages > 1 && <Pagination page={q.meta.page} totalPages={q.meta.totalPages} total={q.meta.total} onPage={setPage} />}
       {dialog}
     </>
-  );
-}
-
-/** Answers shared with the whole class (also used by parents with a studentId). */
-function ClassFeed({ path, studentId }: { path: string; studentId?: string }) {
-  const { t } = useI18n();
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const q = useApi<unknown>(path, { studentId, search: search || undefined, page, limit: 10 });
-  const items = asList<Rec>(q.data);
-  return (
-    <div>
-      <p className="mb-3 text-sm text-muted-foreground">{t("classroom.qa.classFeedSub")}</p>
-      <SearchInput className="mb-4 sm:w-80" value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
-      {q.initialLoading ? (
-        <div className="surface p-4"><ListSkeleton rows={4} /></div>
-      ) : q.error && !q.data ? (
-        <div className="surface"><ErrorState error={q.error} onRetry={() => void q.reload()} /></div>
-      ) : !items.length ? (
-        <div className="surface"><EmptyState icon={<Users className="h-7 w-7" />} title={t("classroom.qa.empty")} /></div>
-      ) : (
-        <ul className="space-y-3">
-          {items.map((it) => (
-            <QuestionCard key={String(it.id)} q={it}>
-              <p className="mt-2 text-xs text-muted-foreground">{it.isMine ? t("classroom.qa.askedByYou") : t("classroom.qa.askedByClassmate")}</p>
-            </QuestionCard>
-          ))}
-        </ul>
-      )}
-      {q.meta && q.meta.totalPages > 1 && <Pagination page={q.meta.page} totalPages={q.meta.totalPages} total={q.meta.total} onPage={setPage} />}
-    </div>
   );
 }
 

@@ -1,6 +1,7 @@
 import request from "supertest";
 import { buildApp, createSchool, createUser, disconnect, prisma, randomCnic, randomPhone, TSchool, TUser } from "./fixtures";
 import { listVisibleAnnouncements, archiveExpiredAnnouncements } from "../../src/modules/school-admin/school-admin.service";
+import { dateFromKey, schoolDateKey } from "../../src/modules/academic-common/dates";
 
 const app = buildApp();
 let school: TSchool;
@@ -222,8 +223,8 @@ describe("notifications", () => {
 
 describe("reports & analytics", () => {
   beforeAll(async () => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // School calendar day (Pakistan time), stored as a date-only value — not the server's UTC day.
+    const today = dateFromKey(schoolDateKey());
     const sec = classA.sections[0].id;
     await prisma.attendance.createMany({
       data: [

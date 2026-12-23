@@ -92,7 +92,7 @@ tmp/
 # API local storage (uploads, DB backups)
 packages/api/uploads/
 packages/api/backups/
-dump.rdb
+*.rdb
 
 # Server-side secret files (e.g. secrets/metrics_token for Prometheus) — never commit
 secrets/

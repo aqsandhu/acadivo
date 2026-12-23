@@ -20,6 +20,7 @@ import {
   userBrief,
 } from "./access";
 import { notifyUsers } from "./notify.adapter";
+import { tpl } from "../../i18n/notificationTemplates";
 import { emitMessagesRead, emitToUser, emitToUsers, SOCKET_EVENTS } from "./realtime.adapter";
 import * as noticeboard from "../school-admin/noticeboard.service";
 
@@ -401,8 +402,7 @@ export async function sendMessage(
     await notifyUsers({
       tenantId: actor.tenantId,
       userIds: fresh,
-      title: `New message from ${sender.firstName} ${sender.lastName}`.trim(),
-      body: previewOf(input.content, input.attachments),
+      template: tpl("message.new", { sender: `${sender.firstName} ${sender.lastName}`.trim(), preview: previewOf(input.content, input.attachments) }),
       type: "MESSAGE",
       senderId: actor.userId,
       data: { kind: "MESSAGE", conversationId, messageId: message.id },

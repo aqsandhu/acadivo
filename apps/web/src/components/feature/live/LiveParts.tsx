@@ -17,7 +17,7 @@ import { useAuth } from "@/lib/auth/AuthProvider";
 import { billingPathFor } from "@/lib/hooks/billing";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { cn, isHttpUrl } from "@/lib/utils";
+import { cn, isHttpUrl, isoToDateInput, isoToTimeInput, pktToISO } from "@/lib/utils";
 import { ClassSectionPicker, type ClassSel } from "@/components/feature/ClassSectionPicker";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -320,19 +320,29 @@ function RowActions({ lc, role, userId, manage, studentId, onEdit, onAttendance 
   // Students and parents can only join inside the join window: before it, show when it opens
   // (in their language) instead of a Join button that only answers with an English error.
   const opensAt = useJoinOpensAt(status === "SCHEDULED" && (role === "STUDENT" || role === "PARENT") ? lc.joinOpensAt : null);
+  // Teachers (start) and principal/admin (observe) have a wider window; before it the button
+  // would only answer "not open yet", so show when it opens instead and keep Edit / Cancel.
+  const staffStartsAt = status === "SCHEDULED" && open && role !== "STUDENT" && role !== "PARENT" ? (lc.startOpensAt ?? (lc.startAt ? new Date(new Date(String(lc.startAt)).getTime() - 30 * 60000).toISOString() : null)) : null;
+  const staffOpensAt = useJoinOpensAt(staffStartsAt);
+  const whenLabel = (at: string) => (new Date(at).toDateString() === new Date().toDateString() ? f.time(at) : f.dateTime(at));
   if (opensAt) {
-    const sameDay = new Date(opensAt).toDateString() === new Date().toDateString();
     return (
       <Button size="sm" variant="outline" disabled data-testid="live-opens-at">
-        <CalendarClock /> {t("live.opensAt", { time: sameDay ? f.time(opensAt) : f.dateTime(opensAt) })}
+        <CalendarClock /> {t("live.opensAt", { time: whenLabel(opensAt) })}
       </Button>
     );
   }
   return (
     <>
-      {open && role === "PARENT" && parentKids.length > 1 && !studentId
-        ? parentKids.map((k) => <JoinButton key={String(k.id)} path={joinPath} title={String(lc.title)} label={t("live.joinAs", { name: String(k.name).split(" ")[0] ?? "" })} body={{ studentId: k.id }} />)
-        : open && <JoinButton path={joinPath} title={String(lc.title)} label={joinLabel} body={role === "PARENT" && studentId ? { studentId } : undefined} />}
+      {staffOpensAt ? (
+        <Button size="sm" variant="outline" disabled data-testid="live-starts-from">
+          <CalendarClock /> {role === "TEACHER" ? t("live.startsFrom", { time: whenLabel(staffOpensAt) }) : t("live.opensAt", { time: whenLabel(staffOpensAt) })}
+        </Button>
+      ) : open && role === "PARENT" && parentKids.length > 1 && !studentId ? (
+        parentKids.map((k) => <JoinButton key={String(k.id)} path={joinPath} title={String(lc.title)} label={t("live.joinAs", { name: String(k.name).split(" ")[0] ?? "" })} body={{ studentId: k.id }} />)
+      ) : (
+        open && <JoinButton path={joinPath} title={String(lc.title)} label={joinLabel} body={role === "PARENT" && studentId ? { studentId } : undefined} />
+      )}
       {canManage && role === "TEACHER" && status !== "CANCELLED" && (
         <Button size="sm" variant="outline" onClick={onAttendance}>
           <Users /> {t("live.att.title")}
@@ -340,7 +350,7 @@ function RowActions({ lc, role, userId, manage, studentId, onEdit, onAttendance 
       )}
       {canManage && status !== "CANCELLED" && (
         <Button size="sm" variant="ghost" onClick={onEdit}>
-          {status === "ENDED" ? t("live.addRecording") : t("common.edit")}
+          {status === "ENDED" ? (lc.recordingUrl ? t("live.changeRecording") : t("live.addRecording")) : t("common.edit")}
         </Button>
       )}
       {canManage && status === "LIVE" && (
@@ -413,11 +423,11 @@ function CancelLiveDialog({ lc, onClose }: { lc: Rec; onClose: () => void }) {
 
 // ── Schedule / edit ──
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const localDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const localTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-/** Local date + HH:mm → ISO instant (the browser's time zone, i.e. the school's for Pakistani users). */
-export const toIso = (date: string, time: string) => new Date(`${date}T${time}:00`).toISOString();
+// Typed dates/times are Pakistan time, like everything the app shows (device zone does not matter).
+const localDate = (d: Date) => isoToDateInput(d);
+const localTime = (d: Date) => isoToTimeInput(d);
+/** PKT date + HH:mm → ISO instant. */
+export const toIso = (date: string, time: string) => pktToISO(date, time);
 
 export function LiveClassForm({ lc, onClose }: { lc?: Rec | null; onClose: () => void }) {
   const { t } = useI18n();

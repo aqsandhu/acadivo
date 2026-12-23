@@ -20,7 +20,9 @@ import {
   userBrief,
 } from "../communication/access";
 import { notifyUsers } from "../communication/notify.adapter";
-import { ReportData, ReportSubjectRow, renderProgressReport } from "./report.pdf";
+import { tpl } from "../../i18n/notificationTemplates";
+import { ReportData, ReportSubjectRow, renderProgressReport, reportTypeWord } from "./report.pdf";
+import { loadLogo, schoolInfo } from "../academic-common/branding";
 import { reportKey, reportStorage } from "./report.storage";
 import { getActiveScheme, gradeFor } from "../academic-common/grading";
 
@@ -292,8 +294,7 @@ export async function createRequest(actor: Actor, input: { studentId: string; te
   await notifyUsers({
     tenantId: actor.tenantId,
     userIds: [input.teacherId],
-    title: "Report requested",
-    body: `${parentName} requested a ${input.reportType.toLowerCase()} report for ${childName} (${created.student.class.name}-${created.student.section.name}).`,
+    template: tpl("report.requested", { parent: parentName, reportType: input.reportType, child: childName, className: `${created.student.class.name}-${created.student.section.name}` }),
     type: "MESSAGE",
     priority: "HIGH",
     senderId: actor.userId,
@@ -373,7 +374,7 @@ export interface ReportContentInput extends SummaryOptions {
 async function generateAndStore(actor: Actor, r: RequestRow, input: ReportContentInput) {
   const [summary, tenant, teacher] = await Promise.all([
     buildSummary(actor.tenantId, r.studentId, input),
-    prisma.tenant.findUnique({ where: { id: actor.tenantId }, select: { name: true, city: true, phone: true } }),
+    schoolInfo(actor.tenantId),
     prisma.user.findUnique({ where: { id: r.teacherId }, select: { firstName: true, lastName: true, uniqueId: true } }),
   ]);
 
@@ -390,7 +391,7 @@ async function generateAndStore(actor: Actor, r: RequestRow, input: ReportConten
   }
 
   const data: ReportData = {
-    school: { name: tenant?.name ?? "School", city: tenant?.city, phone: tenant?.phone },
+    school: tenant,
     student: {
       name: `${summary.student.user.firstName} ${summary.student.user.lastName}`.trim(),
       uniqueId: summary.student.user.uniqueId,
@@ -410,7 +411,7 @@ async function generateAndStore(actor: Actor, r: RequestRow, input: ReportConten
     generatedAt: new Date().toISOString(),
   };
 
-  const pdf = await renderProgressReport(data);
+  const pdf = await renderProgressReport(data, await loadLogo(tenant.logoUrl));
   const key = reportKey(actor.tenantId, r.id);
   await reportStorage().save(key, pdf);
 
@@ -440,8 +441,7 @@ async function generateAndStore(actor: Actor, r: RequestRow, input: ReportConten
   await notifyUsers({
     tenantId: actor.tenantId,
     userIds: Array.from(new Set([r.parentId, ...parents.map((p) => p.parentId)])),
-    title: "Report ready",
-    body: `${childName}'s ${r.reportType.toLowerCase()} report from ${data.teacher.name} is ready to download.`,
+    template: tpl("report.readyParent", { child: childName, reportType: r.reportType, teacher: data.teacher.name }),
     type: "REPORT_READY",
     priority: "HIGH",
     senderId: actor.userId,
@@ -450,8 +450,7 @@ async function generateAndStore(actor: Actor, r: RequestRow, input: ReportConten
   await notifyUsers({
     tenantId: actor.tenantId,
     userIds: [r.studentId],
-    title: "New progress report",
-    body: `${data.teacher.name} has published your ${r.reportType.toLowerCase()} report.`,
+    template: tpl("report.readyStudent", { teacher: data.teacher.name, reportType: r.reportType }),
     type: "REPORT_READY",
     senderId: actor.userId,
     data: { kind: "REPORT_READY", reportRequestId: r.id, pdfUrl: pdfPath(r.id) },
@@ -479,8 +478,7 @@ export async function reject(actor: Actor, id: string, reason: string) {
   await notifyUsers({
     tenantId: actor.tenantId,
     userIds: [r.parentId],
-    title: "Report request declined",
-    body: reason,
+    template: tpl("report.declined", { reason }),
     type: "MESSAGE",
     senderId: actor.userId,
     data: { kind: "REPORT_REJECTED", reportRequestId: id },
@@ -519,14 +517,21 @@ export async function downloadPdf(actor: Actor, id: string) {
   const r = await loadRequest(actor, id);
   if (r.status !== "COMPLETED" || !r.reportData) throw ApiError.notFound("This report is not ready yet", "REPORT_NOT_READY");
   const key = r.pdfKey ?? reportKey(actor.tenantId, r.id);
-  let pdf = await reportStorage().read(key);
-  if (!pdf) {
-    // Self-heal: regenerate from the stored report data (e.g. storage was wiped).
-    pdf = await renderProgressReport(r.reportData as unknown as ReportData);
+  // Render from the stored report data with the school's current letterhead (logo, contact,
+  // app colours), so older reports also print the way the school looks now. The content
+  // (marks, remarks) is the stored snapshot. The stored file is the fallback.
+  const stored = r.reportData as unknown as ReportData;
+  let pdf: Buffer | null = null;
+  try {
+    const school = await schoolInfo(actor.tenantId);
+    pdf = await renderProgressReport({ ...stored, school }, await loadLogo(school.logoUrl));
     await reportStorage().save(key, pdf);
     if (!r.pdfKey) await prisma.reportRequest.update({ where: { id }, data: { pdfKey: key } });
+  } catch {
+    pdf = await reportStorage().read(key);
   }
+  if (!pdf) throw ApiError.notFound("This report is not ready yet", "REPORT_NOT_READY");
   const safeId = (r.student.user.uniqueId || "student").replace(/[^A-Za-z0-9_-]/g, "");
   const date = todayInSchoolTz(r.completedAt ?? new Date()).isoDate;
-  return { pdf, filename: `${r.reportType.toLowerCase()}-report-${safeId}-${date}.pdf` };
+  return { pdf, filename: `${reportTypeWord(r.reportType)}-report-${safeId}-${date}.pdf` };
 }

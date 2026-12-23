@@ -144,14 +144,32 @@ class ClassFeedList extends StatelessWidget {
       );
 }
 
-/// Parent: read-only class Q&A of the selected child.
+/// Parent, read-only: the child's own questions to teachers (with the answers) and the class Q&A.
 class ChildClassQaScreen extends StatelessWidget {
   const ChildClassQaScreen({super.key, required this.studentId});
   final String studentId;
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(context.tr('Class Q&A'))),
-        body: ClassFeedList(studentId: studentId),
+  Widget build(BuildContext context) => DefaultTabController(
+        length: 2,
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(context.tr('Class Q&A')),
+            bottom: TabBar(tabs: [Tab(text: context.tr("Child's questions")), Tab(text: context.tr('Class Q&A'))]),
+          ),
+          body: TabBarView(children: [
+            PagedList(
+              key: const Key('child-questions'),
+              path: ApiConstants.qaQuestions,
+              query: {'studentId': studentId},
+              hints: const ['questions'],
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              emptyMessage: context.tr('No questions asked yet'),
+              emptyIcon: Icons.question_answer_outlined,
+              itemBuilder: (context, q, _) => QuestionCard(q: q),
+            ),
+            ClassFeedList(studentId: studentId),
+          ]),
+        ),
       );
 }
 

@@ -209,8 +209,17 @@ export function CatalogueBrowser({ reserveFor, manage, onOpenBook }: { reserveFo
   const query = { q: qText || undefined, category: category || undefined, language: language || undefined, available: availableOnly ? "true" : undefined, page, limit: 20 };
   const list = useApi<Rec[]>(E.library.books, query);
   const books = asList<Rec>(list.data);
+  // The reader's own loans and holds: no "Reserve" on a book they already have or have reserved.
+  const readerPath = reserveFor ? (reserveFor === "self" ? E.library.me : reserveFor.studentId ? E.library.student(reserveFor.studentId) : null) : null;
+  const reader = useApi<Rec>(readerPath);
+  const onLoanIds = new Set(asList<Rec>(reader.data?.active).map((l) => String((l.book as Rec | undefined)?.id ?? "")));
+  const heldIds = new Set(asList<Rec>(reader.data?.holds).filter((h) => h.status === "WAITING" || h.status === "READY").map((h) => String(h.bookId)));
+  const [reservingId, setReservingId] = useState<string | null>(null);
   const reserve = useMutation(
-    (bookId: string) => api.post<Rec>(E.library.holds, { bookId, ...(reserveFor && reserveFor !== "self" && reserveFor.studentId ? { studentId: reserveFor.studentId } : {}) }),
+    (bookId: string) => {
+      setReservingId(bookId);
+      return api.post<Rec>(E.library.holds, { bookId, ...(reserveFor && reserveFor !== "self" && reserveFor.studentId ? { studentId: reserveFor.studentId } : {}) }).finally(() => setReservingId(null));
+    },
     {
       onSuccess: () => {
         toast.success(t("library.book.reserved"));
@@ -269,11 +278,16 @@ export function CatalogueBrowser({ reserveFor, manage, onOpenBook }: { reserveFo
                   )}
                 </div>
                 <div className="flex flex-col items-end justify-between gap-2">
-                  {reserveFor && num(b.total) > 0 && (
-                    <Button size="sm" variant="outline" loading={reserve.pending} onClick={() => void reserve.run(String(b.id))} title={reserveFor !== "self" && reserveFor.name ? t("library.holds.forChild", { name: reserveFor.name }) : undefined}>
-                      <BookmarkPlus /> {t("library.book.reserve")}
-                    </Button>
-                  )}
+                  {reserveFor && num(b.total) > 0 &&
+                    (onLoanIds.has(String(b.id)) ? (
+                      <Badge tone="success">{reserveFor !== "self" && reserveFor.name ? t("library.book.childHasIt", { name: String(reserveFor.name).split(" ")[0] ?? "" }) : t("library.book.haveIt")}</Badge>
+                    ) : heldIds.has(String(b.id)) ? (
+                      <Badge tone="info">{t("library.book.alreadyReserved")}</Badge>
+                    ) : (
+                      <Button size="sm" variant="outline" loading={reservingId === String(b.id)} disabled={reserve.pending && reservingId !== String(b.id)} onClick={() => void reserve.run(String(b.id))} title={reserveFor !== "self" && reserveFor.name ? t("library.holds.forChild", { name: reserveFor.name }) : undefined}>
+                        <BookmarkPlus /> {t("library.book.reserve")}
+                      </Button>
+                    ))}
                   {manage && onOpenBook && (
                     <Button size="sm" variant="ghost" onClick={() => onOpenBook(b)}>
                       {tx("common.details")}

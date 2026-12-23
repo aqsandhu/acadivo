@@ -9,6 +9,7 @@ import { prisma } from "../../config/database";
 import { ApiError } from "../../utils/ApiError";
 import { audit } from "../auth/auth.audit";
 import type { Actor } from "./people.service";
+import { isOwnPublicLogo } from "../academic-common/branding";
 import { schoolYearMonth } from "../academic-common/dates";
 
 /** Explicit isDeleted filter that matches deleted and live rows (opt out of the soft-delete read filter). */
@@ -332,4 +333,38 @@ export async function updateSettings(actor: Actor, entries: Array<{ key: string;
   );
   await audit({ tenantId: actor.tenantId, userId: actor.id, action: AuditAction.UPDATE, entityType: "Setting", entityId: actor.tenantId, event: "SETTINGS_UPDATED", meta: { keys: entries.map((e) => e.key) } });
   return getSettings(actor);
+}
+
+// ────────────────────────────────────────────────
+// School profile (logo, address, contact, motto) — FIX-WEB
+// ────────────────────────────────────────────────
+
+const profileSelect = { id: true, name: true, code: true, type: true, city: true, province: true, address: true, phone: true, email: true, website: true, motto: true, logo: true } as const;
+
+export async function getSchoolProfile(actor: Actor) {
+  const t = await prisma.tenant.findFirst({ where: { id: actor.tenantId, isDeleted: false }, select: profileSelect });
+  if (!t) throw ApiError.notFound("School not found", "SCHOOL_NOT_FOUND");
+  return t;
+}
+
+export async function updateSchoolProfile(
+  actor: Actor,
+  input: { address?: string; phone?: string; email?: string; website?: string | null; motto?: string | null; logo?: string | null }
+) {
+  if (input.logo && !isOwnPublicLogo(input.logo, actor.tenantId)) {
+    throw ApiError.badRequest("Upload the logo first (Upload logo), then save", "LOGO_NOT_UPLOADED");
+  }
+  const blankToNull = (v: string | null | undefined) => (v === undefined ? undefined : v && v.trim() ? v.trim() : null);
+  const data: Prisma.TenantUpdateInput = {
+    ...(input.address !== undefined ? { address: input.address } : {}),
+    ...(input.phone !== undefined ? { phone: input.phone } : {}),
+    ...(input.email !== undefined ? { email: input.email } : {}),
+    ...(input.website !== undefined ? { website: blankToNull(input.website) } : {}),
+    ...(input.motto !== undefined ? { motto: blankToNull(input.motto) } : {}),
+    ...(input.logo !== undefined ? { logo: input.logo } : {}),
+    updatedByUser: { connect: { id: actor.id } },
+  };
+  const t = await prisma.tenant.update({ where: { id: actor.tenantId }, data, select: profileSelect });
+  await audit({ tenantId: actor.tenantId, userId: actor.id, action: AuditAction.UPDATE, entityType: "Tenant", entityId: actor.tenantId, event: "SCHOOL_PROFILE_UPDATED", meta: { fields: Object.keys(input) } });
+  return t;
 }

@@ -115,7 +115,9 @@ class StatusChip extends StatelessWidget {
 /// "HALF_DAY" → "Half day" (then translated).
 String statusLabel(String raw) {
   if (raw.isEmpty) return raw;
-  if (raw != raw.toUpperCase()) return raw;
+  // Only enum-like codes (LATIN CAPITALS, digits, "_"): Urdu text has no letter case, and
+  // "کمرہ R-3" must not become "کمرہ r-3".
+  if (!RegExp(r'^[A-Z][A-Z0-9_]*$').hasMatch(raw)) return raw;
   final s = raw.replaceAll('_', ' ').toLowerCase();
   return s[0].toUpperCase() + s.substring(1);
 }

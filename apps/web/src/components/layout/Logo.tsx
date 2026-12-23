@@ -11,10 +11,21 @@ export function LogoMark({ className, size = 36 }: { className?: string; size?: 
   );
 }
 
-export function Logo({ className, subtitle }: { className?: string; subtitle?: string | null }) {
+/** The school's own logo when it has one (School settings), otherwise the Acadivo mark. */
+export function SchoolMark({ logo, size = 36 }: { logo?: string | null; size?: number }) {
+  const src = logo && /^https?:\/\//i.test(logo) ? logo : null;
+  if (!src) return <LogoMark size={size} />;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt="" width={size} height={size} style={{ width: size, height: size, borderRadius: Math.round(size * 0.3) }} className="shrink-0 bg-white object-contain p-0.5" referrerPolicy="no-referrer" />
+  );
+}
+
+/** Acadivo wordmark; inside a school the school's own logo (from School settings) replaces the mark. */
+export function Logo({ className, subtitle, schoolLogo }: { className?: string; subtitle?: string | null; schoolLogo?: string | null }) {
   return (
     <div className={cn("flex items-center gap-2.5", className)}>
-      <LogoMark />
+      <SchoolMark logo={schoolLogo} />
       <div className="min-w-0 leading-tight">
         <p className="text-lg font-extrabold tracking-tight" style={{ fontFamily: "var(--font-sans)" }}>
           Acadivo

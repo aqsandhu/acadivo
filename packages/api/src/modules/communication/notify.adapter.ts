@@ -6,14 +6,17 @@
 // ─────────────────────────────────────────────
 
 import { NotificationPriority, NotificationType } from "@prisma/client";
-import { notify } from "../../services/notification.service";
+import { notify, TemplateRef } from "../../services/notification.service";
 import { logger } from "../../utils/logger";
 
 export interface NotifyInput {
   tenantId: string;
   userIds: string[];
-  title: string;
-  body: string;
+  /** System text, rendered per recipient in their own language (preferred). */
+  template?: TemplateRef;
+  /** Text people wrote themselves (used when there is no template). */
+  title?: string;
+  body?: string;
   type: NotificationType;
   priority?: NotificationPriority;
   senderId?: string | null;
@@ -30,6 +33,7 @@ export async function notifyUsers(input: NotifyInput): Promise<number> {
       userIds,
       title: input.title,
       body: input.body,
+      template: input.template,
       type: input.type,
       priority: input.priority ?? "NORMAL",
       senderId: input.senderId ?? null,

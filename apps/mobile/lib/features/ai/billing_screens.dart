@@ -495,7 +495,12 @@ class _AiSettingsFormState extends ConsumerState<_AiSettingsForm> {
           key: Key('provider-$id'),
           contentPadding: EdgeInsets.zero,
           value: enabled[id] != false,
-          title: Text(jStr(providers.where((p) => jStr(p, ['id']) == id).firstOrNull, ['label'], id)),
+          // Brand names stay as they are; the two descriptive entries read in the app language.
+          title: Text(switch (id) {
+            'MOCK' => context.tr('Mock (no network)'),
+            'CUSTOM' => context.tr('Custom OpenAI-compatible endpoint'),
+            _ => jStr(providers.where((p) => jStr(p, ['id']) == id).firstOrNull, ['label'], id),
+          }),
           subtitle: providers.isEmpty
               ? null
               : Text(context

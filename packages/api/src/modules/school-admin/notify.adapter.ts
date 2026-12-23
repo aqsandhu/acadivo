@@ -11,12 +11,17 @@ import { prisma } from "../../config/database";
 import { logger } from "../../utils/logger";
 import { sendSms } from "../auth/auth.messaging";
 import { normalizePkPhone } from "../auth/identity.utils";
+import type { TemplateRef } from "../../i18n/notificationTemplates";
+import { renderTemplate } from "../../i18n/notificationTemplates";
 
 export interface NotifyInput {
   tenantId: string;
   userIds: string[];
-  title: string;
-  body: string;
+  /** System text, rendered per recipient in their own language (preferred). */
+  template?: TemplateRef;
+  /** Text people wrote themselves (used when there is no template). */
+  title?: string;
+  body?: string;
   type: NotificationType;
   priority?: NotificationPriority;
   senderId?: string;
@@ -40,6 +45,7 @@ export async function sendNotification(input: NotifyInput): Promise<{ delivered:
           userIds: userIds.slice(i, i + CHUNK),
           title: input.title,
           body: input.body,
+          template: input.template,
           type: input.type,
           priority: input.priority ?? "NORMAL",
           senderId: input.senderId,
@@ -53,22 +59,23 @@ export async function sendNotification(input: NotifyInput): Promise<{ delivered:
     }
   }
   if (!usedCore) {
+    const en = input.template ? renderTemplate(input.template, "en") : { title: input.title ?? "", body: input.body ?? "" };
     for (let i = 0; i < userIds.length; i += CHUNK) {
       const ids = userIds.slice(i, i + CHUNK);
       await prisma.notification.createMany({
         data: ids.map((userId) => ({
           tenantId: input.tenantId,
           userId,
-          title: input.title,
-          body: input.body,
+          title: en.title,
+          body: en.body,
           type: input.type,
           priority: input.priority ?? "NORMAL",
           senderId: input.senderId ?? null,
-          data: input.data ? JSON.parse(JSON.stringify(input.data)) : undefined,
+          data: input.data || input.template ? JSON.parse(JSON.stringify({ ...(input.data ?? {}), ...(input.template ? { templateKey: input.template.key, templateParams: input.template.params ?? {} } : {}) })) : undefined,
         })),
       });
     }
-    if (input.sms) await smsFallback(input.tenantId, userIds, `${input.title}: ${input.body}`);
+    if (input.sms) await smsFallback(input.tenantId, userIds, `${en.title}: ${en.body}`);
   }
   return { delivered: userIds.length };
 }

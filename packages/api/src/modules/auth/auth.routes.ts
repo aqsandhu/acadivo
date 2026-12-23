@@ -13,6 +13,7 @@
  * Every response that issues tokens also sets the web refresh cookie (see auth.cookies.ts).
  *   POST /forgot-password               { identifier, channel? }  (generic response)
  *   POST /reset-password                { identifier, code, newPassword } | { token, newPassword }
+ *   POST /reset-password/check          { token } → { valid }   (is an emailed reset link still usable)
  * Authenticated (any role):
  *   POST /logout { refreshToken?, allDevices? }, POST /logout-all
  *   GET/PUT/PATCH /me, POST /change-password
@@ -48,6 +49,7 @@ router.post("/first-login/request-otp", ...otpLimiters, validate(v.requestSetupS
 router.post("/first-login/set-password", ...credentialLimiters, validate(v.completeSetupSchema), c.completePasswordSetup);
 router.post("/forgot-password", ...otpLimiters, validate(v.forgotPasswordSchema), c.forgotPassword);
 router.post("/reset-password", ...credentialLimiters, validate(v.resetPasswordSchema), c.resetPassword);
+router.post("/reset-password/check", ...credentialLimiters, validate(v.resetTokenCheckSchema), c.checkResetToken);
 
 // ── Authenticated ──
 router.post("/logout", ...authed, validate(v.logoutSchema), c.logout);

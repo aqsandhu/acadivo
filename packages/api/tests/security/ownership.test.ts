@@ -74,7 +74,7 @@ describe("intra-tenant ownership — only the right people see a child's data", 
       ["administration", S.admin, ["PRIVMSG", "PRIVNOTIF"]],
       ["principal", S.principal, ["PRIVMSG", "PRIVNOTIF"]],
       ["the student (no drafts, not the parent's chat, not the parent's note to the teacher)", S.s1, ["PRIVDRAFT", "PRIVMSG", "PRIVNOTE"]],
-      ["the parent (drafts and the child's own inbox are not visible)", S.parent1, ["PRIVDRAFT", "PRIVNOTIF", "PRIVQ"]],
+      ["the parent (drafts and the child's own inbox are not visible; own child's questions are, read-only, owner decision 2026-12-23)", S.parent1, ["PRIVDRAFT", "PRIVNOTIF"]],
     ];
     const filter = `studentId=${ids.student}&classId=${ids.class}&sectionId=${ids.section}`;
     const problems: string[] = [];

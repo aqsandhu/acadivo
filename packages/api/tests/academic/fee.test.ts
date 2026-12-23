@@ -111,11 +111,12 @@ describe("Fee records", () => {
   it("records a partial counter payment with a receipt; student and parent are notified", async () => {
     const res = await request(app).post(`/api/v1/fee/records/${rec.s1}/payments`).set(auth(sc.admin)).send({ amount: 2000, method: "CASH" });
     expect(res.status).toBe(201);
-    expect(res.body.data.payment.receiptNumber).toMatch(new RegExp(`^RCP-${sc.code}-\\d{6}-[0-9A-F]{6}$`));
+    // One format for office and online receipts: RCP-<CODE>-<YYMMDD>-<NNNN>, sequential per school per day.
+    expect(res.body.data.payment.receiptNumber).toMatch(new RegExp(`^RCP-${sc.code}-\\d{6}-\\d{4}$`));
     expect(res.body.data.record).toMatchObject({ paidAmount: 2000, balance: 3000, status: "PARTIAL" });
     for (const u of [sc.s1, sc.parent1]) {
       const n = await notificationsFor(u.id);
-      expect(n.some((x) => x.title === "Fee payment received" && x.body.includes("Rs. 2,000"))).toBe(true);
+      expect(n.some((x) => x.title === "Fee payment received" && x.body.includes("Rs 2,000"))).toBe(true);
     }
     const over = await request(app).post(`/api/v1/fee/records/${rec.s1}/payments`).set(auth(sc.admin)).send({ amount: 3000.5, method: "CASH" });
     expect(over.status).toBe(400);
@@ -124,6 +125,10 @@ describe("Fee records", () => {
     const jazz = await request(app).post(`/api/v1/fee/records/${rec.s1}/payments`).set(auth(sc.admin)).send({ amount: 1000, method: "jazzcash", transactionId: "JC123" });
     expect(jazz.status).toBe(201);
     expect(jazz.body.data.payment.methodLabel).toBe("JazzCash");
+    const seq = (n: string) => Number(n.split("-").pop());
+    const day = (n: string) => n.split("-")[2];
+    expect(day(jazz.body.data.payment.receiptNumber)).toBe(day(res.body.data.payment.receiptNumber));
+    expect(seq(jazz.body.data.payment.receiptNumber)).toBe(seq(res.body.data.payment.receiptNumber) + 1);
 
     // receipt visible to parent and student, as data and PDF
     const pid = res.body.data.payment.id;
@@ -169,6 +174,11 @@ describe("Fee records", () => {
     expect(init.status).toBe(201);
     expect(init.body.data).toMatchObject({ gateway: "mock", isTestMode: true, amount: 3000 });
     expect(init.body.data.checkoutUrl).toContain("/payments/mock/");
+    // The test checkout screen shows what is being paid for and how much.
+    const q = new URL(init.body.data.checkoutUrl).searchParams;
+    expect(q.get("amount")).toBe("3000");
+    expect(q.get("kind")).toBe("fee");
+    expect(q.get("item")).toBeTruthy();
     const pid = init.body.data.paymentId;
     expect((await request(app).post(`/api/v1/fee/online/${pid}/confirm`).set(auth(sc.s3)).send({ success: true })).status).toBe(403);
     expect((await request(app).post(`/api/v1/fee/records/${rec.s1}/pay-online`).set(auth(sc.parent3)).send({ method: "JAZZCASH" })).status).toBe(403);
@@ -228,7 +238,7 @@ describe("Overdue, defaulters, reminders, summary", () => {
     // s1 tuition (due in 2 days, partial), s2 tuition (due in 2 days), s2 transport (overdue)
     expect(r1).toMatchObject({ records: 3, reminded: 2 });
     const n = await notificationsFor(sc.parent1.id);
-    expect(n.some((x) => x.title === "Fee reminder" && x.body.includes("Rs. 2,000"))).toBe(true);
+    expect(n.some((x) => x.title === "Fee reminder" && x.body.includes("Rs 2,000"))).toBe(true);
     const s2n = await notificationsFor(sc.s2.id);
     expect(s2n.some((x) => x.title === "Fee overdue")).toBe(true);
     const r2 = await sendFeeDueReminders(sc.tenantId);

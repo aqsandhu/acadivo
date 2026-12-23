@@ -21,6 +21,7 @@ import {
   scopedStudentIds,
 } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
+import { tpl, NotificationTemplateKey } from "../../i18n/notificationTemplates";
 
 export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -182,7 +183,7 @@ function throwClashes(found: Array<{ index: number; clashes: Clash[] }>) {
 
 // ── Notifications ──
 
-async function notifyChange(actor: Actor, sections: Array<{ classId: string; sectionId: string }>, teacherIds: string[], summary: string) {
+async function notifyChange(actor: Actor, sections: Array<{ classId: string; sectionId: string }>, teacherIds: string[], change: { key: NotificationTemplateKey; params: Record<string, unknown> }) {
   const uniqSections = [...new Map(sections.map((s) => [s.sectionId, s])).values()];
   const studentIds: string[] = [];
   for (const s of uniqSections) studentIds.push(...(await getSectionStudentIds(actor.tenantId, s.classId, s.sectionId)));
@@ -192,8 +193,7 @@ async function notifyChange(actor: Actor, sections: Array<{ classId: string; sec
   return academicNotify({
     tenantId: actor.tenantId,
     userIds: [...new Set([...teacherIds, ...studentIds, ...parentIds])],
-    title: "Timetable updated",
-    body: `${label}: ${summary}`,
+    template: tpl(change.key, { sections: label, ...change.params }),
     type: "TIMETABLE_CHANGE",
     senderId: actor.userId,
     data: { kind: "timetable", sectionIds: uniqSections.map((s) => s.sectionId) },
@@ -238,7 +238,7 @@ export async function createSchedule(actor: Actor, input: ScheduleInput) {
     ? await prisma.classSchedule.update({ where: { id: stale.id }, data: { ...data, updatedBy: actor.userId }, include: scheduleInclude })
     : await prisma.classSchedule.create({ data: { ...data, createdBy: actor.userId }, include: scheduleInclude });
   const subjectName = row.subject.name;
-  const notified = await notifyChange(actor, [row], [row.teacherId], `${subjectName} added on ${DAY_NAMES[row.dayOfWeek]} period ${row.periodNumber} (${row.startTime}-${row.endTime})`);
+  const notified = await notifyChange(actor, [row], [row.teacherId], { key: "timetable.periodAdded", params: { subject: subjectName, day: row.dayOfWeek, period: row.periodNumber, start: row.startTime, end: row.endTime } });
   return { schedule: present(row), warnings, notified };
 }
 
@@ -269,7 +269,7 @@ export async function updateSchedule(actor: Actor, id: string, patch: Partial<Sc
     actor,
     [current, row],
     [current.teacherId, row.teacherId],
-    `${row.subject.name} now on ${DAY_NAMES[row.dayOfWeek]} period ${row.periodNumber} (${row.startTime}-${row.endTime})${row.roomNumber ? `, room ${row.roomNumber}` : ""} with ${fullName(row.teacher.user)}`
+    { key: "timetable.periodChanged", params: { subject: row.subject.name, day: row.dayOfWeek, period: row.periodNumber, start: row.startTime, end: row.endTime, room: row.roomNumber ?? null, teacher: fullName(row.teacher.user) } }
   );
   return { schedule: present(row), previous: present(current), warnings, notified };
 }
@@ -278,7 +278,7 @@ export async function deleteSchedule(actor: Actor, id: string) {
   const current = await prisma.classSchedule.findFirst({ where: { id, tenantId: actor.tenantId, isDeleted: false }, include: scheduleInclude });
   if (!current) throw ApiError.notFound("Timetable entry not found", "SCHEDULE_NOT_FOUND");
   await prisma.classSchedule.delete({ where: { id } });
-  const notified = await notifyChange(actor, [current], [current.teacherId], `${current.subject.name} on ${DAY_NAMES[current.dayOfWeek]} period ${current.periodNumber} removed`);
+  const notified = await notifyChange(actor, [current], [current.teacherId], { key: "timetable.periodRemoved", params: { subject: current.subject.name, day: current.dayOfWeek, period: current.periodNumber } });
   return { id, deleted: true, notified };
 }
 
@@ -344,7 +344,7 @@ export async function bulkSchedules(actor: Actor, input: { entries: ScheduleInpu
     }
     return rows;
   });
-  const notified = await notifyChange(actor, prepared, [...prepared.map((p) => p.teacherId), ...oldTeachers], input.mode === "replace" ? "new timetable published" : `${created.length} period(s) added`);
+  const notified = await notifyChange(actor, prepared, [...prepared.map((p) => p.teacherId), ...oldTeachers], input.mode === "replace" ? { key: "timetable.published", params: {} } : { key: "timetable.periodsAdded", params: { count: created.length } });
   return { created: created.length, replaced: replaceIds.length, entries: created.map(present), warnings, notified };
 }
 

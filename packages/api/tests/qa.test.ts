@@ -60,6 +60,28 @@ describe("Q&A — student asks, teacher answers, optional class sharing", () => 
     expect((await request(app).get(`/api/v1/qa/questions/${qid}`).set(auth(other.principal))).status).toBe(404);
   });
 
+  it("a parent sees their own child's questions (read-only), never another child's", async () => {
+    const own = await request(app).get(`/api/v1/qa/questions?studentId=${sc.s1.id}`).set(auth(sc.parent1));
+    expect(own.status).toBe(200);
+    const mine = own.body.data.find((q: any) => q.id === qid);
+    expect(mine).toBeTruthy();
+    expect(mine.student.id).toBe(sc.s1.id); // own child: not anonymised
+    expect((await request(app).get(`/api/v1/qa/questions/${qid}`).set(auth(sc.parent1))).status).toBe(200);
+    // Classmate's parent (same section) and another school's parent: no access to this private question.
+    expect((await request(app).get(`/api/v1/qa/questions?studentId=${sc.s1.id}`).set(auth(sc.parent2))).status).toBe(403);
+    expect((await request(app).get(`/api/v1/qa/questions/${qid}`).set(auth(sc.parent2))).status).toBe(404);
+    expect((await request(app).get(`/api/v1/qa/questions?studentId=${sc.s1.id}`).set(auth(other.parent1))).status).toBe(403);
+    expect((await request(app).get(`/api/v1/qa/questions/${qid}`).set(auth(other.parent1))).status).toBe(404);
+    // studentId is required for parents; parents still cannot ask, answer or delete.
+    expect((await request(app).get("/api/v1/qa/questions").set(auth(sc.parent1))).status).toBe(400);
+    expect((await request(app).post(`/api/v1/qa/questions/${qid}/answer`).set(auth(sc.parent1)).send({ answer: "x" })).status).toBe(403);
+    expect((await request(app).delete(`/api/v1/qa/questions/${qid}`).set(auth(sc.parent1))).status).toBe(403);
+    // Sibling filter: parent1's other child has no questions.
+    const sib = await request(app).get(`/api/v1/qa/questions?studentId=${sc.s4.id}`).set(auth(sc.parent1));
+    expect(sib.status).toBe(200);
+    expect(sib.body.data).toHaveLength(0);
+  });
+
   it("class feed never leaks private questions", async () => {
     const feed = await request(app).get("/api/v1/qa/class-feed").set(auth(sc.s2));
     expect(feed.status).toBe(200);

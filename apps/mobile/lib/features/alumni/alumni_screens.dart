@@ -751,7 +751,8 @@ class _AlumniProfileScreenState extends ConsumerState<AlumniProfileScreen> {
             controller: _ctrl[key],
             maxLines: lines,
             keyboardType: keyboard,
-            textDirection: keyboard == TextInputType.url ? TextDirection.ltr : null,
+            // Written text keeps its own direction (English 'about me' in the Urdu app, and the reverse).
+            textDirection: keyboard == TextInputType.url ? TextDirection.ltr : textDirectionOf(_ctrl[key]!.text),
             decoration: InputDecoration(labelText: '${context.tr(label)} (${context.tr('optional')})', errorText: error, helperText: hint, helperMaxLines: 2),
           ),
         );
@@ -766,7 +767,7 @@ class _AlumniProfileScreenState extends ConsumerState<AlumniProfileScreen> {
           return ListView(padding: kPagePadding, children: [
             AppCard(
               child: Text(
-                  context.tr('Your ID is now {id}. Your old ID {old} still signs in.', {'id': jStr(data.map, ['uniqueId']), 'old': jStr(data.map, ['formerStudentId'])}),
+                  context.tr('Your ID is now {id}. Your old ID {old} still signs in.', {'id': ltrIsolate(jStr(data.map, ['uniqueId'])), 'old': ltrIsolate(jStr(data.map, ['formerStudentId']))}),
                   style: t.textTheme.bodySmall),
             ),
             const SizedBox(height: 12),

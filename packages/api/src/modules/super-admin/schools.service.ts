@@ -13,6 +13,7 @@ import { logger } from "../../utils/logger";
 import { generateUniqueId } from "../../utils/idGenerator";
 import { INCLUDING_DELETED, NOT_PLATFORM, getTenantLimits, safeUser, suggestSchoolCode, writeAudit } from "./platform.helpers";
 import { deliverNotifications } from "./platform.delivery";
+import { tpl, TemplateRef } from "../../i18n/notificationTemplates";
 import { resolvePlan, startSubscription } from "./subscriptions.service";
 import type { ListSchoolsQuery, OnboardSchoolInput, SchoolAccountInput, UpdateSchoolInput } from "./super-admin.validator";
 import type { Request } from "express";
@@ -287,12 +288,12 @@ const STATUS_TEXT: Record<string, string> = {
   SUSPENDED: "has been suspended",
 };
 
-async function notifySchoolAdmins(tenantId: string, title: string, body: string, senderId: string, data: Record<string, unknown>) {
+async function notifySchoolAdmins(tenantId: string, template: TemplateRef, senderId: string, data: Record<string, unknown>) {
   const admins = await prisma.user.findMany({
     where: { tenantId, role: { in: ["PRINCIPAL", "ADMIN"] }, isDeleted: false },
     select: { id: true, tenantId: true, email: true, phone: true, firstName: true },
   });
-  await deliverNotifications({ recipients: admins, title, body, type: "ANNOUNCEMENT", priority: "HIGH", senderId, data, channels: ["IN_APP", "PUSH", "EMAIL"] });
+  await deliverNotifications({ recipients: admins, template, type: "ANNOUNCEMENT", priority: "HIGH", senderId, data, channels: ["IN_APP", "PUSH", "EMAIL"] });
 }
 
 /**
@@ -326,15 +327,9 @@ export async function setSchoolStatus(
   });
   // Active users of the school learn about it in-app (they can still read it if re-activated).
   if (notify && status === "ACTIVE" && school.status !== "ACTIVE") {
-    await notifySchoolAdmins(id, "School account activated", `${school.name} ${STATUS_TEXT[status]} on Acadivo.`, actorId, { kind: "school_status", status });
+    await notifySchoolAdmins(id, tpl("school.statusChanged", { school: school.name, status }), actorId, { kind: "school_status", status });
   } else if (notify && status !== "ACTIVE") {
-    await notifySchoolAdmins(
-      id,
-      `School account ${status.toLowerCase()}`,
-      `${school.name} ${STATUS_TEXT[status]} on Acadivo.${reason ? ` Reason: ${reason}` : ""} Please contact Acadivo support.`,
-      actorId,
-      { kind: "school_status", status }
-    );
+    await notifySchoolAdmins(id, tpl("school.statusChanged", { school: school.name, status, reason: reason ?? null }), actorId, { kind: "school_status", status });
   }
   return updated;
 }

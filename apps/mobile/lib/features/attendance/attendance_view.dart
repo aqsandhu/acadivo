@@ -110,6 +110,9 @@ Color attendanceColor(String status) => switch (status.toUpperCase()) {
       _ => Colors.transparent,
     };
 
+/// Sunday first, like intl's NARROWWEEKDAYS.
+const _urduDays = ['اتوار', 'پیر', 'منگل', 'بدھ', 'جمعرات', 'جمعہ', 'ہفتہ'];
+
 class _MonthGrid extends StatelessWidget {
   const _MonthGrid({required this.month, required this.byDay});
   final DateTime month;
@@ -120,11 +123,16 @@ class _MonthGrid extends StatelessWidget {
     final days = DateUtils.getDaysInMonth(month.year, month.month);
     final lead = DateTime(month.year, month.month, 1).weekday % 7; // Sunday first
     final t = Theme.of(context);
-    final names = DateFormat.E(context.lang).dateSymbols.NARROWWEEKDAYS;
+    // intl's Urdu "narrow" weekdays are Latin letters (S M T …): use the Urdu day names instead.
+    final names = context.isUrdu ? _urduDays : DateFormat.E(context.lang).dateSymbols.NARROWWEEKDAYS;
     return Column(children: [
       Row(children: [
         for (final n in names)
-          Expanded(child: Center(child: Text(n, style: t.textTheme.labelSmall?.copyWith(height: 1.3)))),
+          Expanded(
+            child: Center(
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(n, maxLines: 1, style: t.textTheme.labelSmall?.copyWith(height: 1.3))),
+            ),
+          ),
       ]),
       const SizedBox(height: 6),
       GridView.count(

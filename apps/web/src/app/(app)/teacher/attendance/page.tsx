@@ -48,13 +48,16 @@ export default function TeacherAttendance() {
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [openRemark, setOpenRemark] = useState<string | null>(null);
 
+  const editable = sheet.data?.editable !== false;
+  // A day nobody has marked yet starts with everyone Present (the usual case): the teacher only
+  // changes the exceptions. Nothing is stored until Save, and the page says so.
+  const freshDay = !!sheet.data && !sheet.data.isMarked && editable;
   useEffect(() => {
     const next: Record<string, Row> = {};
-    for (const s of students) next[String(s.studentId)] = { studentId: String(s.studentId), status: (s.status as Status) ?? "", remarks: String(s.remarks ?? "") };
+    for (const s of students) next[String(s.studentId)] = { studentId: String(s.studentId), status: (s.status as Status) || (freshDay ? "PRESENT" : ""), remarks: String(s.remarks ?? "") };
     setRows(next);
-  }, [students]);
+  }, [students, freshDay]);
 
-  const editable = sheet.data?.editable !== false;
   const changed = students.filter((s) => {
     const r = rows[String(s.studentId)];
     return r && (r.status !== (s.status ?? "") || r.remarks !== String(s.remarks ?? ""));
@@ -112,6 +115,11 @@ export default function TeacherAttendance() {
       ) : (
         <>
           {sheet.data?.isMarked && editable && <p className="mb-3 rounded-lg bg-info/10 px-3 py-2 text-sm text-info">{t("classroom.attendance.alreadyMarked")}</p>}
+          {freshDay && (
+            <p className="mb-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="status" data-testid="attendance-not-saved">
+              {t("classroom.attendance.defaultPresent")}
+            </p>
+          )}
           {!editable && (
             <p className="mb-3 flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
               <Lock className="h-4 w-4" /> {t("classroom.attendance.locked")}
@@ -126,7 +134,7 @@ export default function TeacherAttendance() {
               ))}
               {unmarked > 0 && <span className="rounded-full bg-warning/15 px-2.5 py-1 text-warning">— <b className="ltr-nums">{f.number(unmarked)}</b></span>}
             </div>
-            {editable && (
+            {editable && unmarked > 0 && (
               <Button variant="outline" size="sm" onClick={allPresent}>
                 <CheckCheck /> {t("classroom.attendance.allPresent")}
               </Button>
@@ -189,10 +197,16 @@ export default function TeacherAttendance() {
           </ul>
           <FormError message={save.error?.message} />
           {editable && (
-            <div className="fixed inset-x-0 bottom-16 z-30 border-t bg-card/95 p-3 backdrop-blur lg:bottom-0 lg:start-[264px] no-print">
+            <div data-toast-avoid className="fixed inset-x-0 bottom-16 z-30 border-t bg-card/95 p-3 backdrop-blur lg:bottom-0 lg:start-[264px] no-print">
               <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
                 <p className="text-sm text-muted-foreground" aria-live="polite">
-                  {changed > 0 ? t("classroom.attendance.unsaved", { n: f.number(changed) }) : f.longDay(`${date}T12:00:00`)}
+                  {freshDay ? (
+                    <span className="font-medium text-warning">{t("classroom.attendance.notSavedYet")}</span>
+                  ) : changed > 0 ? (
+                    t("classroom.attendance.unsaved", { n: f.number(changed) })
+                  ) : (
+                    f.longDay(`${date}T12:00:00`)
+                  )}
                 </p>
                 <Button onClick={() => void save.run()} loading={save.pending} disabled={Object.values(rows).every((r) => !r.status)}>
                   <Save /> {t("classroom.attendance.saveAttendance")}

@@ -19,6 +19,7 @@ import {
   userBrief,
 } from "../communication/access";
 import { notifyUsers } from "../communication/notify.adapter";
+import { tpl } from "../../i18n/notificationTemplates";
 import type { Attachment } from "../communication/communication.service";
 
 const STAFF = ["PRINCIPAL", "ADMIN"];
@@ -37,9 +38,12 @@ function excerpt(s: string, n = 140) {
   return s.length > n ? `${s.slice(0, n - 3)}...` : s;
 }
 
-/** Students/parents see shared questions anonymously; the asker always sees their own. */
-function present(q: QuestionRow, actor: Actor) {
-  const privileged = actor.role === "TEACHER" || STAFF.includes(actor.role) || q.studentId === actor.userId;
+/**
+ * Students/parents see shared questions anonymously; the asker always sees their own, and a
+ * parent sees their own child's questions (`guardian`, checked by the caller).
+ */
+function present(q: QuestionRow, actor: Actor, guardian = false) {
+  const privileged = actor.role === "TEACHER" || STAFF.includes(actor.role) || q.studentId === actor.userId || guardian;
   return {
     ...q,
     // Shared answers are anonymous for classmates/parents: hide who asked (name and id).
@@ -92,8 +96,7 @@ export async function ask(
   await notifyUsers({
     tenantId: actor.tenantId,
     userIds: [input.teacherId],
-    title: `New question from ${student.user.firstName} ${student.user.lastName}`.trim(),
-    body: excerpt(input.title ?? input.content),
+    template: tpl("qa.newQuestion", { student: `${student.user.firstName} ${student.user.lastName}`.trim(), excerpt: excerpt(input.title ?? input.content) }),
     type: "MESSAGE",
     senderId: actor.userId,
     data: { kind: "QA_QUESTION", questionId: q.id },
@@ -103,12 +106,19 @@ export async function ask(
 
 export async function list(
   actor: Actor,
-  opts: { status?: QuestionStatus; subjectId?: string; classId?: string; teacherId?: string; search?: string },
+  opts: { status?: QuestionStatus; subjectId?: string; classId?: string; teacherId?: string; studentId?: string; search?: string },
   page: PageQuery
 ) {
   const where: Prisma.QuestionWhereInput = { tenantId: actor.tenantId, isDeleted: false };
+  let guardian = false;
   if (actor.role === "STUDENT") where.studentId = actor.userId;
-  else if (actor.role === "TEACHER") where.teacherId = actor.userId;
+  else if (actor.role === "PARENT") {
+    // Plan: parents follow their child's activity. Read-only, and only their own child's questions.
+    if (!opts.studentId) throw ApiError.badRequest("studentId is required", "STUDENT_REQUIRED");
+    await assertParentOwnsChild(actor.userId, opts.studentId, actor.tenantId);
+    where.studentId = opts.studentId;
+    guardian = true;
+  } else if (actor.role === "TEACHER") where.teacherId = actor.userId;
   else if (STAFF.includes(actor.role)) {
     if (opts.teacherId) where.teacherId = opts.teacherId;
   } else throw ApiError.forbidden("Q&A is not available for this role", "QA_FORBIDDEN");
@@ -133,7 +143,14 @@ export async function list(
     }),
     prisma.question.count({ where }),
   ]);
-  return { items: rows.map((r) => present(r, actor)), total };
+  return { items: rows.map((r) => present(r, actor, guardian)), total };
+}
+
+/** A parent of the student who asked (read-only access to the child's own questions). */
+async function isGuardianOf(actor: Actor, studentId: string): Promise<boolean> {
+  if (actor.role !== "PARENT") return false;
+  const n = await prisma.studentParent.count({ where: { parentId: actor.userId, studentId, tenantId: actor.tenantId, isDeleted: false } });
+  return n > 0;
 }
 
 async function load(actor: Actor, id: string) {
@@ -163,8 +180,9 @@ async function canView(actor: Actor, q: QuestionRow): Promise<boolean> {
 
 export async function get(actor: Actor, id: string) {
   const q = await load(actor, id);
-  if (!(await canView(actor, q))) throw ApiError.notFound("Question not found", "QUESTION_NOT_FOUND");
-  return present(q, actor);
+  const guardian = await isGuardianOf(actor, q.studentId);
+  if (!guardian && !(await canView(actor, q))) throw ApiError.notFound("Question not found", "QUESTION_NOT_FOUND");
+  return present(q, actor, guardian);
 }
 
 async function notifyClassOfShare(actor: Actor, q: QuestionRow) {
@@ -175,8 +193,7 @@ async function notifyClassOfShare(actor: Actor, q: QuestionRow) {
   await notifyUsers({
     tenantId: actor.tenantId,
     userIds: classmates.map((c) => c.userId),
-    title: q.subject ? `New ${q.subject.name} Q&A shared with your class` : "New Q&A shared with your class",
-    body: excerpt(q.title ?? q.content),
+    template: tpl("qa.sharedWithClass", { subject: q.subject?.name ?? null, excerpt: excerpt(q.title ?? q.content) }),
     type: "MESSAGE",
     senderId: actor.userId,
     data: { kind: "QA_SHARED", questionId: q.id },
@@ -208,8 +225,7 @@ export async function answer(actor: Actor, id: string, input: { answer: string; 
   await notifyUsers({
     tenantId: actor.tenantId,
     userIds: [q.studentId],
-    title: firstAnswer ? "Your question was answered" : "Your teacher updated an answer",
-    body: excerpt(input.answer),
+    template: tpl("qa.answered", { first: !!firstAnswer, excerpt: excerpt(input.answer) }),
     type: "MESSAGE",
     senderId: actor.userId,
     data: { kind: "QA_ANSWERED", questionId: id },

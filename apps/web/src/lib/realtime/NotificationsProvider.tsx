@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
@@ -22,6 +22,21 @@ const STAFF_SECTIONS: Partial<Record<Role, string[]>> = {
 };
 
 /** Where tapping a notification should take the user. */
+/**
+ * Some notices travel under a broader type (live classes and PTM as TIMETABLE_CHANGE, alumni and
+ * library as ANNOUNCEMENT, canteen as FEE_DUE); label them by what they are (`data.kind`).
+ */
+export function notifKindLabel(n: Rec): string {
+  const data = (n.data as Rec | undefined) ?? {};
+  const kind = String(data.kind ?? "");
+  if (kind === "live_class") return "LIVE_CLASS";
+  if (kind === "ptm" || kind.startsWith("ptm")) return "PTM";
+  if (kind === "alumni") return String(data.event ?? "").startsWith("mentorship") ? "MENTORSHIP" : "ALUMNI";
+  if (kind.startsWith("library")) return "LIBRARY";
+  if (kind.startsWith("canteen")) return "CANTEEN";
+  return String(n.type);
+}
+
 /** True when `n` is a chat-message notification for the conversation open (and visible) at `loc`. */
 export function isOpenConversation(n: Rec, loc: { pathname: string; search: string }, visibility: string = "visible"): boolean {
   const data = (n.data ?? {}) as Rec;
@@ -190,6 +205,15 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [status, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Language switched on this device (header toggle, profile, login page): save it on the account
+  // too, so notifications written while the person is away arrive in the language they use.
+  const lastLocale = useRef(locale);
+  useEffect(() => {
+    if (lastLocale.current === locale) return;
+    lastLocale.current = locale;
+    if (status === "authenticated") void api.put(E.me.preferences, { language: locale }).catch(() => undefined);
+  }, [locale, status]);
 
   useEffect(() => {
     if (status === "authenticated") void refresh();

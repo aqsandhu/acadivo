@@ -15,6 +15,12 @@ import '../common/resource.dart';
 import '../common/widgets.dart';
 import 'manual_billing_screens.dart';
 
+String _planName(BuildContext context, Object? plan) {
+  final name = jStr(plan, ['name']);
+  final tier = _tiers.where((c) => c.value == jStr(plan, ['tier']) && c.label.toLowerCase() == name.trim().toLowerCase());
+  return tier.isEmpty ? name : context.tr(tier.first.label);
+}
+
 const _tiers = [Choice('FREE', 'Free'), Choice('BASIC', 'Basic'), Choice('STANDARD', 'Standard'), Choice('PREMIUM', 'Premium')];
 
 class PlansScreen extends ConsumerStatefulWidget {
@@ -188,7 +194,8 @@ class _PlanCard extends StatelessWidget {
         Row(children: [
           Icon(Icons.workspace_premium_outlined, color: t.colorScheme.primary),
           const SizedBox(width: 8),
-          Expanded(child: Text(jStr(plan, ['name']), style: t.textTheme.titleMedium)),
+          // A plan still called by its level's English name reads in the app language.
+          Expanded(child: Text(_planName(context, plan), style: t.textTheme.titleMedium)),
           if (!active) StatusChip('INACTIVE'),
           if (onTap != null) ...[const SizedBox(width: 6), Icon(Icons.edit_outlined, size: 18, color: t.colorScheme.onSurfaceVariant)],
         ]),
@@ -270,7 +277,7 @@ class AssignPlanScreen extends ConsumerWidget {
               type: FieldType.choice,
               optionsPath: ApiConstants.superPlans,
               optionsHints: const ['plans'],
-              optionMapper: (p) => Choice(jId(p), '${jStr(p, ['name'])} — ${fmtMoney(jNum(p, ['priceYearly']))}')),
+              optionMapper: (p) => Choice(jId(p), '${_planName(context, p)} — ${fmtMoney(jNum(p, ['priceYearly']))}')),
           const FieldSpec('billingCycle', 'Billing', type: FieldType.choice, initial: 'YEARLY', options: [
             Choice('YEARLY', 'Yearly'),
             Choice('MONTHLY', 'Monthly'),

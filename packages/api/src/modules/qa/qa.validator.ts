@@ -28,6 +28,8 @@ export const listQuestions = paginationQuery.extend({
   subjectId: uuid.optional(),
   classId: uuid.optional(),
   teacherId: uuid.optional(),
+  /** Parents: the child whose questions to list (required for parents, must be their own child). */
+  studentId: uuid.optional(),
   search: z.string().trim().max(100).optional(),
 });
 

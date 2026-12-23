@@ -78,6 +78,8 @@ export const forgotPasswordSchema = withIdentifier({
 });
 
 /** Either { identifier, code, newPassword } (SMS OTP) or { token, newPassword } (email link). */
+export const resetTokenCheckSchema = z.object({ token: z.string().trim().min(1).max(200) }).strict();
+
 export const resetPasswordSchema = z
   .object({
     identifier: identifier.optional(),

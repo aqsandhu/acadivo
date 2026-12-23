@@ -24,6 +24,11 @@ import { sendPushToUsers } from "./push.service";
 import { sendSmsMessage } from "./sms.service";
 import { hasFeature } from "../modules/billing/entitlements";
 import { trySendEmail, escapeHtml } from "../utils/email";
+import { Lang, normalizeLang } from "../i18n/lang";
+import { RenderedText, TemplateRef, renderTemplate, toJsonParams } from "../i18n/notificationTemplates";
+
+export { tpl } from "../i18n/notificationTemplates";
+export type { TemplateRef } from "../i18n/notificationTemplates";
 
 export const NOTIFICATION_EVENT = "notification:new";
 export const NOTIFICATION_READ_EVENT = "notification:read";
@@ -53,8 +58,15 @@ export interface NotifyInput {
   /** Alias of recipientIds. */
   userIds?: string[];
   audience?: NotificationAudience;
-  title: string;
-  body: string;
+  /**
+   * The text, for messages people wrote themselves (a broadcast, a notice, an ad). Text the
+   * API writes itself goes through `template` instead, so every recipient reads it in their
+   * own language; when a template is given, title/body are ignored.
+   */
+  title?: string;
+  body?: string;
+  /** System text: rendered per recipient in their saved language (see i18n/notificationTemplates). */
+  template?: TemplateRef;
   type: NotificationType;
   priority?: NotificationPriority;
   data?: Record<string, unknown>;
@@ -187,6 +199,29 @@ interface RecipientInfo {
   email: string | null;
   firstName: string;
   soundEnabled: boolean;
+  language: string;
+}
+
+/**
+ * The title/body each language reads. With a template the text is rendered per language;
+ * without one (people's own words) every language gets the given text.
+ */
+export function contentFor(input: { title?: string; body?: string; template?: TemplateRef }): (lang: Lang) => RenderedText {
+  const cache = new Map<Lang, RenderedText>();
+  return (lang: Lang) => {
+    let c = cache.get(lang);
+    if (!c) {
+      c = input.template ? renderTemplate(input.template, lang) : { title: input.title ?? "", body: input.body ?? "" };
+      cache.set(lang, c);
+    }
+    return c;
+  };
+}
+
+/** data stored with the notification: the caller's data + the template key/params (for re-rendering). */
+export function dataWithTemplate(data: Record<string, unknown> | undefined, template?: TemplateRef): Record<string, unknown> | undefined {
+  if (!template) return data;
+  return { ...(data ?? {}), templateKey: template.key, templateParams: toJsonParams(template.params) };
 }
 
 function inQuietHours(start?: string | null, end?: string | null, now = new Date()): boolean {
@@ -219,6 +254,7 @@ export async function notify(input: NotifyInput, db: PrismaClient = defaultPrism
 
   // 1. Recipients
   let ids = uniq([...(input.recipientIds ?? []), ...(input.userIds ?? [])]);
+  if (!input.template && !input.title) throw new Error("notify(): give a template or a title");
   if (input.audience) ids = uniq([...ids, ...(await resolveAudience(input.tenantId, input.audience, db))]);
   const exclude = new Set(input.excludeUserIds ?? []);
   ids = ids.filter((id) => !exclude.has(id));
@@ -226,9 +262,12 @@ export async function notify(input: NotifyInput, db: PrismaClient = defaultPrism
 
   const users: RecipientInfo[] = await db.user.findMany({
     where: { id: { in: ids }, isActive: true, ...(input.skipTenantCheck ? {} : { tenantId: input.tenantId }) },
-    select: { id: true, tenantId: true, phone: true, email: true, firstName: true, soundEnabled: true },
+    select: { id: true, tenantId: true, phone: true, email: true, firstName: true, soundEnabled: true, language: true },
   });
   if (users.length === 0) return result;
+  // Each person reads the notification in the language they use the app in.
+  const content = contentFor(input);
+  const langOf = (u: RecipientInfo): Lang => normalizeLang(u.language);
 
   // 2. Preferences for this category
   const category = categoryForType(input.type);
@@ -236,7 +275,8 @@ export async function notify(input: NotifyInput, db: PrismaClient = defaultPrism
   const prefByUser = new Map(prefs.map((p) => [p.userId, p]));
   const urgent = input.priority === "URGENT";
 
-  const data = input.data ? (JSON.parse(JSON.stringify(input.data)) as Prisma.InputJsonValue) : undefined;
+  const fullData = dataWithTemplate(input.data, input.template);
+  const data = fullData ? (JSON.parse(JSON.stringify(fullData)) as Prisma.InputJsonValue) : undefined;
   const priority: NotificationPriority = input.priority ?? "NORMAL";
 
   // 3. History rows (always stored — the in-app list is the system of record)
@@ -246,8 +286,8 @@ export async function notify(input: NotifyInput, db: PrismaClient = defaultPrism
       data: inAppUsers.map((u) => ({
         tenantId: u.tenantId,
         userId: u.id,
-        title: input.title,
-        body: input.body,
+        title: content(langOf(u)).title,
+        body: content(langOf(u)).body,
         type: input.type,
         priority,
         senderId: input.senderId ?? null,
@@ -268,31 +308,39 @@ export async function notify(input: NotifyInput, db: PrismaClient = defaultPrism
     }
   }
 
-  // 5. Push (grouped by sound setting so the device plays — or doesn't play — the alert tone)
+  // 5. Push (grouped by sound setting and language so the device plays — or doesn't play — the
+  //    alert tone, and every person reads the push in their own language)
   if (channels.has("push")) {
-    const loud: string[] = [];
-    const silent: string[] = [];
+    const groups = new Map<string, { ids: string[]; sound: boolean; lang: Lang }>();
+    const add = (u: RecipientInfo, sound: boolean) => {
+      const lang = langOf(u);
+      const k = `${sound ? 1 : 0}:${lang}`;
+      const g = groups.get(k) ?? { ids: [], sound, lang };
+      g.ids.push(u.id);
+      groups.set(k, g);
+    };
     for (const u of users) {
       const p = prefByUser.get(u.id);
       if (p?.pushEnabled === false) continue;
       if (!urgent && inQuietHours(p?.quietHoursStart, p?.quietHoursEnd)) {
-        silent.push(u.id);
+        add(u, false);
         continue;
       }
-      (u.soundEnabled && p?.soundEnabled !== false ? loud : silent).push(u.id);
+      add(u, u.soundEnabled && p?.soundEnabled !== false);
     }
-    for (const [group, sound] of [[loud, true], [silent, false]] as Array<[string[], boolean]>) {
-      if (group.length === 0) continue;
-      // One provider call per sound group; notificationId is attached when a single user is targeted.
+    for (const { ids: group, sound, lang } of groups.values()) {
+      // One provider call per group; notificationId is attached when a single user is targeted.
+      const text = content(lang);
       const res = await sendPushToUsers(group, {
-        title: input.title,
-        body: input.body,
+        title: text.title,
+        body: text.body,
         sound,
         priority: priority === "LOW" ? "normal" : "high",
         data: {
-          ...(input.data ?? {}),
+          ...(fullData ?? {}),
           type: input.type,
           tenantId: input.tenantId,
+          lang,
           // The app opens a chat with the sender when a chat-message push is tapped.
           ...(input.senderId ? { senderId: input.senderId } : {}),
           ...(group.length === 1 && notificationIdByUser.get(group[0]) ? { notificationId: notificationIdByUser.get(group[0]) } : {}),
@@ -312,7 +360,8 @@ export async function notify(input: NotifyInput, db: PrismaClient = defaultPrism
       const p = prefByUser.get(u.id);
       if (p && p.smsEnabled === false && !urgent) continue;
       if (!u.phone) continue;
-      const res = await sendSmsMessage(u.phone, `${input.title}: ${input.body}`.slice(0, 480));
+      const text = content(langOf(u));
+      const res = await sendSmsMessage(u.phone, `${text.title}: ${text.body}`.slice(0, 480));
       res.success ? result.sms.sent++ : result.sms.failed++;
     }
   }
@@ -323,11 +372,15 @@ export async function notify(input: NotifyInput, db: PrismaClient = defaultPrism
       const p = prefByUser.get(u.id);
       if (p?.emailEnabled === false) continue;
       if (!u.email || u.email.endsWith("@placeholder.acadivo.local")) continue;
+      const lang = langOf(u);
+      const text = content(lang);
+      const greeting = lang === "ur" ? `محترم ${u.firstName}،` : `Dear ${u.firstName},`;
+      const dir = lang === "ur" ? ' dir="rtl" lang="ur"' : "";
       const ok = await trySendEmail({
         to: u.email,
-        subject: input.title,
-        text: `Dear ${u.firstName},\n\n${input.body}\n\nAcadivo`,
-        html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto"><h2>${escapeHtml(input.title)}</h2><p>Dear ${escapeHtml(u.firstName)},</p><p>${escapeHtml(input.body).replace(/\n/g, "<br/>")}</p><hr/><small>Acadivo</small></div>`,
+        subject: text.title,
+        text: `${greeting}\n\n${text.body}\n\nAcadivo`,
+        html: `<div${dir} style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto"><h2>${escapeHtml(text.title)}</h2><p>${escapeHtml(greeting)}</p><p>${escapeHtml(text.body).replace(/\n/g, "<br/>")}</p><hr/><small>Acadivo</small></div>`,
       });
       ok ? result.email.sent++ : result.email.failed++;
     }
@@ -341,7 +394,7 @@ export async function notifySafe(input: NotifyInput): Promise<NotifyResult | nul
   try {
     return await notify(input);
   } catch (err: any) {
-    logger.error(`[notify] failed (${input.type} "${input.title}"): ${err.message}`);
+    logger.error(`[notify] failed (${input.type} "${input.template?.key ?? input.title}"): ${err.message}`);
     return null;
   }
 }

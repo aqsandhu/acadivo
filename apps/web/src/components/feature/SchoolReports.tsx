@@ -204,7 +204,7 @@ export function AcademicReport({ path = E.principal.reportAcademic, withTerm = t
                         <p className="text-xs text-muted-foreground">{[s.className, s.sectionName].filter(Boolean).join(" – ")}</p>
                       </div>
                       <Badge tone="success">{f.percent(s.percentage ?? s.averagePercentage)}</Badge>
-                      {s.grade && <Badge tone="outline">{String(s.grade)}</Badge>}
+                      {s.grade && <Badge tone="outline"><bdi dir="ltr">{String(s.grade)}</bdi></Badge>}
                     </li>
                   ))}
                 </ol>

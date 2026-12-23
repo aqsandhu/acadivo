@@ -11,6 +11,7 @@ import { ApiError } from "../../utils/ApiError";
 import { DEFAULT_PLANS, TIER_ORDER } from "./platform.constants";
 import { NOT_PLATFORM, getTenantLimits, writeAudit } from "./platform.helpers";
 import { deliverNotifications } from "./platform.delivery";
+import { tpl } from "../../i18n/notificationTemplates";
 import { invalidateEntitlements } from "../billing/entitlements";
 import { assertReferenceUnused, presentPayment, recordOfflinePayment } from "./manual-billing.service";
 import type { AssignSubscriptionInput, CreatePlanInput, ListSubscriptionsQuery, UpdatePlanInput, UpdateSubscriptionInput } from "./super-admin.validator";
@@ -327,8 +328,7 @@ export async function assignSubscription(tenantId: string, input: AssignSubscrip
   });
   await deliverNotifications({
     recipients: admins,
-    title: "Subscription updated",
-    body: `Your Acadivo plan is now ${plan.name} until ${subscription.endDate.toISOString().slice(0, 10)}.`,
+    template: tpl("billing.subscriptionUpdated", { plan: plan.name, endDate: subscription.endDate }),
     type: "ANNOUNCEMENT",
     senderId: actorId,
     data: { kind: "subscription", planId: plan.id, tier: plan.tier, change },

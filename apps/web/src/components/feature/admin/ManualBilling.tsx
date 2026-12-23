@@ -17,7 +17,7 @@ import { asList, fullName, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { dateInputToISO } from "@/lib/utils";
+import { dateInputToISO, todayISODate } from "@/lib/utils";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -88,7 +88,7 @@ export function PaymentFields({ value, onChange, errors = {} }: { value: Payment
             <Input type="number" min={0} inputMode="decimal" value={value.amount} onChange={set("amount")} className="ltr-nums" />
           </Field>
           <Field label={t("platform.grants.paidAt")} optional error={err("paidAt")}>
-            <Input type="date" value={value.paidAt} max={new Date().toISOString().slice(0, 10)} onChange={set("paidAt")} />
+            <Input type="date" value={value.paidAt} max={todayISODate()} onChange={set("paidAt")} />
           </Field>
           <Field label={t("platform.grants.paymentNote")} optional error={err("note")} className="sm:col-span-2">
             <Input value={value.note} onChange={set("note")} maxLength={500} />
@@ -192,7 +192,7 @@ export function StudentAiPlans() {
           { key: "school", header: t("platform.schools.institute"), cell: (r) => pickStr(r, "school.name") || "—", mobileHidden: true },
           { key: "status", header: t("common.status"), cell: (r) => <Badge tone={STATUS_TONE[r.active ? "ACTIVE" : String(r.status)] ?? "neutral"}>{tx(`platform.studentAi.status.${r.active ? "ACTIVE" : r.status === "ACTIVE" ? "EXPIRED" : r.status}`)}</Badge> },
           { key: "period", header: t("platform.studentAi.period"), cell: (r) => <span className="ltr-nums">{f.date(r.periodStart)} – {f.date(r.periodEnd)}</span> },
-          { key: "usage", header: t("platform.studentAi.today"), cell: (r) => <span className="ltr-nums">{t("platform.studentAi.usage", { used: f.number(pickNum(r, "usedToday")), limit: f.number(pickNum(r, "dailyLimit")) })}</span>, mobileHidden: true },
+          { key: "usage", header: t("platform.studentAi.today"), cell: (r) => (r.active ? <span className="ltr-nums">{t("platform.studentAi.usage", { used: f.number(pickNum(r, "usedToday")), limit: f.number(pickNum(r, "dailyLimit")) })}</span> : <span className="text-muted-foreground" aria-label={t("platform.studentAi.noUsageEnded")}>—</span>), mobileHidden: true },
           {
             key: "actions",
             header: "",
@@ -413,7 +413,7 @@ export function PaymentsLedger() {
     kind: kind || undefined,
     method: method || undefined,
     from: from ? dateInputToISO(from) : undefined,
-    to: to ? new Date(`${to}T23:59:59`).toISOString() : undefined,
+    to: to ? dateInputToISO(`${to}T23:59:59`) : undefined,
   });
   const reset = <T,>(fn: (v: T) => void) => (v: T) => {
     fn(v);

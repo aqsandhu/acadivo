@@ -116,6 +116,10 @@ router.get("/reports/teacher-activity", rangeQ, c.teacherActivityReport);
 router.get("/reports/teacher-performance", rangeQ, c.teacherActivityReport); // legacy alias
 router.get("/reports/enrollment", c.enrollmentReport);
 
+// ── School profile (logo, address, contact, motto: receipts, result cards, report PDFs, app header) ──
+router.get("/profile", c.getSchoolProfile);
+router.put("/profile", validate(v.schoolProfileSchema), c.updateSchoolProfile);
+
 // ── Settings ──
 router.get("/settings", c.getSettings);
 router.put("/settings", validate(v.settingsUpdateSchema), c.updateSettings);

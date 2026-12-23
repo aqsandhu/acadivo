@@ -5,6 +5,7 @@
 
 import PDFDocument from "pdfkit";
 import { schoolDateKey } from "./dates";
+import { contactLine, PDF_BRAND, type SchoolInfo } from "./branding";
 
 type Doc = InstanceType<typeof PDFDocument>;
 
@@ -24,14 +25,34 @@ function toBuffer(build: (doc: Doc) => void): Promise<Buffer> {
   });
 }
 
-function header(doc: Doc, school: { name: string; city?: string | null }, title: string) {
-  doc.fillColor("#0f172a").fontSize(18).font("Helvetica-Bold").text(school.name, { align: "center" });
-  if (school.city) doc.fontSize(10).font("Helvetica").fillColor("#475569").text(school.city, { align: "center" });
-  doc.moveDown(0.4);
-  doc.fontSize(13).font("Helvetica-Bold").fillColor("#1d4ed8").text(title, { align: "center" });
-  doc.moveDown(0.6);
-  const y = doc.y;
-  doc.moveTo(40, y).lineTo(555, y).strokeColor("#cbd5e1").lineWidth(1).stroke();
+/** School letterhead: logo, name, motto, contact line, then the document title in the app's green. */
+function header(doc: Doc, school: SchoolInfo, title: string, logo?: Buffer | null) {
+  const left = 40;
+  const width = 515;
+  const top = doc.y;
+  let textX = left;
+  let textW = width;
+  const logoSize = 58;
+  if (logo) {
+    try {
+      doc.image(logo, left, top, { fit: [logoSize, logoSize], align: "center", valign: "center" });
+      textX = left + logoSize + 12;
+      textW = width - logoSize - 12;
+    } catch {
+      /* unreadable image: letterhead without a logo */
+    }
+  }
+  const align = logo && textX !== left ? "left" : "center";
+  doc.fillColor(PDF_BRAND.brandDark).fontSize(18).font("Helvetica-Bold").text(school.name, textX, top, { width: textW, align });
+  if (school.motto) doc.fontSize(9.5).font("Helvetica-Oblique").fillColor(PDF_BRAND.brand).text(school.motto, textX, doc.y + 1, { width: textW, align });
+  const contact = contactLine(school);
+  if (contact) doc.fontSize(9).font("Helvetica").fillColor("#475569").text(contact, textX, doc.y + 2, { width: textW, align });
+  doc.x = left;
+  doc.y = Math.max(doc.y, logo && textX !== left ? top + logoSize : doc.y) + 8;
+  const y0 = doc.y;
+  doc.moveTo(left, y0).lineTo(left + width, y0).strokeColor(PDF_BRAND.brand).lineWidth(1.5).stroke();
+  doc.y = y0 + 8;
+  doc.fontSize(13).font("Helvetica-Bold").fillColor(PDF_BRAND.brand).text(title, left, doc.y, { width, align: "center" });
   doc.moveDown(0.6);
   doc.fillColor("#0f172a").font("Helvetica").fontSize(10);
 }
@@ -68,14 +89,14 @@ function table(doc: Doc, headers: string[], widths: number[], rows: string[][]) 
     doc.moveTo(x0, y + rowH).lineTo(x0 + widths.reduce((a, b) => a + b, 0), y + rowH).strokeColor("#e2e8f0").lineWidth(0.5).stroke();
     y += rowH;
   };
-  drawRow(headers, true, "#e0e7ff");
+  drawRow(headers, true, PDF_BRAND.soft);
   rows.forEach((r) => drawRow(r, false));
   doc.x = x0;
   doc.y = y + 10;
 }
 
 export interface ResultCardData {
-  school: { name: string; city?: string | null };
+  school: SchoolInfo;
   student: { name: string; uniqueId: string; rollNumber: string; className: string; sectionName: string };
   academicYear: string;
   term: string;
@@ -95,9 +116,9 @@ export interface ResultCardData {
   publishedAt?: Date | null;
 }
 
-export function renderResultCardPdf(d: ResultCardData): Promise<Buffer> {
+export function renderResultCardPdf(d: ResultCardData, logo?: Buffer | null): Promise<Buffer> {
   return toBuffer((doc) => {
-    header(doc, d.school, `Result Card — ${d.term} Term ${d.academicYear}`);
+    header(doc, d.school, `Result Card — ${d.term} Term ${d.academicYear}`, logo);
     kv(doc, [
       ["Student", d.student.name],
       ["ID", d.student.uniqueId],
@@ -125,7 +146,7 @@ export function renderResultCardPdf(d: ResultCardData): Promise<Buffer> {
 }
 
 export interface ReceiptData {
-  school: { name: string; city?: string | null };
+  school: SchoolInfo;
   receiptNumber: string;
   paidAt: Date;
   student: { name: string; uniqueId: string; className: string; sectionName: string };
@@ -141,10 +162,10 @@ export interface ReceiptData {
   receivedBy?: string | null;
 }
 
-export function renderReceiptPdf(r: ReceiptData): Promise<Buffer> {
+export function renderReceiptPdf(r: ReceiptData, logo?: Buffer | null): Promise<Buffer> {
   const pkr = (n: number) => `Rs. ${n.toLocaleString("en-PK", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
   return toBuffer((doc) => {
-    header(doc, r.school, "Fee Receipt");
+    header(doc, r.school, "Fee Receipt", logo);
     kv(doc, [
       ["Receipt No", r.receiptNumber],
       ["Date", schoolDateKey(r.paidAt)],

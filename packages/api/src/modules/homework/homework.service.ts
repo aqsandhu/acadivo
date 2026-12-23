@@ -23,6 +23,7 @@ import {
   teachesSubject,
 } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
+import { tpl } from "../../i18n/notificationTemplates";
 import { parseDeadline } from "../academic-common/dates";
 
 export interface Attachment {
@@ -145,12 +146,10 @@ export async function createHomework(actor: Actor, input: CreateHomeworkInput) {
 
   const studentIds = await getSectionStudentIds(actor.tenantId, input.classId, input.sectionId);
   const parentIds = await getParentUserIds(actor.tenantId, studentIds);
-  const due = dueDate.toLocaleString("en-PK", { timeZone: "Asia/Karachi", dateStyle: "medium", timeStyle: "short" });
   const notified = await academicNotify({
     tenantId: actor.tenantId,
     userIds: [...studentIds, ...parentIds],
-    title: `New homework: ${hw.subject.name}`,
-    body: `${hw.title} — due ${due}`,
+    template: tpl("homework.assigned", { subject: hw.subject.name, title: hw.title, dueAt: dueDate }),
     type: "HOMEWORK",
     senderId: actor.userId,
     data: { kind: "homework", homeworkId: hw.id, classId: hw.classId, sectionId: hw.sectionId },
@@ -181,12 +180,10 @@ export async function updateHomework(actor: Actor, id: string, input: UpdateHome
   if (dueChanged) {
     const studentIds = await getSectionStudentIds(actor.tenantId, hw.classId, hw.sectionId);
     const parentIds = await getParentUserIds(actor.tenantId, studentIds);
-    const due = updated.dueDate.toLocaleString("en-PK", { timeZone: "Asia/Karachi", dateStyle: "medium", timeStyle: "short" });
     await academicNotify({
       tenantId: actor.tenantId,
       userIds: [...studentIds, ...parentIds],
-      title: `Homework deadline changed: ${hw.subject.name}`,
-      body: `${updated.title} — now due ${due}`,
+      template: tpl("homework.dueChanged", { subject: hw.subject.name, title: updated.title, dueAt: updated.dueDate }),
       type: "HOMEWORK",
       senderId: actor.userId,
       data: { kind: "homework", homeworkId: id },
@@ -400,12 +397,10 @@ export async function gradeSubmission(actor: Actor, submissionId: string, input:
     },
   });
   const parentIds = await getParentUserIds(actor.tenantId, [sub.studentId]);
-  const marksText = input.marks != null ? ` — ${input.marks}${hw.maxMarks != null ? `/${hw.maxMarks}` : ""}` : "";
   await academicNotify({
     tenantId: actor.tenantId,
     userIds: [sub.studentId, ...parentIds],
-    title: `Homework checked: ${hw.subject.name}`,
-    body: `${hw.title}${marksText}${input.feedback ? `. Feedback: ${input.feedback.slice(0, 120)}` : ""}`,
+    template: tpl("homework.graded", { subject: hw.subject.name, title: hw.title, marks: input.marks ?? null, maxMarks: hw.maxMarks ?? null, feedback: input.feedback ? input.feedback.slice(0, 120) : null }),
     type: "HOMEWORK",
     senderId: actor.userId,
     data: { kind: "homework-graded", homeworkId: hw.id, submissionId, studentId: sub.studentId },

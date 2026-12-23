@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -59,28 +61,51 @@ class OfflineBanner extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final online = ref.watch(onlineProvider);
+    // Screen readers: say it once when the connection drops or comes back
+    // (the banner is also a live region, for platforms that read those).
+    ref.listen<bool>(onlineProvider, (was, now) {
+      if (was == now) return;
+      // Android and the web read the banner's live region by themselves; iOS has no live
+      // regions, so it is told. "Back online" has no banner left to read, so it is always told.
+      if (!now && (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS)) return;
+      SemanticsService.announce(
+        now ? context.tr('Back online') : context.tr('No internet. Showing saved data.'),
+        Directionality.maybeOf(context) ?? TextDirection.ltr,
+      );
+    });
     return Column(children: [
       if (!online)
-        Material(
-          color: AppTheme.danger,
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              key: const Key('offline-banner'),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const Icon(Icons.wifi_off_rounded, color: Colors.white, size: 16),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(context.tr('No internet. Showing saved data.'),
-                      style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
-                ),
-              ]),
+        Semantics(
+          container: true,
+          liveRegion: true,
+          label: context.tr('No internet. Showing saved data.'),
+          excludeSemantics: true,
+          child: Material(
+            color: AppTheme.danger,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                key: const Key('offline-banner'),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  const Icon(Icons.wifi_off_rounded, color: Colors.white, size: 16),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(context.tr('No internet. Showing saved data.'),
+                        style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                  ),
+                ]),
+              ),
             ),
           ),
         ),
       Expanded(
-        child: online ? child : MediaQuery.removePadding(context: context, removeTop: true, child: child),
+        // Its own semantics container: the routes' BlockSemantics would otherwise hide the
+        // banner above from screen readers.
+        child: Semantics(
+          container: true,
+          child: online ? child : MediaQuery.removePadding(context: context, removeTop: true, child: child),
+        ),
       ),
     ]);
   }

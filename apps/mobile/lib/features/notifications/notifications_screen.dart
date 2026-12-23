@@ -32,8 +32,27 @@ import 'notification_center.dart';
       NotificationTypes.reportReady => (icon: Icons.description_outlined, color: AppTheme.success, label: 'Reports'),
       NotificationTypes.timetableChange => (icon: Icons.schedule_rounded, color: const Color(0xFFEE46BC), label: 'Timetable'),
       NotificationTypes.advertisement => (icon: Icons.local_offer_outlined, color: const Color(0xFFF79009), label: 'Offers'),
+      NotificationTypes.transport => (icon: Icons.directions_bus_outlined, color: const Color(0xFF0BA5EC), label: 'School van'),
       _ => (icon: Icons.notifications_none_rounded, color: AppTheme.seed, label: 'Notifications'),
     };
+
+/// Some notices travel under a broader type (online classes and parent meetings as
+/// TIMETABLE_CHANGE, alumni and library as ANNOUNCEMENT, canteen as FEE_DUE): label them by
+/// what they are (`data.kind`, and `data.event` for alumni mentorship).
+({IconData icon, Color color, String label}) notificationStyleFor(Json n) {
+  final kind = jStr(n, ['data.kind', 'kind']).toLowerCase();
+  final event = jStr(n, ['data.event']).toLowerCase();
+  if (kind == 'alumni') {
+    return event.startsWith('mentorship')
+        ? (icon: Icons.handshake_outlined, color: const Color(0xFF7A5AF8), label: 'Mentorship')
+        : (icon: Icons.school_outlined, color: const Color(0xFF7A5AF8), label: 'Alumni');
+  }
+  if (kind.startsWith('library')) return (icon: Icons.local_library_outlined, color: const Color(0xFF0BA5EC), label: 'Library');
+  if (kind.startsWith('canteen')) return (icon: Icons.restaurant_outlined, color: AppTheme.warning, label: 'Canteen');
+  if (kind.startsWith('live_class') || kind.startsWith('live-class')) return (icon: Icons.videocam_outlined, color: const Color(0xFFEE46BC), label: 'Online classes');
+  if (kind.startsWith('ptm')) return (icon: Icons.groups_outlined, color: const Color(0xFFEE46BC), label: 'Parent meetings');
+  return notificationStyle(jStr(n, ['type']));
+}
 
 /// Opens the right place for a tapped notification.
 void openNotificationTarget(BuildContext context, Json n) {
@@ -112,7 +131,7 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
   }
 
   void _showDetail(Json n) {
-    final st = notificationStyle(jStr(n, ['type']));
+    final st = notificationStyleFor(n);
     final feature = _featureFor(n);
     showModalBottomSheet<void>(
       context: context,
@@ -178,7 +197,7 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
             )
           : null,
       itemBuilder: (context, n, _) {
-        final st = notificationStyle(jStr(n, ['type']));
+        final st = notificationStyleFor(n);
         final read = _allRead || jBool(n, ['isRead', 'read']) || _readLocally.contains(jId(n));
         final s = Theme.of(context).colorScheme;
         return AppCard(

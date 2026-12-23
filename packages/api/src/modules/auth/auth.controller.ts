@@ -144,6 +144,10 @@ export const resetPassword = asyncHandler(async (req: Request, res: Response) =>
   return ApiResponse.success(res, result, result.message);
 });
 
+export const checkResetToken = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, await service.checkResetToken(req.body.token), "Reset link checked");
+});
+
 export const changePassword = asyncHandler(async (req: Request, res: Response) => {
   const u = me(req);
   const result = await service.changePassword(u.id, req.body.currentPassword, req.body.newPassword, client(req));

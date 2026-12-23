@@ -14,6 +14,7 @@ import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { logger } from "../../utils/logger";
 import { academicNotify } from "../academic-common/notify";
+import { tpl, TemplateRef } from "../../i18n/notificationTemplates";
 import { getParentChildIds, getParentsByStudent } from "../academic-common/access";
 import { emitToRole, emitToRoom, emitToUsers, getIO, rooms, SOCKET_EVENTS } from "../../realtime";
 import { estimateEta, haversineMeters } from "./transport.geo";
@@ -70,15 +71,15 @@ export const vanRef = (v: { plateNumber: string; name: string | null }, capital 
   return `${capital ? "Van" : "van"} ${label}`;
 };
 
-async function notifyParents(tenantId: string, studentIds: string[], title: string, bodyFor: (studentName: string) => string, data: Record<string, unknown>, opts: { includeStudent?: boolean; senderId?: string; priority?: "NORMAL" | "HIGH" } = {}) {
+async function notifyParents(tenantId: string, studentIds: string[], templateFor: (studentName: string | null) => TemplateRef, data: Record<string, unknown>, opts: { includeStudent?: boolean; senderId?: string; priority?: "NORMAL" | "HIGH" } = {}) {
   if (studentIds.length === 0) return;
   try {
     const [parents, people] = await Promise.all([getParentsByStudent(tenantId, studentIds), peopleById(tenantId, studentIds)]);
     await Promise.all(
       studentIds.map((sid) => {
         const userIds = [...(parents.get(sid) ?? []), ...(opts.includeStudent ? [sid] : [])];
-        const name = people.get(sid)?.name.split(" ")[0] || "Your child";
-        return academicNotify({ tenantId, userIds, title, body: bodyFor(name), type: "TRANSPORT", priority: opts.priority ?? "NORMAL", senderId: opts.senderId ?? null, data: { kind: "transport", studentId: sid, ...data } });
+        const name = people.get(sid)?.name.split(" ")[0] || null;
+        return academicNotify({ tenantId, userIds, template: templateFor(name), type: "TRANSPORT", priority: opts.priority ?? "NORMAL", senderId: opts.senderId ?? null, data: { kind: "transport", studentId: sid, ...data } });
       })
     );
   } catch (err) {
@@ -190,8 +191,7 @@ export async function startTrip(actor: TActor, input: { type: TransportTripType;
   await notifyParents(
     actor.tenantId,
     riders.map((r) => r.studentId),
-    input.type === "PICKUP" ? "School van is on the way" : "School van is leaving school",
-    (name) => (input.type === "PICKUP" ? `${vanRef(vehicle, true)} has started the morning pickup for ${name}. Track it live in Acadivo.` : `${vanRef(vehicle, true)} has started the afternoon drop for ${name}. Track it live in Acadivo.`),
+    (name) => tpl("transport.tripStarted", { tripType: input.type, van: labelOf(vehicle), name }),
     { event: "trip_started", tripId: trip.id, vehicleId: vehicle.id, tripType: input.type },
     { includeStudent: true, senderId: actor.userId }
   );
@@ -223,7 +223,7 @@ async function finishTrip(trip: TripRow, status: "COMPLETED" | "CANCELLED", reas
   emitToRoom(rooms.transportVehicle(trip.vehicleId), SOCKET_EVENTS.TRANSPORT_TRIP, tripPayload(ended, "ended"));
   for (const role of ["PRINCIPAL", "ADMIN"]) emitToRole(trip.tenantId, role, SOCKET_EVENTS.TRANSPORT_TRIP, tripPayload(ended, "ended"));
   if (arrived.length > 0) {
-    await notifyParents(trip.tenantId, arrived, "Reached school", (name) => `${name} has reached school safely.`, { event: "child_dropped", tripId: trip.id, vehicleId: trip.vehicleId, tripType: trip.type });
+    await notifyParents(trip.tenantId, arrived, (name) => tpl("transport.reachedSchool", { name }), { event: "child_dropped", tripId: trip.id, vehicleId: trip.vehicleId, tripType: trip.type });
   }
   return ended;
 }
@@ -321,8 +321,7 @@ async function checkApproach(trip: { id: string; tenantId: string; vehicleId: st
       await notifyParents(
         trip.tenantId,
         [r.studentId],
-        "School van is almost there",
-        (name) => (trip.type === "PICKUP" ? `The van is about ${minutes} min from ${r.stop?.name}. Please have ${name} ready.` : `The van is about ${minutes} min from ${r.stop?.name}. Please be there to receive ${name}.`),
+        (name) => tpl("transport.approaching", { tripType: trip.type, minutes, stop: r.stop?.name ?? "", name }),
         { event: "van_approaching", tripId: trip.id, vehicleId: trip.vehicleId, stopId: r.stopId, etaMinutes: minutes, tripType: trip.type },
         { priority: "HIGH" }
       );
@@ -351,14 +350,14 @@ export async function markRider(actor: TActor, tripId: string, studentId: string
     const parents = (await getParentsByStudent(trip.tenantId, [studentId])).get(studentId) ?? [];
     emitToUsers([...parents, studentId], SOCKET_EVENTS.TRANSPORT_RIDER, payload);
     for (const role of ["PRINCIPAL", "ADMIN"]) emitToRole(trip.tenantId, role, SOCKET_EVENTS.TRANSPORT_RIDER, payload);
-    const where = rider.stop?.name ?? "the stop";
-    const text: Record<string, [string, (n: string) => string] | undefined> = {
-      BOARDED: ["Boarded the van", (n) => (trip.type === "PICKUP" ? `${n} boarded ${vanRef(trip.vehicle)} at ${where}.` : `${n} boarded ${vanRef(trip.vehicle)} at school.`)],
-      DROPPED: [trip.type === "PICKUP" ? "Reached school" : "Dropped off", (n) => (trip.type === "PICKUP" ? `${n} has reached school safely.` : `${n} was dropped at ${where}.`)],
-      ABSENT: ["Not on the van", (n) => `${n} was marked absent for today's ${trip.type === "PICKUP" ? "morning pickup" : "afternoon drop"}.`],
+    const stop = rider.stop?.name ?? null;
+    const text: Record<string, ((n: string | null) => TemplateRef) | undefined> = {
+      BOARDED: (name) => tpl("transport.boarded", { tripType: trip.type, van: labelOf(trip.vehicle), stop, name }),
+      DROPPED: (name) => (trip.type === "PICKUP" ? tpl("transport.reachedSchool", { name }) : tpl("transport.dropped", { stop, name })),
+      ABSENT: (name) => tpl("transport.absent", { tripType: trip.type, name }),
     };
     const t = text[status];
-    if (t) await notifyParents(trip.tenantId, [studentId], t[0], t[1], { event: status === "BOARDED" ? "child_boarded" : status === "DROPPED" ? "child_dropped" : "child_absent", tripId: trip.id, vehicleId: trip.vehicleId, tripType: trip.type }, { senderId: actor.userId, priority: "HIGH" });
+    if (t) await notifyParents(trip.tenantId, [studentId], t, { event: status === "BOARDED" ? "child_boarded" : status === "DROPPED" ? "child_dropped" : "child_absent", tripId: trip.id, vehicleId: trip.vehicleId, tripType: trip.type }, { senderId: actor.userId, priority: "HIGH" });
   }
   return { tripId: trip.id, studentId, status, at: now };
 }
@@ -373,8 +372,7 @@ export async function reportDelay(actor: TActor, tripId: string, input: { minute
   await notifyParents(
     trip.tenantId,
     waiting,
-    "School van is delayed",
-    () => `${vanRef(trip.vehicle, true)} is running about ${input.minutes} min late${input.note ? `: ${input.note}` : "."}`,
+    () => tpl("transport.delay", { van: labelOf(trip.vehicle), minutes: input.minutes, note: input.note ?? null }),
     { event: "delay", tripId: trip.id, vehicleId: trip.vehicleId, delayMinutes: input.minutes, tripType: trip.type },
     { senderId: actor.userId, priority: "HIGH" }
   );

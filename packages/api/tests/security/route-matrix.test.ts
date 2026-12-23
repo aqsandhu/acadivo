@@ -52,7 +52,7 @@ describe("authorization matrix — every route", () => {
 
   it("the public allow-list contains only health, sign-in/recovery, API description and metrics endpoints", () => {
     for (const key of PUBLIC_ROUTES) {
-      expect(key).toMatch(/^(GET \/(health)?$|GET \/api\/v1\/health(\/(live|db|redis|deep))?$|GET \/api\/docs\/openapi\.(json|yaml)$|GET \/api\/v1\/metrics(\/json)?$|POST \/api\/v1\/auth\/(login|refresh|2fa\/verify|2fa\/login|verify-2fa|forgot-password|reset-password|first-login\/(request-otp|set-password)|parent\/(initiate-password-setup|verify-otp-set-password)|setup-parent-password)$)/);
+      expect(key).toMatch(/^(GET \/(health)?$|GET \/api\/v1\/health(\/(live|db|redis|deep))?$|GET \/api\/docs\/openapi\.(json|yaml)$|GET \/api\/v1\/metrics(\/json)?$|POST \/api\/v1\/auth\/(login|refresh|2fa\/verify|2fa\/login|verify-2fa|forgot-password|reset-password(\/check)?|first-login\/(request-otp|set-password)|parent\/(initiate-password-setup|verify-otp-set-password)|setup-parent-password)$)/);
     }
   });
 

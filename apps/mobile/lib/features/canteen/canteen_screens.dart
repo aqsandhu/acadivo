@@ -51,7 +51,7 @@ class _OrderCard extends StatelessWidget {
           Row(children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${jStr(o, ['orderNumber'])} · ${fmtDate(jDate(o, ['forDate']), context.lang)}', style: t.textTheme.titleSmall),
+                Text('${fmtDate(jDate(o, ['forDate']), context.lang)} · ${ltrIsolate(jStr(o, ['orderNumber']))}', style: t.textTheme.titleSmall),
                 Text([jStr(o, ['student.name']), jStr(o, ['className'])].where((x) => x.isNotEmpty).join(' · '), style: t.textTheme.bodySmall),
               ]),
             ),
@@ -160,7 +160,8 @@ class _OrderLunchViewState extends ConsumerState<_OrderLunchView> {
             final open = jBool(m, ['orderingOpen']);
             final byId = {for (final i in items) jId(i): i};
             final total = _cart.entries.fold<num>(0, (a, e) => a + (jNum(byId[e.key], ['price']) ?? 0) * e.value);
-            return ListView(padding: kPagePadding, children: [
+            final count = _cart.values.fold<int>(0, (a, n) => a + n);
+            final list = ListView(padding: kPagePadding, children: [
               Text(
                 open ? context.tr('Orders open until {time}', {'time': jStr(m, ['cutoff'])}) : context.tr('Ordering is closed for this day'),
                 style: t.textTheme.bodySmall?.copyWith(color: open ? AppTheme.success : AppTheme.danger),
@@ -199,11 +200,47 @@ class _OrderLunchViewState extends ConsumerState<_OrderLunchView> {
                     ]),
                   ),
                 ),
-              if (total > 0) ...[
-                InfoRow(context.tr('Total'), fmtMoney(total), bold: true),
-                const SizedBox(height: 8),
-                BusyButton(label: context.tr('Place order'), icon: Icons.shopping_bag_outlined, busy: _busy, onPressed: open ? () => _place(byId) : null),
-              ],
+            ]);
+            if (total <= 0) return list;
+            // Sticky order bar: the total and "Place order" stay in reach without scrolling.
+            return Column(children: [
+              Expanded(child: list),
+              Material(
+                key: const Key('canteen-order-bar'),
+                color: t.colorScheme.surfaceContainer,
+                elevation: 6,
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                    child: Row(children: [
+                      Expanded(
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(context.tr('{n} items', {'n': count}), style: t.textTheme.labelMedium),
+                            Text(
+                              '${context.tr('Total')}: ${fmtMoney(total)}',
+                              style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ]),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: BusyButton(
+                          label: context.tr('Place order'),
+                          icon: Icons.shopping_bag_outlined,
+                          busy: _busy,
+                          onPressed: open ? () => _place(byId) : null,
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
             ]);
           },
         ),

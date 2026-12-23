@@ -1,7 +1,7 @@
 "use client";
 /** Published results (with result card PDF) and test marks for one student. */
 import { useState } from "react";
-import { Download, Medal, Trophy } from "lucide-react";
+import { Download, FileText, Medal, Trophy } from "lucide-react";
 import { downloadFile } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
@@ -61,7 +61,7 @@ export function ResultsView({ resultsPath, resultPath, marksPath }: { resultsPat
                   </div>
                   <div className="flex items-end gap-3">
                     <p className="text-3xl font-bold tracking-tight ltr-nums">{f.percent(pickNum(r, "percentage"))}</p>
-                    {r.grade && <Badge tone="primary" className="mb-1 text-sm">{String(r.grade)}</Badge>}
+                    {r.grade && <Badge tone="primary" className="mb-1 text-sm"><bdi dir="ltr">{String(r.grade)}</bdi></Badge>}
                     {r.rank && (
                       <span className="mb-1 ms-auto flex items-center gap-1 text-sm text-muted-foreground">
                         <Medal className="h-4 w-4 text-chart-3" /> {t("family.results.rank")} <b className="ltr-nums">{String(r.rank)}</b>
@@ -69,6 +69,9 @@ export function ResultsView({ resultsPath, resultPath, marksPath }: { resultsPat
                     )}
                   </div>
                   <ProgressBar value={pickNum(r, "percentage")} max={100} tone={pickNum(r, "percentage") >= 50 ? "success" : "warning"} label={t("family.results.percentage")} />
+                  <span className="flex items-center gap-1.5 text-sm font-medium text-primary">
+                    <FileText className="h-4 w-4" aria-hidden /> {t("family.results.openCard")}
+                  </span>
                 </button>
               </li>
             ))}
@@ -94,10 +97,10 @@ export function ResultsView({ resultsPath, resultPath, marksPath }: { resultsPat
           rowKey={(r) => String(r.id)}
           columns={[
             { key: "subject", header: t("common.subject"), primary: true, cell: (r) => <span className="font-medium">{pickStr(r, "subject.name")}</span> },
-            { key: "exam", header: t("classroom.marks.exam"), cell: (r) => (r.exam ? pickStr(r, "exam.name") : tx(`enums.examType.${r.examType}`)) },
+            { key: "exam", header: t("classroom.marks.exam"), cell: (r) => <span dir="auto">{r.exam ? pickStr(r, "exam.name") : tx(`enums.examType.${r.examType}`)}</span> },
             { key: "marks", header: t("classroom.marks.obtained"), cell: (r) => <span className="ltr-nums">{`${r.obtainedMarks ?? "—"} / ${r.totalMarks ?? "—"}`}</span> },
             { key: "pct", header: t("family.results.percentage"), mobileHidden: true, cell: (r) => <span className="ltr-nums">{f.percent(pickNum(r, "percentage"))}</span> },
-            { key: "grade", header: t("family.results.grade"), cell: (r) => (r.grade ? <Badge tone="outline">{String(r.grade)}</Badge> : "—") },
+            { key: "grade", header: t("family.results.grade"), cell: (r) => (r.grade ? <Badge tone="outline"><bdi dir="ltr">{String(r.grade)}</bdi></Badge> : "—") },
             { key: "date", header: t("common.date"), mobileHidden: true, cell: (r) => f.date(r.exam?.startDate ?? r.createdAt) },
           ]}
         />
@@ -157,7 +160,7 @@ function ResultModal({ summary, path, title, onClose }: { summary: Rec; path: st
                   <td className="py-2 text-end ltr-nums">
                     {String(d.obtainedMarks ?? "—")} / {String(d.totalMarks ?? "—")}
                   </td>
-                  <td className="py-2 text-end">{d.grade ? <Badge tone="outline">{String(d.grade)}</Badge> : "—"}</td>
+                  <td className="py-2 text-end">{d.grade ? <Badge tone="outline"><bdi dir="ltr">{String(d.grade)}</bdi></Badge> : "—"}</td>
                 </tr>
               ))}
               <tr className="font-semibold">
@@ -165,7 +168,7 @@ function ResultModal({ summary, path, title, onClose }: { summary: Rec; path: st
                 <td className="py-2 text-end ltr-nums">
                   {String(r.obtainedMarks ?? "—")} / {String(r.totalMarks ?? "—")}
                 </td>
-                <td className="py-2 text-end">{r.grade ? <Badge tone="primary">{String(r.grade)}</Badge> : "—"}</td>
+                <td className="py-2 text-end">{r.grade ? <Badge tone="primary"><bdi dir="ltr">{String(r.grade)}</bdi></Badge> : "—"}</td>
               </tr>
             </tbody>
           </table>

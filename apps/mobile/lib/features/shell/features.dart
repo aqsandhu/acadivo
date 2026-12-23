@@ -38,6 +38,7 @@ import '../reports/report_screens.dart';
 import '../results/marks_entry.dart';
 import '../results/results_admin.dart';
 import '../results/results_screen.dart';
+import '../school/school_setup.dart';
 import '../superadmin/manual_billing_screens.dart';
 import '../superadmin/plans_screens.dart';
 import '../superadmin/super_screens.dart';
@@ -105,6 +106,13 @@ Feature _schoolTimetable() => Feature(
                 },
               )),
         ));
+
+/// Principal + administration: how the school is set up (same pages as the website).
+List<Feature> _schoolSetup() => [
+      Feature('classes', trKey('Classes & sections'), Icons.class_outlined, _sky, (_) => const ClassesScreen()),
+      Feature('subjects', trKey('Subjects'), Icons.menu_book_outlined, _violet, (_) => const SubjectsScreen()),
+      Feature('settings', trKey('School settings'), Icons.tune_rounded, AppTheme.seed, (_) => const SchoolSettingsScreen()),
+    ];
 
 /// Principal + administration: compile and publish a class's term results.
 Feature _resultsFeature() => Feature(
@@ -270,6 +278,7 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
             (_) => const FeeStructuresScreen()),
         Feature('discounts', trKey('Discounts'), Icons.percent_rounded, _orange, (_) => const FeeDiscountsScreen()),
         _schoolTimetable(),
+        ..._schoolSetup(),
         Feature('result-scale', trKey('Grading scheme'), Icons.rule_rounded, AppTheme.info, (_) => const GradingSchemesScreen()),
         _resultsFeature(),
         Feature('teacher-activity', trKey('Teacher activity'), Icons.co_present_outlined, _pink,
@@ -307,6 +316,7 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
         Feature('attendance', trKey('School attendance'), Icons.fact_check_outlined, AppTheme.success,
             (c) => ReportPage(title: c.tr('School attendance'), path: ApiConstants.adminAttendanceReport)),
         _schoolTimetable(),
+        ..._schoolSetup(),
         Feature('performance', trKey('Academic performance'), Icons.insights_outlined, _violet,
             (c) => ReportPage(title: c.tr('Academic performance'), path: ApiConstants.adminPerformanceReport)),
         Feature('teacher-activity', trKey('Teacher activity'), Icons.co_present_outlined, AppTheme.info,

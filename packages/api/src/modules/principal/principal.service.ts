@@ -14,6 +14,7 @@ import * as comms from "../communication/communication.service";
 import * as noticeboard from "../school-admin/noticeboard.service";
 import { todayInSchoolTz } from "../communication/access";
 import { deliverNotifications, DeliveryChannel, Recipient } from "../super-admin/platform.delivery";
+import { tpl } from "../../i18n/notificationTemplates";
 import type { Audience } from "./principal.validator";
 import { schoolYearMonth, todayDateOnly } from "../academic-common/dates";
 
@@ -735,13 +736,9 @@ export async function remindDefaulters(
     const recipients = [sid, ...parentIds].map((id) => userMap.get(id)).filter((u): u is NonNullable<typeof u> => !!u);
     if (!recipients.length) continue;
     const amount = balance.get(sid) ?? 0;
-    const body =
-      input.message ??
-      `Fee of Rs. ${amount.toLocaleString("en-PK")} is overdue${child ? ` for ${child.firstName} ${child.lastName}` : ""}. Please clear the dues at the earliest.`;
     const res = await deliverNotifications({
       recipients,
-      title: "Fee reminder",
-      body,
+      template: tpl("fee.overdueNotice", { amount, child: child ? `${child.firstName} ${child.lastName}` : null, message: input.message ?? null }),
       type: "FEE_DUE",
       priority: "HIGH",
       senderId: actor.userId,

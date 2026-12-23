@@ -18,7 +18,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
-import { Logo, LogoMark } from "./Logo";
+import { Logo, LogoMark, SchoolMark } from "./Logo";
 import { LanguageToggle, ThemeToggle } from "./ThemeToggle";
 import { NotificationBell } from "./NotificationBell";
 import { UserMenuButton } from "./UserMenuButton";
@@ -138,7 +138,7 @@ function MobileBottomNav({ role, onMore }: { role: Role; onMore: () => void }) {
           .slice(0, 4)
       : mobileNav(role);
   return (
-    <nav aria-label={t("common.menu")} className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden no-print">
+    <nav data-toast-avoid aria-label={t("common.menu")} className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden no-print">
       {/* One cell per link + "More": a driver's two links fill the bar instead of hugging one side. */}
       <ul className="grid" style={{ gridTemplateColumns: `repeat(${items.length + 1}, minmax(0, 1fr))` }}>
         {items.map((item) => {
@@ -241,7 +241,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
       <div className="flex h-16 shrink-0 items-center justify-between px-5">
         <Link href={homeFor(user.role)} className="min-w-0">
-          <Logo subtitle={schoolName} />
+          <Logo subtitle={schoolName} schoolLogo={user.tenant?.logo} />
         </Link>
         <button type="button" className="rounded-lg p-2 hover:bg-sidebar-accent lg:hidden" onClick={() => setDrawer(false)} aria-label={t("common.closeMenu")}>
           <X className="h-5 w-5" />
@@ -286,7 +286,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Menu className="!h-5 !w-5" />
             </Button>
             <div className="lg:hidden">
-              <LogoMark size={30} />
+              <SchoolMark logo={user.tenant?.logo} size={30} />
             </div>
             <div className="hidden min-w-0 flex-1 lg:block">
               {schoolName && <p className="truncate text-sm font-semibold text-muted-foreground">{schoolName}</p>}

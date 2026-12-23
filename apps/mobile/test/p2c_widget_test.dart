@@ -324,6 +324,9 @@ void main() {
       expect(gps.asked, 1);
       expect(find.text('Morning pickup'), findsOneWidget);
       expect(find.text('Waiting for GPS…'), findsOneWidget);
+      // The counter says how many are on board now (not how many are finished).
+      expect(find.text('0 / 2'), findsOneWidget);
+      expect(find.text('0 on board · 2 waiting · 0 dropped · 0 absent'), findsOneWidget);
 
       gps.points.add(_p(31.5));
       await _settle(tester);
@@ -336,6 +339,8 @@ void main() {
       expect((adapter.to(ApiConstants.transportTripRider('t1', 's1')).single.data as Map)['status'], 'BOARDED');
       expect(find.text('On board'), findsOneWidget);
       expect(find.byKey(const Key('rider-s1-DROPPED')), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
+      expect(find.text('1 on board · 1 waiting · 0 dropped · 0 absent'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('report-delay')));
       await _settle(tester);

@@ -10,6 +10,7 @@ import fs from "fs";
 import path from "path";
 import PDFDocument from "pdfkit";
 import { schoolDateKey } from "../academic-common/dates";
+import { contactLine, PDF_BRAND, type SchoolInfo } from "../academic-common/branding";
 
 export interface ReportSubjectRow {
   subject: string;
@@ -21,7 +22,7 @@ export interface ReportSubjectRow {
 }
 
 export interface ReportData {
-  school: { name: string; city?: string | null; phone?: string | null };
+  school: SchoolInfo;
   student: {
     name: string;
     uniqueId: string;
@@ -79,12 +80,12 @@ const URDU_BOLD = resolveFont("noto-naskh-arabic-arabic-700-normal.woff");
 type Doc = InstanceType<typeof PDFDocument>;
 
 const COLORS = {
-  brand: "#1E3A8A",
-  accent: "#0EA5E9",
+  brand: PDF_BRAND.brand,
+  accent: PDF_BRAND.accent,
   text: "#111827",
   muted: "#6B7280",
   line: "#E5E7EB",
-  zebra: "#F3F4F6",
+  zebra: PDF_BRAND.soft,
 };
 
 /** Split text into runs of Arabic-script vs other characters. */
@@ -208,7 +209,7 @@ function stars(rating: number | null) {
   return `${rating} / 5`;
 }
 
-export function renderProgressReport(data: ReportData): Promise<Buffer> {
+export function renderProgressReport(data: ReportData, logo?: Buffer | null): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: "A4",
@@ -235,28 +236,49 @@ export function renderProgressReport(data: ReportData): Promise<Buffer> {
       const left = doc.page.margins.left;
       const width = doc.page.width - left - doc.page.margins.right;
 
-      // ── Header band ──
-      doc.rect(0, 0, doc.page.width, 96).fill(COLORS.brand);
+      // ── Header band (app green, school logo / name / motto / contact) ──
+      const bandH = 104;
+      doc.rect(0, 0, doc.page.width, bandH).fill(COLORS.brand);
+      let nameX = left;
+      if (logo) {
+        try {
+          // White tile so any logo reads on the green band.
+          doc.roundedRect(left, 18, 68, 68, 8).fill("#FFFFFF");
+          doc.image(logo, left + 4, 22, { fit: [60, 60], align: "center", valign: "center" });
+          nameX = left + 80;
+        } catch {
+          nameX = left;
+        }
+      }
       doc.fillColor("#FFFFFF");
-      const nameW = width * 0.6;
-      const sideX = left + nameW + 10;
-      const sideW = width - nameW - 10;
-      doc.x = left;
-      doc.y = 24;
-      write(doc, data.school.name, { bold: true, size: 20, width: nameW, align: "left", lineBreak: false, ellipsis: true } as any);
-      doc.fillColor("#DBEAFE").font("Helvetica").fontSize(10);
-      doc.text([data.school.city, data.school.phone].filter(Boolean).join("  |  ") || " ", left, 60, { width: nameW });
-      doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(12).text(`${titleCase(data.reportType)} Report`, sideX, 30, {
+      const nameW = width * 0.62 - (nameX - left);
+      const sideX = left + width * 0.62 + 10;
+      const sideW = width - width * 0.62 - 10;
+      doc.x = nameX;
+      doc.y = 20;
+      // Long school names shrink to one line instead of running into the motto.
+      let nameSize = 19;
+      doc.font(ARABIC.test(data.school.name) && hasUrduFont(doc) ? "UrduBold" : "Helvetica-Bold");
+      while (nameSize > 12 && doc.fontSize(nameSize).widthOfString(data.school.name) > nameW) nameSize -= 1;
+      write(doc, data.school.name, { bold: true, size: nameSize, width: nameW, align: "left", lineBreak: false, ellipsis: true } as any);
+      let lineY = 46;
+      if (data.school.motto) {
+        doc.fillColor(PDF_BRAND.onBrandMuted).font("Helvetica-Oblique").fontSize(9.5).text(data.school.motto, nameX, lineY, { width: nameW, lineBreak: false, ellipsis: true });
+        lineY += 15;
+      }
+      doc.fillColor(PDF_BRAND.onBrandMuted).font("Helvetica").fontSize(8.5);
+      doc.text(contactLine(data.school) || " ", nameX, lineY, { width: nameW, height: bandH - lineY - 6, ellipsis: true });
+      doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(12).text(`${titleCase(reportTypeWord(data.reportType))} Report`, sideX, 30, {
         width: sideW,
         align: "right",
       });
-      doc.font("Helvetica").fontSize(9).fillColor("#DBEAFE").text(`Period: ${data.period.from} to ${data.period.to}`, sideX, 48, {
+      doc.font("Helvetica").fontSize(9).fillColor(PDF_BRAND.onBrandMuted).text(`Period: ${data.period.from} to ${data.period.to}`, sideX, 48, {
         width: sideW,
         align: "right",
       });
       doc.fillColor(COLORS.text);
       doc.x = left;
-      doc.y = 116;
+      doc.y = bandH + 20;
 
       // ── Student ──
       sectionTitle(doc, "Student");
@@ -368,6 +390,11 @@ export function renderProgressReport(data: ReportData): Promise<Buffer> {
       reject(err);
     }
   });
+}
+
+/** Report type as written in British English, the spelling used across the app ("Behaviour"). */
+export function reportTypeWord(type: string): string {
+  return type === "BEHAVIOR" ? "behaviour" : type.toLowerCase().replace(/_/g, " ");
 }
 
 function titleCase(s: string) {

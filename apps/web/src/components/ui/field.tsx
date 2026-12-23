@@ -30,29 +30,47 @@ export function Field({
   const { t, locale } = useI18n();
   const auto = React.useId();
   const id = idProp ?? auto;
+  const wrapRef = React.useRef<HTMLDivElement>(null);
+  // Once the user edits the control, the error they were shown no longer applies:
+  // hide it until the form is sent again (submit) or a different error arrives.
+  const [dismissed, setDismissed] = React.useState<string | null>(null);
+  if (!error && dismissed !== null) setDismissed(null);
+  const shownError = error && error !== dismissed ? error : undefined;
+  const errorRef = React.useRef(error);
+  errorRef.current = error;
+  const onEdit = React.useCallback(() => {
+    if (errorRef.current) setDismissed(errorRef.current);
+  }, []);
+  React.useEffect(() => {
+    const form = wrapRef.current?.closest("form");
+    if (!form) return;
+    const onSubmit = () => setDismissed(null);
+    form.addEventListener("submit", onSubmit, true);
+    return () => form.removeEventListener("submit", onSubmit, true);
+  }, []);
   const hintId = hint ? `${id}-hint` : undefined;
-  const errId = error ? `${id}-err` : undefined;
+  const errId = shownError ? `${id}-err` : undefined;
   const describedBy = [hintId, errId].filter(Boolean).join(" ") || undefined;
   const child = React.cloneElement(children as React.ReactElement<Record<string, unknown>>, {
     id,
-    "aria-invalid": error ? true : undefined,
+    "aria-invalid": shownError ? true : undefined,
     "aria-describedby": describedBy,
   });
   return (
-    <div className={cn("space-y-1.5", className)}>
+    <div ref={wrapRef} onChangeCapture={onEdit} onInputCapture={onEdit} className={cn("space-y-1.5", className)}>
       <Label htmlFor={id} className="flex items-baseline gap-1.5">
         <span>{label}</span>
         {optional && <span className="text-xs font-normal text-muted-foreground">({t("common.optional")})</span>}
       </Label>
       {child}
-      {hint && !error && (
+      {hint && !shownError && (
         <p id={hintId} className="text-xs text-muted-foreground">
           {hint}
         </p>
       )}
-      {error && (
+      {shownError && (
         <p id={errId} role="alert" className="text-xs font-medium text-destructive">
-          {friendlyError(error, locale)}
+          {friendlyError(shownError, locale)}
         </p>
       )}
     </div>

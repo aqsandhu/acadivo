@@ -323,6 +323,8 @@ export const ai = {
       "لائیو: اصل اے آئی فراہم کنندگان استعمال ہو رہے ہیں۔",
     ],
     keyMissing: ["No API key on the server", "سرور پر API کلید موجود نہیں"],
+    providerMock: ["Test AI (no network)", "ٹیسٹ AI (بغیر نیٹ ورک)"],
+    providerCustom: ["Custom OpenAI-compatible service", "اپنی OpenAI طرز کی سروس"],
     keyReady: ["Ready", "تیار"],
     paused: ["Paused after errors", "غلطیوں کے بعد عارضی طور پر رکا ہوا"],
     readOnlyLimits: [

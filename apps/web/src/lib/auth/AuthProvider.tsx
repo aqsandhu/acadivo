@@ -85,7 +85,8 @@ export function toSessionUser(raw: Rec | null | undefined): SessionUser | null {
     firstName: String(u.firstName ?? ""),
     lastName: String(u.lastName ?? ""),
     permissions,
-    tenant: (u.tenant as SessionUser["tenant"]) ?? null,
+    // /auth/me and login call the school "school"; older payloads "tenant".
+    tenant: ((u.tenant ?? u.school) as SessionUser["tenant"]) ?? null,
   };
 }
 

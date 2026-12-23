@@ -20,6 +20,7 @@ import { ApiError } from "../../utils/ApiError";
 import { logger } from "../../utils/logger";
 import { Actor, assertStudentAccess, fullName, getParentChildIds, getParentsByStudent } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
+import { tpl, TemplateRef } from "../../i18n/notificationTemplates";
 import { addDays, dateFromKey, keyOf, schoolTzOffsetMs, toDateOnly, todayDateOnly } from "../academic-common/dates";
 import { canRun, requireDuty, requireSchoolStaff } from "../duties/staff-duties.service";
 import { getPaymentGateway, OnlineMethod } from "../fee/payment.gateway";
@@ -367,9 +368,9 @@ export async function listWallets(actor: Actor, f: { q?: string; classId?: strin
   return { items: rows.slice((f.page - 1) * f.limit, f.page * f.limit), total };
 }
 
-async function notifyFamily(tenantId: string, studentId: string, msg: { title: string; body: string; data: Record<string, unknown>; priority?: "LOW" | "NORMAL" | "HIGH" }) {
+async function notifyFamily(tenantId: string, studentId: string, msg: { template: TemplateRef; data: Record<string, unknown>; priority?: "LOW" | "NORMAL" | "HIGH" }) {
   const parents = (await getParentsByStudent(tenantId, [studentId])).get(studentId) ?? [];
-  await academicNotify({ tenantId, userIds: [...parents, studentId], title: msg.title, body: msg.body, type: "FEE_DUE", priority: msg.priority, data: msg.data });
+  await academicNotify({ tenantId, userIds: [...parents, studentId], template: msg.template, type: "FEE_DUE", priority: msg.priority, data: msg.data });
 }
 
 async function afterBalanceChange(tenantId: string, walletId: string) {
@@ -382,8 +383,7 @@ async function afterBalanceChange(tenantId: string, walletId: string) {
       if (!w.lowBalanceNotifiedAt) {
         await prisma.canteenWallet.update({ where: { id: w.id }, data: { lowBalanceNotifiedAt: new Date() } });
         await notifyFamily(tenantId, w.studentId, {
-          title: "Canteen balance low",
-          body: `Canteen wallet balance is ${pkr(balance)}. Please top up to keep ordering lunch.`,
+          template: tpl("canteen.lowBalance", { balance }),
           data: { kind: "canteen-wallet", studentId: w.studentId },
           priority: "HIGH",
         });
@@ -413,8 +413,7 @@ export async function topUpCash(actor: Actor, studentId: string, input: { amount
   });
   await afterBalanceChange(actor.tenantId, txn.walletId);
   await notifyFamily(actor.tenantId, studentId, {
-    title: "Canteen wallet topped up",
-    body: `${pkr(amount)} added to the canteen wallet. New balance: ${pkr(num(txn.balanceAfter))}.`,
+    template: tpl("canteen.topUp", { amount, balance: num(txn.balanceAfter), online: false }),
     data: { kind: "canteen-wallet", studentId },
     priority: "LOW",
   });
@@ -438,6 +437,7 @@ export async function topUpOnline(actor: Actor, studentId: string, input: { amou
     reference: pending.id,
     method: input.method,
     description: "Canteen wallet top-up",
+    item: { kind: "CANTEEN" },
     customer: { name: fullName(payer), phone: payer?.phone, email: payer?.email },
   });
   await prisma.canteenWalletTxn.update({ where: { id: pending.id }, data: { gatewayRef: session.gatewayRef } });
@@ -464,8 +464,7 @@ export async function completeTopup(tenantId: string, gatewayRef: string, verdic
   });
   await afterBalanceChange(tenantId, t.walletId);
   await notifyFamily(tenantId, t.studentId, {
-    title: "Canteen wallet topped up",
-    body: `${pkr(num(t.amount))} added online. New balance: ${pkr(num(done.balanceAfter))}.`,
+    template: tpl("canteen.topUp", { amount: num(t.amount), balance: num(done.balanceAfter), online: true }),
     data: { kind: "canteen-wallet", studentId: t.studentId },
     priority: "LOW",
   });
@@ -692,8 +691,7 @@ export async function cancelOrder(actor: Actor, id: string, reason?: string | nu
   await afterBalanceChange(actor.tenantId, w.id);
   if (manage && o.placedBy !== actor.userId) {
     await notifyFamily(actor.tenantId, o.studentId, {
-      title: "Lunch order cancelled",
-      body: `Order ${o.orderNumber} for ${keyOf(o.forDate)} was cancelled by the canteen${reason ? ` (${reason})` : ""}. ${pkr(refund)} refunded to the wallet.`,
+      template: tpl("canteen.orderCancelled", { order: o.orderNumber, forDate: keyOf(o.forDate), reason: reason ?? null, refund }),
       data: { kind: "canteen-order", orderId: o.id },
     });
   }
@@ -713,7 +711,7 @@ async function moveOrder(actor: Actor, o: { id: string; status: CanteenOrderStat
   const res = await prisma.canteenOrder.updateMany({ where: { id: o.id, status: o.status }, data });
   if (res.count !== 1) throw ApiError.conflict("This order just changed, try again", "CONFLICT");
   if (status === "READY") {
-    await notifyFamily(actor.tenantId, o.studentId, { title: "Lunch is ready", body: `Order ${o.orderNumber} is ready for collection at the canteen.`, data: { kind: "canteen-order", orderId: o.id } });
+    await notifyFamily(actor.tenantId, o.studentId, { template: tpl("canteen.orderReady", { order: o.orderNumber }), data: { kind: "canteen-order", orderId: o.id } });
   }
 }
 

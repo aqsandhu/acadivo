@@ -8,6 +8,7 @@ import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { planName, planText } from "@/lib/planText";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn, dateInputToISO, isoToDateInput } from "@/lib/utils";
@@ -55,7 +56,7 @@ export default function SubscriptionsPage() {
 }
 
 function Plans() {
-  const { t, tx } = useI18n();
+  const { t, tx, locale } = useI18n();
   const f = useFormat();
   const q = useApi<unknown>(E.superAdmin.plans, { includeInactive: true });
   const plans = asList<Rec>(q.data, "plans");
@@ -89,7 +90,7 @@ function Plans() {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <Badge tone="outline">{tx(`enums.plan.${p.tier}`)}</Badge>
-                  <h3 className="mt-2 text-lg font-bold">{String(p.name)}</h3>
+                  <h3 className="mt-2 text-lg font-bold">{planName(p.name, locale)}</h3>
                 </div>
                 <Button variant="ghost" size="icon-sm" aria-label={t("platform.plans.editPlan")} onClick={() => setEdit(p)}>
                   <Pencil />
@@ -110,7 +111,7 @@ function Plans() {
                   </p>
                 ) : null;
               })()}
-              {p.description && <p className="mt-3 text-sm text-muted-foreground">{String(p.description)}</p>}
+              {p.description && <p className="mt-3 text-sm text-muted-foreground" dir="auto">{planText(p.description, locale)}</p>}
               <ul className="mt-4 flex-1 space-y-1.5 text-sm">
                 <li className="flex gap-2">
                   <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" /> {t("platform.schools.maxStudents")}: <b className="ltr-nums">{f.number(p.maxStudents)}</b>
@@ -123,7 +124,7 @@ function Plans() {
                 </li>
                 {asList<string>(p.features).map((feat) => (
                   <li key={feat} className="flex gap-2">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" /> {feat}
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" /> <span dir="auto">{planText(feat, locale)}</span>
                   </li>
                 ))}
               </ul>

@@ -19,6 +19,7 @@ import { redis } from "../config/redis";
 import { tenantStateOf, tenantBlockedError } from "../modules/super-admin/platform.helpers";
 import { continueAsUser } from "../lib/requestContext";
 import { sha256 } from "../utils/crypto";
+import { normalizeLang } from "../i18n/lang";
 
 export interface AuthUser extends Omit<TokenPayload, "tenantId"> {
   /** Same value as userId. */
@@ -30,6 +31,8 @@ export interface AuthUser extends Omit<TokenPayload, "tenantId"> {
   uniqueId: string;
   /** Super-admin granular permissions ([] / undefined = full access). */
   permissions?: string[];
+  /** The person's saved app language ("en" | "ur") — used for error messages and notifications. */
+  language?: string;
 }
 
 declare global {
@@ -92,6 +95,7 @@ export async function authMiddleware(req: Request, _res: Response, next: NextFun
         isActive: true,
         isDeleted: true,
         passwordChangedAt: true,
+        language: true,
         tenant: { select: { status: true, isDeleted: true } },
       },
     });
@@ -115,6 +119,10 @@ export async function authMiddleware(req: Request, _res: Response, next: NextFun
 
     const permissions = Array.isArray((decoded as any).permissions) ? ((decoded as any).permissions as string[]) : undefined;
 
+    // The saved app language decides the language of error messages when a request does not
+    // say (Accept-Language). The apps save it through PUT /users/me/preferences when it changes.
+    const language = normalizeLang(user.language);
+
     req.user = {
       ...(decoded as TokenPayload),
       id: user.id,
@@ -123,6 +131,7 @@ export async function authMiddleware(req: Request, _res: Response, next: NextFun
       tenantId: user.tenantId,
       uniqueId: user.uniqueId,
       permissions,
+      language,
       type: "access",
     };
     // The rest of the request runs with the caller on record (tenant guard, audit helpers).

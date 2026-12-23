@@ -287,6 +287,7 @@ export const platform = {
     student: ["Student", "طالب علم"],
     period: ["Period", "مدت"],
     usage: ["{used} of {limit} today", "آج {limit} میں سے {used}"],
+    noUsageEnded: ["Plan ended: no daily checks", "پلان ختم: روزانہ کوئی جانچ نہیں"],
     status: {
       ACTIVE: ["Active", "فعال"],
       EXPIRED: ["Expired", "ختم شدہ"],

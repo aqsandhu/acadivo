@@ -15,6 +15,7 @@ import { getPaymentGateway, PaymentGateway } from "../fee/payment.gateway";
 import { addMonths, listPlans, resolvePlan, startSubscription } from "../super-admin/subscriptions.service";
 import { writeAudit } from "../super-admin/platform.helpers";
 import { notifyUsers } from "../communication/notify.adapter";
+import { tpl } from "../../i18n/notificationTemplates";
 import { getUsage, nextMonthStart } from "../ai/ai.usage";
 import { studentAiState } from "../ai/ai.service";
 import { getTenantFeatures, getTenantTier, invalidateEntitlements } from "./entitlements";
@@ -104,7 +105,7 @@ export async function subscription(actor: Actor) {
   };
 }
 
-async function initiate(actor: Actor, kind: "INSTITUTION" | "STUDENT_AI", amount: number, description: string, extra: { tier?: PaidTier; studentId?: string }) {
+async function initiate(actor: Actor, kind: "INSTITUTION" | "STUDENT_AI", amount: number, description: string, extra: { tier?: PaidTier; studentId?: string; itemName?: string }) {
   const gateway = gatewayOrThrow();
   if (!(amount > 0)) throw ApiError.badRequest("This plan has no price to pay", "NOTHING_TO_PAY");
   const payer = await prisma.user.findFirst({ where: { id: actor.userId, tenantId: actor.tenantId }, select: { firstName: true, lastName: true, phone: true, email: true } });
@@ -118,6 +119,7 @@ async function initiate(actor: Actor, kind: "INSTITUTION" | "STUDENT_AI", amount
       reference: payment.id,
       method: "ONLINE",
       description,
+      item: { kind: kind === "STUDENT_AI" ? "STUDENT_AI" : "PLAN", name: extra.itemName ?? null },
       customer: { name: `${payer?.firstName ?? ""} ${payer?.lastName ?? ""}`.trim() || "Acadivo user", phone: payer?.phone, email: payer?.email },
     });
     await prisma.billingPayment.update({ where: { id: payment.id }, data: { gatewayRef: init.gatewayRef } });
@@ -130,7 +132,7 @@ async function initiate(actor: Actor, kind: "INSTITUTION" | "STUDENT_AI", amount
 
 export async function checkoutSubscription(actor: Actor, tier: PaidTier) {
   const plan = await resolvePlan({ tier });
-  return initiate(actor, "INSTITUTION", Number(plan.priceMonthly), `Acadivo ${plan.name} plan — 1 month`, { tier });
+  return initiate(actor, "INSTITUTION", Number(plan.priceMonthly), `Acadivo ${plan.name} plan — 1 month`, { tier, itemName: plan.name });
 }
 
 export async function cancelSubscription(actor: Actor, req?: Request) {
@@ -266,10 +268,10 @@ async function activate(paymentId: string, actor: Actor, transactionId: string |
   if (outcome.kind === "INSTITUTION") {
     await writeAudit({ req, tenantId: actor.tenantId, userId: actor.userId, action: "UPDATE", entityType: "SchoolSubscription", entityId: outcome.entityId, oldValues: { tier: outcome.previousTier }, newValues: { tier: outcome.tier, endDate: outcome.endDate, amountPaid: outcome.amount, paymentId, via: "SELF_SERVICE" }, severity: "HIGH" });
     const admins = await prisma.user.findMany({ where: { tenantId: actor.tenantId, role: { in: ["PRINCIPAL", "ADMIN"] }, isActive: true, isDeleted: false }, select: { id: true } });
-    await notifyUsers({ tenantId: actor.tenantId, userIds: admins.map((a) => a.id), title: "Subscription updated", body: `Your Acadivo plan is now ${outcome.planName} until ${outcome.endDate.toISOString().slice(0, 10)}.`, type: "ANNOUNCEMENT", senderId: actor.userId, data: { kind: "subscription", tier: outcome.tier } });
+    await notifyUsers({ tenantId: actor.tenantId, userIds: admins.map((a) => a.id), template: tpl("billing.subscriptionUpdated", { plan: outcome.planName, endDate: outcome.endDate }), type: "ANNOUNCEMENT", senderId: actor.userId, data: { kind: "subscription", tier: outcome.tier } });
   } else {
     await writeAudit({ req, tenantId: actor.tenantId, userId: actor.userId, action: "CREATE", entityType: "StudentAiSubscription", entityId: outcome.entityId, newValues: { studentId: outcome.studentId, periodEnd: outcome.endDate, dailyLimit: outcome.dailyLimit, amountPaid: outcome.amount, paymentId } });
-    await notifyUsers({ tenantId: actor.tenantId, userIds: [outcome.studentId!], title: "Student AI is active", body: `You can now ask AI to check and explain your teachers' answers until ${outcome.endDate.toISOString().slice(0, 10)}.`, type: "MESSAGE", data: { kind: "STUDENT_AI_ACTIVE" } });
+    await notifyUsers({ tenantId: actor.tenantId, userIds: [outcome.studentId!], template: tpl("billing.studentAiActive", { endDate: outcome.endDate, dailyLimit: outcome.dailyLimit ?? null }), type: "MESSAGE", data: { kind: "STUDENT_AI_ACTIVE" } });
   }
   return { paymentId, status: "COMPLETED", alreadyConfirmed: false, kind: outcome.kind, tier: outcome.kind === "INSTITUTION" ? outcome.tier : undefined, renewsAt: outcome.endDate };
 }

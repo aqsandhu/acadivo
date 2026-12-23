@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, Info, X, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +20,22 @@ interface ToastApi {
 }
 
 const ToastContext = createContext<ToastApi | null>(null);
+
+/**
+ * Bottom bars that toasts must not cover (sticky Save bars, the phone tab bar): mark them with
+ * `data-toast-avoid`. Returns the px offset from the viewport bottom above the highest one shown.
+ */
+export function toastBottomOffset(doc: Document = document): number | null {
+  let top = Infinity;
+  doc.querySelectorAll<HTMLElement>("[data-toast-avoid]").forEach((el) => {
+    const r = el.getBoundingClientRect();
+    const vh = doc.defaultView?.innerHeight ?? 0;
+    // Shown, and sitting in the bottom part of the screen (a sticky bar above the phone tab bar too).
+    if (r.height > 0 && r.width > 0 && r.top < vh && r.bottom > vh - 140 && r.top > vh * 0.5) top = Math.min(top, r.top);
+  });
+  if (!Number.isFinite(top)) return null;
+  return Math.max(0, Math.round((doc.defaultView?.innerHeight ?? 0) - top)) + 12;
+}
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -45,11 +61,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [push]
   );
 
+  // Lift the stack above a Save bar / tab bar while toasts are shown (measured, not guessed:
+  // CSS :has() is not available on older phones' WebViews).
+  const [bottom, setBottom] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (toasts.length === 0) return;
+    setBottom(toastBottomOffset());
+  }, [toasts]);
+
   return (
     <ToastContext.Provider value={api}>
       {children}
       <div
         aria-live="polite"
+        style={bottom !== null ? { bottom } : undefined}
         className="pointer-events-none fixed inset-x-0 bottom-4 z-[100] flex flex-col items-center gap-2 px-4 sm:bottom-6 sm:end-6 sm:start-auto sm:items-end"
       >
         {toasts.map((t) => {

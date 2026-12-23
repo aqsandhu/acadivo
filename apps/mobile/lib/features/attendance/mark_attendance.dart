@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constants/api_constants.dart';
 import '../../core/json.dart';
 import '../../core/repo.dart';
+import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
 import '../../models/class_section.dart';
@@ -169,7 +170,10 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
       queued = !sent;
     });
     if (!mounted) return;
-    setState(() => _saving = false);
+    setState(() {
+      _saving = false;
+      if (ok) _dirty = false;
+    });
     if (!ok) return;
     showToast(
         context,
@@ -183,7 +187,8 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final counts = {for (final c in attendanceChoices) c: _status.values.where((v) => v == c).length};
-    return Scaffold(
+    final unsaved = _editable && _dirty && !_loading && _error == null && _students.isNotEmpty;
+    final page = Scaffold(
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(context.tr('Attendance'), style: t.textTheme.titleMedium),
@@ -210,6 +215,30 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
                             ),
                         ]),
                       ),
+                      if (unsaved)
+                        Container(
+                          key: const Key('attendance-unsaved'),
+                          width: double.infinity,
+                          margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: AppTheme.warning.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppTheme.warning.withValues(alpha: 0.5)),
+                          ),
+                          child: Row(children: [
+                            const Icon(Icons.edit_note_rounded, size: 20, color: AppTheme.warning),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                context.tr(_alreadyMarked
+                                    ? 'Changes not saved yet'
+                                    : 'Not saved yet. Everyone starts as Present: tap only the students who are absent, late or on leave, then save.'),
+                                style: t.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ]),
+                        ),
                       if (_alreadyMarked)
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -256,6 +285,21 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
                           ),
                         ),
                     ]),
+    );
+    return PopScope(
+      // Leaving with marks that were never sent would silently lose them.
+      canPop: !unsaved || _saving,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final nav = Navigator.of(context);
+        final leave = await confirm(context, context.tr('Leave without saving?'),
+            message: context.tr('This attendance has not been saved yet.'), yes: context.tr('Discard changes'), danger: true);
+        if (leave && mounted) {
+          setState(() => _dirty = false);
+          nav.pop();
+        }
+      },
+      child: page,
     );
   }
 }

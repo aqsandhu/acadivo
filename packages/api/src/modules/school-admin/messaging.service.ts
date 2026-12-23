@@ -11,6 +11,7 @@ import { prisma } from "../../config/database";
 import { ApiError } from "../../utils/ApiError";
 import { audit } from "../auth/auth.audit";
 import { sendNotification } from "./notify.adapter";
+import { tpl } from "../../i18n/notificationTemplates";
 import { pageMeta, type Actor } from "./people.service";
 
 type TargetRole = "TEACHER" | "STUDENT" | "PARENT" | "ADMIN" | "PRINCIPAL";
@@ -200,8 +201,7 @@ export async function sendFeeNotice(actor: Actor, input: FeeNoticeInput) {
   const res = await sendNotification({
     tenantId: actor.tenantId,
     userIds: recipients,
-    title: input.title ?? "Fee / dues reminder",
-    body,
+    template: tpl("fee.duesNotice", { title: input.title ?? null, message: input.message ?? null, amount: amount ?? null, name, uniqueId: student.user.uniqueId, dueDate: dueDate ?? null }),
     type: "FEE_DUE",
     priority: "HIGH",
     senderId: actor.id,

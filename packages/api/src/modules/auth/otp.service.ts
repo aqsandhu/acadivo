@@ -144,6 +144,15 @@ export async function verifySmsOtp(userId: string, purpose: OtpPurpose, code: st
 }
 
 /** Verify and consume an email reset token; returns the user id. */
+/** True while an emailed link token is unused and unexpired (does not use it up). */
+export async function isEmailTokenUsable(token: string, purpose: OtpPurpose): Promise<boolean> {
+  const row = await prisma.otpCode.findFirst({
+    where: { codeHash: hmacHash(`emailtoken:${token}`), purpose, channel: OtpChannel.EMAIL },
+    select: { consumedAt: true, expiresAt: true },
+  });
+  return !!row && !row.consumedAt && row.expiresAt >= new Date();
+}
+
 export async function consumeEmailToken(token: string, purpose: OtpPurpose): Promise<string> {
   const row = await prisma.otpCode.findFirst({
     where: { codeHash: hmacHash(`emailtoken:${token}`), purpose, channel: OtpChannel.EMAIL },

@@ -27,35 +27,68 @@ export function toQuery(params?: Record<string, unknown>): string {
   return s ? `?${s}` : "";
 }
 
-/** Today's date as yyyy-mm-dd in local time. */
-export function todayISODate(): string {
-  const d = new Date();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
+// ── Dates typed into forms are Pakistan time (UTC+5, no daylight saving) ──
+// Every date/time the app shows is PKT (lib/i18n/format), so what a user types must be read the
+// same way, whatever zone the device or the server is set to.
+const PKT_OFFSET_MS = 5 * 3600_000;
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** Wall-clock parts of `d` in Pakistan time. */
+function pktParts(d: Date) {
+  const p = new Date(d.getTime() + PKT_OFFSET_MS);
+  return { y: p.getUTCFullYear(), m: p.getUTCMonth() + 1, d: p.getUTCDate(), h: p.getUTCHours(), min: p.getUTCMinutes() };
 }
 
-/** Convert yyyy-mm-dd (date input) into an ISO datetime string the API accepts. */
+/** Today's date as yyyy-mm-dd in Pakistan time. */
+export function todayISODate(now: Date = new Date()): string {
+  const p = pktParts(now);
+  return `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
+}
+
+/** yyyy-mm-dd (date input) or yyyy-mm-ddThh:mm (datetime-local) in PKT → ISO datetime for the API. */
 export function dateInputToISO(value?: string): string | undefined {
   if (!value) return undefined;
-  const d = new Date(value.length === 10 ? `${value}T00:00:00` : value);
-  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(value.trim());
+  if (!m) {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+  }
+  const utc = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0)) - PKT_OFFSET_MS;
+  return new Date(utc).toISOString();
 }
 
-/** ISO datetime -> yyyy-mm-dd for <input type="date">. */
-export function isoToDateInput(value?: string | null): string {
+/** Date + time inputs (PKT) → ISO. */
+export function pktToISO(date: string, time: string): string {
+  return dateInputToISO(`${date}T${time}`) ?? new Date(NaN).toISOString();
+}
+
+/** ISO datetime -> yyyy-mm-dd (PKT) for <input type="date">. */
+export function isoToDateInput(value?: string | null | Date): string {
   if (!value) return "";
-  const d = new Date(value);
+  const d = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(d.getTime())) return "";
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
+  return todayISODate(d);
+}
+
+/** ISO datetime -> hh:mm (PKT) for <input type="time">. */
+export function isoToTimeInput(value?: string | null | Date): string {
+  if (!value) return "";
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = pktParts(d);
+  return `${pad2(p.h)}:${pad2(p.min)}`;
+}
+
+/** ISO datetime -> yyyy-mm-ddThh:mm (PKT) for <input type="datetime-local">. */
+export function isoToDateTimeInput(value?: string | null | Date): string {
+  const date = isoToDateInput(value);
+  return date ? `${date}T${isoToTimeInput(value)}` : "";
 }
 
 /** Current academic year in Pakistan (session starts in April): "2026-2027". */
 export function currentAcademicYear(now = new Date()): string {
-  const y = now.getFullYear();
-  return now.getMonth() >= 3 ? `${y}-${y + 1}` : `${y - 1}-${y}`;
+  const { y, m } = pktParts(now);
+  return m >= 4 ? `${y}-${y + 1}` : `${y - 1}-${y}`;
 }
 
 export function toNumber(v: unknown, fallback = 0): number {

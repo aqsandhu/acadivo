@@ -148,6 +148,10 @@ export const engagementReport = asyncHandler(async (req: Request, res: Response)
 export const teacherActivityReport = asyncHandler(async (req: Request, res: Response) => ok(res, await reports.teacherActivityReport(actor(req), req.query as reports.RangeQuery), "Teacher activity"));
 export const enrollmentReport = asyncHandler(async (req: Request, res: Response) => ok(res, await reports.enrollmentReport(actor(req)), "Enrollment report"));
 
+// ── School profile ──
+export const getSchoolProfile = asyncHandler(async (req: Request, res: Response) => ok(res, await structure.getSchoolProfile(actor(req)), "School profile"));
+export const updateSchoolProfile = asyncHandler(async (req: Request, res: Response) => ok(res, await structure.updateSchoolProfile(actor(req), req.body), "School profile updated"));
+
 // ── Settings ──
 export const getSettings = asyncHandler(async (req: Request, res: Response) => ok(res, await structure.getSettings(actor(req)), "Settings"));
 export const updateSettings = asyncHandler(async (req: Request, res: Response) => {

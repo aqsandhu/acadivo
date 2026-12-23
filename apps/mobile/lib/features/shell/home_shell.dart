@@ -35,6 +35,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
   int _tab = 0;
   final _built = <int>{0};
   StreamSubscription<Json>? _tapSub;
+  ProviderSubscription<String>? _langSub;
   late final NotificationCenter _center;
   late final RealtimeService _realtime;
 
@@ -65,6 +66,10 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
       _center.start();
       loadSoundSettings(ref);
     }
+    syncLanguage(ref);
+    _langSub = ref.listenManual<String>(settingsProvider.select((s) => s.locale.languageCode), (prev, next) {
+      if (prev != null && prev != next) saveLanguage(ref, next);
+    });
     push.register(api);
     ref.read(authProvider.notifier).beforeLogout = () async {
       await push.unregister(api);
@@ -103,6 +108,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _tapSub?.cancel();
+    _langSub?.close();
     super.dispose();
   }
 

@@ -23,6 +23,7 @@ import {
   teachesSection,
 } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
+import { tpl } from "../../i18n/notificationTemplates";
 import { addDays, currentMonthKey, keyOf, monthRange, previousMonthKey, toDateOnly, todayDateOnly } from "../academic-common/dates";
 
 export const DAILY_PERIOD = 0;
@@ -589,14 +590,11 @@ export async function generateMonthlyAttendanceSummary(
   let notified = 0;
   if (notify && entries.length) {
     const parents = await getParentsByStudent(tenantId, entries.map(([id]) => id));
-    const monthLabel = new Date(`${month}-01T00:00:00Z`).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
     for (const [studentId, c] of entries) {
-      const body = `${monthLabel}: present ${c.present + c.late}/${c.total} days, absent ${c.absent}, leave ${c.leave}. Attendance ${c.percentage}%.`;
       notified += await academicNotify({
         tenantId,
         userIds: [studentId, ...(parents.get(studentId) ?? [])],
-        title: "Monthly attendance summary",
-        body,
+        template: tpl("attendance.monthlySummary", { month, present: c.present + c.late, total: c.total, absent: c.absent, leave: c.leave, percentage: c.percentage }),
         type: "ATTENDANCE_ALERT",
         priority: "LOW",
         data: { kind: "attendance-monthly-summary", studentId, month, ...c },
@@ -709,8 +707,7 @@ export async function checkConsecutiveAbsences(
     await academicNotify({
       tenantId,
       userIds: parents.get(a.studentId) ?? [],
-      title: "Attendance alert",
-      body: `${name} (${cls}) has been absent for ${streak} consecutive school days since ${keyOf(streakStart)}. Please contact the school.`,
+      template: tpl("attendance.absenceAlertParent", { name: fullName(student?.user) || null, className: cls, days: streak, since: keyOf(streakStart) }),
       type: "ATTENDANCE_ALERT",
       priority: "HIGH",
       data: { kind: "attendance-absence-alert", studentId: a.studentId, consecutiveDays: streak, startDate: keyOf(streakStart) },
@@ -719,8 +716,7 @@ export async function checkConsecutiveAbsences(
       await academicNotify({
         tenantId,
         userIds: [classTeacher.userId],
-        title: "Student absent 3+ days",
-        body: `${name} (${cls}) has been absent for ${streak} consecutive school days. Parents have been alerted.`,
+        template: tpl("attendance.absenceAlertTeacher", { name, className: cls, days: streak }),
         type: "ATTENDANCE_ALERT",
         priority: "NORMAL",
         data: { kind: "attendance-absence-alert", studentId: a.studentId, consecutiveDays: streak },

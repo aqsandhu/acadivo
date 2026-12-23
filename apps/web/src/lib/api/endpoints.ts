@@ -20,6 +20,7 @@ export const E = {
     /** Forgot password: { identifier } -> SMS code (or email link); then reset with { identifier, code, newPassword } or { token, newPassword }. */
     forgotPassword: "/auth/forgot-password",
     resetPassword: "/auth/reset-password",
+    resetPasswordCheck: "/auth/reset-password/check",
     twoFactorStatus: "/auth/2fa/status",
     twoFactorSetup: "/auth/2fa/setup",
     twoFactorEnable: "/auth/2fa/enable",
@@ -172,6 +173,7 @@ export const E = {
     reportTeacherActivity: "/school-admin/reports/teacher-activity",
     reportEnrollment: "/school-admin/reports/enrollment",
     settings: "/school-admin/settings",
+    profile: "/school-admin/profile",
   },
 
   fee: {

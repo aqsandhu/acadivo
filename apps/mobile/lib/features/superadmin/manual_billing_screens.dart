@@ -230,10 +230,15 @@ class _StudentAiPlansScreenState extends ConsumerState<StudentAiPlansScreen> {
                     Text(jStr(r, ['school.name']), style: t.textTheme.bodySmall),
                     const SizedBox(height: 4),
                     Text(
-                      '${fmtDate(jDate(r, ['periodStart']), context.lang)} – ${fmtDate(jDate(r, ['periodEnd']), context.lang)} · ${context.tr('{used} of {limit} today', {
-                            'used': jInt(r, ['usedToday']),
-                            'limit': jInt(r, ['dailyLimit'])
-                          })}',
+                      [
+                        '${fmtDate(jDate(r, ['periodStart']), context.lang)} – ${fmtDate(jDate(r, ['periodEnd']), context.lang)}',
+                        // Today's checks only mean something while the plan runs.
+                        if (active)
+                          context.tr('{used} of {limit} today', {'used': jInt(r, ['usedToday']), 'limit': jInt(r, ['dailyLimit'])})
+                        else
+                          context.tr(status == 'CANCELLED' ? 'Plan cancelled' : 'Plan ended'),
+                      ].join(' · '),
+                      key: const Key('student-ai-row-usage'),
                       style: t.textTheme.labelMedium,
                     ),
                   ]),

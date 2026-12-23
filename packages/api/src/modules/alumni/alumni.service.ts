@@ -22,6 +22,7 @@ import { sendSms } from "../auth/auth.messaging";
 import { revokeAllForUser } from "../auth/token.service";
 import { disconnectUser } from "../../realtime";
 import { academicNotify } from "../academic-common/notify";
+import { tpl, TemplateRef } from "../../i18n/notificationTemplates";
 import { getParentUserIds } from "../academic-common/access";
 import { removeStudentFromTransport } from "../transport/transport.service";
 
@@ -110,8 +111,7 @@ export async function graduateStudents(actor: AActor, input: { studentIds: strin
     await academicNotify({
       tenantId: actor.tenantId,
       userIds: converted.map((c) => c.id),
-      title: "Welcome to the alumni network",
-      body: `You are now part of the ${school.name} alumni network. Complete your profile and choose what other alumni can see.`,
+      template: tpl("alumni.welcome", { school: school.name }),
       type: "ANNOUNCEMENT",
       senderId: actor.userId,
       data: { kind: "alumni", event: "welcome" },
@@ -405,16 +405,16 @@ export async function createPost(actor: AActor, input: PostInput) {
     include: postInclude,
   });
   if (staff) {
-    if (input.kind === "EVENT" || input.kind === "NEWS") await notifyAllAlumni(actor, input.kind === "EVENT" ? "New alumni event" : "News for alumni", input.title, post.id);
+    if (input.kind === "EVENT" || input.kind === "NEWS") await notifyAllAlumni(actor, tpl("alumni.newPost", { kind: input.kind, title: input.title }), post.id);
   } else {
-    await academicNotify({ tenantId: actor.tenantId, userIds: await staffUserIds(actor.tenantId), title: "Alumni post waiting for review", body: `"${input.title}" was shared on the alumni job board and needs your approval.`, type: "ANNOUNCEMENT", senderId: actor.userId, data: { kind: "alumni", event: "post_pending", postId: post.id } });
+    await academicNotify({ tenantId: actor.tenantId, userIds: await staffUserIds(actor.tenantId), template: tpl("alumni.postPending", { title: input.title }), type: "ANNOUNCEMENT", senderId: actor.userId, data: { kind: "alumni", event: "post_pending", postId: post.id } });
   }
   return (await presentPosts(actor, [post]))[0];
 }
 
-async function notifyAllAlumni(actor: AActor, title: string, body: string, postId: string) {
+async function notifyAllAlumni(actor: AActor, template: TemplateRef, postId: string) {
   const users = await prisma.user.findMany({ where: { tenantId: actor.tenantId, role: "ALUMNI", isActive: true }, select: { id: true }, take: 5000 });
-  await academicNotify({ tenantId: actor.tenantId, userIds: users.map((u) => u.id), title, body, type: "ANNOUNCEMENT", senderId: actor.userId, data: { kind: "alumni", event: "post", postId } });
+  await academicNotify({ tenantId: actor.tenantId, userIds: users.map((u) => u.id), template, type: "ANNOUNCEMENT", senderId: actor.userId, data: { kind: "alumni", event: "post", postId } });
 }
 
 async function loadManagedPost(actor: AActor, id: string) {
@@ -457,8 +457,7 @@ export async function moderatePost(actor: AActor, id: string, input: { decision:
     await academicNotify({
       tenantId: actor.tenantId,
       userIds: [post.authorId],
-      title: input.decision === "APPROVED" ? "Your post is live" : "Your post was not approved",
-      body: input.decision === "APPROVED" ? `"${post.title}" is now on the alumni job board.` : `"${post.title}" was not approved${input.note ? `: ${input.note}` : "."}`,
+      template: input.decision === "APPROVED" ? tpl("alumni.postApproved", { title: post.title }) : tpl("alumni.postRejected", { title: post.title, note: input.note ?? null }),
       type: "ANNOUNCEMENT",
       senderId: actor.userId,
       data: { kind: "alumni", event: "post_moderated", postId: post.id, decision: input.decision },
@@ -542,7 +541,7 @@ export async function createMentorshipRequest(actor: AActor, input: { mentorId: 
   if (open.some((o) => o.mentorId === input.mentorId)) throw ApiError.conflict("You already have an open request with this mentor", "REQUEST_EXISTS");
   if (open.length >= MAX_OPEN_REQUESTS) throw ApiError.conflict(`You can have at most ${MAX_OPEN_REQUESTS} open requests`, "TOO_MANY_REQUESTS");
   const row = await prisma.mentorshipRequest.create({ data: { tenantId: actor.tenantId, studentId: actor.userId, mentorId: input.mentorId, topic: input.topic, message: input.message } });
-  await academicNotify({ tenantId: actor.tenantId, userIds: await staffUserIds(actor.tenantId), title: "Mentorship request to review", body: `A student asked an alumnus for guidance on "${input.topic}".`, type: "ANNOUNCEMENT", senderId: actor.userId, data: { kind: "alumni", event: "mentorship_pending", requestId: row.id } });
+  await academicNotify({ tenantId: actor.tenantId, userIds: await staffUserIds(actor.tenantId), template: tpl("mentorship.pendingReview", { topic: input.topic }), type: "ANNOUNCEMENT", senderId: actor.userId, data: { kind: "alumni", event: "mentorship_pending", requestId: row.id } });
   return (await presentRequests(actor, [row]))[0];
 }
 
@@ -575,9 +574,9 @@ export async function decideMentorshipRequest(actor: AActor, id: string, input: 
   const changed = await prisma.mentorshipRequest.updateMany({ where: { id, tenantId: actor.tenantId, status: "PENDING_ADMIN" }, data: { status, decidedBy: actor.userId, decidedAt: new Date(), adminNote: input.note ?? null } });
   if (changed.count === 0) throw ApiError.conflict("This request was already reviewed", "ALREADY_DECIDED");
   if (status === "PENDING_MENTOR") {
-    await academicNotify({ tenantId: actor.tenantId, userIds: [r.mentorId], title: "A student asked for your guidance", body: `Topic: ${r.topic}. Open Acadivo to accept or decline.`, type: "ANNOUNCEMENT", senderId: actor.userId, data: { kind: "alumni", event: "mentorship_request", requestId: r.id } });
+    await academicNotify({ tenantId: actor.tenantId, userIds: [r.mentorId], template: tpl("mentorship.request", { topic: r.topic }), type: "ANNOUNCEMENT", senderId: actor.userId, data: { kind: "alumni", event: "mentorship_request", requestId: r.id } });
   } else {
-    await academicNotify({ tenantId: actor.tenantId, userIds: [r.studentId], title: "Mentorship request not approved", body: `Your request on "${r.topic}" was not approved by the school${input.note ? `: ${input.note}` : "."}`, type: "ANNOUNCEMENT", senderId: actor.userId, data: { kind: "alumni", event: "mentorship_rejected", requestId: r.id } });
+    await academicNotify({ tenantId: actor.tenantId, userIds: [r.studentId], template: tpl("mentorship.rejected", { topic: r.topic, note: input.note ?? null }), type: "ANNOUNCEMENT", senderId: actor.userId, data: { kind: "alumni", event: "mentorship_rejected", requestId: r.id } });
   }
   return (await presentRequests(actor, [await loadRequest(actor, id)]))[0];
 }
@@ -594,14 +593,13 @@ export async function respondMentorshipRequest(actor: AActor, id: string, input:
   await academicNotify({
     tenantId: actor.tenantId,
     userIds: [r.studentId],
-    title: input.accept ? "Your mentor said yes" : "Mentorship request declined",
-    body: input.accept ? `Your request on "${r.topic}" was accepted. Open Acadivo to read the reply.` : `Your request on "${r.topic}" was declined. You can ask another mentor.`,
+    template: tpl(input.accept ? "mentorship.accepted" : "mentorship.declined", { topic: r.topic }),
     type: "ANNOUNCEMENT",
     senderId: actor.userId,
     data: { kind: "alumni", event: input.accept ? "mentorship_accepted" : "mentorship_declined", requestId: r.id },
   });
   if (parents.length > 0) {
-    await academicNotify({ tenantId: actor.tenantId, userIds: parents, title: "Alumni mentorship started", body: `An alumnus of the school accepted your child's request for guidance on "${r.topic}" (approved by the school).`, type: "ANNOUNCEMENT", data: { kind: "alumni", event: "mentorship_accepted_parent", requestId: r.id, studentId: r.studentId } });
+    await academicNotify({ tenantId: actor.tenantId, userIds: parents, template: tpl("mentorship.startedParent", { topic: r.topic }), type: "ANNOUNCEMENT", data: { kind: "alumni", event: "mentorship_accepted_parent", requestId: r.id, studentId: r.studentId } });
   }
   return (await presentRequests(actor, [await loadRequest(actor, id)]))[0];
 }

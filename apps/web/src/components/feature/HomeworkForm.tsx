@@ -14,18 +14,12 @@ import { FilePicker, toAttachments, type Attachment } from "@/components/ui/file
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
-import { fieldErrorUnder } from "@/lib/utils";
+import { dateInputToISO, fieldErrorUnder, isoToDateTimeInput, todayISODate } from "@/lib/utils";
 
+/** Due date for the datetime-local input, in Pakistan time (default: tomorrow 8:00 pm PKT). */
 function toLocalInput(v?: unknown): string {
-  const d = v ? new Date(String(v)) : (() => {
-    const x = new Date();
-    x.setDate(x.getDate() + 1);
-    x.setHours(20, 0, 0, 0);
-    return x;
-  })();
-  if (Number.isNaN(d.getTime())) return "";
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  if (v) return isoToDateTimeInput(String(v));
+  return `${todayISODate(new Date(Date.now() + 86400000))}T20:00`;
 }
 
 export function HomeworkForm({ homework, onClose }: { homework?: Rec | null; onClose: () => void }) {
@@ -49,7 +43,7 @@ export function HomeworkForm({ homework, onClose }: { homework?: Rec | null; onC
       const base = {
         title: form.title.trim(),
         description: form.description.trim(),
-        dueDate: new Date(form.dueDate).toISOString(),
+        dueDate: dateInputToISO(form.dueDate),
         maxMarks: form.maxMarks ? Number(form.maxMarks) : null,
         attachments: files,
       };

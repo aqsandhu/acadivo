@@ -13,7 +13,7 @@ import type { Rec } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { initials } from "@/lib/utils";
+import { dateInputToISO, initials, isoToDateTimeInput } from "@/lib/utils";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
@@ -241,7 +241,7 @@ export function PostForm({ post, kinds, onClose }: { post?: Rec | null; kinds: s
     kind: str(post?.kind) || kinds[0]!,
     title: str(post?.title),
     content: str(post?.content),
-    eventAt: post?.eventAt ? new Date(str(post.eventAt)).toISOString().slice(0, 16) : "",
+    eventAt: post?.eventAt ? isoToDateTimeInput(str(post.eventAt)) : "",
     location: str(post?.location),
     company: str(post?.company),
     applyUrl: str(post?.applyUrl),
@@ -254,7 +254,7 @@ export function PostForm({ post, kinds, onClose }: { post?: Rec | null; kinds: s
       const body = {
         title: form.title,
         content: form.content,
-        eventAt: isEvent && form.eventAt ? new Date(form.eventAt).toISOString() : null,
+        eventAt: isEvent && form.eventAt ? dateInputToISO(form.eventAt) ?? null : null,
         location: form.location || null,
         company: isJob ? form.company || null : null,
         applyUrl: form.applyUrl || null,

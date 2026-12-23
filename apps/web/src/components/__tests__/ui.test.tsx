@@ -43,6 +43,24 @@ describe("Field", () => {
     expect(input.getAttribute("aria-describedby")).toBeTruthy();
     expect(screen.getByRole("alert")).toHaveTextContent("Bad email");
   });
+
+  it("hides the error once the user edits the field and shows it again on the next submit", () => {
+    const onSubmit = vi.fn((e: React.FormEvent) => e.preventDefault());
+    wrap(
+      <form onSubmit={onSubmit}>
+        <Field label="Email" error="Bad email">
+          <Input />
+        </Field>
+        <button type="submit">Send</button>
+      </form>
+    );
+    const input = screen.getByLabelText("Email");
+    fireEvent.change(input, { target: { value: "a@b.pk" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(input).not.toHaveAttribute("aria-invalid");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Bad email");
+  });
 });
 
 describe("DataTable", () => {

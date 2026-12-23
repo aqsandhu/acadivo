@@ -15,6 +15,8 @@ export interface InitiateRequest {
   reference: string; // our FeePayment id
   method: OnlineMethod;
   description: string;
+  /** What is being bought, for the checkout screen (the test gateway shows it with the amount). */
+  item?: { kind: "FEE" | "PLAN" | "STUDENT_AI" | "CANTEEN"; name?: string | null };
   customer: { name: string; phone?: string | null; email?: string | null };
 }
 
@@ -49,7 +51,12 @@ class MockGateway implements PaymentGateway {
     const base = (process.env.WEB_URL || "http://localhost:3000").replace(/\/$/, "");
     return {
       gatewayRef,
-      checkoutUrl: `${base}/payments/mock/${encodeURIComponent(gatewayRef)}?ref=${encodeURIComponent(req.reference)}`,
+      checkoutUrl: `${base}/payments/mock/${encodeURIComponent(gatewayRef)}?${new URLSearchParams({
+        ref: req.reference,
+        amount: String(req.amount),
+        ...(req.item ? { kind: req.item.kind.toLowerCase() } : {}),
+        ...(req.item?.name ? { item: req.item.name.slice(0, 120) } : {}),
+      }).toString()}`,
       expiresAt: new Date(Date.now() + 30 * 60 * 1000),
       instructions: `Simulated ${req.method} payment of Rs. ${req.amount}. Confirm it to record the payment (test mode — no money moves).`,
     };

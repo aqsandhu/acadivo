@@ -291,7 +291,8 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
     final riders = jList(trip['riders']);
     final stops = jList(trip['stops']);
     final problem = track.sharing && track.access == LocationAccess.granted ? '' : locationProblem(track.access == LocationAccess.granted ? LocationAccess.denied : track.access);
-    final done = riders.where((r) => const ['DROPPED', 'ABSENT'].contains(jStr(r, ['status']))).length;
+    int count(String st) => riders.where((r) => jStr(r, ['status'], 'WAITING') == st).length;
+    final boarded = count('BOARDED');
     return [
       AppCard(
         color: t.colorScheme.primaryContainer.withValues(alpha: 0.45),
@@ -300,8 +301,28 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
             Icon(Icons.sensors_rounded, color: problem.isEmpty ? AppTheme.success : AppTheme.danger),
             const SizedBox(width: 8),
             Expanded(child: Text(context.tr(tripTypeLabel(type)), style: t.textTheme.titleMedium)),
-            Text('$done/${riders.length}', style: t.textTheme.titleSmall),
+            // "On board" is what a driver counts with their eyes; the breakdown below says the rest.
+            Semantics(
+              key: const Key('riders-on-board'),
+              label: context.tr('{n} of {total} on board', {'n': boarded, 'total': riders.length}),
+              excludeSemantics: true,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text('$boarded / ${riders.length}', textDirection: TextDirection.ltr, style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                Text(context.tr('on board'), style: t.textTheme.labelSmall),
+              ]),
+            ),
           ]),
+          const SizedBox(height: 2),
+          Text(
+            context.tr('{boarded} on board · {waiting} waiting · {dropped} dropped · {absent} absent', {
+              'boarded': boarded,
+              'waiting': count('WAITING'),
+              'dropped': count('DROPPED'),
+              'absent': count('ABSENT'),
+            }),
+            key: const Key('riders-breakdown'),
+            style: t.textTheme.bodySmall,
+          ),
           const SizedBox(height: 4),
           Text('${jStr(trip, ['vehicle.plateNumber'])} · ${jStr(trip, ['route.name'])} · ${fmtTime(jDate(trip, ['startedAt']))}', style: t.textTheme.bodySmall),
           const SizedBox(height: 8),

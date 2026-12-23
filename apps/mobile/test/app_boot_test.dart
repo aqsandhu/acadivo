@@ -69,7 +69,9 @@ void main() {
     expect(Directionality.of(tester.element(find.byType(HomeShell))), TextDirection.rtl);
 
     // Sign out → back to the sign-in screen, tokens gone.
-    await tester.ensureVisible(find.byKey(const Key('sign-out')));
+    // The More list is long (every feature of the role); scroll it until Sign out is built and on screen.
+    await tester.scrollUntilVisible(find.byKey(const Key('sign-out')), 400, scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('sign-out')));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'سائن آؤٹ'));

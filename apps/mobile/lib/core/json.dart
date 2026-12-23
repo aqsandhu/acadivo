@@ -117,6 +117,10 @@ String fmtDateTime(DateTime? d, [String locale = 'en']) =>
 const lrm = '\u200E';
 String ltr(String s) => s.isEmpty ? s : '$lrm$s';
 
+/// A Latin/number code ("L261224-0001", "STD-LHR001-0001") kept as one left-to-right unit, so the
+/// numbers around it in an Urdu line (dates, counts) cannot be pulled into it. LRI … PDI isolate.
+String ltrIsolate(String s) => s.isEmpty ? s : '\u2066$s\u2069';
+
 String fmtTime(DateTime? d) => d == null ? '' : ltr(DateFormat('h:mm a').format(d));
 
 String fmtApiDate(DateTime d) => DateFormat('yyyy-MM-dd').format(d);

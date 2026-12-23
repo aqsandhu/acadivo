@@ -580,7 +580,14 @@ async function main() {
     const monthStart = new Date(Date.UTC(t0.getUTCFullYear(), t0.getUTCMonth(), 1));
     const prevMonthStart = new Date(Date.UTC(t0.getUTCFullYear(), t0.getUTCMonth() - 1, 1));
     const monthLabel = (d: Date) => d.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
-    let receipt = 0;
+    // Receipts use the live format RCP-<CODE>-<YYMMDD>-<NNNN>, numbered per Pakistan day (fee.service newReceiptNumber).
+    const receiptSeq = new Map<string, number>();
+    const receiptFor = (paidDate: Date) => {
+      const ymd = new Date(paidDate.getTime() + 5 * 3600_000).toISOString().slice(2, 10).replace(/-/g, "");
+      const n = (receiptSeq.get(ymd) ?? 0) + 1;
+      receiptSeq.set(ymd, n);
+      return `RCP-${spec.code}-${ymd}-${String(n).padStart(4, "0")}`;
+    };
     const feeByClass = new Map<string, { id: string; amount: number }>();
     for (const s of sectionsCtx) {
       if (feeByClass.has(s.classId)) continue;
@@ -601,14 +608,15 @@ async function main() {
           if (r === 0) { status = "UNPAID"; paid = 0; }
           else if (r === 1) { status = "PARTIAL"; paid = Math.round(payable / 2); }
         } else if (idx === 3) { status = "OVERDUE"; paid = 0; }
+        const paidDate = paid > 0 ? addDays(dueDate, -between(1, 6)) : null;
         const record = await prisma.feeRecord.create({
           data: {
             tenantId, studentId: st.id, feeStructureId: fs.id, amount: fs.amount,
             discountAmount: discount || null, discountReason: discount ? "10% sibling discount" : null,
             finalAmount: payable, paidAmount: paid, balance: payable - paid, status, dueDate,
-            paidDate: paid > 0 ? addDays(dueDate, -between(1, 6)) : null,
+            paidDate,
             paymentMethod: paid > 0 ? pick(["CASH", "BANK_TRANSFER", "JAZZCASH", "EASYPAYSA"] as const) : null,
-            receiptNumber: paid > 0 ? `RCP-${spec.code}-${String(++receipt).padStart(5, "0")}` : null,
+            receiptNumber: paidDate ? receiptFor(paidDate) : null,
             period: start.toISOString().slice(0, 7),
             remarks: `Tuition fee for ${monthLabel(start)}`,
           },
@@ -622,6 +630,10 @@ async function main() {
       if (discount) {
         await prisma.feeDiscount.create({ data: { tenantId, studentId: st.id, feeStructureId: fs.id, amount: discount, percentage: 10, reason: "Sibling discount", approvedBy: principal.id, effectiveDate: new Date("2026-04-01") } });
       }
+    }
+    // Live payments made later the same day continue the seeded numbering.
+    for (const [prefix, lastValue] of receiptSeq) {
+      await prisma.idCounter.upsert({ where: { scope_prefix: { scope: `RCP:${tenantId}`, prefix } }, create: { scope: `RCP:${tenantId}`, prefix, lastValue }, update: { lastValue } });
     }
 
     // Noticeboard

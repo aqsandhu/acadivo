@@ -357,6 +357,9 @@ model Tenant {
   phone              String
   email              String
   logo               String?
+  // School profile shown on receipts, result cards, report PDFs and the app header (FIX-WEB).
+  website            String?
+  motto              String?
   status             TenantStatus     @default(PENDING)
   subscriptionPlan   SubscriptionPlan @default(FREE)
   subscriptionExpiry DateTime?

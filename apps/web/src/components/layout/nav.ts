@@ -140,7 +140,10 @@ export const NAV: Record<Role, NavGroup[]> = {
     {
       label: "nav.groupAcademics",
       items: [
+        { href: "/principal/classes", label: "nav.classes", icon: School },
+        { href: "/principal/subjects", label: "nav.subjects", icon: BookOpen },
         { href: "/principal/timetable", label: "nav.timetable", icon: CalendarDays },
+        { href: "/principal/attendance", label: "nav.attendance", icon: CalendarCheck },
         { href: "/principal/exams", label: "nav.exams", icon: Trophy },
         { href: "/principal/grading", label: "nav.grading", icon: Sigma },
         { href: "/principal/live-classes", label: "live.nav", icon: Video },
@@ -157,6 +160,7 @@ export const NAV: Record<Role, NavGroup[]> = {
     campus("/principal"),
     community("/principal", "STAFF"),
     common("/principal"),
+    { label: "nav.groupAccount", items: [{ href: "/principal/settings", label: "nav.settings", icon: Settings }] },
   ],
   ADMIN: [
     {
@@ -248,6 +252,7 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/parent/results", label: "nav.results", icon: Trophy },
         { href: "/parent/timetable", label: "nav.timetable", icon: CalendarDays },
         { href: "/parent/teachers", label: "nav.teachers", icon: UserCog },
+        { href: "/parent/questions", label: "classroom.qa.parentTitle", icon: MessagesSquare },
         { href: "/parent/meetings", label: "ptm.nav", icon: Handshake },
         { href: "/parent/live-classes", label: "live.nav", icon: Video },
         { href: "/parent/fees", label: "nav.fees", icon: Wallet, mobile: true },

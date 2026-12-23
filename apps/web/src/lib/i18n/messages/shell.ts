@@ -124,6 +124,7 @@ export const auth = {
   stepsLabel: ["Steps", "مراحل"],
   resetLinkTitle: ["Choose a new password", "نیا پاس ورڈ منتخب کریں"],
   resetLinkInvalid: ["This reset link is not valid or has expired.", "یہ لنک درست نہیں یا اس کی میعاد ختم ہو گئی ہے۔"],
+  requestNewLink: ["Send me a new link", "مجھے نیا لنک بھیجیں"],
   loggedOut: ["You have been logged out.", "آپ لاگ آؤٹ ہو گئے ہیں۔"],
   secureNote: ["Your connection is secure. Never share your password.", "آپ کا کنکشن محفوظ ہے۔ اپنا پاس ورڈ کسی کو نہ بتائیں۔"],
   featureMessaging: ["Messages and notices in one place", "پیغامات اور نوٹس ایک جگہ"],

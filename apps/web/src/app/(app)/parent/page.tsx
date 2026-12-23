@@ -133,7 +133,7 @@ export default function ParentDashboard() {
                           <Trophy className="h-3.5 w-3.5" /> {t("family.pdash.result")}
                         </p>
                         <p className="mt-1 text-xl font-bold ltr-nums">{latest ? f.percent(pickNum(latest, "percentage")) : "—"}</p>
-                        {latest?.grade && <p className="text-xs text-muted-foreground">{String(latest.grade)}</p>}
+                        {latest?.grade && <p className="text-xs text-muted-foreground"><bdi dir="ltr">{String(latest.grade)}</bdi></p>}
                       </button>
                       <button type="button" onClick={() => go(c.id, "/parent/fees")} className="rounded-xl bg-muted/40 p-3 text-start hover:bg-muted">
                         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">

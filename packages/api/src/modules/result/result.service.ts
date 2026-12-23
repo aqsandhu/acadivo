@@ -21,7 +21,9 @@ import {
 } from "../academic-common/access";
 import { ActiveScheme, getActiveScheme, gradeFor, isPass, percentageOf, round2 } from "../academic-common/grading";
 import { academicNotify } from "../academic-common/notify";
+import { tpl } from "../../i18n/notificationTemplates";
 import { renderResultCardPdf, ResultCardData } from "../academic-common/pdf";
+import { loadLogo, schoolInfo } from "../academic-common/branding";
 
 export interface TermScope {
   classId: string;
@@ -239,20 +241,17 @@ export async function setPublished(actor: Actor, scope: TermScope, publish: bool
   }
 
   let notified = 0;
-  // Families read this text: plain words, not the enum.
-  const RESULT_STATUS_TEXT: Record<string, string> = { PASS: "Passed", FAIL: "Not passed", INCOMPLETE: "Incomplete (some marks are missing)", ABSENT: "Absent", PROMOTED: "Promoted" };
+  // Families read this text in their own language (i18n/notificationTemplates: result.published).
   if (publish && rows.length) {
     const parents = await getParentsByStudent(actor.tenantId, rows.map((r) => r.studentId));
     const names = new Map(
       (await prisma.user.findMany({ where: { id: { in: rows.map((r) => r.studentId) } }, select: { id: true, firstName: true, lastName: true } })).map((u) => [u.id, fullName(u)])
     );
-    const label = `${TERM_LABEL[scope.term]} term ${scope.academicYear}`;
     for (const r of rows) {
       notified += await academicNotify({
         tenantId: actor.tenantId,
         userIds: [r.studentId, ...(parents.get(r.studentId) ?? [])],
-        title: `Result published: ${label}`,
-        body: `${names.get(r.studentId) ?? "Result"}: ${r.percentage}% (${r.grade}) — ${RESULT_STATUS_TEXT[r.status] ?? r.status}${r.rank ? `, position ${r.rank}` : ""}.`,
+        template: tpl("result.published", { term: scope.term, academicYear: scope.academicYear, name: names.get(r.studentId) ?? null, percentage: r.percentage, grade: r.grade, status: r.status, rank: r.rank ?? null }),
         type: "RESULT",
         priority: "HIGH",
         senderId: actor.userId,
@@ -394,14 +393,14 @@ export async function getRankings(actor: Actor, classId: string, f: { academicYe
 
 export async function getResultCard(actor: Actor, id: string): Promise<ResultCardData & { resultId: string }> {
   const r = await getResult(actor, id);
-  const [tenant, classSize, scheme] = await Promise.all([
-    prisma.tenant.findUnique({ where: { id: actor.tenantId }, select: { name: true, city: true } }),
+  const [school, classSize, scheme] = await Promise.all([
+    schoolInfo(actor.tenantId),
     prisma.result.count({ where: { tenantId: actor.tenantId, classId: r.classId, academicYear: r.academicYear, term: r.term, isDeleted: false, status: { notIn: ["INCOMPLETE", "ABSENT"] } } }),
     getActiveScheme(actor.tenantId, r.academicYear),
   ]);
   return {
     resultId: r.id,
-    school: { name: tenant?.name ?? "School", city: tenant?.city },
+    school,
     student: {
       name: fullName(r.student.user),
       uniqueId: r.student.user.uniqueId,
@@ -437,7 +436,7 @@ export async function getResultCard(actor: Actor, id: string): Promise<ResultCar
 
 export async function getResultCardPdf(actor: Actor, id: string): Promise<{ filename: string; buffer: Buffer }> {
   const card = await getResultCard(actor, id);
-  const buffer = await renderResultCardPdf(card);
+  const buffer = await renderResultCardPdf(card, await loadLogo(card.school.logoUrl));
   const safe = `${card.student.uniqueId}-${card.term}-${card.academicYear}`.replace(/[^A-Za-z0-9_-]/g, "_");
   return { filename: `result-${safe}.pdf`, buffer };
 }

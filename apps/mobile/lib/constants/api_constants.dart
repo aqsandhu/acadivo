@@ -155,6 +155,8 @@ class ApiConstants {
   static const String adminSubjects = '/school-admin/subjects';
   /// Who teaches which subject in which class/section.
   static const String adminAssignments = '/school-admin/assignments';
+  static const String adminSettings = '/school-admin/settings';
+  static const String adminProfile = '/school-admin/profile';
   static String adminUserResetPassword(String id) => '/school-admin/users/$id/reset-password';
   static const String adminFeeNotices = '/school-admin/fee-notices';
   static const String adminAttendanceReport = '/school-admin/reports/attendance';

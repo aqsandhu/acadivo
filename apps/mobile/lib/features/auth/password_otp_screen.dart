@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api_client.dart';
+import '../../core/json.dart';
 import '../../l10n/l10n.dart';
 import '../common/form_page.dart';
 import '../common/widgets.dart';
@@ -216,7 +217,7 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
                   number: 2,
                   title: context.tr('Enter the code'),
                   subtitle: _sentTo.isNotEmpty
-                      ? context.tr('We sent a 6-digit code to {phone}.', {'phone': _sentTo})
+                      ? context.tr('We sent a 6-digit code to {phone}.', {'phone': ltrIsolate(_sentTo)})
                       : _first
                           ? context.tr(_serverNotice.isNotEmpty
                               ? _serverNotice

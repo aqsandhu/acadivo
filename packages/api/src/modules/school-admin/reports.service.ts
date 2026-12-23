@@ -9,7 +9,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database";
 import type { Actor } from "./people.service";
 import { getActiveScheme } from "../academic-common/grading";
-import { todayDateOnly } from "../academic-common/dates";
+import { todayDateOnly, schoolDateKey, dateFromKey } from "../academic-common/dates";
 
 export interface RangeQuery {
   from?: Date;
@@ -26,6 +26,15 @@ function range(q: RangeQuery, defaultDays = 30) {
   const to = q.to ?? new Date();
   const from = q.from ?? new Date(to.getTime() - defaultDays * DAY);
   return { from, to };
+}
+
+/**
+ * Attendance rows store the school (Pakistan) calendar day as a date-only value, so a range of
+ * instants must be turned into school days before filtering — otherwise between 00:00 and 05:00
+ * PKT "today" lies after the UTC instant `to` and today's marks drop out of every report.
+ */
+function schoolDayRange(from: Date, to: Date) {
+  return { from: dateFromKey(schoolDateKey(from)), to: dateFromKey(schoolDateKey(to)) };
 }
 
 function pct(num: number, den: number): number | null {
@@ -85,9 +94,10 @@ export async function dashboard(actor: Actor) {
 
 export async function attendanceReport(actor: Actor, q: RangeQuery) {
   const { from, to } = range(q);
+  const days = schoolDayRange(from, to);
   const where: Prisma.AttendanceWhereInput = {
     tenantId: actor.tenantId,
-    date: { gte: from, lte: to },
+    date: { gte: days.from, lte: days.to },
     ...(q.classId ? { classId: q.classId } : {}),
     ...(q.sectionId ? { sectionId: q.sectionId } : {}),
   };
@@ -247,7 +257,7 @@ export async function teacherActivityReport(actor: Actor, q: RangeQuery) {
   const [attendance, homework, graded, answers, reportsDone, reportsPending, logins, messagesSent] = await Promise.all([
     prisma.$queryRaw<Array<{ markedBy: string; sessions: bigint; records: bigint }>>`
       SELECT "markedBy", COUNT(DISTINCT ("date", "sectionId")) AS sessions, COUNT(*) AS records
-      FROM "Attendance" WHERE "tenantId" = ${tenantId} AND "date" >= ${from} AND "date" <= ${to} AND "isDeleted" = false
+      FROM "Attendance" WHERE "tenantId" = ${tenantId} AND "date" >= ${schoolDayRange(from, to).from} AND "date" <= ${schoolDayRange(from, to).to} AND "isDeleted" = false
       GROUP BY "markedBy"`,
     prisma.homework.groupBy({ by: ["teacherId"], where: { tenantId, teacherId: { in: ids }, createdAt: { gte: from, lte: to } }, _count: { _all: true } }),
     prisma.homeworkSubmission.groupBy({ by: ["gradedBy"], where: { tenantId, gradedBy: { in: ids }, gradedAt: { gte: from, lte: to } }, _count: { _all: true } }),

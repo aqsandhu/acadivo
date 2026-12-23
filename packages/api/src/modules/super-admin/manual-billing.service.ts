@@ -19,6 +19,7 @@ import { dailyStatus, studentAiDay } from "../ai/student-daily";
 import { invalidateEntitlements } from "../billing/entitlements";
 import { addMonths } from "./subscriptions.service";
 import { deliverNotifications } from "./platform.delivery";
+import { tpl } from "../../i18n/notificationTemplates";
 import { NOT_PLATFORM, writeAudit } from "./platform.helpers";
 
 export const OFFLINE_GATEWAY = "OFFLINE";
@@ -357,12 +358,10 @@ export async function grantStudentAi(input: GrantStudentAiInput, actorId: string
     severity: "HIGH",
   });
 
-  const until = outcome.sub.periodEnd.toISOString().slice(0, 10);
   const daily = settings.student.dailySoftLimit;
   await deliverNotifications({
     recipients: [{ id: user.id, tenantId: user.tenantId }],
-    title: "Student AI is active",
-    body: `You can now ask AI to check and explain your teachers' answers until ${until} (${daily} checks a day, then a simpler AI model).`,
+    template: tpl("billing.studentAiActive", { endDate: outcome.sub.periodEnd, dailyLimit: daily }),
     type: "MESSAGE",
     senderId: actorId,
     data: { kind: "STUDENT_AI_ACTIVE", periodEnd: outcome.sub.periodEnd, dailyLimit: daily },
@@ -370,8 +369,7 @@ export async function grantStudentAi(input: GrantStudentAiInput, actorId: string
   if (parents.length) {
     await deliverNotifications({
       recipients: parents.map((p) => ({ id: p.id, tenantId: p.tenantId })),
-      title: "Student AI is active",
-      body: `${user.firstName}'s Student AI plan is active until ${until} (${daily} checks a day, then a simpler AI model).`,
+      template: tpl("billing.studentAiActiveParent", { student: user.firstName, endDate: outcome.sub.periodEnd, dailyLimit: daily }),
       type: "MESSAGE",
       senderId: actorId,
       data: { kind: "STUDENT_AI_ACTIVE", studentId: user.id, periodEnd: outcome.sub.periodEnd, dailyLimit: daily },
@@ -399,8 +397,7 @@ export async function revokeStudentAi(studentId: string, reason: string, actorId
   });
   await deliverNotifications({
     recipients: [{ id: sub.studentId, tenantId: sub.tenantId }],
-    title: "Student AI plan ended",
-    body: "Your Student AI plan has been ended by Acadivo. Contact your school or Acadivo support if you think this is a mistake.",
+    template: tpl("billing.studentAiEnded"),
     type: "MESSAGE",
     senderId: actorId,
     data: { kind: "STUDENT_AI_ENDED" },

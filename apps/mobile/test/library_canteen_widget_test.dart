@@ -144,6 +144,12 @@ void main() {
     await _settle(tester);
     // stock of 1 reached → cannot add more
     expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.add_circle_outline_rounded)).onPressed, isNull);
+    // The total and the order button sit in a bar fixed at the bottom of the screen (no scrolling to find them).
+    final bar = find.byKey(const Key('canteen-order-bar'));
+    expect(bar, findsOneWidget);
+    expect(find.descendant(of: bar, matching: find.text('آرڈر کریں')), findsOneWidget);
+    expect(find.descendant(of: bar, matching: find.textContaining('180')), findsOneWidget);
+    expect(tester.getBottomLeft(bar).dy, tester.view.physicalSize.height / tester.view.devicePixelRatio);
     await tester.tap(find.text('آرڈر کریں'));
     await _settle(tester);
     final body = adapter.to(ApiConstants.canteenOrders).last.data as Map;

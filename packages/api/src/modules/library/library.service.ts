@@ -18,6 +18,7 @@ import { logger } from "../../utils/logger";
 import { isHttpUrl } from "../../utils/safeUrl";
 import { Actor, assertStudentAccess, fullName, getParentChildIds, getParentsByStudent, isStaff } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
+import { tpl, TemplateRef } from "../../i18n/notificationTemplates";
 import { addDays, daysBetween, keyOf, toDateOnly, todayDateOnly } from "../academic-common/dates";
 import { canRun, requireDuty, requireSchoolStaff } from "../duties/staff-duties.service";
 import { parseImportInput, RawRow } from "../import/import.service";
@@ -618,8 +619,7 @@ export async function issueLoan(actor: Actor, input: IssueInput) {
     });
   });
   await notifyBorrower(actor.tenantId, borrower.id, borrower.role, {
-    title: "Library book issued",
-    body: `"${copy.book.title}" issued to ${fullName(borrower)}. Please return it by ${keyOf(due)}.`,
+    template: tpl("library.issued", { book: copy.book.title, borrower: fullName(borrower), dueDate: keyOf(due) }),
     data: { kind: "library-loan", loanId: loan.id },
   });
   return (await formatLoans(actor.tenantId, [loan]))[0];
@@ -742,8 +742,7 @@ export async function returnLoan(actor: Actor, id: string, input: { condition?: 
   if (fine > 0) {
     const book = await prisma.libraryBook.findUnique({ where: { id: loan.bookId }, select: { title: true } });
     await notifyBorrower(actor.tenantId, loan.borrowerId, loan.borrowerRole, {
-      title: "Library fine",
-      body: `"${book?.title}" was returned ${lateDays} day(s) late. Fine: ${pkr(fine)}${charged ? " (added to the fee record)" : ""}.`,
+      template: tpl("library.fine", { book: book?.title ?? "", lateDays, fine, charged: !!charged }),
       data: { kind: "library-fine", loanId: id },
     });
   }
@@ -788,8 +787,7 @@ export async function markLost(actor: Actor, id: string, input: { charge?: numbe
   if (total > 0) {
     const book = await prisma.libraryBook.findUnique({ where: { id: loan.bookId }, select: { title: true } });
     await notifyBorrower(actor.tenantId, loan.borrowerId, loan.borrowerRole, {
-      title: "Library book marked lost",
-      body: `"${book?.title}" was marked lost. Charge: ${pkr(total)}.`,
+      template: tpl("library.lost", { book: book?.title ?? "", amount: total }),
       data: { kind: "library-fine", loanId: id },
     });
   }
@@ -900,8 +898,7 @@ export async function serveWaitingHolds(tenantId: string, bookId: string): Promi
     served++;
     const book = await prisma.libraryBook.findUnique({ where: { id: bookId }, select: { title: true } });
     await notifyBorrower(tenantId, result.hold.userId, result.hold.userRole, {
-      title: "Reserved book ready",
-      body: `"${book?.title}" is ready for you at the library (copy ${result.copy.accessionNumber}). Collect it by ${keyOf(result.expiresAt)}.`,
+      template: tpl("library.holdReady", { book: book?.title ?? "", copy: result.copy.accessionNumber, collectBy: keyOf(result.expiresAt) }),
       data: { kind: "library-hold", holdId: result.hold.id, bookId },
     });
   }
@@ -1116,13 +1113,13 @@ export async function reportLostDamaged(actor: Actor) {
 
 // ═══════════════ Reminders (cron) ═══════════════
 
-async function notifyBorrower(tenantId: string, userId: string, role: UserRole, msg: { title: string; body: string; data: Record<string, unknown> }) {
+async function notifyBorrower(tenantId: string, userId: string, role: UserRole, msg: { template: TemplateRef; data: Record<string, unknown> }) {
   const recipients = [userId];
   if (role === "STUDENT") {
     const parents = await getParentsByStudent(tenantId, [userId]);
     recipients.push(...(parents.get(userId) ?? []));
   }
-  await academicNotify({ tenantId, userIds: recipients, title: msg.title, body: msg.body, type: "ANNOUNCEMENT", data: msg.data });
+  await academicNotify({ tenantId, userIds: recipients, template: msg.template, type: "ANNOUNCEMENT", data: msg.data });
 }
 
 /**
@@ -1143,11 +1140,7 @@ export async function sendLibraryReminders(tenantId: string): Promise<{ dueSoon:
       if (late <= 0 || since < 3) continue;
     }
     const fine = computeFine(settings, l.dueDate, today).fine;
-    const body =
-      late > 0
-        ? `"${l.book.title}" is ${late} day(s) overdue. Please return it to the library${fine > 0 ? ` (fine so far ${pkr(fine)})` : ""}.`
-        : `"${l.book.title}" is due ${late === 0 ? "today" : `on ${keyOf(l.dueDate)}`}. Return or renew it in time.`;
-    await notifyBorrower(tenantId, l.borrowerId, l.borrowerRole, { title: late > 0 ? "Library book overdue" : "Library book due", body, data: { kind: "library-loan", loanId: l.id } });
+    await notifyBorrower(tenantId, l.borrowerId, l.borrowerRole, { template: tpl("library.dueReminder", { book: l.book.title, lateDays: late, fine, dueDate: keyOf(l.dueDate) }), data: { kind: "library-loan", loanId: l.id } });
     await prisma.libraryLoan.update({ where: { id: l.id }, data: { lastReminderAt: new Date() } });
     if (late > 0) overdue++;
     else dueSoon++;

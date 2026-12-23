@@ -249,6 +249,24 @@ Future<ClassSection> _teacherClassOf(ApiClient teacherApi, String studentUserId)
   fail('teacher $_teacher does not teach the class of $_student');
 }
 
+/// A brand-new exam made by school staff for this run (so shared data cannot get in the way).
+Future<Json> _freshExam(ApiClient staffApi, {required String classId, required String subjectId, required String name, String? term}) async {
+  final today = DateTime.now();
+  final r = await act('create exam', () => staffApi.post(ApiConstants.exams, body: {
+        'name': name,
+        'type': 'QUIZ',
+        if (term != null) 'term': term,
+        'classId': classId,
+        'subjectId': subjectId,
+        'startDate': fmtApiDate(today),
+        'maxMarks': 50,
+        'passingMarks': 20,
+      }));
+  final exam = asJson(jAny(r.data, ['exam']) ?? r.data);
+  expect(jId(exam), isNotEmpty);
+  return exam;
+}
+
 void writeFlows(String? skip) {
   final stamp = DateTime.now().millisecondsSinceEpoch.toString();
 
@@ -324,15 +342,20 @@ void writeFlows(String? skip) {
 
   test('write · teacher enters exam marks', () async {
     final (tApi, _) = await signIn(_teacher);
+    final (pApi, _) = await signIn(_principal);
     final (_, student) = await signIn(_student);
     final cs = await _teacherClassOf(tApi, student.id);
-    final exams = (await get(tApi, ApiConstants.exams, query: {'classId': cs.classId, 'limit': 50})).list(const ['exams']);
-    expect(exams, isNotEmpty, reason: 'seed has a mid-term exam');
     final subjectId = cs.subjects.first.id;
-    final exam = exams.firstWhere((e) => jStr(e, ['subjectId', 'subject.id']) == subjectId, orElse: () => exams.first);
+    // Its own fresh quiz with no term: published term results (shared data) can never lock it.
+    final exam = await _freshExam(pApi, classId: cs.classId, subjectId: subjectId, name: 'Live test quiz $stamp');
+    addTearDown(() => pApi.delete('${ApiConstants.exams}/${jId(exam)}').then((_) {}, onError: (_) {}));
     await act('save marks', () => AppActions(api: tApi).saveMarks(
-        examId: jId(exam), subjectId: jStr(exam, ['subjectId', 'subject.id'], subjectId), sectionId: cs.sectionId,
-        entries: [{'studentId': student.id, 'obtainedMarks': 77}]));
+        examId: jId(exam), subjectId: subjectId, sectionId: cs.sectionId,
+        entries: [{'studentId': student.id, 'obtainedMarks': 17}]));
+    final sheet = (await get(tApi, '${ApiConstants.exams}/${jId(exam)}/marks-sheet', query: {'sectionId': cs.sectionId, 'subjectId': subjectId})).data;
+    final rows = jList(sheet, const ['students', 'rows', 'marks']);
+    final mine = rows.firstWhere((r) => jStr(r, ['studentId', 'userId', 'id', 'student.userId']) == student.id, orElse: () => const {});
+    expect(jNum(mine, ['obtainedMarks', 'marksObtained', 'mark.obtainedMarks']), 17, reason: 'marks sheet shows the saved mark: $mine');
   }, skip: skip);
 
   test('write · Q&A: student asks, teacher answers and shares with the class', () async {
@@ -352,6 +375,12 @@ void writeFlows(String? skip) {
     final shared = feed.firstWhere((x) => jId(x) == jId(q), orElse: () => fail('shared question is not in the class feed'));
     expect(jStr(shared, ['answer', 'answers.0.content', 'answers.0.answer']), contains('naming word'));
     await act('unshare', () => AppActions(api: tApi).shareQuestion(jId(q), false));
+    // The parent follows the child's own questions (read-only), with the teacher's answer.
+    final (pApi, _) = await signIn(_parent);
+    final (_, student) = await signIn(_student);
+    final mine = (await get(pApi, ApiConstants.qaQuestions, query: {'studentId': student.id, 'page': 1, 'limit': 50})).list(const ['questions']);
+    final seen = mine.firstWhere((x) => jId(x) == jId(q), orElse: () => fail('parent does not see the child\'s question'));
+    expect(jStr(seen, ['answer']), contains('naming word'));
   }, skip: skip);
 
   test('write · report: parent requests, teacher completes, parent downloads the PDF', () async {
@@ -517,12 +546,13 @@ void writeFlows(String? skip) {
 
     // Default tab of the fee screen: every record, newest first; then by status.
     expect((await get(api, ApiConstants.feeRecords, query: {'page': 1, 'limit': 20})).list(const ['records']), isNotEmpty);
-    final records = (await get(api, ApiConstants.feeRecords, query: {'status': 'OVERDUE', 'page': 1, 'limit': 20})).list(const ['records']);
+    final records = (await get(api, ApiConstants.feeRecords, query: {'status': 'OVERDUE', 'page': 1, 'limit': 100})).list(const ['records']);
     expect(records, isNotEmpty, reason: 'seed has overdue fee records');
-    final rec = records.first;
+    // The record with the most left to pay: earlier runs (and other testers) pay records down.
+    final rec = records.reduce((a, b) => (jNum(a, ['balance']) ?? 0) >= (jNum(b, ['balance']) ?? 0) ? a : b);
     final balance = jNum(rec, ['balance'])!;
-    expect(balance, greaterThan(0));
-    final part = (balance / 2).floor();
+    expect(balance, greaterThan(1), reason: 'an overdue record with something left to pay');
+    final part = (balance / 2).floor().clamp(1, balance - 1);
     await act('receive payment', () => AppActions(api: api).receivePayment(jId(rec), {'amount': part, 'method': 'CASH', 'remarks': 'Live test'}));
     final after = (await get(api, ApiConstants.feeRecords, query: {'status': 'OVERDUE', 'page': 1, 'limit': 100})).list(const ['records']);
     final now = after.firstWhere((r) => jId(r) == jId(rec), orElse: () => fail('record vanished from the overdue list after a part payment'));
@@ -688,18 +718,49 @@ void writeFlows(String? skip) {
       expect(jStr(pay, ['receiptNumber', 'payment.receiptNumber']), isNotEmpty);
     }
 
-    // Grading scheme + compile and publish results for a class that has marks.
+    // Grading scheme + compile and publish results: on its own third-term quiz (fresh data), so seeded
+    // or other people's published results do not matter. Hidden again and removed at the end.
     await get(api, ApiConstants.gradingSchemes);
-    // The seed's second-term exams carry their term, so that term can be compiled.
-    final res = (await get(api, ApiConstants.results, query: {'limit': 1, 'term': 'SECOND'})).list(const ['results']);
-    expect(res, isNotEmpty, reason: 'seed has second-term results');
-    final r0 = res.first;
-    final scope = (classId: jStr(r0, ['classId', 'class.id']), sectionId: jStr(r0, ['sectionId', 'section.id']), year: jStr(r0, ['academicYear']));
+    final (tApi, _) = await signIn(_teacher);
+    final (_, student) = await signIn(_student);
+    final tcs = await _teacherClassOf(tApi, student.id);
+    final subjectId = tcs.subjects.first.id;
+    final exam = await _freshExam(api, classId: tcs.classId, subjectId: subjectId, name: 'Live test term quiz $stamp', term: 'THIRD');
+    final scope = (classId: tcs.classId, sectionId: tcs.sectionId, year: jStr(exam, ['academicYear']));
+    expect(scope.year, isNotEmpty);
+    Future<void> cleanUp({bool withExam = true}) async {
+      try {
+        await actions.publishResults(classId: scope.classId, sectionId: scope.sectionId, academicYear: scope.year, term: 'THIRD', publish: false);
+      } catch (_) {}
+      if (withExam) {
+        try {
+          await api.delete('${ApiConstants.exams}/${jId(exam)}');
+        } catch (_) {}
+      }
+      final left = (await api.get(ApiConstants.results,
+              query: {'classId': scope.classId, 'sectionId': scope.sectionId, 'term': 'THIRD', 'academicYear': scope.year, 'limit': 100}))
+          .list(const ['results']);
+      for (final r in left) {
+        try {
+          await api.delete('${ApiConstants.results}/${jId(r)}');
+        } catch (_) {}
+      }
+    }
+
+    await cleanUp(withExam: false); // a run that stopped half-way may have left this term published
+    addTearDown(cleanUp);
+    await act('teacher enters term marks', () => AppActions(api: tApi).saveMarks(
+        examId: jId(exam), subjectId: subjectId, sectionId: tcs.sectionId, entries: [{'studentId': student.id, 'obtainedMarks': 41}]));
     final compiled = await act('compile results',
-        () => actions.compileResults(classId: scope.classId, sectionId: scope.sectionId, academicYear: scope.year, term: 'SECOND'));
+        () => actions.compileResults(classId: scope.classId, sectionId: scope.sectionId, academicYear: scope.year, term: 'THIRD'));
     expect(jInt(compiled, ['compiled']), greaterThan(0));
     await act('publish results',
-        () => actions.publishResults(classId: scope.classId, sectionId: scope.sectionId, academicYear: scope.year, term: 'SECOND'));
+        () => actions.publishResults(classId: scope.classId, sectionId: scope.sectionId, academicYear: scope.year, term: 'THIRD'));
+    final published = (await get(api, ApiConstants.results,
+            query: {'classId': scope.classId, 'sectionId': scope.sectionId, 'term': 'THIRD', 'academicYear': scope.year, 'limit': 100}))
+        .list(const ['results']);
+    final row = published.firstWhere((r) => jStr(r, ['studentId', 'student.userId']) == student.id, orElse: () => const {});
+    expect(jBool(row, ['isPublished']), isTrue, reason: 'the compiled result is published: $row');
   }, skip: skip);
 
   test('write · super admin: plans, subscriptions, ad with picture, sub-admin permissions', () async {
@@ -818,14 +879,12 @@ void writeFlows(String? skip) {
   // Needs the socket origin at compile time:
   //   flutter test --dart-define=API_BASE_URL=$ACADIVO_LIVE_API test/live_api_test.dart
   test('realtime · presence, typing, new message and read receipt over the real socket', () async {
-    final (pApi, parent) = await signIn(_parent);
     final (tApi, teacher) = await signIn(_teacher);
-    final conv = await AppActions(api: pApi).openConversation(teacher.id);
     final tRt = RealtimeService(tApi.tokens);
-    final pRt = RealtimeService(pApi.tokens);
+    RealtimeService? pRtOrNull;
     addTearDown(() {
       tRt.dispose();
-      pRt.dispose();
+      pRtOrNull?.dispose();
     });
     Future<void> until(bool Function() ok, String what) async {
       final end = DateTime.now().add(const Duration(seconds: 10));
@@ -837,13 +896,46 @@ void writeFlows(String? skip) {
 
     final got = <String, List<Json>>{};
     tRt.events.listen((e) => got.putIfAbsent('t:${e.name}', () => []).add(e.data));
-    pRt.events.listen((e) => got.putIfAbsent('p:${e.name}', () => []).add(e.data));
 
-    // The teacher opens the chat first: the parent is offline (or last seen earlier).
+    // The teacher opens the chat first. Shared demo accounts may be signed in elsewhere (other
+    // testers), so pick a parent of the teacher's class who is offline right now.
     tRt.connect();
     await until(() => tRt.connected.value, 'teacher socket connects with the access token');
-    tRt.watchPresence(parent.id);
-    await until(() => tRt.presence.value.containsKey(parent.id), 'presence:subscribe answers with the current state');
+    final contacts = (await get(tApi, ApiConstants.contacts, query: {'role': 'PARENT', 'limit': 60})).list();
+    expect(contacts, isNotEmpty, reason: 'the teacher has parents to talk to');
+    (ApiClient, AppUser)? picked;
+    var tried = 0;
+    for (final c in contacts) {
+      if (tried >= 4) break;
+      final uid = jStr(c, ['uniqueId']);
+      if (!uid.startsWith('PRT-')) continue;
+      tRt.watchPresence(jId(c));
+      await until(() => tRt.presence.value.containsKey(jId(c)), 'presence:subscribe answers with the current state');
+      if (tRt.presence.value[jId(c)]!.online) {
+        tRt.unwatchPresence(jId(c));
+        continue;
+      }
+      tried++;
+      // Accounts made by other tests have no password yet: try the next one.
+      final tokens = MemoryTokenStore();
+      final api = ApiClient(tokens: tokens, dio: Dio(BaseOptions(baseUrl: _base)));
+      LoginOutcome? o;
+      try {
+        o = await AuthController(api: api, tokens: tokens, store: MemoryStore()).login(uid, _password);
+      } on ApiException {
+        o = null;
+      }
+      if (o is LoginSuccess && !tRt.presence.value[o.user.id]!.online) {
+        picked = (api, o.user);
+        break;
+      }
+      tRt.unwatchPresence(jId(c));
+    }
+    if (picked == null) fail('no offline parent with the demo password among the teacher\'s contacts');
+    final (pApi, parent) = picked;
+    final conv = await act('open chat', () => AppActions(api: pApi).openConversation(teacher.id));
+    final pRt = pRtOrNull = RealtimeService(pApi.tokens);
+    pRt.events.listen((e) => got.putIfAbsent('p:${e.name}', () => []).add(e.data));
     expect(tRt.presence.value[parent.id]!.online, isFalse);
 
     // The parent comes online → live presence event.

@@ -80,7 +80,10 @@ function Settings() {
   if (q.initialLoading || (!form && !q.error)) return <Skeleton className="h-96" />;
   if (!form) return <ErrorState error={q.error} onRetry={() => void q.reload()} />;
 
-  const providerOptions = form.providers.map((p) => ({ value: p.id, label: p.label }));
+  // Brand names stay as they are; the two generic entries get the user's language.
+  const providerName = (p: { id: string; label: string }) =>
+    p.id === "MOCK" ? t("ai.admin.providerMock") : p.id === "CUSTOM" ? t("ai.admin.providerCustom") : p.label;
+  const providerOptions = form.providers.map((p) => ({ value: p.id, label: providerName(p) }));
   const set = (fn: (f: Form) => Form) => setForm((f) => (f ? fn(structuredClone(f)) : f));
   const fe = save.fieldErrors;
   const soft = Number(form.student.dailySoftLimit);
@@ -164,7 +167,7 @@ function Settings() {
               data-testid={`provider-${p.id}`}
             >
               <span className="min-w-0">
-                <span className="block font-medium">{p.label}</span>
+                <span className="block font-medium" dir="auto">{providerName(p)}</span>
                 <span
                   className={cn(
                     "block text-xs",
@@ -187,7 +190,7 @@ function Settings() {
                 onCheckedChange={(v) =>
                   set((f) => ({ ...f, providersEnabled: { ...f.providersEnabled, [p.id]: v } }))
                 }
-                aria-label={p.label}
+                aria-label={providerName(p)}
               />
             </label>
           ))}
@@ -421,8 +424,8 @@ function Settings() {
         )}
       </Panel>
 
-      <div className="sticky bottom-3 z-10 flex justify-end">
-        <Button type="submit" size="lg" loading={save.pending} className="shadow-lift">
+      <div data-toast-avoid className="sticky bottom-16 z-20 -mx-1 flex justify-end rounded-xl border bg-card/95 p-2 shadow-lift backdrop-blur lg:bottom-3">
+        <Button type="submit" size="lg" loading={save.pending}>
           <Save /> {t("common.save")}
         </Button>
       </div>

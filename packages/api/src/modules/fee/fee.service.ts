@@ -9,7 +9,6 @@
 // ═══════════════════════════════════════════════
 
 import { FeeFrequency, FeeStatus, FeeType, PaymentMethod, Prisma } from "@prisma/client";
-import { randomBytes } from "crypto";
 import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { logger } from "../../utils/logger";
@@ -23,8 +22,10 @@ import {
   scopedStudentIds,
 } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
+import { tpl, TemplateRef } from "../../i18n/notificationTemplates";
 import { addDays, addMonths, daysBetween, keyOf, pkDateKey, schoolDayStart, toDateOnly, todayDateOnly } from "../academic-common/dates";
 import { renderReceiptPdf, ReceiptData } from "../academic-common/pdf";
+import { loadLogo, schoolInfo } from "../academic-common/branding";
 import { getPaymentGateway, OnlineMethod } from "./payment.gateway";
 
 // ── Money helpers ──
@@ -157,7 +158,7 @@ export async function refreshOverdueStatuses(tenantId: string, date: Date | stri
   return res.count;
 }
 
-async function notifyStudentAndParents(tenantId: string, studentId: string, n: { title: string; body: string; type: "FEE_DUE"; priority?: "LOW" | "NORMAL" | "HIGH"; senderId?: string; data: Record<string, unknown> }) {
+async function notifyStudentAndParents(tenantId: string, studentId: string, n: { template: TemplateRef; type: "FEE_DUE"; priority?: "LOW" | "NORMAL" | "HIGH"; senderId?: string; data: Record<string, unknown> }) {
   const parents = await getParentsByStudent(tenantId, [studentId]);
   return academicNotify({ tenantId, userIds: [studentId, ...(parents.get(studentId) ?? [])], ...n });
 }
@@ -528,8 +529,7 @@ export async function generateRecords(actor: Actor, input: GenerateInput) {
     for (const r of created) {
       if (num(r.balance) <= 0) continue;
       notified += await notifyStudentAndParents(actor.tenantId, r.studentId, {
-        title: `Fee issued: ${structure.name}`,
-        body: `${structure.name} (${period}): ${pkr(num(r.finalAmount))}${num(r.discountAmount) ? ` after discount of ${pkr(num(r.discountAmount))}` : ""}, due ${due}.`,
+        template: tpl("fee.issued", { fee: structure.name, period, amount: num(r.finalAmount), discount: num(r.discountAmount), dueDate: due }),
         type: "FEE_DUE",
         senderId: actor.userId,
         data: { kind: "fee-record", feeRecordId: r.id, studentId: r.studentId },
@@ -588,8 +588,7 @@ export async function createRecord(actor: Actor, input: RecordInput) {
     include: recordDetailInclude,
   });
   await notifyStudentAndParents(actor.tenantId, r.studentId, {
-    title: `Fee issued: ${structure.name}`,
-    body: `${structure.name} (${period}): ${pkr(finalAmount)}, due ${keyOf(dueDate)}.`,
+    template: tpl("fee.issued", { fee: structure.name, period, amount: finalAmount, discount: 0, dueDate: keyOf(dueDate) }),
     type: "FEE_DUE",
     senderId: actor.userId,
     data: { kind: "fee-record", feeRecordId: r.id, studentId: r.studentId },
@@ -712,8 +711,7 @@ export async function waiveRecord(actor: Actor, id: string, reason: string) {
     prisma.installment.updateMany({ where: { feeRecordId: id, isDeleted: false, status: { not: "PAID" } }, data: { status: "WAIVED" } }),
   ]);
   await notifyStudentAndParents(actor.tenantId, r.studentId, {
-    title: "Fee waived",
-    body: `${pkr(waived)} has been waived. Reason: ${reason}`,
+    template: tpl("fee.waived", { amount: waived, reason }),
     type: "FEE_DUE",
     senderId: actor.userId,
     data: { kind: "fee-record", feeRecordId: id, studentId: r.studentId },
@@ -826,8 +824,7 @@ export async function createInstallments(actor: Actor, recordId: string, input: 
     return rows;
   });
   await notifyStudentAndParents(actor.tenantId, r.studentId, {
-    title: "Fee instalment plan",
-    body: `${pkr(balance)} split into ${created.length} instalments: ${created.map((c) => `${pkr(num(c.amount))} by ${keyOf(c.dueDate)}`).join(", ")}.`,
+    template: tpl("fee.installmentPlan", { balance, installments: created.map((c) => ({ amount: num(c.amount), dueDate: keyOf(c.dueDate) })) }),
     type: "FEE_DUE",
     senderId: actor.userId,
     data: { kind: "fee-record", feeRecordId: recordId, studentId: r.studentId },
@@ -844,10 +841,18 @@ export async function listInstallments(actor: Actor, recordId: string) {
 
 // ═══════════════ Payments ═══════════════
 
-async function newReceiptNumber(tenantId: string): Promise<string> {
-  const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { code: true } });
-  const ymd = pkDateKey().replace(/-/g, "").slice(2);
-  return `RCP-${t?.code ?? "SCH"}-${ymd}-${randomBytes(3).toString("hex").toUpperCase()}`;
+/**
+ * One receipt format for office and online payments: RCP-<SCHOOLCODE>-<YYMMDD>-<NNNN>, numbered
+ * 0001, 0002 … per school per Pakistan day (IdCounter, inside the payment's transaction so a
+ * failed payment leaves no gap). Older receipts (RCP-CODE-YYMMDD-HEX, RCP-CODE-NNNNN) stay valid:
+ * they are looked up by payment id, never parsed.
+ */
+export async function newReceiptNumber(tx: Prisma.TransactionClient, tenantId: string, at: Date = new Date()): Promise<string> {
+  const t = await tx.tenant.findUnique({ where: { id: tenantId }, select: { code: true } });
+  const ymd = pkDateKey(at).replace(/-/g, "").slice(2);
+  const scope = `RCP:${tenantId}`;
+  const c = await tx.idCounter.upsert({ where: { scope_prefix: { scope, prefix: ymd } }, create: { scope, prefix: ymd, lastValue: 1 }, update: { lastValue: { increment: 1 } } });
+  return `RCP-${t?.code ?? "SCH"}-${ymd}-${String(c.lastValue).padStart(4, "0")}`;
 }
 
 /**
@@ -910,8 +915,7 @@ async function applyPayment(tx: Prisma.TransactionClient, recordId: string, amou
 
 async function notifyPayment(tenantId: string, payment: { id: string; amount: Prisma.Decimal | number; receiptNumber: string | null; studentId: string; feeRecordId: string }, balance: number, feeName: string, senderId?: string) {
   return notifyStudentAndParents(tenantId, payment.studentId, {
-    title: "Fee payment received",
-    body: `${pkr(num(payment.amount))} received for ${feeName}. Receipt ${payment.receiptNumber}. ${balance > 0 ? `Remaining balance ${pkr(balance)}.` : "Fully paid — thank you!"}`,
+    template: tpl("fee.paymentReceived", { amount: num(payment.amount), fee: feeName, receipt: payment.receiptNumber, balance }),
     type: "FEE_DUE",
     priority: "LOW",
     senderId,
@@ -939,9 +943,9 @@ export async function recordPayment(actor: Actor, recordId: string, input: Payme
 
   let attempt = 0;
   for (;;) {
-    const receiptNumber = await newReceiptNumber(actor.tenantId);
     try {
       const { payment, record } = await prisma.$transaction(async (tx) => {
+        const receiptNumber = await newReceiptNumber(tx, actor.tenantId);
         const record = await applyPayment(tx, recordId, money(input.amount), {
           paidAt,
           method: input.method,
@@ -1012,15 +1016,15 @@ async function loadPayment(actor: Actor, id: string) {
 export async function getReceipt(actor: Actor, paymentId: string): Promise<ReceiptData & { paymentId: string }> {
   const p = await loadPayment(actor, paymentId);
   if (p.status !== "COMPLETED" || !p.receiptNumber) throw ApiError.badRequest("No receipt: this payment is not completed", "PAYMENT_NOT_COMPLETED");
-  const [r, tenant, receiver] = await Promise.all([
+  const [r, school, receiver] = await Promise.all([
     prisma.feeRecord.findUnique({ where: { id: p.feeRecordId }, include: recordInclude }),
-    prisma.tenant.findUnique({ where: { id: actor.tenantId }, select: { name: true, city: true } }),
+    schoolInfo(actor.tenantId),
     p.receivedBy ? prisma.user.findUnique({ where: { id: p.receivedBy }, select: { firstName: true, lastName: true } }) : null,
   ]);
   if (!r) throw ApiError.notFound("Fee record not found", "FEE_RECORD_NOT_FOUND");
   return {
     paymentId: p.id,
-    school: { name: tenant?.name ?? "School", city: tenant?.city },
+    school,
     receiptNumber: p.receiptNumber,
     paidAt: p.paidAt ?? p.createdAt,
     student: { name: fullName(r.student.user), uniqueId: r.student.user.uniqueId, className: r.student.class.name, sectionName: r.student.section.name },
@@ -1039,7 +1043,7 @@ export async function getReceipt(actor: Actor, paymentId: string): Promise<Recei
 
 export async function getReceiptPdf(actor: Actor, paymentId: string) {
   const data = await getReceipt(actor, paymentId);
-  return { filename: `${data.receiptNumber}.pdf`, buffer: await renderReceiptPdf(data) };
+  return { filename: `${data.receiptNumber}.pdf`, buffer: await renderReceiptPdf(data, await loadLogo(data.school.logoUrl)) };
 }
 
 // ── Online payments (parent / student) ──
@@ -1072,6 +1076,7 @@ export async function initiateOnlinePayment(actor: Actor, recordId: string, inpu
     reference: pending.id,
     method: input.method,
     description: `${(r as any).feeStructure?.name ?? "Fee"} ${r.period ?? ""}`.trim(),
+    item: { kind: "FEE", name: `${(r as any).feeStructure?.name ?? "Fee"} ${r.period ?? ""}`.trim() },
     customer: { name: fullName(payer), phone: payer?.phone, email: payer?.email },
   });
   await prisma.feePayment.update({ where: { id: pending.id }, data: { gatewayRef: session.gatewayRef } });
@@ -1089,9 +1094,9 @@ export async function completeOnlinePayment(tenantId: string, gatewayRef: string
   }
   let attempt = 0;
   for (;;) {
-    const receiptNumber = await newReceiptNumber(tenantId);
     try {
       const { payment, record } = await prisma.$transaction(async (tx) => {
+        const receiptNumber = await newReceiptNumber(tx, tenantId);
         const fresh = await tx.feePayment.findUnique({ where: { id: p.id } });
         if (!fresh || fresh.status !== "PENDING") throw ApiError.conflict("Payment already processed", "ALREADY_PROCESSED");
         const record = await applyPayment(tx, p.feeRecordId, num(p.amount), {
@@ -1129,8 +1134,7 @@ async function notifyStaffOfOnlinePayment(tenantId: string, payment: { amount: P
     await academicNotify({
       tenantId,
       userIds: staff.map((s) => s.id),
-      title: "Online fee payment received",
-      body: `${pkr(num(payment.amount))} from ${fullName(student)} (${student?.uniqueId}). Receipt ${payment.receiptNumber}.`,
+      template: tpl("fee.onlinePaymentStaff", { amount: num(payment.amount), name: fullName(student), uniqueId: student?.uniqueId ?? "", receipt: payment.receiptNumber }),
       type: "FEE_DUE",
       priority: "LOW",
       data: { kind: "fee-payment", paymentId: payment.id },
@@ -1401,12 +1405,10 @@ export async function sendFeeDueReminders(tenantId: string, date: Date | string 
       ? money(openInst.filter((i) => i.dueDate <= horizon).reduce((s, i) => s + num(i.amount) - num(i.paidAmount), 0)) || num(r.balance)
       : num(r.balance);
     const daysLeft = daysBetween(day, r.dueDate);
-    const when = overdue ? `was due on ${keyOf(r.dueDate)} (${-daysLeft} days overdue)` : daysLeft === 0 ? "is due today" : `is due on ${keyOf(r.dueDate)} (in ${daysLeft} day${daysLeft === 1 ? "" : "s"})`;
     notifications += await academicNotify({
       tenantId,
       userIds: [r.studentId, ...(parents.get(r.studentId) ?? [])],
-      title: overdue ? "Fee overdue" : "Fee reminder",
-      body: `${r.feeStructure.name}${r.period ? ` (${r.period})` : ""}: ${pkr(dueNow)} ${when}.`,
+      template: tpl("fee.reminder", { fee: r.feeStructure.name, period: r.period ?? null, amount: dueNow, dueDate: keyOf(r.dueDate), daysLeft, overdue }),
       type: "FEE_DUE",
       priority: overdue ? "HIGH" : "NORMAL",
       senderId: opts.senderId,
@@ -1424,8 +1426,7 @@ export async function remindRecord(actor: Actor, id: string, message?: string) {
   const r = await loadRecord(actor, id, { feeStructure: { select: { name: true } } });
   if (num(r.balance) <= 0 || r.status === "WAIVED") throw ApiError.badRequest("Nothing is due on this fee", "NOTHING_DUE");
   const n = await notifyStudentAndParents(actor.tenantId, r.studentId, {
-    title: "Fee reminder from school",
-    body: message ? message : `${(r as any).feeStructure?.name ?? "Fee"}${r.period ? ` (${r.period})` : ""}: ${pkr(num(r.balance))} due ${keyOf(r.dueDate)}. Please clear your dues.`,
+    template: tpl("fee.manualReminder", { message: message || null, fee: (r as any).feeStructure?.name ?? null, period: r.period ?? null, amount: num(r.balance), dueDate: keyOf(r.dueDate) }),
     type: "FEE_DUE",
     priority: "HIGH",
     senderId: actor.userId,

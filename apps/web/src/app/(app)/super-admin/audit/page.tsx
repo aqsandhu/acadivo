@@ -8,6 +8,7 @@ import { asList, fullName, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
+import { auditItemLabel } from "@/lib/auditLabels";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/data-table";
 import { PageHeader } from "@/components/ui/page-header";
@@ -17,7 +18,7 @@ const ACTIONS = ["CREATE", "UPDATE", "DELETE", "LOGIN", "LOGOUT", "EXPORT", "IMP
 const SEV: Record<string, Tone> = { LOW: "neutral", MEDIUM: "info", HIGH: "warning", CRITICAL: "danger" };
 
 export default function AuditPage() {
-  const { t, tx } = useI18n();
+  const { t, tx, locale } = useI18n();
   const f = useFormat();
   const [action, setAction] = useState("");
   const [page, setPage] = useState(1);
@@ -39,7 +40,16 @@ export default function AuditPage() {
         columns={[
           { key: "when", header: t("common.date"), cell: (r) => f.dateTime(r.createdAt), primary: true },
           { key: "action", header: t("platform.audit.action"), cell: (r) => <Badge tone="outline">{tx(`platform.audit.actions.${String(r.action)}`, String(r.action))}</Badge> },
-          { key: "entity", header: t("platform.audit.entity"), cell: (r) => `${String(r.entityType ?? "")}${r.entityId && r.entityId !== "-" ? ` · ${String(r.entityId).slice(0, 8)}` : ""}` },
+          {
+            key: "entity",
+            header: t("platform.audit.entity"),
+            cell: (r) => (
+              <span title={String(r.entityType ?? "")} dir="auto">
+                {auditItemLabel(r.entityType, locale)}
+                {r.entityId && r.entityId !== "-" && /^[0-9a-f-]{8,}$/i.test(String(r.entityId)) ? <span className="ms-1 font-mono text-xs text-muted-foreground ltr-nums">#{String(r.entityId).slice(0, 8)}</span> : null}
+              </span>
+            ),
+          },
           { key: "user", header: t("platform.audit.user"), cell: (r) => (r.user ? fullName(r.user as Rec) : pickStr(r, "userId").slice(0, 8) || "—") },
           { key: "school", header: t("platform.schools.institute"), cell: (r) => pickStr(r, "tenant.name", "tenant.code") || "—", mobileHidden: true },
           { key: "sev", header: t("platform.audit.severity"), cell: (r) => <Badge tone={SEV[String(r.severity)] ?? "neutral"}>{r.severity ? tx(`platform.audit.severities.${String(r.severity)}`, String(r.severity)) : ""}</Badge> },

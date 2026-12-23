@@ -59,6 +59,7 @@ import { enforceHTTPS } from "./middleware/httpsEnforcement";
 import { auditTrail } from "./middleware/auditLog";
 import { superAdminTenantDataGuard } from "./middleware/superAdminPermissions";
 import { serveUpload, signFileUrlsInResponses, stripFileSignatures } from "./modules/upload/file.routes";
+import { localizeErrorResponses } from "./middleware/localizeErrors";
 import { explicitOrigins, isAllowedOrigin } from "./modules/auth/auth.cookies";
 import { mountApiDocs } from "./docs/apiDocs";
 import { requestContextMiddleware } from "./lib/requestContext";
@@ -99,6 +100,8 @@ export function createApp() {
 
   // Per-request context (tenant guard in lib/prisma, audit helpers).
   app.use(requestContextMiddleware);
+  // Error messages in the caller's language (Accept-Language / saved language); codes unchanged.
+  app.use(localizeErrorResponses);
 
   // ── Security headers, CORS, HTTPS ──
   app.use(

@@ -7,6 +7,7 @@
 import { buildApp, makeSchool, seedAcademics, School, auth, prisma } from "./communication.fixtures";
 import request from "supertest";
 import { app as fullApp } from "../src/app";
+import { schoolDateKey } from "../src/modules/academic-common/dates";
 
 const app = buildApp();
 let sc: School;
@@ -75,8 +76,7 @@ describe("parent dashboard shows today's attendance", () => {
     const before = await request(app).get("/api/v1/parent/dashboard").set(auth(sc.parent1));
     const kid = before.body.data.children.find((c: any) => c.id === sc.s1.id);
     expect(kid.stats.attendance).toHaveProperty("today");
-    const d = new Date();
-    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const today = schoolDateKey(); // Pakistan calendar day, like the API
     const mark = await request(fullApp)
       .post("/api/v1/attendance/mark")
       .set(auth(sc.classTeacher))

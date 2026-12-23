@@ -28,6 +28,7 @@ import {
   teachesSubject,
 } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
+import { tpl, TemplateRef } from "../../i18n/notificationTemplates";
 import { schoolDayBounds } from "../academic-common/dates";
 import { buildJoin, formatSchoolDateTime, intEnv, isSafeMeetingUrl, JoinInfo, newRoomName } from "./meeting";
 
@@ -208,18 +209,19 @@ async function decorate(tenantId: string, items: LiveClass[], extras?: Map<strin
     section: S.get(lc.sectionId) ?? null,
     subject: J.get(lc.subjectId) ?? null,
     joinOpensAt: new Date(lc.startAt.getTime() - liveConfig().joinEarlyMinutes * MIN),
+    /** When the teacher can start (and staff can observe): clients hide "Start class" until then. */
+    startOpensAt: new Date(lc.startAt.getTime() - liveConfig().teacherEarlyMinutes * MIN),
     ...(extras?.has(lc.id) ? (extras.get(lc.id) as object) : {}),
   }));
 }
 
-async function notifySection(lc: { tenantId: string; classId: string; sectionId: string; id: string; teacherId: string }, title: string, body: string, extraData: Record<string, unknown> = {}, includeTeacher = false) {
+async function notifySection(lc: { tenantId: string; classId: string; sectionId: string; id: string; teacherId: string }, template: TemplateRef, extraData: Record<string, unknown> = {}, includeTeacher = false) {
   const students = await getSectionStudentIds(lc.tenantId, lc.classId, lc.sectionId);
   const parents = await getParentUserIds(lc.tenantId, students);
   return academicNotify({
     tenantId: lc.tenantId,
     userIds: [...students, ...parents, ...(includeTeacher ? [lc.teacherId] : [])],
-    title,
-    body,
+    template,
     type: "TIMETABLE_CHANGE",
     priority: "HIGH",
     data: { kind: "live_class", liveClassId: lc.id, ...extraData },
@@ -267,13 +269,7 @@ export async function createLiveClass(actor: Actor, input: CreateLiveClassInput)
     )
   );
   const first = rows[0];
-  const when = formatSchoolDateTime(first.startAt);
-  const notified = await notifySection(
-    first,
-    `Live class: ${subject.name}`,
-    weeks > 1 ? `"${input.title}" every week (${weeks} classes), first on ${when}` : `"${input.title}" on ${when}`,
-    { seriesId }
-  );
+  const notified = await notifySection(first, tpl("liveClass.scheduled", { subject: subject.name, title: input.title, startAt: first.startAt, weeks }), { seriesId });
   const [view] = await decorate(actor.tenantId, [first]);
   return { ...view, occurrences: rows.length, occurrenceIds: rows.map((r) => r.id), notified };
 }
@@ -438,9 +434,9 @@ export async function updateLiveClass(actor: Actor, id: string, input: UpdateLiv
   const updated = await loadLiveClass(actor, id);
   const subject = await prisma.subject.findFirst({ where: { id: lc.subjectId, tenantId: actor.tenantId }, select: { name: true } });
   if (timeChange) {
-    await notifySection(updated, `Live class time changed: ${subject?.name ?? ""}`.trim(), `"${updated.title}" now starts ${formatSchoolDateTime(updated.startAt)}${planned.length > 1 ? ` (and ${planned.length - 1} later classes)` : ""}`);
+    await notifySection(updated, tpl("liveClass.timeChanged", { subject: subject?.name ?? "", title: updated.title, startAt: updated.startAt, more: Math.max(0, planned.length - 1) }));
   } else if (input.recordingUrl && input.recordingUrl !== lc.recordingUrl) {
-    await notifySection(updated, `Recording available: ${subject?.name ?? ""}`.trim(), `The recording of "${updated.title}" is now available`);
+    await notifySection(updated, tpl("liveClass.recording", { subject: subject?.name ?? "", title: updated.title }));
   }
   return { ...(await getLiveClass(actor, id)), updatedCount: planned.length };
 }
@@ -454,11 +450,7 @@ export async function cancelLiveClass(actor: Actor, id: string, input: { reason?
   const ids = [...new Set([lc.id, ...targets.map((t) => t.id)])];
   const res = await prisma.liveClass.updateMany({ where: { tenantId: actor.tenantId, id: { in: ids } }, data: { status: "CANCELLED", cancelReason: input.reason ?? null } });
   const subject = await prisma.subject.findFirst({ where: { id: lc.subjectId, tenantId: actor.tenantId }, select: { name: true } });
-  await notifySection(
-    lc,
-    `Live class cancelled: ${subject?.name ?? ""}`.trim(),
-    `"${lc.title}" on ${formatSchoolDateTime(lc.startAt)} is cancelled${ids.length > 1 ? ` (with ${ids.length - 1} later classes)` : ""}${input.reason ? `: ${input.reason}` : ""}`
-  );
+  await notifySection(lc, tpl("liveClass.cancelled", { subject: subject?.name ?? "", title: lc.title, startAt: lc.startAt, more: Math.max(0, ids.length - 1), reason: input.reason ?? null }));
   return { cancelled: res.count, ids };
 }
 
@@ -700,7 +692,7 @@ export async function sendLiveClassReminders(now: Date = new Date()): Promise<{ 
     if (claimed.count === 0) continue;
     const subject = await prisma.subject.findFirst({ where: { id: lc.subjectId, tenantId: lc.tenantId }, select: { name: true } });
     const mins = Math.max(1, Math.round((lc.startAt.getTime() - now.getTime()) / MIN));
-    notifications += await notifySection(lc, `Live class in ${mins} min: ${subject?.name ?? lc.title}`, `"${lc.title}" starts at ${formatSchoolDateTime(lc.startAt)}. Tap to join.`, { reminder: true }, true);
+    notifications += await notifySection(lc, tpl("liveClass.reminder", { minutes: mins, subject: subject?.name ?? lc.title, title: lc.title, startAt: lc.startAt }), { reminder: true }, true);
   }
   const closed = await prisma.liveClass.updateMany({
     where: { tenantId: { not: "" }, status: { in: ["SCHEDULED", "LIVE"] }, endAt: { lt: new Date(now.getTime() - 60 * MIN) } },

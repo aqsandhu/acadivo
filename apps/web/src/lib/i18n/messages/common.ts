@@ -304,6 +304,10 @@ export const enums = {
     TRANSPORT: ["School van", "اسکول وین"],
     LIVE_CLASS: ["Online class", "آن لائن کلاس"],
     PTM: ["Parent meeting", "والدین سے ملاقات"],
+    ALUMNI: ["Alumni", "سابق طلبہ"],
+    MENTORSHIP: ["Mentorship", "رہنمائی"],
+    LIBRARY: ["Library", "لائبریری"],
+    CANTEEN: ["Canteen", "کینٹین"],
   },
   noticeCategory: {
     GENERAL: ["General", "عام"],

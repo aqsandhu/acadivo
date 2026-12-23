@@ -43,6 +43,32 @@ Future<void> loadSoundSettings(WidgetRef ref) async {
   } catch (_) {}
 }
 
+/// Keeps the app language and the account's saved language in step (called after sign-in).
+/// The API writes notifications (in-app, push, SMS) in the saved language, so a language picked
+/// on this phone is saved on the account; a phone where none was picked follows the account.
+Future<void> syncLanguage(WidgetRef ref) async {
+  final settings = ref.read(settingsProvider);
+  final api = ref.read(apiProvider);
+  try {
+    if (settings.languageChosen) {
+      await api.put(ApiConstants.usersMePreferences, body: {'language': settings.locale.languageCode});
+      return;
+    }
+    final r = await api.get(ApiConstants.usersMePreferences);
+    final saved = jStr(r.data, ['language']);
+    if (saved == 'ur' || saved == 'en') ref.read(settingsProvider.notifier).applyServerLocale(Locale(saved));
+  } catch (_) {
+    // Offline: the next sign-in tries again.
+  }
+}
+
+/// Saves a language switched while signed in.
+Future<void> saveLanguage(WidgetRef ref, String code) async {
+  try {
+    await ref.read(apiProvider).put(ApiConstants.usersMePreferences, body: {'language': code});
+  } catch (_) {}
+}
+
 const _categoryLabels = {
   NotificationCategories.message: ('Messages', Icons.chat_bubble_outline_rounded),
   NotificationCategories.announcement: ('Announcements and notices', Icons.campaign_outlined),

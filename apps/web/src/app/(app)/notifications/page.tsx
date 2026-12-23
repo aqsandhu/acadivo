@@ -9,7 +9,7 @@ import { asList } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { useNotifications } from "@/lib/realtime/NotificationsProvider";
+import { notifKindLabel, useNotifications } from "@/lib/realtime/NotificationsProvider";
 import { cn } from "@/lib/utils";
 import { NotificationIcon } from "@/components/feature/NotificationIcon";
 import { Button } from "@/components/ui/button";
@@ -107,10 +107,3 @@ export default function NotificationsPage() {
   );
 }
 
-/** Live-class and PTM notices travel as TIMETABLE_CHANGE; label them by what they are. */
-function notifKindLabel(n: Rec): string {
-  const kind = String((n.data as Rec | undefined)?.kind ?? "");
-  if (kind === "live_class") return "LIVE_CLASS";
-  if (kind === "ptm" || kind.startsWith("ptm")) return "PTM";
-  return String(n.type);
-}

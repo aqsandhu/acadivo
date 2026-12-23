@@ -124,7 +124,8 @@ export function DataTable<T>({
                 .map((c) => (
                   <div key={c.key} className={cn("min-w-0", c.key === "actions" && "col-span-2")}>
                     {c.key !== "actions" && <dt className="text-xs text-muted-foreground">{c.header}</dt>}
-                    <dd className="min-w-0 truncate">{c.cell(row, i)}</dd>
+                    {/* Wrap instead of truncating: in Urdu (RTL) a long English name was cut from its start. */}
+                    <dd className="min-w-0 break-words [overflow-wrap:anywhere]">{c.cell(row, i)}</dd>
                   </div>
                 ))}
             </dl>

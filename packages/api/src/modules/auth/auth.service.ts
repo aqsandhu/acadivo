@@ -19,7 +19,7 @@ import * as otp from "./otp.service";
 import * as tokens from "./token.service";
 import * as twoFA from "./2fa.service";
 import * as attempts from "./attempts.service";
-import { notifySafe } from "../../services/notification.service";
+import { notifySafe, tpl } from "../../services/notification.service";
 import { logger } from "../../utils/logger";
 import { tenantStateOf, tenantBlockedError } from "../super-admin/platform.helpers";
 
@@ -246,11 +246,7 @@ async function registerFailure(user: UserWithTenant, reason: string, client: Cli
     await notifySafe({
       tenantId: user.tenantId,
       recipientIds: [user.id],
-      title: "Failed sign-in attempts",
-      body:
-        reason === "bad_2fa_code"
-          ? "Someone entered your password but could not pass the second step. If this was not you, change your password now."
-          : `There were ${total} failed attempts to sign in to your account. If this was not you, you do not need to do anything — your account is still safe. Never share your password or codes.`,
+      template: tpl("security.failedLogins", { reason, failures: total }),
       type: "ANNOUNCEMENT",
       priority: "HIGH",
       data: { kind: "SECURITY_ALERT", event: "LOGIN_FAILURES", failures: total },
@@ -587,6 +583,11 @@ export async function resetPasswordWithOtp(identifier: string, code: string, new
   await otp.verifySmsOtp(user.id, OtpPurpose.PASSWORD_RESET, code);
   await setNewPassword(user, newPassword, "PASSWORD_RESET", client);
   return { reset: true, message: "Password has been reset. Please log in with your new password." };
+}
+
+/** Is this emailed reset link still usable? Lets the page say so on load instead of after typing a password. */
+export async function checkResetToken(token: string) {
+  return { valid: await otp.isEmailTokenUsable(token, OtpPurpose.PASSWORD_RESET) };
 }
 
 export async function resetPasswordWithToken(token: string, newPassword: string, client: ClientInfo = {}) {

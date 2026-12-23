@@ -315,3 +315,31 @@ export const settingsUpdateSchema = z.union([
   z.object({ key: z.string().trim().min(1).max(100), value: z.union([z.string(), z.number(), z.boolean()]), category: z.enum(["GENERAL", "ACADEMIC", "FEE", "COMMUNICATION", "NOTIFICATION"]).optional() }),
   z.object({ settings: z.record(z.string().max(100), z.union([z.string(), z.number(), z.boolean()])) }),
 ]);
+
+/** School profile (FIX-WEB): printed on receipts, result cards and report PDFs and shown in the app header. */
+const optText = (max: number) => z.union([z.string().trim().max(max), z.null()]).optional();
+export const schoolProfileSchema = z
+  .object({
+    address: z.string().trim().min(3, "Enter the school's address").max(300).optional(),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^[+\d][\d\s()-]{6,19}$/, "Enter a valid phone number, e.g. 042-35761234 or 03001234567")
+      .optional(),
+    email: z.string().trim().toLowerCase().email("Enter a valid email address").max(200).optional(),
+    website: z
+      .union([
+        z
+          .string()
+          .trim()
+          .max(200)
+          .transform((v) => (v && !/^https?:\/\//i.test(v) ? `https://${v}` : v))
+          .refine((v) => v === "" || isHttpUrl(v), HTTP_URL_MESSAGE),
+        z.null(),
+      ])
+      .optional(),
+    motto: optText(120),
+    /** Public logo URL from POST /upload/image?purpose=logo, or null to remove it. */
+    logo: z.union([z.string().trim().url().max(1000).refine(isHttpUrl, HTTP_URL_MESSAGE), z.null()]).optional(),
+  })
+  .strict();
