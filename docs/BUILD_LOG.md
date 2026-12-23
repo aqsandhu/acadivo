@@ -31,16 +31,16 @@ the running router), the web pages under `apps/web/src/app/(app)` and the mobile
 | 4C | Report system — parent requests with one button → teacher notified → teacher fills grades/attendance/behaviour/comments → PDF → parent notified → download | **DONE** | API `/parent/children/{studentId}/report-requests`, `/report/requests/{id}/prefill|complete|reject|pdf`; web `/parent/reports`, `/teacher/reports`; mobile Reports / Report requests |
 | 5 | Attendance — Present/Absent/Late daily, student & parent history, principal school report, monthly summary auto, 3-consecutive-day absence alert to parent | **DONE** | API `/attendance/*` (class-sheet, mark, me, student, report, monthly-summary, alerts); cron `absence-alerts` 18:30 and monthly summary; web `/teacher/attendance`, `/student|parent/attendance`, `/admin/attendance`, principal reports |
 | 6 | Homework — post with text/file/deadline, online submission, teacher marks + feedback, parent sees submitted or not, late flag | **DONE** | API `/homework*`, `/upload/*`, `HomeworkSubmission.isLate`; web `/teacher/homework`, `/teacher/homework/[id]`, `/student/homework`, `/parent/homework`; mobile Homework |
-| 7 | Timetable — principal/admin builds it, teacher and student see theirs, change → notification | **PARTIAL** | API `/timetable*` (clash check, `TIMETABLE_CHANGE` notification) allows PRINCIPAL and ADMIN; web editor `/admin/timetable` and mobile editor for administration. Gap: the principal's web area has no timetable page (the principal can only do it through the API today) |
-| 8 | Fees — structure (monthly/quarterly/annual, discounts, installments), status paid/unpaid/partial, due-date auto reminder, received payments visible to student & parent, defaulters list for principal | **DONE** (online payment = **OWNER**) | API `/fee/*` (structures, records, generate, installments, discounts incl. sibling, payments, receipts PDF, defaulters, reminders, pay-online), cron `fee-reminders`; web `/admin/fees`, `/student/fees`, `/parent/fees`, principal reports → Fees; mobile Fee collection, Fees, Fee defaulters. Gap: principal's web area shows defaulters but fee structures are edited from the administration area |
+| 7 | Timetable — principal/admin builds it, teacher and student see theirs, change → notification | **DONE** | API `/timetable*` (clash check, `TIMETABLE_CHANGE` notification) for PRINCIPAL and ADMIN; web `/principal/timetable` + `/admin/timetable` (shared builder, whole-school view); mobile editor for principal and administration |
+| 8 | Fees — structure (monthly/quarterly/annual, discounts, installments), status paid/unpaid/partial, due-date auto reminder, received payments visible to student & parent, defaulters list for principal | **DONE** (online payment = **OWNER**) | API `/fee/*` (structures, records, generate, installments, discounts incl. sibling, payments, receipts PDF, defaulters, reminders, pay-online), cron `fee-reminders`; web `/principal/fees`, `/admin/fees`, `/student/fees`, `/parent/fees`; mobile fee screens for principal, administration, student, parent |
 | 9 | Results — subject-wise marks, automatic grades from the administration's grading formula, student/parent see results, principal school-wide academic report | **DONE** | API `/marks*`, `/result/grading-schemes*`, `/result/compile|publish`, `/result/{id}/card.pdf`, `/principal/reports/academic`; web `/teacher/marks`, `/admin/grading`, `/admin/exams`, `/student|parent/results`; mobile Enter marks, Results |
 | 10 | Noticeboard — school-wide announcements (exam/holiday/event), principal posts to all, pin important, archive | **DONE** | API `/principal/notices*`, `/school-admin/announcements*` (pin, archive, expiry), cron `notices-archive`; web `/notices`; mobile Noticeboard |
 | 11 | Mobile app — same login, role dashboards, push, offline cache, Urdu + English, dark mode, notification sound settings, light on slow internet / old phones | **DONE** (push live = **OWNER**; store release = **OWNER**) | `apps/mobile` — see [MOBILE.md](./MOBILE.md). Release needs the owner's signing key, Firebase files, Google Play / Apple accounts |
 | 12 | Website — simple UI, responsive, Urdu/English toggle, fast on slow internet, HTTPS, modern browsers | **DONE** (HTTPS live = **OWNER**) | `apps/web` (Next.js, Tailwind, RTL, dark mode, Playwright e2e in `apps/web/e2e`); HTTPS comes with the domain + certificate at deployment |
 | 13 | Super Admin panel — super-admin sub-accounts with chosen permissions, onboard school (name, city, type), school admin account, plans Free/Basic/Standard/Premium, monitor activity, platform stats, suspend/delete school, system-wide email/SMS/notification, ads, access to all users' data | **DONE** | API `/super-admin/admins*` + `requireSuperAdminPermission` (8 permissions), `/schools` (+ `/accounts`, `/status`, delete/restore), `/plans`, `/subscriptions`, `/analytics`, `/announcements` (channels IN_APP/PUSH/SMS/EMAIL), `/users`, `/audit-logs`; web `/super-admin/team`, `/users`, `/audit`, … |
-| 14 | Security & privacy — separate tenant data, RBAC, JWT, encryption at rest and in transit, automated backups, security standards | **PARTIAL** | Done: tenant isolation (row-level, not one database per school — see DATABASE.md), RBAC on every route, JWT + rotating refresh tokens, lockout, rate limits, 2FA, AES-256-GCM field encryption (CNIC, 2FA secrets), audit log, daily `pg_dump`. Needs deployment: TLS certificate, disk/database encryption on the host, off-site backup copy (`BACKUP_DIR`). Independent review: `docs/SECURITY_REVIEW.md` |
-| 15 | Tech stack — Next.js, Flutter, Node/Express, PostgreSQL, Socket.io, FCM, S3/Cloudinary, AWS/DigitalOcean, Jazz/Zong/Telenor/Twilio SMS, SendGrid/Mailgun | **DONE** (accounts = **OWNER**) | All in place behind provider interfaces with mock defaults. Storage: Cloudinary or local disk (S3 adapter not written yet). Email: SMTP (Mailgun works over SMTP) or SendGrid |
-| 16 | Future features — live classes, AI Q&A, parent-teacher meeting booking, library, transport GPS, canteen, alumni | **PHASE-2** | Not started, as agreed (Phase 2) |
+| 14 | Security & privacy — separate tenant data, RBAC, JWT, encryption at rest and in transit, automated backups, security standards | **DONE** (host encryption/TLS = **OWNER** at deployment) | One shared database with strict per-school isolation (owner-approved 2026-12-22): `tenantId` filters + a Prisma tenant-guard that refuses unscoped queries; RBAC on every route with an automated route-matrix gate; JWT (HS256 pinned) + rotating refresh tokens in an httpOnly cookie for the web; progressive login throttling; TOTP 2FA with replay protection; AES-256-GCM field encryption (CNIC, 2FA); private uploads with signed URLs; strict CSP; audit log; daily `pg_dump`; 0 known dependency vulnerabilities. Reviews: `docs/SECURITY_REVIEW.md` |
+| 15 | Tech stack — Next.js, Flutter, Node/Express, PostgreSQL, Socket.io, FCM, S3/Cloudinary, AWS/DigitalOcean, Jazz/Zong/Telenor/Twilio SMS, SendGrid/Mailgun | **DONE** (accounts = **OWNER**) | Next.js 16 + React 19, Flutter, Express + Prisma, PostgreSQL 16, Socket.io (embedded, Redis-scalable). Providers behind interfaces with mock defaults: FCM, SMS (Jazz/Zong/Telenor/Twilio), email (SMTP/SendGrid), storage (local / S3-compatible / Cloudinary), AI (DeepSeek / Anthropic / OpenAI-compatible / Gemini) |
+| 16 | Phase 2 — live classes, AI Q&A, parent-teacher meeting booking, library, transport GPS, canteen, alumni | **DONE** (owner asked to build now, 2026-12-22) | API `/live-classes` (Jitsi rooms, premium), `/ai/*` + `/billing/*`, `/ptm`, `/library`, `/canteen`, `/transport` (new DRIVER role, live GPS over Socket.io, Leaflet/OpenStreetMap maps), `/alumni` (new ALUMNI role); web and mobile screens for every role |
 
 ## Log
 
@@ -74,11 +74,34 @@ Rebuilt in wave 1 (parallel agents, one area each):
 - **Website** — every role area and shared pages rebuilt in Next.js 14, Urdu/English, dark mode, e2e tests.
 - **Mobile** — Flutter app rebuilt: role homes, offline cache/queue, FCM, Urdu/English, dark mode.
 
-### 2026-12-22 — wave 2 (in progress)
+### 2026-12-22 — wave 2 (merged to main, fdf1746)
 
-Fixing and polishing in parallel: security review, API/web/mobile polish, deployment files, and this
-documentation (OpenAPI spec generated from the code with a drift test, Swagger UI at `/api/docs`,
-rewritten docs, user guides per role in English and Urdu).
+Security review (25 findings, 17 fixed in this wave), every page and flow checked against a running
+API, mobile write flows verified live, unified noticeboard, Pakistan school time everywhere, S3 storage,
+Docker/compose/nginx/k8s/terraform and CI, OpenAPI spec with drift test, user guides in English and Urdu.
+
+### 2026-12-22 — wave 3 (merged to main, 20f866d)
+
+Next.js 16 + React 19, zod 4, nodemailer 11, exceljs (replaces xlsx): **0 known vulnerabilities**.
+Web session moved to an httpOnly refresh cookie with strict CSP; private uploads with signed URLs; TOTP
+replay protection; throttling instead of lockout; forced change of temporary passwords; tenant-guard.
+Principal timetable, fees, exams and grading pages on web and mobile.
+
+### 2026-12-22/23 — wave 4: pricing model, AI, Phase 2
+
+- **Pricing (owner's decision):** normal use is free for every school, college and university. Fees
+  only for premium features. Institution tiers (PKR/month): FREE 0, BASIC 2,999 (cheap AI models,
+  DeepSeek-class), STANDARD 6,999 (better models), PREMIUM 14,999 (top models). Premium features by
+  default: teacher AI, SMS, online video classes (editable by super admin; awaiting owner confirmation).
+- **Teacher AI:** on a student's question the teacher can have AI write the whole answer or refine their
+  own; the teacher always reviews before sending; "AI-assisted" badge.
+- **Student AI (separate, cheaper subscription):** the student can have AI check and explain the
+  teacher's answer; if AI thinks the answer needs review, the teacher gets a private notice. Default
+  Rs 199/month for 100 checks (editable; awaiting owner confirmation).
+- **Phase 2 built:** live classes, parent-teacher meeting booking, library, canteen with wallet,
+  van GPS tracking with a DRIVER role, alumni network with an ALUMNI role.
+- Checks: API 77 suites / 824 tests, web 124 tests + production build, mobile analyze clean + all tests,
+  shared 83, socket 6. Migration `20261223130000_phase2_ai_billing`.
 
 ## Needs the owner
 
@@ -91,10 +114,12 @@ server's `.env` (never in the repository).
 | **Firebase project** (Google account) — FCM | Push notifications on phones | API: `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `PUSH_PROVIDER=fcm`. App: `google-services.json` (Android), `GoogleService-Info.plist` (iOS) + APNs key uploaded to Firebase |
 | **SMS gateway** — one of Jazz, Zong, Telenor business SMS, or Twilio (+ approved sender ID/mask from PTA/operator) | First-login OTP, password reset, absence/fee alerts, SMS broadcasts | `SMS_PROVIDER` = `jazz` / `zong` / `telenor` / `twilio`; Jazz: `JAZZ_API_ENDPOINT`, `JAZZ_API_KEY`, `JAZZ_API_SECRET`; Zong: `ZONG_API_ENDPOINT`, `ZONG_API_KEY`; Telenor: `TELENOR_API_ENDPOINT`, `TELENOR_API_KEY`; Twilio: `TWILIO_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`; `SMS_SENDER_ID` |
 | **Email provider** — SendGrid, or Mailgun/SES/Google Workspace over SMTP, with a verified sending domain | Password-reset links, email broadcasts | `EMAIL_PROVIDER=sendgrid` + `SENDGRID_API_KEY`, or `EMAIL_PROVIDER=smtp` + `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`; `FROM_EMAIL`, `FROM_NAME` |
-| **File storage** — Cloudinary (S3 adapter not written yet) | Homework files, photos, ad images when running more than one server | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (without them: local disk `UPLOAD_DIR`, fine for one server with backups) |
+| **File storage** — S3-compatible (AWS S3, DigitalOcean Spaces, R2) or Cloudinary | Homework files, photos, ad images when running more than one server | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (without them: local disk `UPLOAD_DIR`, fine for one server with backups) |
 | **Hosting** — DigitalOcean or AWS (server or Kubernetes), managed PostgreSQL + Redis recommended | Run the API, website, database | `DATABASE_URL`, `REDIS_URL`, `API_URL`, `WEB_URL`, `NEXT_PUBLIC_API_URL`, `TRUST_PROXY=true`, `BACKUP_DIR` (+ off-site copy), secrets: `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `JWT_RESET_SECRET`, `ENCRYPTION_KEY`, `METRICS_TOKEN` |
 | **JazzCash merchant account** | Online fee payment by JazzCash | `PAYMENT_GATEWAY` + the JazzCash merchant ID, password and integrity salt (adapter to be added behind the existing gateway interface when the account exists) |
 | **EasyPaisa merchant account** | Online fee payment by EasyPaisa | `PAYMENT_GATEWAY` + EasyPaisa store ID and hash key (same) |
+| **AI provider API keys** — DeepSeek (Basic), Anthropic (Standard/Premium; or OpenAI/OpenRouter) | Teacher AI answers and student AI checks | `AI_PROVIDER_MODE=live`, `AI_PROVIDER_DEEPSEEK_API_KEY`, `AI_PROVIDER_ANTHROPIC_API_KEY` (or `AI_PROVIDER_OPENAI_API_KEY`); models per tier are chosen in Super admin → AI & pricing |
+| **Video server for live classes** — own Jitsi server (recommended) or hosted Jitsi | Public meet.jit.si may ask the first person to sign in | `JITSI_DOMAIN`, `NEXT_PUBLIC_JITSI_DOMAIN`, optional `JITSI_APP_ID` / `JITSI_APP_SECRET` |
 | **Domain + SSL** | Website and API on HTTPS (e.g. `acadivo.pk`, `api.acadivo.pk`) | DNS records; `CERTBOT_DOMAIN`, `CERTBOT_EMAIL` (Let's Encrypt, free) or the cloud load balancer's certificate; `WEB_URL`, `API_URL`, `CORS_ORIGINS` |
 | **Google Play developer account** (one-time fee) | Publish the Android app | Upload key (`key.properties`, keystore — keep safe), app built with `--dart-define=API_BASE_URL=https://api.<domain>/api/v1` |
 | **Apple Developer Program** (yearly fee) | Publish the iOS app, APNs push | Bundle id, signing team in Xcode, APNs key for Firebase |

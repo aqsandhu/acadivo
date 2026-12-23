@@ -76,7 +76,7 @@ describe("roles, navigation, endpoints, CSP", () => {
 
   it("the CSP lets map tiles load from the tile host only", () => {
     expect(mapTileOrigin()).toBe("https://tile.openstreetmap.org");
-    expect(mapTileOrigin("https://{s}.tiles.school.pk/{z}/{x}/{y}.png")).toBe("https://tiles.school.pk");
+    expect(mapTileOrigin("https://{s}.tiles.school.pk/{z}/{x}/{y}.png")).toBe("https://*.tiles.school.pk");
     expect(mapTileOrigin("javascript:alert(1)")).toBe("https://tile.openstreetmap.org");
     const csp = buildCsp({ nonce: "n", apiUrl: "https://api.acadivo.pk/api/v1" });
     expect(csp).toMatch(/img-src [^;]*https:\/\/tile\.openstreetmap\.org/);
