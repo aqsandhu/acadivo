@@ -303,7 +303,7 @@ void main() {
             'school': {'name': 'Lahore Model School'},
             'parents': [],
             'subscription': null,
-            'plan': {'monthlyVerifications': 100, 'enabled': true},
+            'plan': {'dailyLimit': 20, 'dailyHardCap': 200, 'fallbackAfterLimit': true, 'enabled': true},
           }));
         }
         if (r.path == ApiConstants.superStudentAiGrants) {
@@ -321,6 +321,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('grant-student')), findsOneWidget);
       expect(adapter.to(ApiConstants.superStudentAiLookup).single.queryParameters['student'], 'STD-LHR001-0009');
+      // No monthly count: the grant form shows the daily limit, and sends no "verifications".
+      expect(find.text('20 AI checks a day — after that answers continue with a simpler AI model. Change the limit in AI settings.'), findsOneWidget);
 
       await tester.enterText(find.byKey(const Key('grant-reference')), 'TID-55');
       await tester.enterText(find.byKey(const Key('grant-amount')), '199');

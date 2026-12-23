@@ -90,7 +90,13 @@ export function AiNotice({
   }
 
   const tone =
-    problem.kind === "quota"
+    problem.kind === "dailyCap"
+      ? {
+          icon: <Clock className="h-5 w-5" aria-hidden />,
+          cls: "border-warning/30 bg-warning/10 text-warning",
+          text: t("ai.errors.dailyCap"),
+        }
+      : problem.kind === "quota"
       ? {
           icon: <Clock className="h-5 w-5" aria-hidden />,
           cls: "border-warning/30 bg-warning/10 text-warning",

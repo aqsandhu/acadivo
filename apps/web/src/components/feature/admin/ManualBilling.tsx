@@ -192,7 +192,7 @@ export function StudentAiPlans() {
           { key: "school", header: t("platform.schools.institute"), cell: (r) => pickStr(r, "school.name") || "—", mobileHidden: true },
           { key: "status", header: t("common.status"), cell: (r) => <Badge tone={STATUS_TONE[r.active ? "ACTIVE" : String(r.status)] ?? "neutral"}>{tx(`platform.studentAi.status.${r.active ? "ACTIVE" : r.status === "ACTIVE" ? "EXPIRED" : r.status}`)}</Badge> },
           { key: "period", header: t("platform.studentAi.period"), cell: (r) => <span className="ltr-nums">{f.date(r.periodStart)} – {f.date(r.periodEnd)}</span> },
-          { key: "usage", header: t("platform.studentAi.verifications"), cell: (r) => <span className="ltr-nums">{t("platform.studentAi.usage", { used: f.number(pickNum(r, "used")), quota: f.number(pickNum(r, "quota")) })}</span>, mobileHidden: true },
+          { key: "usage", header: t("platform.studentAi.today"), cell: (r) => <span className="ltr-nums">{t("platform.studentAi.usage", { used: f.number(pickNum(r, "usedToday")), limit: f.number(pickNum(r, "dailyLimit")) })}</span>, mobileHidden: true },
           {
             key: "actions",
             header: "",
@@ -235,13 +235,12 @@ export function GrantStudentAiModal({ initialStudent, onClose, onDone }: { initi
   const look = useApi<Rec>(lookupRef ? E.superAdmin.studentAiLookup : null, { student: lookupRef });
   const info = look.data;
   const [months, setMonths] = useState("1");
-  const [verifications, setVerifications] = useState("");
   const [note, setNote] = useState("");
   const [payment, setPayment] = useState<PaymentForm>(emptyPayment());
   const [warnings, setWarnings] = useState<string[]>([]);
   const { send, dialog } = useDuplicateAwareGrant();
   const plan = (info?.plan ?? {}) as Rec;
-  const perMonth = pickNum(plan, "monthlyVerifications");
+  const perDay = pickNum(plan, "dailyLimit");
   const student = (info?.student ?? null) as Rec | null;
   const current = (info?.subscription ?? null) as Rec | null;
   const notCurrent = student ? student.isCurrent === false : false;
@@ -251,7 +250,6 @@ export function GrantStudentAiModal({ initialStudent, onClose, onDone }: { initi
         api.post<Rec>(E.superAdmin.studentAiGrants, {
           student: String(student?.uniqueId ?? lookupRef).trim(),
           months: Number(months) || 1,
-          ...(verifications ? { verifications: Number(verifications) } : {}),
           ...(paymentBody(payment) ? { payment: paymentBody(payment) } : {}),
           ...(allowDuplicateReference ? { allowDuplicateReference: true } : {}),
           ...(note.trim() ? { note: note.trim() } : {}),
@@ -324,7 +322,7 @@ export function GrantStudentAiModal({ initialStudent, onClose, onDone }: { initi
               {current ? (
                 <span className="ltr-nums">
                   {current.active ? t("platform.studentAi.status.ACTIVE") : t("platform.studentAi.status.EXPIRED")} · {f.date(current.periodEnd)} ·{" "}
-                  {t("platform.studentAi.usage", { used: f.number(pickNum(current, "used")), quota: f.number(pickNum(current, "quota")) })}
+                  {t("platform.studentAi.usage", { used: f.number(pickNum(current, "usedToday")), limit: f.number(pickNum(current, "dailyLimit")) })}
                 </span>
               ) : (
                 t("platform.studentAi.noPlan")
@@ -341,15 +339,12 @@ export function GrantStudentAiModal({ initialStudent, onClose, onDone }: { initi
               <Field label={t("platform.studentAi.months")} error={m.fieldErrors.months}>
                 <Input type="number" min={1} max={24} value={months} onChange={(e) => setMonths(e.target.value)} />
               </Field>
-              <Field
-                label={t("platform.studentAi.verifications")}
-                optional
-                hint={perMonth ? t("platform.studentAi.verificationsHint", { n: f.number(perMonth) }) : undefined}
-                error={m.fieldErrors.verifications}
-              >
-                <Input type="number" min={1} max={100000} value={verifications} onChange={(e) => setVerifications(e.target.value)} />
-              </Field>
             </FormGrid>
+            {perDay > 0 && (
+              <p className="text-sm text-muted-foreground" data-testid="grant-daily-limit">
+                {t("platform.studentAi.dailyLimitInfo", { n: f.number(perDay) })}
+              </p>
+            )}
             <PaymentFields value={payment} onChange={setPayment} errors={m.fieldErrors} />
             <Field label={t("platform.grants.note")} optional error={m.fieldErrors.note}>
               <Textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />

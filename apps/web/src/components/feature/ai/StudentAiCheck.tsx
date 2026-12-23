@@ -54,18 +54,27 @@ export function VerifyCard({
   showRemaining?: boolean;
 }) {
   const { t } = useI18n();
+  const f = useFormat();
   return (
     <div data-testid="ai-verify-card" className="rounded-xl border bg-card p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <Sparkles className="h-4 w-4 text-primary" aria-hidden />
         <p className="text-sm font-semibold">{t("ai.student.resultTitle")}</p>
         <VerdictChip verdict={r.verdict} />
-        {showRemaining && (
-          <span className="ms-auto text-xs text-muted-foreground ltr-nums">
-            {t("ai.student.remaining", { n: r.remaining })}
-          </span>
+        {r.onFallbackModel && showRemaining && (
+          <Badge tone="neutral" data-testid="ai-fallback-badge">
+            {t("ai.student.simplerModel")}
+          </Badge>
         )}
       </div>
+      {showRemaining && r.dailyLimit > 0 && (
+        <p className="mb-2 text-xs text-muted-foreground ltr-nums" data-testid="ai-daily-usage">
+          {t(r.usedToday > r.dailyLimit ? "ai.student.todayFallback" : "ai.student.today", {
+            used: f.number(r.usedToday),
+            limit: f.number(r.dailyLimit),
+          })}
+        </p>
+      )}
       {r.verdict === "NEEDS_REVIEW" && (
         <p className="mb-2 rounded-lg bg-info/10 p-2 text-sm text-info">
           {t("ai.student.needsReview")}

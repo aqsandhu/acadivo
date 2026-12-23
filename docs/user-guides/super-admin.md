@@ -65,7 +65,10 @@ take the payment by bank transfer and set the plan on the school → **Subscript
    Default: Basic = DeepSeek (cheap), Standard = a better model, Premium = the most capable model.
 4. **Teacher AI helper is on** — the main switch for teachers' "write / improve with AI".
 5. **Student AI plan**: **Student AI plan is on sale**, **Price a month (Rs)** (default 199),
-   **Checks a month** (default 100) and the model used.
+   **Checks a day on the main model** (default 20 — there is no monthly count), **Safety cap a day**
+   (default 200; only past this is a student paused until midnight), the main model, and the
+   **Fallback model after the daily limit** (default DeepSeek, the cheapest). After the daily limit checks
+   continue on the fallback model; the day starts again at midnight Pakistan time.
 6. **Premium features**: tick what needs a paid plan — AI help for teachers, SMS alerts, online classes.
    Everything not ticked is free for every school.
 7. **Limits and cost estimate**: longest AI answer, provider prices per million tokens and **1 US dollar

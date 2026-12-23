@@ -55,16 +55,19 @@ export async function plans() {
   });
   return {
     institution,
-    student: { priceMonthly: settings.student.priceMonthly, monthlyVerifications: settings.student.monthlyVerifications, currency: "PKR" as const, enabled: settings.student.enabled },
+    // No monthly count (owner, 2026-12-23): `dailyLimit` checks a day on the plan's model, then checks
+    // continue on a simpler model (`fallbackAfterLimit`). Count starts again at midnight Pakistan time.
+    student: { priceMonthly: settings.student.priceMonthly, dailyLimit: settings.student.dailySoftLimit, fallbackAfterLimit: true as const, currency: "PKR" as const, enabled: settings.student.enabled },
   };
 }
 
 export async function entitlements(actor: Actor) {
   const ent = await getTenantFeatures(actor.tenantId);
-  const out: { tier: Tier; features: typeof ent.features; studentAi?: { active: boolean; remaining: number; renewsAt: Date | null } } = { tier: ent.tier, features: ent.features };
+  type StudentAiBrief = { active: boolean; usedToday: number; dailyLimit: number; onFallbackModel: boolean; resetsAt: Date; remaining: number; renewsAt: Date | null };
+  const out: { tier: Tier; features: typeof ent.features; studentAi?: StudentAiBrief } = { tier: ent.tier, features: ent.features };
   if (actor.role === "STUDENT") {
     const s = await studentAiState(actor.tenantId, actor.userId);
-    out.studentAi = { active: s.active, remaining: s.remaining, renewsAt: s.renewsAt };
+    out.studentAi = { active: s.active, usedToday: s.usedToday, dailyLimit: s.dailyLimit, onFallbackModel: s.onFallbackModel, resetsAt: s.resetsAt, remaining: s.remaining, renewsAt: s.renewsAt };
   }
   return out;
 }
@@ -169,7 +172,20 @@ async function assertCurrentStudent(tenantId: string, studentId: string) {
 export async function studentAi(actor: Actor, studentId?: string) {
   const sid = await resolveStudent(actor, studentId);
   const [settings, s] = await Promise.all([getAiSettings(), studentAiState(actor.tenantId, sid)]);
-  return { studentId: sid, active: s.active, remaining: s.remaining, renewsAt: s.renewsAt, priceMonthly: settings.student.priceMonthly, monthlyVerifications: settings.student.monthlyVerifications, enabled: settings.student.enabled };
+  return {
+    studentId: sid,
+    active: s.active,
+    renewsAt: s.renewsAt,
+    priceMonthly: settings.student.priceMonthly,
+    usedToday: s.usedToday,
+    dailyLimit: s.dailyLimit,
+    onFallbackModel: s.onFallbackModel,
+    resetsAt: s.resetsAt,
+    fallbackAfterLimit: true as const,
+    /** @deprecated max(0, dailyLimit - usedToday); 0 without an active plan. */
+    remaining: s.remaining,
+    enabled: settings.student.enabled,
+  };
 }
 
 export async function checkoutStudentAi(actor: Actor, studentId?: string) {
@@ -228,21 +244,21 @@ async function activate(paymentId: string, actor: Actor, transactionId: string |
       const sub = await startSubscription(tx, p.tenantId, plan, { startDate: now, endDate, status: "ACTIVE", amountPaid: Number(p.amount), paymentMethod: gatewayName.toUpperCase(), actorId: actor.userId });
       return { kind: p.kind, previousTier: tenant.subscriptionPlan, tier: plan.tier, planName: plan.name, endDate, entityId: sub.id, amount: Number(p.amount) };
     }
-    const settings = preSettings;
     const existing = await tx.studentAiSubscription.findUnique({ where: { studentId: p.studentId! } });
     const running = existing && existing.status === "ACTIVE" && existing.periodEnd > now;
-    // Renewing early keeps what is left and extends the period.
+    // Renewing early extends the period (days already paid are kept). No monthly count: the daily
+    // limit comes from AI settings.
     const data = {
       tenantId: p.tenantId,
       status: "ACTIVE",
       periodStart: running ? existing!.periodStart : now,
       periodEnd: addMonths(running ? existing!.periodEnd : now, 1),
-      quota: (running ? Math.max(0, existing!.quota - existing!.used) : 0) + settings.student.monthlyVerifications,
+      quota: 0,
       used: 0,
       purchasedBy: p.payerId,
     };
     const sub = await tx.studentAiSubscription.upsert({ where: { studentId: p.studentId! }, create: { studentId: p.studentId!, ...data }, update: data });
-    return { kind: p.kind, studentId: p.studentId!, endDate: sub.periodEnd, entityId: sub.id, amount: Number(p.amount), quota: sub.quota };
+    return { kind: p.kind, studentId: p.studentId!, endDate: sub.periodEnd, entityId: sub.id, amount: Number(p.amount), dailyLimit: preSettings.student.dailySoftLimit };
   });
   if (!outcome) return { paymentId, status: "COMPLETED", alreadyConfirmed: true };
 
@@ -252,7 +268,7 @@ async function activate(paymentId: string, actor: Actor, transactionId: string |
     const admins = await prisma.user.findMany({ where: { tenantId: actor.tenantId, role: { in: ["PRINCIPAL", "ADMIN"] }, isActive: true, isDeleted: false }, select: { id: true } });
     await notifyUsers({ tenantId: actor.tenantId, userIds: admins.map((a) => a.id), title: "Subscription updated", body: `Your Acadivo plan is now ${outcome.planName} until ${outcome.endDate.toISOString().slice(0, 10)}.`, type: "ANNOUNCEMENT", senderId: actor.userId, data: { kind: "subscription", tier: outcome.tier } });
   } else {
-    await writeAudit({ req, tenantId: actor.tenantId, userId: actor.userId, action: "CREATE", entityType: "StudentAiSubscription", entityId: outcome.entityId, newValues: { studentId: outcome.studentId, periodEnd: outcome.endDate, quota: outcome.quota, amountPaid: outcome.amount, paymentId } });
+    await writeAudit({ req, tenantId: actor.tenantId, userId: actor.userId, action: "CREATE", entityType: "StudentAiSubscription", entityId: outcome.entityId, newValues: { studentId: outcome.studentId, periodEnd: outcome.endDate, dailyLimit: outcome.dailyLimit, amountPaid: outcome.amount, paymentId } });
     await notifyUsers({ tenantId: actor.tenantId, userIds: [outcome.studentId!], title: "Student AI is active", body: `You can now ask AI to check and explain your teachers' answers until ${outcome.endDate.toISOString().slice(0, 10)}.`, type: "MESSAGE", data: { kind: "STUDENT_AI_ACTIVE" } });
   }
   return { paymentId, status: "COMPLETED", alreadyConfirmed: false, kind: outcome.kind, tier: outcome.kind === "INSTITUTION" ? outcome.tier : undefined, renewsAt: outcome.endDate };

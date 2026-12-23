@@ -416,9 +416,19 @@ class _AiSettingsFormState extends ConsumerState<_AiSettingsForm> {
         'enabled': jBool(s, ['student.enabled'], true),
         'provider': jStr(s, ['student.provider']),
         if (_num('student.price') != null) 'priceMonthly': _num('student.price'),
-        if (_num('student.quota') != null) 'monthlyVerifications': _num('student.quota')!.toInt(),
+        // No monthly count: a daily soft limit (then the fallback model) and a daily safety cap.
+        if (_num('student.daily') != null) 'dailySoftLimit': _num('student.daily')!.toInt(),
+        if (_num('student.cap') != null) 'dailyHardCap': _num('student.cap')!.toInt(),
+        if (jStr(s, ['student.fallbackProvider']).isNotEmpty) 'fallbackProvider': jStr(s, ['student.fallbackProvider']),
+        if ((_ctrl['student.fallbackModel']?.text.trim() ?? '').isNotEmpty) 'fallbackModel': _ctrl['student.fallbackModel']!.text.trim(),
       },
     };
+    final daily = _num('student.daily');
+    final cap = _num('student.cap');
+    if (daily != null && cap != null && cap < daily) {
+      showToast(context, context.tr('The safety cap must be at least the daily limit.'), error: true);
+      return;
+    }
     setState(() => _saving = true);
     final ok = await guard(context, () async {
       final r = await ref.read(actionsProvider).saveAiSettings(patch);
@@ -545,9 +555,36 @@ class _AiSettingsFormState extends ConsumerState<_AiSettingsForm> {
           decoration: InputDecoration(labelText: context.tr('Price a month (Rs)'))),
       const SizedBox(height: 10),
       TextField(
-          controller: _c('student.quota', jInt(s, ['student.monthlyVerifications'])),
+          key: const Key('ai-student-daily'),
+          controller: _c('student.daily', jInt(s, ['student.dailySoftLimit'])),
           keyboardType: TextInputType.number,
-          decoration: InputDecoration(labelText: context.tr('Checks a month'))),
+          decoration: InputDecoration(
+              labelText: context.tr('Checks a day on the main model'),
+              helperMaxLines: 4,
+              helperText: context.tr(
+                  'No monthly count. After this many checks in a day (Pakistan time, resets at midnight) checks continue on the fallback model — the student is never stopped.'))),
+      const SizedBox(height: 10),
+      TextField(
+          key: const Key('ai-student-cap'),
+          controller: _c('student.cap', jInt(s, ['student.dailyHardCap'])),
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(labelText: context.tr('Safety cap a day (then paused till midnight)'))),
+      const SizedBox(height: 10),
+      AppDropdown<String>(
+        key: const Key('ai-student-fallback-provider'),
+        value: providerIds.contains(jStr(s, ['student.fallbackProvider'])) ? jStr(s, ['student.fallbackProvider']) : null,
+        decoration: InputDecoration(
+            labelText: context.tr('Fallback model after the daily limit'),
+            helperText: context.tr('Usually the cheapest model you have (for example DeepSeek).')),
+        items: [for (final id in providerIds) DropdownMenuItem(value: id, child: Text(id))],
+        onChanged: (v) => setState(() => asJson(s['student'])['fallbackProvider'] = v),
+      ),
+      const SizedBox(height: 10),
+      TextField(
+          key: const Key('ai-student-fallback-model'),
+          controller: _c('student.fallbackModel', jStr(s, ['student.fallbackModel'])),
+          textDirection: TextDirection.ltr,
+          decoration: InputDecoration(labelText: context.tr('Model'))),
       const SizedBox(height: 20),
       BusyButton(key: const Key('ai-settings-save'), label: context.tr('Save'), icon: Icons.save_rounded, busy: _saving, onPressed: _save),
       const SizedBox(height: 24),
@@ -596,6 +633,8 @@ class _AiUsage extends StatelessWidget {
                             ? '${jInt(s, ['teacher.requests'])} / ${jInt(s, ['teacher.limit'])}'
                             : '${jInt(s, ['teacher.requests'])}'),
                     InfoRow(context.tr('Student checks'), '${jInt(s, ['student.requests'])}'),
+                    if (jInt(s, ['student.fallbackChecks']) > 0)
+                      InfoRow(context.tr('On the fallback model'), '${jInt(s, ['student.fallbackChecks'])}'),
                     InfoRow(context.tr('Est. cost'), fmtMoney(jNum(s, ['costPkr']))),
                   ]),
                 ),

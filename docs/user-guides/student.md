@@ -42,8 +42,10 @@ Open **Timetable** to see the week. Today and the current period are highlighted
 ### Check and understand an answer with AI (optional)
 
 If your school offers it, you can have AI check your teacher's answer and explain it step by step, in
-English or Urdu. This is your own small plan (for example Rs 199 a month for 100 checks — the page shows
-the current price); the school's work stays free.
+English or Urdu. This is your own small plan (for example Rs 199 a month — the page shows the current
+price); the school's work stays free. There is no monthly count: you get 20 checks a day (the number on
+the page is the current one), and after that your answers simply continue with a simpler AI model. The
+count starts again at midnight (Pakistan time).
 
 1. Open an answered question → **Check & explain with AI**.
 2. The first time, a box shows the **AI study helper** plan → **Subscribe** → pay on the payment page
@@ -52,7 +54,8 @@ the current price); the school's work stays free.
    - a result: **Correct**, **Partly correct**, or **Teacher will review** (then your teacher is asked
      privately to have another look),
    - an **Explanation** and **Key points**,
-   - how many checks are left this month.
+   - how many checks you have used today, e.g. **5 of 20 today — after that answers continue with a
+     simpler AI model**. After today's 20, the check still works; it shows **Simpler AI model**.
 4. **Earlier checks** shows previous results. Checking the same answer again uses no extra check.
 
 AI can make mistakes. **Your teacher's answer is your main guide.**

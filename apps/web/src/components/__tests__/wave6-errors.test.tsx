@@ -130,7 +130,7 @@ describe("billing", () => {
   it("400 STUDENT_NOT_ACTIVE hides the buy button and explains", async () => {
     auth.user = { id: "p1", role: "PARENT", firstName: "P", lastName: "Two", uniqueId: "PRT-X-1" };
     routeFetch({
-      "GET /billing/student-ai": ok({ active: false, remaining: 0, priceMonthly: 199, monthlyVerifications: 100, enabled: true }),
+      "GET /billing/student-ai": ok({ active: false, remaining: 0, priceMonthly: 199, usedToday: 0, dailyLimit: 20, fallbackAfterLimit: true, enabled: true }),
       "GET /billing/plans": ok({}),
       "POST /billing/student-ai/checkout": fail(400, "STUDENT_NOT_ACTIVE", "The Student AI plan is only for current students"),
     });
@@ -242,8 +242,10 @@ describe("super admin: manual grants", () => {
     active: true,
     periodStart: "2026-12-01T00:00:00Z",
     periodEnd: "2027-01-01T00:00:00Z",
-    quota: 100,
-    used: 12,
+    usedToday: 12,
+    dailyLimit: 20,
+    onFallbackModel: false,
+    remaining: 8,
     ...over,
   });
 
@@ -257,7 +259,7 @@ describe("super admin: manual grants", () => {
         school: { id: "t1", name: "Lahore Model School", code: "LHR001" },
         parents: [{ id: "p1", uniqueId: "PRT-LHR001-0009", firstName: "Imran", lastName: "Raza" }],
         subscription: item(),
-        plan: { priceMonthly: 199, monthlyVerifications: 100, enabled: true },
+        plan: { priceMonthly: 199, dailyLimit: 20, dailyHardCap: 200, fallbackAfterLimit: true, enabled: true },
       }),
       "POST /super-admin/student-ai/grants": (req) => {
         grants++;
@@ -270,6 +272,9 @@ describe("super admin: manual grants", () => {
     expect((await screen.findAllByText(/STD-LHR001-0009/)).length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole("button", { name: /grant or extend/i })[1]!);
     expect(await screen.findByTestId("grant-student")).toHaveTextContent(/will be extended/i);
+    expect(screen.getByTestId("grant-student")).toHaveTextContent("12 of 20 today");
+    expect(screen.getByTestId("grant-daily-limit")).toHaveTextContent(/20 AI checks a day — after that answers continue with a simpler AI model/);
+    expect(screen.queryByText(/checks a month/i)).toBeNull();
     fireEvent.click(screen.getByRole("checkbox", { name: /record the payment/i }));
     fireEvent.change(screen.getByLabelText(/reference/i, { selector: "input" }), { target: { value: "FT-778899" } });
     fireEvent.change(screen.getByLabelText(/amount received/i, { selector: "input" }), { target: { value: "199" } });
@@ -290,7 +295,7 @@ describe("super admin: manual grants", () => {
         school: { name: "Lahore Model School" },
         parents: [],
         subscription: null,
-        plan: { monthlyVerifications: 100, enabled: true },
+        plan: { dailyLimit: 20, enabled: true },
       }),
     });
     const { GrantStudentAiModal } = await import("@/components/feature/admin/ManualBilling");

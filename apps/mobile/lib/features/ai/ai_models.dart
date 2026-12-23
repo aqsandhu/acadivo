@@ -15,7 +15,9 @@ const tiers = ['FREE', 'BASIC', 'STANDARD', 'PREMIUM'];
 const premiumFeatures = ['AI_TEACHER', 'AI_STUDENT_VERIFY', 'SMS', 'ONLINE_CLASSES'];
 
 /// What went wrong with an AI / billing call, in words a teacher or parent understands.
-enum AiProblemKind { notInPlan, studentNotSubscribed, quota, tooFast, unavailable, blocked, other }
+/// `dailyCap`: the student plan's daily safety cap (its soft daily limit never blocks — a simpler
+/// model answers after it); `quota`: an institution's monthly teacher-AI quota.
+enum AiProblemKind { notInPlan, studentNotSubscribed, quota, dailyCap, tooFast, unavailable, blocked, other }
 
 class AiProblem {
   const AiProblem(this.kind, {this.resetsAt, this.message = ''});
@@ -32,7 +34,8 @@ class AiProblem {
       case 'STUDENT_AI_NOT_SUBSCRIBED':
         return const AiProblem(AiProblemKind.studentNotSubscribed);
       case 'AI_QUOTA_EXCEEDED':
-        return AiProblem(AiProblemKind.quota, resetsAt: resets);
+        // The student plan's 429 carries `dailyLimit`.
+        return AiProblem(jAt(e.details, 'dailyLimit') != null ? AiProblemKind.dailyCap : AiProblemKind.quota, resetsAt: resets);
       case 'AI_RATE_LIMITED':
       case 'RATE_LIMITED':
       case 'RATE_LIMIT_EXCEEDED':
@@ -52,14 +55,38 @@ class AiProblem {
   }
 }
 
+/// Today's Student AI checks. No monthly count: up to [dailyLimit] checks a day (Pakistan day,
+/// resets at midnight) on the plan's model, then answers continue with a simpler model.
+class StudentAiDaily {
+  const StudentAiDaily({this.usedToday = 0, this.dailyLimit = 0, this.onFallbackModel = false, this.resetsAt});
+  final int usedToday;
+  final int dailyLimit;
+
+  /// Today's limit is used up: checks now run on the simpler (fallback) model.
+  final bool onFallbackModel;
+  final DateTime? resetsAt;
+
+  factory StudentAiDaily.fromJson(Object? j) {
+    final used = jInt(j, ['usedToday']);
+    final limit = jInt(j, ['dailyLimit', 'dailySoftLimit']);
+    final flag = jAt(j, 'onFallbackModel');
+    return StudentAiDaily(
+      usedToday: used,
+      dailyLimit: limit,
+      onFallbackModel: flag is bool ? flag : (limit > 0 && used >= limit),
+      resetsAt: jDate(j, ['resetsAt']),
+    );
+  }
+}
+
 class Entitlements {
-  const Entitlements({required this.tier, required this.features, this.studentAiActive, this.studentAiRemaining = 0});
+  const Entitlements({required this.tier, required this.features, this.studentAiActive, this.studentAiToday = const StudentAiDaily()});
   final String tier;
   final Map<String, bool> features;
 
   /// Students only: null when the API did not say.
   final bool? studentAiActive;
-  final int studentAiRemaining;
+  final StudentAiDaily studentAiToday;
 
   bool has(String feature) => features[feature] ?? false;
 
@@ -73,7 +100,7 @@ class Entitlements {
       tier: tiers.contains(jStr(j, ['tier'])) ? jStr(j, ['tier']) : 'FREE',
       features: features,
       studentAiActive: sa is Map ? jBool(sa, ['active']) : null,
-      studentAiRemaining: jInt(sa, ['remaining']),
+      studentAiToday: StudentAiDaily.fromJson(sa),
     );
   }
 }
@@ -89,10 +116,12 @@ class InstitutionPlan {
 }
 
 class Plans {
-  const Plans({required this.institution, required this.studentPrice, required this.studentChecks, required this.studentEnabled});
+  const Plans({required this.institution, required this.studentPrice, required this.studentDailyLimit, required this.studentEnabled});
   final List<InstitutionPlan> institution;
   final num studentPrice;
-  final int studentChecks;
+
+  /// Student AI checks a day on the plan's model (then a simpler model). No monthly count.
+  final int studentDailyLimit;
   final bool studentEnabled;
 
   factory Plans.fromJson(Json j) {
@@ -109,7 +138,7 @@ class Plans {
     return Plans(
       institution: list,
       studentPrice: jNum(j, ['student.priceMonthly']) ?? 0,
-      studentChecks: jInt(j, ['student.monthlyVerifications']),
+      studentDailyLimit: jInt(j, ['student.dailyLimit']),
       studentEnabled: jAt(j, 'student.enabled') != false,
     );
   }
@@ -122,12 +151,20 @@ class VerifyResult {
       required this.keyPoints,
       required this.disclaimer,
       required this.remaining,
+      this.today = const StudentAiDaily(),
+      this.cached = false,
       this.createdAt});
   final String verdict;
   final String explanation;
   final List<String> keyPoints;
   final String disclaimer;
+
+  /// Deprecated by the API (max(0, dailyLimit - usedToday)); use [today].
   final int remaining;
+  final StudentAiDaily today;
+
+  /// An earlier check of the same answer (used no check).
+  final bool cached;
   final DateTime? createdAt;
 
   factory VerifyResult.fromJson(Json j) {
@@ -143,6 +180,8 @@ class VerifyResult {
       ],
       disclaimer: jStr(j, ['disclaimer']),
       remaining: jInt(j, ['remaining']),
+      today: StudentAiDaily.fromJson(j),
+      cached: jBool(j, ['cached']),
       createdAt: jDate(j, ['createdAt']),
     );
   }

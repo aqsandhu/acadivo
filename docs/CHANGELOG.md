@@ -15,7 +15,7 @@ Status per requirement and test counts: [BUILD_LOG.md](./BUILD_LOG.md). Go-live 
 - Configurable premium features (default: teacher AI, SMS copies of notifications, online classes) with an
   entitlements helper (`402 FEATURE_NOT_IN_PLAN`).
 - **Teacher AI**: generate a full answer or refine the teacher's own; the teacher always edits and sends;
-  "AI-assisted" badge. **Student AI**: a separate student plan (default Rs 199 / 100 checks a month, bought
+  "AI-assisted" badge. **Student AI**: a separate student plan (default Rs 199 a month; since 2026-12-23 20 checks a day, then a simpler model — no monthly count; bought
   by the student or a parent) checks and explains the teacher's answer; "needs review" privately notifies
   the teacher. Safety moderation with urgent safeguarding notices; PII redaction in the AI audit log.
 - AI providers DeepSeek, Anthropic, OpenAI, OpenRouter, Groq, Gemini and any OpenAI-compatible endpoint

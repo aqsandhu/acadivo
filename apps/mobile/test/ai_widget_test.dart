@@ -34,7 +34,8 @@ class _SignedInState extends ConsumerState<_SignedIn> {
 Map<String, dynamic> _ent({bool teacherAi = true, bool studentAi = true, bool? subscribed}) => {
       'tier': 'BASIC',
       'features': {'AI_TEACHER': teacherAi, 'AI_STUDENT_VERIFY': studentAi, 'SMS': true, 'ONLINE_CLASSES': false},
-      if (subscribed != null) 'studentAi': {'active': subscribed, 'remaining': subscribed ? 5 : 0, 'renewsAt': null},
+      if (subscribed != null)
+        'studentAi': {'active': subscribed, 'usedToday': subscribed ? 5 : 0, 'dailyLimit': 20, 'remaining': subscribed ? 15 : 0, 'renewsAt': null},
     };
 
 typedef _Route = (int, Object?) Function(RequestOptions r);
@@ -89,6 +90,14 @@ void main() {
     final q = p(429, 'AI_QUOTA_EXCEEDED', {'resetsAt': '2027-01-01T00:00:00.000Z'});
     expect(q.kind, AiProblemKind.quota);
     expect(q.resetsAt!.isAtSameMomentAs(DateTime.utc(2027)), isTrue);
+    // The student plan's 429 is its daily safety cap (details carry dailyLimit).
+    final cap = p(429, 'AI_QUOTA_EXCEEDED', {'resetsAt': '2027-01-01T19:00:00.000Z', 'limit': 200, 'dailyLimit': 20});
+    expect(cap.kind, AiProblemKind.dailyCap);
+    final v = VerifyResult.fromJson({'verdict': 'CORRECT', 'usedToday': 21, 'dailyLimit': 20, 'onFallbackModel': true, 'cached': true});
+    expect([v.today.usedToday, v.today.dailyLimit, v.today.onFallbackModel, v.cached], [21, 20, true, true]);
+    // An older answer without onFallbackModel: derived from the count.
+    expect(StudentAiDaily.fromJson({'usedToday': 20, 'dailyLimit': 20}).onFallbackModel, isTrue);
+    expect(Entitlements.fromJson({'tier': 'FREE', 'features': {}, 'studentAi': {'active': true, 'usedToday': 3, 'dailyLimit': 20}}).studentAiToday.usedToday, 3);
     expect(p(429, 'AI_RATE_LIMITED').kind, AiProblemKind.tooFast);
     expect(p(503, 'AI_PROVIDER_UNAVAILABLE').kind, AiProblemKind.unavailable);
     expect(p(422, 'AI_CONTENT_BLOCKED').kind, AiProblemKind.blocked);
@@ -108,8 +117,9 @@ void main() {
           'ai': {'modelLabel': null, 'monthlyRequests': 0}
         },
       ],
-      'student': {'priceMonthly': 199, 'monthlyVerifications': 100, 'enabled': true},
+      'student': {'priceMonthly': 199, 'dailyLimit': 20, 'fallbackAfterLimit': true, 'enabled': true},
     });
+    expect(plans.studentDailyLimit, 20);
     expect(plans.institution.map((e) => e.tier), ['FREE', 'PREMIUM']);
     expect(plans.institution.last.features, ['AI_TEACHER']);
     expect(plans.studentPrice, 199);
@@ -208,7 +218,7 @@ void main() {
     expect(find.text('میرا جواب اے آئی سے بہتر کروائیں'), findsOneWidget);
   });
 
-  testWidgets('student: AI check shows verdict, explanation and checks left; AI-assisted badge shows', (tester) async {
+  testWidgets("student: AI check shows verdict, explanation and today's checks; AI-assisted badge shows", (tester) async {
     await _tall(tester);
     final adapter = _adapter('STUDENT', {
       'GET ${ApiConstants.billingEntitlements}': (_) => (200, ok(_ent(subscribed: true))),
@@ -219,6 +229,9 @@ void main() {
               'explanation': 'Mostly right.',
               'keyPoints': ['Sunlight', 'Chlorophyll'],
               'disclaimer': 'AI can be wrong.',
+              'usedToday': 16,
+              'dailyLimit': 20,
+              'onFallbackModel': false,
               'remaining': 4
             })
           ),
@@ -234,7 +247,64 @@ void main() {
     expect(find.text('Partly correct'), findsOneWidget);
     expect(find.text('Mostly right.'), findsOneWidget);
     expect(find.text('Chlorophyll'), findsOneWidget);
-    expect(find.text('4 checks left this month'), findsOneWidget);
+    expect(find.text('16 of 20 today — after that answers continue with a simpler AI model'), findsOneWidget);
+    expect(find.textContaining('month'), findsNothing);
+    expect(find.byKey(const Key('ai-fallback-badge')), findsNothing);
+  });
+
+  testWidgets('student: after the daily limit a simpler model answers (not blocked); Urdu wording', (tester) async {
+    await _tall(tester);
+    final adapter = _adapter('STUDENT', {
+      'GET ${ApiConstants.billingEntitlements}': (_) => (200, ok(_ent(subscribed: true))),
+      'POST ${ApiConstants.aiStudentVerify('q8')}': (_) => (
+            200,
+            ok({
+              'verdict': 'CORRECT',
+              'explanation': 'Right.',
+              'keyPoints': ['One'],
+              'disclaimer': 'AI can be wrong.',
+              'usedToday': 21,
+              'dailyLimit': 20,
+              'onFallbackModel': true,
+              'remaining': 0
+            })
+          ),
+    });
+    final q = {'id': 'q8', 'content': 'What is 2+2?', 'answer': '4', 'status': 'ANSWERED'};
+    await tester.pumpWidget(testApp(_SignedIn(child: Scaffold(body: ListView(children: [QuestionCard(q: q, studentAi: true)]))),
+        adapter: adapter, locale: const Locale('ur')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('ai-check')));
+    await _settle(tester);
+    expect(find.byKey(const Key('ai-fallback-badge')), findsOneWidget);
+    expect(find.text('سادہ اے آئی ماڈل'), findsOneWidget);
+    expect(find.text('آج 21 جانچیں — آج کی 20 پوری ہو گئیں، اس لیے رات بارہ بجے تک جواب ایک سادہ اے آئی ماڈل سے آئیں گے'), findsOneWidget);
+  });
+
+  testWidgets('student: the daily safety cap (429) says checks start again after midnight', (tester) async {
+    await _tall(tester);
+    final adapter = _adapter('STUDENT', {
+      'GET ${ApiConstants.billingEntitlements}': (_) => (200, ok(_ent(subscribed: true))),
+      'POST ${ApiConstants.aiStudentVerify('q9')}': (_) => (
+            429,
+            {
+              'success': false,
+              'message': 'Used up',
+              'error': {
+                'code': 'AI_QUOTA_EXCEEDED',
+                'details': {'resetsAt': '2027-01-01T19:00:00.000Z', 'limit': 200, 'dailyLimit': 20}
+              }
+            }
+          ),
+    });
+    final q = {'id': 'q9', 'content': 'What is 3+3?', 'answer': '6', 'status': 'ANSWERED'};
+    await tester
+        .pumpWidget(testApp(_SignedIn(child: Scaffold(body: ListView(children: [QuestionCard(q: q, studentAi: true)]))), adapter: adapter));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('ai-check')));
+    await _settle(tester);
+    expect(find.byKey(const Key('ai-problem-dailyCap')), findsOneWidget);
+    expect(find.text("You have used today's AI checks. You can check again after midnight."), findsOneWidget);
   });
 
   testWidgets('student: not subscribed → plan card with API price → test checkout activates', (tester) async {
@@ -246,10 +316,13 @@ void main() {
             200,
             ok({
               'active': active,
-              'remaining': active ? 120 : 0,
+              'remaining': active ? 25 : 0,
               'renewsAt': active ? '2027-01-22T00:00:00.000Z' : null,
               'priceMonthly': 249,
-              'monthlyVerifications': 120,
+              'usedToday': 0,
+              'dailyLimit': 25,
+              'onFallbackModel': false,
+              'fallbackAfterLimit': true,
               'enabled': true
             })
           ),
@@ -268,7 +341,7 @@ void main() {
     expect(adapter.to(ApiConstants.aiStudentVerify('q7')), isEmpty);
     expect(find.byKey(const Key('student-ai-plan')), findsOneWidget);
     expect(find.text('Rs 249 / month'), findsOneWidget);
-    expect(find.text('120 AI checks every month'), findsOneWidget);
+    expect(find.text('25 AI checks a day — after that answers continue with a simpler AI model'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('student-ai-subscribe')));
     // The Subscribe button keeps spinning while the payment sheet is open: pump, don't settle.
@@ -280,6 +353,8 @@ void main() {
     await _settle(tester);
     expect((adapter.to(ApiConstants.billingConfirm('pay-1')).single.data as Map)['success'], true);
     expect(find.byKey(const Key('student-ai-active')), findsOneWidget);
+    expect(find.byKey(const Key('student-ai-today')), findsOneWidget);
+    expect(find.textContaining('0 of 25 today — after that answers continue with a simpler AI model · renews'), findsOneWidget);
   });
 
   testWidgets('student: an expired checkout (409 PAYMENT_EXPIRED) starts a fresh one and then activates', (tester) async {
@@ -287,7 +362,7 @@ void main() {
     var active = false;
     var checkouts = 0;
     final adapter = _adapter('STUDENT', {
-      'GET ${ApiConstants.studentAi}': (_) => (200, ok({'active': active, 'remaining': active ? 100 : 0, 'priceMonthly': 199, 'monthlyVerifications': 100, 'enabled': true})),
+      'GET ${ApiConstants.studentAi}': (_) => (200, ok({'active': active, 'remaining': active ? 20 : 0, 'priceMonthly': 199, 'usedToday': 0, 'dailyLimit': 20, 'enabled': true})),
       'POST ${ApiConstants.studentAiCheckout}': (_) {
         checkouts++;
         return (200, ok({'paymentId': 'pay-$checkouts', 'checkoutUrl': 'http://localhost:3000/payments/mock/M-$checkouts?ref=pay-$checkouts'}));
@@ -324,7 +399,7 @@ void main() {
   testWidgets('parent: a child who has left (400 STUDENT_NOT_ACTIVE) — the buy button goes, the reason shows', (tester) async {
     await _tall(tester);
     final adapter = _adapter('PARENT', {
-      'GET ${ApiConstants.studentAi}': (_) => (200, ok({'active': false, 'remaining': 0, 'priceMonthly': 199, 'monthlyVerifications': 100, 'enabled': true})),
+      'GET ${ApiConstants.studentAi}': (_) => (200, ok({'active': false, 'remaining': 0, 'priceMonthly': 199, 'usedToday': 0, 'dailyLimit': 20, 'enabled': true})),
       'POST ${ApiConstants.studentAiCheckout}': (_) =>
           (400, {'success': false, 'message': 'The Student AI plan is only for current students', 'error': {'code': 'STUDENT_NOT_ACTIVE'}}),
     });
@@ -387,7 +462,7 @@ void main() {
                   'ai': {'modelLabel': 'Premium AI', 'monthlyRequests': 4000}
                 },
               ],
-              'student': {'priceMonthly': 199, 'monthlyVerifications': 100, 'enabled': true},
+              'student': {'priceMonthly': 199, 'dailyLimit': 20, 'fallbackAfterLimit': true, 'enabled': true},
             })
           ),
     });
@@ -401,5 +476,69 @@ void main() {
     expect(find.text('Premium AI'), findsOneWidget);
     expect(find.byKey(const Key('choose-PREMIUM')), findsOneWidget);
     expect(find.byKey(const Key('choose-BASIC')), findsNothing); // current plan
+  });
+
+  testWidgets('super admin: daily limit, safety cap and fallback model are edited and saved (no monthly count)', (tester) async {
+    await _tall(tester);
+    final settings = {
+      'premiumFeatures': ['AI_TEACHER', 'AI_STUDENT_VERIFY', 'SMS', 'ONLINE_CLASSES'],
+      'teacherAiEnabled': true,
+      'providersEnabled': {'MOCK': true, 'DEEPSEEK': true, 'GROQ': true},
+      'tiers': {
+        for (final t in ['BASIC', 'STANDARD', 'PREMIUM'])
+          t: {'provider': 'DEEPSEEK', 'model': 'deepseek-chat', 'label': '$t AI', 'monthlyRequests': 1000, 'features': ['AI_TEACHER']},
+      },
+      'student': {
+        'enabled': true,
+        'priceMonthly': 199,
+        'provider': 'DEEPSEEK',
+        'model': 'deepseek-chat',
+        'label': 'Student AI',
+        'dailySoftLimit': 20,
+        'dailyHardCap': 200,
+        'fallbackProvider': 'DEEPSEEK',
+        'fallbackModel': 'deepseek-chat',
+      },
+      'mode': 'mock',
+      'providers': [
+        {'id': 'MOCK', 'label': 'Test', 'configured': true},
+        {'id': 'DEEPSEEK', 'label': 'DeepSeek', 'configured': true},
+        {'id': 'GROQ', 'label': 'Groq', 'configured': true},
+      ],
+    };
+    final adapter = _adapter('SUPER_ADMIN', {
+      'GET ${ApiConstants.superAiSettings}': (_) => (200, ok(settings)),
+      'PUT ${ApiConstants.superAiSettings}': (_) => (200, ok(settings)),
+    });
+    await tester.pumpWidget(testApp(const _SignedIn(child: SuperAiSettingsScreen()), adapter: adapter));
+    await _settle(tester);
+    expect(find.text('Checks a month'), findsNothing);
+    final daily = find.byKey(const Key('ai-student-daily'));
+    await tester.dragUntilVisible(daily, find.byType(ListView).first, const Offset(0, -300));
+    expect(tester.widget<TextField>(daily).controller!.text, '20');
+    await tester.dragUntilVisible(find.byKey(const Key('ai-settings-save')), find.byType(ListView).first, const Offset(0, -300));
+    expect(tester.widget<TextField>(find.byKey(const Key('ai-student-cap'))).controller!.text, '200');
+
+    // A cap below the daily limit is refused before anything is sent.
+    await tester.enterText(daily, '250');
+    await tester.ensureVisible(find.byKey(const Key('ai-settings-save')));
+    await tester.tap(find.byKey(const Key('ai-settings-save')));
+    await tester.pump();
+    expect(find.text('The safety cap must be at least the daily limit.'), findsOneWidget);
+    expect(adapter.to(ApiConstants.superAiSettings).where((r) => r.method == 'PUT'), isEmpty);
+
+    await tester.enterText(daily, '25');
+    await tester.enterText(find.byKey(const Key('ai-student-cap')), '150');
+    await tester.enterText(find.byKey(const Key('ai-student-fallback-model')), 'llama-small-1');
+    await tester.ensureVisible(find.byKey(const Key('ai-settings-save')));
+    await tester.tap(find.byKey(const Key('ai-settings-save')));
+    await _settle(tester);
+    final put = adapter.to(ApiConstants.superAiSettings).where((r) => r.method == 'PUT').single;
+    final student = (put.data as Map)['student'] as Map;
+    expect(student['dailySoftLimit'], 25);
+    expect(student['dailyHardCap'], 150);
+    expect(student['fallbackProvider'], 'DEEPSEEK');
+    expect(student['fallbackModel'], 'llama-small-1');
+    expect(student.containsKey('monthlyVerifications'), isFalse);
   });
 }

@@ -408,12 +408,12 @@ class AppActions {
       (await api.get(ApiConstants.superStudentAiLookup, query: {'student': student.trim().toUpperCase()})).map;
 
   /// Super admin: switch on / extend a student's AI plan after an offline payment.
+  /// The plan has a daily limit (set in AI settings), not a number of checks.
   Future<Json> grantStudentAi(
-          {required String student, int months = 1, int? verifications, Json? payment, bool allowDuplicateReference = false, String? note}) async =>
+          {required String student, int months = 1, Json? payment, bool allowDuplicateReference = false, String? note}) async =>
       (await api.post(ApiConstants.superStudentAiGrants, body: {
         'student': student,
         'months': months,
-        if (verifications != null) 'verifications': verifications,
         if (payment != null) 'payment': payment,
         if (allowDuplicateReference) 'allowDuplicateReference': true,
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
@@ -463,7 +463,7 @@ class AppActions {
           .map;
 
   /// Student: AI checks and explains the teacher's answer.
-  /// Returns `{verdict, explanation, keyPoints, disclaimer, remaining}`.
+  /// Returns `{verdict, explanation, keyPoints, disclaimer, usedToday, dailyLimit, onFallbackModel, resetsAt, cached}`.
   Future<Json> aiVerify(String questionId) async =>
       (await api.post(ApiConstants.aiStudentVerify(questionId), body: const <String, dynamic>{})).map;
 

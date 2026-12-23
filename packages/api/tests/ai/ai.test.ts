@@ -8,6 +8,7 @@ import { app, prisma } from "../helpers";
 import { makeSchool, School, auth, notificationsFor, FUser } from "../communication.fixtures";
 import { getPlatform, auth as pauth, FUser as PUser } from "../platform.fixtures";
 import { mockAiCalls, setMockAiHandler, AiProviderError, resetAiCircuitBreakers } from "../../src/services/ai";
+import { schoolDateKey, schoolDayBounds } from "../../src/modules/academic-common/dates";
 
 const AI = "/api/v1/ai";
 const QA = "/api/v1/qa";
@@ -237,11 +238,12 @@ describe("student AI — verify the teacher's answer", () => {
     expect(res.body.error.code).toBe("STUDENT_AI_NOT_SUBSCRIBED");
   });
 
-  it("returns a structured verdict, uses one verification, and sends no personal data", async () => {
+  it("returns a structured verdict, uses one of today's checks, and sends no personal data", async () => {
     await buyStudentAi(sc.s1);
     const res = await verify(sc.s1, qid);
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ verdict: "CORRECT", explanation: expect.any(String), keyPoints: expect.any(Array), disclaimer: expect.stringMatching(/AI/), remaining: 99, cached: false });
+    expect(res.body.data).toMatchObject({ verdict: "CORRECT", explanation: expect.any(String), keyPoints: expect.any(Array), disclaimer: expect.stringMatching(/AI/), usedToday: 1, dailyLimit: 20, onFallbackModel: false, remaining: 19, cached: false });
+    expect(new Date(res.body.data.resetsAt).getTime()).toBeGreaterThan(Date.now());
     expect(res.body.data.keyPoints.length).toBeGreaterThan(0);
     const call = lastCall();
     expect(call.purpose).toBe("student_verify");
@@ -255,7 +257,7 @@ describe("student AI — verify the teacher's answer", () => {
   it("asking again for the same answer returns the stored result and costs nothing", async () => {
     const before = mockAiCalls.length;
     const res = await verify(sc.s1, qid);
-    expect(res.body.data).toMatchObject({ verdict: "CORRECT", remaining: 99, cached: true });
+    expect(res.body.data).toMatchObject({ verdict: "CORRECT", usedToday: 1, remaining: 19, onFallbackModel: false, cached: true });
     expect(mockAiCalls.length).toBe(before);
   });
 
@@ -266,7 +268,7 @@ describe("student AI — verify the teacher's answer", () => {
     const ok = await verify(sc.s1, qid);
     expect(ok.status).toBe(200);
     expect(n).toBe(2);
-    expect(ok.body.data).toMatchObject({ verdict: "PARTIALLY_CORRECT", remaining: 98, cached: false });
+    expect(ok.body.data).toMatchObject({ verdict: "PARTIALLY_CORRECT", usedToday: 2, remaining: 18, cached: false });
 
     await request(app).post(`${QA}/questions/${qid}/answer`).set(auth(sc.mathTeacher)).send({ answer: "15% of 200 is 30." }).expect(200);
     n = 0;
@@ -278,7 +280,7 @@ describe("student AI — verify the teacher's answer", () => {
     expect(bad.status).toBe(503);
     expect(bad.body.error).toMatchObject({ code: "AI_PROVIDER_UNAVAILABLE", details: { reason: "BAD_OUTPUT" } });
     expect(n).toBe(2);
-    expect((await request(app).get(`${B}/student-ai`).set(auth(sc.s1))).body.data.remaining).toBe(98);
+    expect((await request(app).get(`${B}/student-ai`).set(auth(sc.s1))).body.data).toMatchObject({ usedToday: 2, dailyLimit: 20, remaining: 18 });
   });
 
   it("NEEDS_REVIEW tells the teacher privately; the student gets gentle wording", async () => {
@@ -317,16 +319,19 @@ describe("student AI — verify the teacher's answer", () => {
     for (const u of [sc.parent1, sc.mathTeacher, sc.principal]) expect((await verify(u, qid)).status).toBe(403);
   });
 
-  it("stops at the quota (429 with resetsAt) and after the period ends (402)", async () => {
+  it("stops only at the daily hard cap (429 with the next Pakistan midnight) and after the period ends (402)", async () => {
     await request(app).post(`${QA}/questions/${qid}/answer`).set(auth(sc.mathTeacher)).send({ answer: "15% of 200 is 30 (fifteen hundredths of 200)." }).expect(200);
     const sub = await prisma.studentAiSubscription.findUniqueOrThrow({ where: { studentId: sc.s1.id } });
-    await prisma.studentAiSubscription.update({ where: { id: sub.id }, data: { used: sub.quota } });
+    const day = schoolDateKey();
+    const before = await prisma.studentAiDailyUsage.findUniqueOrThrow({ where: { studentId_day: { studentId: sc.s1.id, day } } });
+    await prisma.studentAiDailyUsage.update({ where: { id: before.id }, data: { checks: 200 } });
     const full = await verify(sc.s1, qid);
     expect(full.status).toBe(429);
     expect(full.body.error.code).toBe("AI_QUOTA_EXCEEDED");
-    expect(full.body.error.details.resetsAt).toBe(sub.periodEnd.toISOString());
+    expect(full.body.error.details).toMatchObject({ resetsAt: schoolDayBounds(day).end.toISOString(), limit: 200, dailyLimit: 20 });
+    await prisma.studentAiDailyUsage.update({ where: { id: before.id }, data: { checks: before.checks } });
 
-    await prisma.studentAiSubscription.update({ where: { id: sub.id }, data: { used: 0, periodEnd: new Date(Date.now() - 1000) } });
+    await prisma.studentAiSubscription.update({ where: { id: sub.id }, data: { periodEnd: new Date(Date.now() - 1000) } });
     const lapsed = await verify(sc.s1, qid);
     expect(lapsed.status).toBe(402);
     expect(lapsed.body.error.code).toBe("STUDENT_AI_NOT_SUBSCRIBED");
@@ -340,7 +345,7 @@ describe("student AI — verify the teacher's answer", () => {
     expect(res.body.error.code).toBe("AI_CONTENT_BLOCKED");
     expect(res.body.message).toMatch(/teacher|adult you trust/i);
     expect((await notificationsFor(sc.principal.id)).some((n) => (n.data as any)?.kind === "AI_SAFEGUARDING" && (n.data as any)?.questionId === q)).toBe(true);
-    expect((await request(app).get(`${B}/student-ai`).set(auth(sc.s2))).body.data.remaining).toBe(100);
+    expect((await request(app).get(`${B}/student-ai`).set(auth(sc.s2))).body.data).toMatchObject({ usedToday: 0, remaining: 20 });
   });
 
   it("usage is accounted per tenant: tokens and estimated cost for teacher and student calls", async () => {

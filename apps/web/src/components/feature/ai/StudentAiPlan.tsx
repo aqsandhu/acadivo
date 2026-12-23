@@ -16,7 +16,8 @@ import { cn } from "@/lib/utils";
 import { AiNotice } from "./AiNotice";
 
 /**
- * The student AI plan: price and what you get, or "Active · N checks left".
+ * The student AI plan: price and what you get, or "Active · X of 20 today". There is no monthly
+ * count: after the daily limit, answers continue with a simpler AI model (count resets at midnight PKT).
  * Students buy it for themselves; a parent passes `studentId` + `childName` to buy it for a child.
  */
 export function StudentAiPlanCard({
@@ -45,7 +46,7 @@ export function StudentAiPlanCard({
     return <AiNotice className={className} problem={{ kind: "notInPlan" }} />;
   const st = s.status;
   const price = st?.priceMonthly || p.plans?.student.priceMonthly || 0;
-  const checks = st?.monthlyVerifications || p.plans?.student.monthlyVerifications || 0;
+  const daily = st?.dailyLimit || p.plans?.student.dailyLimit || 0;
 
   if (st?.active) {
     return (
@@ -61,8 +62,12 @@ export function StudentAiPlanCard({
           <p className="text-sm font-semibold">
             {t("ai.plan.title")} · <span className="text-success">{t("ai.plan.active")}</span>
           </p>
-          <p className="text-xs text-muted-foreground ltr-nums">
-            {t("ai.plan.activeLeft", { n: st.remaining, date: f.date(st.renewsAt) })}
+          <p className="text-xs text-muted-foreground ltr-nums" data-testid="student-ai-today">
+            {t(st.onFallbackModel ? "ai.plan.activeFallback" : "ai.plan.activeToday", {
+              used: f.number(st.usedToday),
+              limit: f.number(daily),
+              date: f.date(st.renewsAt),
+            })}
           </p>
         </div>
       </div>
@@ -88,7 +93,7 @@ export function StudentAiPlanCard({
   };
 
   const points = [
-    checks > 0 ? t("ai.plan.checksPerMonth", { n: f.number(checks) }) : null,
+    daily > 0 ? t("ai.plan.checksPerDay", { n: f.number(daily) }) : null,
     t("ai.plan.simple"),
     t("ai.plan.teacherStays"),
   ].filter(Boolean) as string[];

@@ -15,6 +15,7 @@ import type { Request } from "express";
 import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { getAiSettings } from "../billing/settings";
+import { dailyStatus, studentAiDay } from "../ai/student-daily";
 import { invalidateEntitlements } from "../billing/entitlements";
 import { addMonths } from "./subscriptions.service";
 import { deliverNotifications } from "./platform.delivery";
@@ -194,15 +195,20 @@ type SubRow = Prisma.StudentAiSubscriptionGetPayload<object>;
 async function presentSubs(rows: SubRow[]) {
   const studentIds = [...new Set(rows.map((r) => r.studentId))];
   const tenantIds = [...new Set(rows.map((r) => r.tenantId))];
-  const [users, tenants] = await Promise.all([
+  const { day } = studentAiDay();
+  const [users, tenants, settings, todays] = await Promise.all([
     studentIds.length ? prisma.user.findMany({ where: { id: { in: studentIds } }, select: userBrief }) : [],
     tenantIds.length ? prisma.tenant.findMany({ where: { id: { in: tenantIds } }, select: { id: true, name: true, code: true } }) : [],
+    getAiSettings(),
+    studentIds.length ? prisma.studentAiDailyUsage.findMany({ where: { studentId: { in: studentIds }, day }, select: { studentId: true, checks: true } }) : [],
   ]);
   const u = new Map(users.map((x) => [x.id, x]));
   const t = new Map(tenants.map((x) => [x.id, x]));
+  const used = new Map(todays.map((x) => [x.studentId, x.checks]));
   const now = Date.now();
   return rows.map((r) => {
     const active = r.status === "ACTIVE" && r.periodEnd.getTime() > now;
+    const today = dailyStatus(used.get(r.studentId) ?? 0, settings.student);
     return {
       id: r.id,
       studentId: r.studentId,
@@ -212,9 +218,13 @@ async function presentSubs(rows: SubRow[]) {
       active,
       periodStart: r.periodStart,
       periodEnd: r.periodEnd,
-      quota: r.quota,
-      used: r.used,
-      remaining: active ? Math.max(0, r.quota - r.used) : 0,
+      // No monthly count (2026-12-23): today's checks against the daily soft limit.
+      usedToday: today.usedToday,
+      dailyLimit: today.dailyLimit,
+      onFallbackModel: today.onFallbackModel,
+      resetsAt: today.resetsAt,
+      /** @deprecated max(0, dailyLimit - usedToday); 0 when the plan is not active. */
+      remaining: active ? today.remaining : 0,
       purchasedBy: r.purchasedBy,
       updatedAt: r.updatedAt,
     };
@@ -274,7 +284,7 @@ export async function lookupStudentAi(ref: string) {
     school: user.tenant,
     parents: parents.map((p) => ({ id: p.id, uniqueId: p.uniqueId, firstName: p.firstName, lastName: p.lastName })),
     subscription: sub ? (await presentSubs([sub]))[0] : null,
-    plan: { priceMonthly: settings.student.priceMonthly, monthlyVerifications: settings.student.monthlyVerifications, enabled: settings.student.enabled },
+    plan: { priceMonthly: settings.student.priceMonthly, dailyLimit: settings.student.dailySoftLimit, dailyHardCap: settings.student.dailyHardCap, fallbackAfterLimit: true as const, enabled: settings.student.enabled },
   };
 }
 
@@ -295,7 +305,11 @@ export async function grantStudentAi(input: GrantStudentAiInput, actorId: string
 
   const warnings: string[] = [];
   if (!settings.student.enabled) warnings.push("Student AI is switched off in AI settings: the plan is saved but cannot be used until it is switched on.");
-  const added = input.verifications ?? input.months * settings.student.monthlyVerifications;
+  // The plan has no monthly check count any more (owner, 2026-12-23): `verifications` is accepted
+  // from older clients and ignored.
+  if (input.verifications !== undefined) {
+    warnings.push(`"verifications" is no longer used: the Student AI plan has a daily limit of ${settings.student.dailySoftLimit} checks (then a simpler AI model), set in AI settings.`);
+  }
   const now = new Date();
 
   const outcome = await prisma.$transaction(async (tx) => {
@@ -306,7 +320,7 @@ export async function grantStudentAi(input: GrantStudentAiInput, actorId: string
       status: "ACTIVE",
       periodStart: running ? existing!.periodStart : now,
       periodEnd: addMonths(running ? existing!.periodEnd : now, input.months),
-      quota: (running ? Math.max(0, existing!.quota - existing!.used) : 0) + added,
+      quota: 0,
       used: 0,
       purchasedBy: actorId,
     };
@@ -314,7 +328,7 @@ export async function grantStudentAi(input: GrantStudentAiInput, actorId: string
     const payment = input.payment
       ? await recordOfflinePayment(tx, input.payment, { tenantId: user.tenantId, kind: "STUDENT_AI", studentId: user.id, actorId })
       : null;
-    return { sub, payment, extended: running, before: existing ? { status: existing.status, periodEnd: existing.periodEnd, quota: existing.quota, used: existing.used } : null };
+    return { sub, payment, extended: running, before: existing ? { status: existing.status, periodEnd: existing.periodEnd } : null };
   });
 
   invalidateEntitlements(user.tenantId);
@@ -331,9 +345,8 @@ export async function grantStudentAi(input: GrantStudentAiInput, actorId: string
       studentId: user.id,
       studentUniqueId: user.uniqueId,
       months: input.months,
-      verificationsAdded: added,
       periodEnd: outcome.sub.periodEnd,
-      quota: outcome.sub.quota,
+      dailyLimit: settings.student.dailySoftLimit,
       extended: outcome.extended,
       paymentId: outcome.payment?.id ?? null,
       method: input.payment?.method ?? null,
@@ -345,22 +358,23 @@ export async function grantStudentAi(input: GrantStudentAiInput, actorId: string
   });
 
   const until = outcome.sub.periodEnd.toISOString().slice(0, 10);
+  const daily = settings.student.dailySoftLimit;
   await deliverNotifications({
     recipients: [{ id: user.id, tenantId: user.tenantId }],
     title: "Student AI is active",
-    body: `You can now ask AI to check and explain your teachers' answers until ${until} (${outcome.sub.quota} checks).`,
+    body: `You can now ask AI to check and explain your teachers' answers until ${until} (${daily} checks a day, then a simpler AI model).`,
     type: "MESSAGE",
     senderId: actorId,
-    data: { kind: "STUDENT_AI_ACTIVE", periodEnd: outcome.sub.periodEnd, quota: outcome.sub.quota },
+    data: { kind: "STUDENT_AI_ACTIVE", periodEnd: outcome.sub.periodEnd, dailyLimit: daily },
   });
   if (parents.length) {
     await deliverNotifications({
       recipients: parents.map((p) => ({ id: p.id, tenantId: p.tenantId })),
       title: "Student AI is active",
-      body: `${user.firstName}'s Student AI plan is active until ${until} (${outcome.sub.quota} checks).`,
+      body: `${user.firstName}'s Student AI plan is active until ${until} (${daily} checks a day, then a simpler AI model).`,
       type: "MESSAGE",
       senderId: actorId,
-      data: { kind: "STUDENT_AI_ACTIVE", studentId: user.id, periodEnd: outcome.sub.periodEnd, quota: outcome.sub.quota },
+      data: { kind: "STUDENT_AI_ACTIVE", studentId: user.id, periodEnd: outcome.sub.periodEnd, dailyLimit: daily },
     });
   }
 
@@ -379,7 +393,7 @@ export async function revokeStudentAi(studentId: string, reason: string, actorId
     action: "UPDATE",
     entityType: "StudentAiSubscription",
     entityId: sub.id,
-    oldValues: { status: sub.status, periodEnd: sub.periodEnd, quota: sub.quota, used: sub.used },
+    oldValues: { status: sub.status, periodEnd: sub.periodEnd },
     newValues: { status: "CANCELLED", via: "MANUAL_REVOKE", reason },
     severity: "HIGH",
   });

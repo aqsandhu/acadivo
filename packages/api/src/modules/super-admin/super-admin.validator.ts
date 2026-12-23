@@ -222,6 +222,7 @@ export const grantStudentAiSchema = z
   .object({
     student: trimmed(3, 60),
     months: z.coerce.number().int().min(1).max(24).default(1),
+    /** @deprecated 2026-12-23: the plan has a daily limit, not a count. Accepted and ignored (with a warning). */
     verifications: z.coerce.number().int().min(1).max(100_000).optional(),
     payment: offlinePaymentSchema.optional(),
     allowDuplicateReference: z.boolean().default(false),

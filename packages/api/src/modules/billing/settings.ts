@@ -4,10 +4,12 @@
  *
  * Owner's model: normal use of Acadivo is free for every institution. Paid institution tiers
  * unlock the "premium" features below; tiers differ by AI model quality and monthly AI quota.
+ * The student AI plan has a daily soft limit (then a cheaper fallback model) instead of a monthly count.
  */
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
+import { ApiError } from "../../utils/ApiError";
 import { AI_PROVIDER_IDS, AiProviderId } from "../../services/ai/types";
 
 export const PREMIUM_FEATURES = ["AI_TEACHER", "AI_STUDENT_VERIFY", "SMS", "ONLINE_CLASSES"] as const;
@@ -58,7 +60,18 @@ export const aiSettingsSchema = z.object({
     /** Platform-wide switch for the student AI subscription. */
     enabled: z.boolean(),
     priceMonthly: price,
-    monthlyVerifications: z.coerce.number().int().min(1).max(100_000),
+    /**
+     * Owner, 2026-12-23: no monthly check count. Up to `dailySoftLimit` checks a day (Pakistan day,
+     * SCHOOL_TIMEZONE) run on the plan's model; after that checks CONTINUE on the cheaper fallback
+     * model. `dailyHardCap` is only an abuse ceiling (429 AI_QUOTA_EXCEEDED); it must be >= the soft limit.
+     */
+    dailySoftLimit: z.coerce.number().int().min(1).max(10_000),
+    dailyHardCap: z.coerce.number().int().min(1).max(100_000),
+    fallbackProvider: providerId,
+    fallbackModel: modelId,
+    /** Cost estimate of the fallback model (USD per million tokens). */
+    fallbackInputUsdPerMTok: price,
+    fallbackOutputUsdPerMTok: price,
   }),
   /** Longest answer the AI may write (tokens). */
   maxOutputTokens: z.coerce.number().int().min(200).max(8000),
@@ -82,7 +95,23 @@ export function defaultAiSettings(): AiSettings {
       STANDARD: { provider: "ANTHROPIC", model: "claude-sonnet-5-6", label: "Standard AI", inputUsdPerMTok: 2, outputUsdPerMTok: 10, monthlyRequests: 1000, features: [...INSTITUTION_FEATURES] },
       PREMIUM: { provider: "ANTHROPIC", model: "claude-opus-5-6", label: "Premium AI", inputUsdPerMTok: 4, outputUsdPerMTok: 20, monthlyRequests: 1000, features: [...INSTITUTION_FEATURES] },
     },
-    student: { enabled: true, priceMonthly: 199, monthlyVerifications: 100, provider: "DEEPSEEK", model: "deepseek-chat", label: "Student AI", inputUsdPerMTok: 0.3, outputUsdPerMTok: 1.2 },
+    student: {
+      enabled: true,
+      priceMonthly: 199,
+      provider: "DEEPSEEK",
+      model: "deepseek-chat",
+      label: "Student AI",
+      inputUsdPerMTok: 0.3,
+      outputUsdPerMTok: 1.2,
+      dailySoftLimit: 20,
+      dailyHardCap: 200,
+      // The cheapest configured model. Point `provider`/`model` above at a better model to make the
+      // first checks of the day noticeably stronger than the fallback.
+      fallbackProvider: "DEEPSEEK",
+      fallbackModel: "deepseek-chat",
+      fallbackInputUsdPerMTok: 0.3,
+      fallbackOutputUsdPerMTok: 1.2,
+    },
     maxOutputTokens: 1500,
     usdToPkr: 280,
   };
@@ -112,7 +141,10 @@ function merge(stored: unknown): AiSettings {
     student: { ...d.student, ...(s.student ?? {}) },
   };
   const parsed = aiSettingsSchema.safeParse(candidate);
-  return parsed.success ? parsed.data : d; // a corrupt row never takes the platform down
+  if (!parsed.success) return d; // a corrupt row never takes the platform down
+  // The abuse ceiling is never below the soft limit (a hand-edited row cannot block early).
+  if (parsed.data.student.dailyHardCap < parsed.data.student.dailySoftLimit) parsed.data.student.dailyHardCap = parsed.data.student.dailySoftLimit;
+  return parsed.data;
 }
 
 export async function getAiSettings(): Promise<AiSettings> {
@@ -140,6 +172,11 @@ export async function updateAiSettings(patch: unknown, updatedBy?: string): Prom
     student: { ...before.student, ...(p.student ?? {}) },
   };
   const after = aiSettingsSchema.parse(next);
+  if (after.student.dailyHardCap < after.student.dailySoftLimit) {
+    throw new ApiError("The daily hard cap must be at least the daily soft limit", 400, true, "VALIDATION_ERROR", {
+      "student.dailyHardCap": [`Must be at least the daily soft limit (${after.student.dailySoftLimit})`],
+    });
+  }
   // Tier features must be premium features an institution can hold.
   for (const t of PAID_TIERS) after.tiers[t].features = after.tiers[t].features.filter((f) => (INSTITUTION_FEATURES as readonly string[]).includes(f));
   const value = JSON.parse(JSON.stringify(after)) as Prisma.InputJsonValue;

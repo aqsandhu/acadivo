@@ -29888,10 +29888,108 @@ paths:
                       type: number
                       minimum: 0
                       maximum: 1000000
-                    monthlyVerifications:
+                    dailySoftLimit:
+                      type: integer
+                      minimum: 1
+                      maximum: 10000
+                    dailyHardCap:
                       type: integer
                       minimum: 1
                       maximum: 100000
+                    fallbackProvider:
+                      type: string
+                      enum:
+                        - MOCK
+                        - DEEPSEEK
+                        - OPENAI
+                        - OPENROUTER
+                        - GROQ
+                        - CUSTOM
+                        - ANTHROPIC
+                        - GEMINI
+                    fallbackModel:
+                      type: string
+                      minLength: 1
+                      maxLength: 120
+                      pattern: ^[\w.:\/@-]+$
+                    fallbackInputUsdPerMTok:
+                      type: number
+                      minimum: 0
+                      maximum: 1000000
+                    fallbackOutputUsdPerMTok:
+                      type: number
+                      minimum: 0
+                      maximum: 1000000
+                  additionalProperties: false
+                studentAi:
+                  type: object
+                  properties:
+                    provider:
+                      type: string
+                      enum:
+                        - MOCK
+                        - DEEPSEEK
+                        - OPENAI
+                        - OPENROUTER
+                        - GROQ
+                        - CUSTOM
+                        - ANTHROPIC
+                        - GEMINI
+                    model:
+                      type: string
+                      minLength: 1
+                      maxLength: 120
+                      pattern: ^[\w.:\/@-]+$
+                    label:
+                      type: string
+                      minLength: 1
+                      maxLength: 60
+                    inputUsdPerMTok:
+                      type: number
+                      minimum: 0
+                      maximum: 1000000
+                    outputUsdPerMTok:
+                      type: number
+                      minimum: 0
+                      maximum: 1000000
+                    enabled:
+                      type: boolean
+                    priceMonthly:
+                      type: number
+                      minimum: 0
+                      maximum: 1000000
+                    dailySoftLimit:
+                      type: integer
+                      minimum: 1
+                      maximum: 10000
+                    dailyHardCap:
+                      type: integer
+                      minimum: 1
+                      maximum: 100000
+                    fallbackProvider:
+                      type: string
+                      enum:
+                        - MOCK
+                        - DEEPSEEK
+                        - OPENAI
+                        - OPENROUTER
+                        - GROQ
+                        - CUSTOM
+                        - ANTHROPIC
+                        - GEMINI
+                    fallbackModel:
+                      type: string
+                      minLength: 1
+                      maxLength: 120
+                      pattern: ^[\w.:\/@-]+$
+                    fallbackInputUsdPerMTok:
+                      type: number
+                      minimum: 0
+                      maximum: 1000000
+                    fallbackOutputUsdPerMTok:
+                      type: number
+                      minimum: 0
+                      maximum: 1000000
                   additionalProperties: false
                 maxOutputTokens:
                   type: integer

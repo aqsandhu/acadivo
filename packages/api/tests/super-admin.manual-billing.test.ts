@@ -7,6 +7,7 @@ import request from "supertest";
 import { authMiddleware } from "../src/middleware/auth";
 import billingRoutes from "../src/modules/billing/billing.routes";
 import { globalErrorHandler } from "../src/middleware/errorHandler";
+import { schoolDateKey } from "../src/modules/academic-common/dates";
 
 const app = buildApp();
 // The school's own view of its payments (GET /billing/subscription).
@@ -151,7 +152,10 @@ describe("super-admin: manual grants + offline payments", () => {
         .send({ student: st.uniqueId, months: 1, verifications: 50, payment: { method: "JAZZCASH", reference, amount: 199 } })
         .expect(201);
       expect(g.body.data.extended).toBe(false);
-      expect(g.body.data.subscription).toMatchObject({ studentId: st.id, status: "ACTIVE", active: true, quota: 50, used: 0, remaining: 50 });
+      expect(g.body.data.subscription).toMatchObject({ studentId: st.id, status: "ACTIVE", active: true, usedToday: 0, dailyLimit: 20, onFallbackModel: false, remaining: 20 });
+      expect(g.body.data.subscription).not.toHaveProperty("quota");
+      // "verifications" is obsolete (daily limit since 2026-12-23): accepted, ignored, with a warning
+      expect(g.body.data.warnings.some((w: string) => /verifications.*no longer used/i.test(w))).toBe(true);
       expect(g.body.data.payment).toMatchObject({ kind: "STUDENT_AI", gateway: "OFFLINE", method: "JAZZCASH", reference, amount: 199, studentId: st.id });
 
       const row = await prisma.studentAiSubscription.findUniqueOrThrow({ where: { studentId: st.id } });
@@ -163,13 +167,13 @@ describe("super-admin: manual grants + offline payments", () => {
       expect((await notificationsOf(st.id)).some((n) => (n.data as any)?.kind === "STUDENT_AI_ACTIVE")).toBe(true);
       expect((await notificationsOf(school.parents[1].id)).some((n) => (n.data as any)?.kind === "STUDENT_AI_ACTIVE")).toBe(true);
 
-      // use 10, then extend: unused 40 kept + default monthly verifications added, period +1 month
-      await prisma.studentAiSubscription.update({ where: { id: row.id }, data: { used: 10 } });
+      // 10 checks today, then extend: period +1 month, today's count is unchanged (no monthly count)
+      await prisma.studentAiDailyUsage.create({ data: { tenantId: school.tenantId, studentId: st.id, day: schoolDateKey(), checks: 10 } });
       const ext = await request(app).post(`${SA}/student-ai/grants`).set(auth(owner)).send({ student: st.id, months: 1 }).expect(201);
       expect(ext.body.data.extended).toBe(true);
       expect(ext.body.data.payment).toBeNull();
-      expect(ext.body.data.subscription.quota).toBeGreaterThan(40);
-      expect(ext.body.data.subscription.used).toBe(0);
+      expect(ext.body.data.subscription).toMatchObject({ usedToday: 10, dailyLimit: 20, remaining: 10 });
+      expect(ext.body.data.warnings).toEqual([]);
       expect(new Date(ext.body.data.subscription.periodEnd).getTime()).toBeGreaterThan(row.periodEnd.getTime() + 27 * 86400000);
 
       // the duplicate reference rule applies to student plans too

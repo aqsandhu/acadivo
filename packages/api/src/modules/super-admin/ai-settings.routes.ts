@@ -31,6 +31,8 @@ const updateSchema = z
     providersEnabled: aiSettingsSchema.shape.providersEnabled,
     tiers: z.object({ BASIC: tierPatch, STANDARD: tierPatch, PREMIUM: tierPatch }).partial().strict(),
     student: aiSettingsSchema.shape.student.partial().strict(),
+    /** Alias of `student` (e.g. `studentAi.dailySoftLimit`); merged into it, `student` wins on a clash. */
+    studentAi: aiSettingsSchema.shape.student.partial().strict(),
     maxOutputTokens: aiSettingsSchema.shape.maxOutputTokens,
     usdToPkr: aiSettingsSchema.shape.usdToPkr,
   })
@@ -60,7 +62,9 @@ router.put(
   "/settings",
   validate(updateSchema),
   wrap(async (req, res) => {
-    const { before, after } = await updateAiSettings(req.body, req.user?.userId);
+    const { studentAi, ...body } = req.body as Record<string, any>;
+    if (studentAi) body.student = { ...studentAi, ...(body.student ?? {}) };
+    const { before, after } = await updateAiSettings(body, req.user?.userId);
     invalidateEntitlements();
     await writeAudit({ req, tenantId: req.user?.tenantId, action: "UPDATE", entityType: "AiSettings", entityId: "ai", oldValues: before, newValues: after, severity: "HIGH" });
     return ApiResponse.success(res, await present(), "AI settings saved");
@@ -110,7 +114,7 @@ router.get(
         type: t.type,
         tier,
         teacher: { requests: u.teacher.requests, limit: limitReq, tokens: u.teacher.inputTokens + u.teacher.outputTokens },
-        student: { requests: u.student.requests, tokens: u.student.inputTokens + u.student.outputTokens },
+        student: { requests: u.student.requests, tokens: u.student.inputTokens + u.student.outputTokens } as { requests: number; tokens: number; checks?: number; fallbackChecks?: number },
         costUsd: usd(cost),
         costPkr: pkr(cost),
       };
@@ -129,6 +133,13 @@ router.get(
       total += s.costUsd;
     }
     const activeStudentPlans = await prisma.studentAiSubscription.count({ where: { status: "ACTIVE", periodEnd: { gt: new Date() } } });
+    // Student checks of the month by model: the plan's model vs the cheaper fallback (daily soft limit reached).
+    const daily = await prisma.studentAiDailyUsage.groupBy({ by: ["tenantId"], where: { day: { startsWith: `${month}-` } }, _sum: { checks: true, fallbackChecks: true } });
+    const dailyByTenant = new Map(daily.map((d) => [d.tenantId, { checks: d._sum.checks ?? 0, fallbackChecks: d._sum.fallbackChecks ?? 0 }]));
+    for (const s of schools) {
+      const d = dailyByTenant.get(s.tenantId) ?? { checks: 0, fallbackChecks: 0 };
+      Object.assign(s.student, { checks: d.checks, fallbackChecks: d.fallbackChecks });
+    }
 
     return ApiResponse.success(
       res,
@@ -141,6 +152,8 @@ router.get(
           costUsd: Math.round(total * 100) / 100,
           costPkr: schools.reduce((n, s) => n + s.costPkr, 0),
           activeStudentPlans,
+          studentChecks: daily.reduce((n, d) => n + (d._sum.checks ?? 0), 0),
+          studentFallbackChecks: daily.reduce((n, d) => n + (d._sum.fallbackChecks ?? 0), 0),
         },
         byTier,
         schools: schools.slice((page - 1) * limit, page * limit),

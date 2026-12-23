@@ -207,14 +207,18 @@ describe("Student: check & explain with AI", () => {
     auth.user = { id: "s1", role: "STUDENT", firstName: "S", lastName: "One", uniqueId: "STD-X-1" };
   });
 
-  it("shows the verdict, explanation, key points and checks left", async () => {
+  it("shows the verdict, explanation, key points and today's checks (no monthly count)", async () => {
     routeFetch({
-      "GET /billing/entitlements": ENT({}, { active: true, remaining: 10, renewsAt: "2027-01-20" }),
+      "GET /billing/entitlements": ENT({}, { active: true, usedToday: 10, dailyLimit: 20, remaining: 10, renewsAt: "2027-01-20" }),
       "POST /ai/student/questions/q9/verify": ok({
         verdict: "PARTIALLY_CORRECT",
         explanation: "Mostly right, one step missing.",
         keyPoints: ["Light energy", "Chlorophyll"],
         disclaimer: "AI can be wrong.",
+        usedToday: 11,
+        dailyLimit: 20,
+        onFallbackModel: false,
+        resetsAt: "2027-01-01T19:00:00.000Z",
         remaining: 9,
       }),
     });
@@ -226,19 +230,24 @@ describe("Student: check & explain with AI", () => {
     );
     expect(card).toHaveTextContent("Mostly right, one step missing.");
     expect(card).toHaveTextContent("Chlorophyll");
-    expect(card).toHaveTextContent("9 checks left this month");
+    expect(within(card).getByTestId("ai-daily-usage")).toHaveTextContent(
+      "11 of 20 today — after that answers continue with a simpler AI model"
+    );
+    expect(card).not.toHaveTextContent(/month/i);
+    expect(within(card).queryByTestId("ai-fallback-badge")).toBeNull();
     expect(card).toHaveTextContent("AI can be wrong.");
   });
 
   it("asks the teacher gently when AI is unsure (NEEDS_REVIEW)", async () => {
     routeFetch({
-      "GET /billing/entitlements": ENT({}, { active: true, remaining: 3, renewsAt: null }),
+      "GET /billing/entitlements": ENT({}, { active: true, usedToday: 3, dailyLimit: 20, renewsAt: null }),
       "POST /ai/student/questions/q9/verify": ok({
         verdict: "NEEDS_REVIEW",
         explanation: "Let us look again.",
         keyPoints: [],
         disclaimer: "",
-        remaining: 2,
+        usedToday: 4,
+        dailyLimit: 20,
       }),
     });
     wrap(<StudentAiCheck questionId="q9" />);
@@ -248,6 +257,45 @@ describe("Student: check & explain with AI", () => {
     );
     expect(screen.getByText(/asked your teacher to have another look/i)).toBeInTheDocument();
     expect(screen.queryByText(/wrong/i)).not.toBeInTheDocument();
+  });
+
+  it("after the daily limit the check is not blocked: a simpler model answers and the card says so", async () => {
+    routeFetch({
+      "GET /billing/entitlements": ENT({}, { active: true, usedToday: 20, dailyLimit: 20, onFallbackModel: true }),
+      "POST /ai/student/questions/q9/verify": ok({
+        verdict: "CORRECT",
+        explanation: "Yes, that is right.",
+        keyPoints: ["Step one"],
+        disclaimer: "AI can be wrong.",
+        usedToday: 21,
+        dailyLimit: 20,
+        onFallbackModel: true,
+        remaining: 0,
+      }),
+    });
+    wrap(<StudentAiCheck questionId="q9" />);
+    fireEvent.click(await screen.findByRole("button", { name: /check & explain with ai/i }));
+    const card = await screen.findByTestId("ai-verify-card");
+    expect(within(card).getByTestId("ai-fallback-badge")).toHaveTextContent("Simpler AI model");
+    expect(within(card).getByTestId("ai-daily-usage")).toHaveTextContent(
+      "21 checks today — today's 20 are used, so answers now come from a simpler AI model until midnight"
+    );
+  });
+
+  it("the daily safety cap (429 with dailyLimit) says when checks start again", async () => {
+    routeFetch({
+      "GET /billing/entitlements": ENT({}, { active: true, usedToday: 200, dailyLimit: 20 }),
+      "POST /ai/student/questions/q9/verify": fail(429, "AI_QUOTA_EXCEEDED", "Used up", {
+        resetsAt: "2027-01-01T19:00:00.000Z",
+        limit: 200,
+        dailyLimit: 20,
+      }),
+    });
+    wrap(<StudentAiCheck questionId="q9" />);
+    fireEvent.click(await screen.findByRole("button", { name: /check & explain with ai/i }));
+    expect(await screen.findByTestId("ai-problem-dailyCap")).toHaveTextContent(
+      /used today's AI checks.*after midnight/i
+    );
   });
 
   it("offers the student plan (price from the API) when not subscribed, and starts checkout", async () => {
@@ -265,12 +313,14 @@ describe("Student: check & explain with AI", () => {
           remaining: 0,
           renewsAt: null,
           priceMonthly: 249,
-          monthlyVerifications: 120,
+          usedToday: 0,
+          dailyLimit: 25,
+          fallbackAfterLimit: true,
           enabled: true,
         }),
         "GET /billing/plans": ok({
           institution: [],
-          student: { priceMonthly: 249, monthlyVerifications: 120, currency: "PKR", enabled: true },
+          student: { priceMonthly: 249, dailyLimit: 25, fallbackAfterLimit: true, currency: "PKR", enabled: true },
         }),
         "POST /billing/student-ai/checkout": ok({
           paymentId: "pay-1",
@@ -281,7 +331,10 @@ describe("Student: check & explain with AI", () => {
       fireEvent.click(await screen.findByRole("button", { name: /check & explain with ai/i }));
       const plan = await screen.findByTestId("student-ai-plan");
       expect(within(plan).getByTestId("student-ai-price")).toHaveTextContent("Rs 249 / month");
-      expect(plan).toHaveTextContent("120 AI checks every month");
+      expect(plan).toHaveTextContent(
+        "25 AI checks a day — after that answers continue with a simpler AI model"
+      );
+      expect(plan).not.toHaveTextContent(/every month|a month\b.*checks/i);
       expect(calls.some((c) => c.path.endsWith("/verify"))).toBe(false);
       fireEvent.click(within(plan).getByRole("button", { name: /subscribe/i }));
       await waitFor(() =>
@@ -348,7 +401,7 @@ describe("Plan & billing (principal / administration)", () => {
         ai: { modelLabel: "Premium AI", monthlyRequests: 4000 },
       },
     ],
-    student: { priceMonthly: 199, monthlyVerifications: 100, currency: "PKR", enabled: true },
+    student: { priceMonthly: 199, dailyLimit: 20, fallbackAfterLimit: true, currency: "PKR", enabled: true },
   };
 
   it("shows free use first, the current plan, AI usage and API prices", async () => {

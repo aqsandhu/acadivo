@@ -117,7 +117,7 @@ describe("billing: student AI plan", () => {
     }
   });
 
-  it("concurrent confirmations add one month and one quota, not several", async () => {
+  it("concurrent confirmations add one month, not several", async () => {
     const co = await post(S.parent2, `${B}/student-ai/checkout`, { studentId: S.s2.id });
     expect(co.status).toBe(201);
     expect(co.body.data.amount).toBe(199);
@@ -125,7 +125,9 @@ describe("billing: student AI plan", () => {
     expect(res.map((r) => r.status).filter((st) => st !== 200)).toEqual([]);
     expect(res.filter((r) => r.status === 200 && r.body.data.alreadyConfirmed === false)).toHaveLength(1);
     const sub = await prisma.studentAiSubscription.findUniqueOrThrow({ where: { studentId: S.s2.id } });
-    expect(sub.quota).toBe(100);
+    const month = sub.periodEnd.getTime() - Date.now();
+    expect(month).toBeGreaterThan(27 * 86400000);
+    expect(month).toBeLessThan(32 * 86400000);
     // the student cannot confirm a payment their parent started
     const co2 = await post(S.parent2, `${B}/student-ai/checkout`, { studentId: S.s2.id });
     expect((await post(S.s2, `${B}/payments/${co2.body.data.paymentId}/confirm`)).status).toBe(403);
@@ -289,7 +291,7 @@ describe("library fines → fees", () => {
 
 describe("super-admin price settings", () => {
   it("prices cannot be negative or absurd", async () => {
-    for (const student of [{ priceMonthly: -1 }, { priceMonthly: 10_000_000 }, { monthlyVerifications: 0 }]) {
+    for (const student of [{ priceMonthly: -1 }, { priceMonthly: 10_000_000 }, { dailySoftLimit: 0 }, { dailySoftLimit: 50, dailyHardCap: 10 }, { dailyHardCap: 10_000_000 }]) {
       expect((await request(app).put(`${SA}/ai/settings`).set(pauth(owner)).send({ student })).status).toBe(400);
     }
   });

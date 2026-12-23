@@ -9,7 +9,8 @@ dashboard, in English or Urdu.
 **Normal use is free** for every school, college and university, with no limit on students or teachers.
 A paid plan (Basic Rs 2,999 · Standard Rs 6,999 · Premium Rs 14,999 a month) adds AI help for teachers,
 SMS alerts and online classes; the plans differ by the quality of the AI model. Students can buy their own
-small AI study-helper plan (default Rs 199 a month for 100 checks). All prices are editable by the super admin.
+small AI study-helper plan (default Rs 199 a month; 20 checks a day, then answers continue with a simpler AI
+model — no monthly count). All prices and limits are editable by the super admin.
 
 > Status (2026-12-23): rebuilt end to end, plus AI, billing and the Phase 2 modules — see
 > [docs/BUILD_LOG.md](docs/BUILD_LOG.md) ([اردو](docs/BUILD_LOG.ur.md)) for the status of every requirement,
@@ -93,7 +94,7 @@ the student number (`STD-LHR001-0031` → `ALM-LHR001-0031`). `PRT-LHR001-0003` 
 
 **Plans**: `LHR001` is on **Standard** (teacher AI, SMS copies, online classes — three upcoming live classes),
 `KHI001` is on **Free** (everything for daily work; AI and online classes answer "not in your plan").
-`STD-LHR001-0001` has the **Student AI** plan (97 of 100 checks left). In development AI answers come from
+`STD-LHR001-0001` has the **Student AI** plan (3 of 20 checks used today). In development AI answers come from
 the built-in mock. Super admin → payments shows the two offline payments (bank transfer, JazzCash).
 
 **Phase 2 demo data** in both institutes: the van driver's vehicle, route, four stops and six riders

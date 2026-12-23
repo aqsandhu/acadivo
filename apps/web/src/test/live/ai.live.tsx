@@ -223,7 +223,7 @@ describe("AI flows (live)", () => {
     fireEvent.click(buttons[0]!);
     const card = await screen.findByTestId("ai-verify-card", {}, { timeout: 30_000 });
     expect(card.textContent).toMatch(/Correct|Partly correct|Teacher will review/);
-    expect(card.textContent).toMatch(/checks left this month/);
+    expect(card.textContent).toMatch(/today — after that answers continue with a simpler AI model|checks today — today's/);
     expect(card.textContent).not.toMatch(BROKEN);
     expect(screen.getAllByTestId("ai-assisted-badge").length).toBeGreaterThan(0);
   });

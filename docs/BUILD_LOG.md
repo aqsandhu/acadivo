@@ -97,11 +97,20 @@ Principal timetable, fees, exams and grading pages on web and mobile.
   own; the teacher always reviews before sending; "AI-assisted" badge.
 - **Student AI (separate, cheaper subscription):** the student can have AI check and explain the
   teacher's answer; if AI thinks the answer needs review, the teacher gets a private notice. Default
-  Rs 199/month for 100 checks (editable; awaiting owner confirmation).
+  Rs 199/month (editable). 2026-12-23 owner decision: no monthly count — 20 checks a day, then a simpler
+  fallback model (super admin can change both).
 - **Phase 2 built:** live classes, parent-teacher meeting booking, library, canteen with wallet,
   van GPS tracking with a DRIVER role, alumni network with an ALUMNI role.
 - Checks: API 77 suites / 824 tests, web 124 tests + production build, mobile analyze clean + all tests,
   shared 83, socket 6. Migration `20261223130000_phase2_ai_billing`.
+
+### 2026-12-23 — Student AI daily limit (owner decision)
+- No monthly check count for the Student AI plan (price stays Rs 199/month). 20 checks a day on the plan's
+  model; after that checks **continue** on a cheaper fallback model (default DeepSeek). The day is the
+  Pakistan day (resets at midnight PKT). A daily safety cap (default 200) is the only block (429).
+- Super admin → AI & pricing: daily limit, safety cap and fallback model (web + app). Every check records
+  which model served it; the usage report shows checks on the fallback model.
+- Migration `20261223200000_student_ai_daily_limit` (new `StudentAiDailyUsage`, `AiInteraction.fallback`).
 
 ## Needs the owner
 

@@ -64,6 +64,10 @@ export const ai = {
       "This month's AI limit is used up. It resets at the start of next month.",
       "اس ماہ کی اے آئی حد پوری ہو گئی۔ اگلے مہینے کے شروع میں دوبارہ شروع ہوگی۔",
     ],
+    dailyCap: [
+      "You have used today's AI checks. You can check again after midnight.",
+      "آج کی اے آئی جانچیں پوری ہو گئیں۔ رات بارہ بجے کے بعد دوبارہ جانچ سکیں گے۔",
+    ],
     unavailable: [
       "AI is busy right now. Please try again in a minute.",
       "اے آئی اس وقت مصروف ہے۔ ایک منٹ بعد دوبارہ کوشش کریں۔",
@@ -98,7 +102,15 @@ export const ai = {
     ],
     explanation: ["Explanation", "وضاحت"],
     keyPoints: ["Key points", "اہم نکات"],
-    remaining: ["{n} checks left this month", "اس ماہ {n} جانچیں باقی"],
+    today: [
+      "{used} of {limit} today — after that answers continue with a simpler AI model",
+      "آج {limit} میں سے {used} — اس کے بعد جواب ایک سادہ اے آئی ماڈل سے ملتے رہیں گے",
+    ],
+    todayFallback: [
+      "{used} checks today — today's {limit} are used, so answers now come from a simpler AI model until midnight",
+      "آج {used} جانچیں — آج کی {limit} پوری ہو گئیں، اس لیے رات بارہ بجے تک جواب ایک سادہ اے آئی ماڈل سے آئیں گے",
+    ],
+    simplerModel: ["Simpler AI model", "سادہ اے آئی ماڈل"],
     disclaimer: [
       "AI can make mistakes. Your teacher's answer is your main guide.",
       "اے آئی غلطی کر سکتا ہے۔ اصل رہنمائی آپ کے استاد کا جواب ہے۔",
@@ -117,13 +129,23 @@ export const ai = {
       "اے آئی {name} کے سوالوں پر استاد کے جواب جانچتا ہے اور آسان قدموں میں سمجھاتا ہے، اردو یا انگریزی میں۔",
     ],
     price: ["{price} / month", "{price} ماہانہ"],
-    checksPerMonth: ["{n} AI checks every month", "ہر مہینے {n} اے آئی جانچیں"],
+    checksPerDay: [
+      "{n} AI checks a day — after that answers continue with a simpler AI model",
+      "روزانہ {n} اے آئی جانچیں — اس کے بعد جواب ایک سادہ اے آئی ماڈل سے ملتے رہیں گے",
+    ],
     simple: ["Simple explanations and key points", "آسان وضاحت اور اہم نکات"],
     teacherStays: ["Your teacher always stays in charge", "اصل رہنمائی ہمیشہ استاد کی"],
     subscribe: ["Subscribe", "سبسکرائب کریں"],
     buyFor: ["Get it for {name}", "{name} کے لیے لیں"],
     active: ["Active", "فعال"],
-    activeLeft: ["{n} checks left · renews {date}", "{n} جانچیں باقی · {date} کو تجدید"],
+    activeToday: [
+      "{used} of {limit} today — after that answers continue with a simpler AI model · renews {date}",
+      "آج {limit} میں سے {used} — اس کے بعد جواب ایک سادہ اے آئی ماڈل سے ملتے رہیں گے · {date} کو تجدید",
+    ],
+    activeFallback: [
+      "{used} checks today — answers now come from a simpler AI model until midnight · renews {date}",
+      "آج {used} جانچیں — رات بارہ بجے تک جواب ایک سادہ اے آئی ماڈل سے آئیں گے · {date} کو تجدید",
+    ],
     notActive: ["Not active", "فعال نہیں"],
     pageSub: [
       "An optional AI helper for your child's questions. School use stays free.",
@@ -242,7 +264,22 @@ export const ai = {
     monthlyRequests: ["Requests a month", "ماہانہ درخواستیں"],
     studentPlan: ["Student AI plan", "طلبہ کا اے آئی پلان"],
     studentPrice: ["Price a month (Rs)", "ماہانہ قیمت (روپے)"],
-    studentQuota: ["Checks a month", "ماہانہ جانچیں"],
+    studentDailyLimit: ["Checks a day on the main model", "روزانہ جانچیں (اصل ماڈل پر)"],
+    studentDailyHint: [
+      "No monthly count. After this many checks in a day (Pakistan time, resets at midnight) checks continue on the fallback model — the student is never stopped.",
+      "ماہانہ گنتی نہیں۔ دن میں (پاکستانی وقت، رات بارہ بجے نیا دن) اتنی جانچوں کے بعد جانچیں فال بیک ماڈل پر جاری رہتی ہیں — طالب علم کو روکا نہیں جاتا۔",
+    ],
+    studentHardCap: ["Safety cap a day (then paused till midnight)", "روزانہ حفاظتی حد (پھر رات بارہ بجے تک وقفہ)"],
+    hardCapTooLow: [
+      "The safety cap must be at least the daily limit.",
+      "حفاظتی حد روزانہ حد سے کم نہیں ہو سکتی۔",
+    ],
+    fallbackModel: ["Fallback model after the daily limit", "روزانہ حد کے بعد فال بیک ماڈل"],
+    fallbackHint: [
+      "Usually the cheapest model you have (for example DeepSeek).",
+      "عموماً سب سے سستا ماڈل (مثلاً ڈیپ سیک)۔",
+    ],
+    onFallback: ["{n} on the fallback model", "{n} فال بیک ماڈل پر"],
     premiumFeatures: ["Premium features", "پریمیم سہولتیں"],
     premiumHint: [
       "Ticked features need a paid plan. Everything else is free for every school.",

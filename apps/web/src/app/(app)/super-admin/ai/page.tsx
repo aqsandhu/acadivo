@@ -83,6 +83,14 @@ function Settings() {
   const providerOptions = form.providers.map((p) => ({ value: p.id, label: p.label }));
   const set = (fn: (f: Form) => Form) => setForm((f) => (f ? fn(structuredClone(f)) : f));
   const fe = save.fieldErrors;
+  const soft = Number(form.student.dailySoftLimit);
+  const cap = Number(form.student.dailyHardCap);
+  const hardCapTooLow =
+    form.student.dailySoftLimit.trim() !== "" &&
+    form.student.dailyHardCap.trim() !== "" &&
+    Number.isFinite(soft) &&
+    Number.isFinite(cap) &&
+    cap < soft;
   const toggle = (list: PremiumFeature[], feat: PremiumFeature, on: boolean) =>
     on ? Array.from(new Set([...list, feat])) : list.filter((x) => x !== feat);
 
@@ -92,6 +100,7 @@ function Settings() {
       className="space-y-5"
       onSubmit={(e) => {
         e.preventDefault();
+        if (hardCapTooLow) return;
         void save.run(form);
       }}
     >
@@ -302,16 +311,30 @@ function Settings() {
               }
             />
           </Field>
-          <Field label={t("ai.admin.studentQuota")}>
+          <Field label={t("ai.admin.studentDailyLimit")} hint={t("ai.admin.studentDailyHint")}>
             <Input
               type="number"
               min={1}
-              value={form.student.monthlyVerifications}
+              max={10000}
+              data-testid="student-daily-limit"
+              value={form.student.dailySoftLimit}
               onChange={(e) =>
-                set((f) => ({
-                  ...f,
-                  student: { ...f.student, monthlyVerifications: e.target.value },
-                }))
+                set((f) => ({ ...f, student: { ...f.student, dailySoftLimit: e.target.value } }))
+              }
+            />
+          </Field>
+          <Field
+            label={t("ai.admin.studentHardCap")}
+            error={hardCapTooLow ? t("ai.admin.hardCapTooLow") : fe["student.dailyHardCap"]}
+          >
+            <Input
+              type="number"
+              min={1}
+              max={100000}
+              data-testid="student-hard-cap"
+              value={form.student.dailyHardCap}
+              onChange={(e) =>
+                set((f) => ({ ...f, student: { ...f.student, dailyHardCap: e.target.value } }))
               }
             />
           </Field>
@@ -340,6 +363,27 @@ function Settings() {
               maxLength={60}
               onChange={(e) =>
                 set((f) => ({ ...f, student: { ...f.student, label: e.target.value } }))
+              }
+            />
+          </Field>
+          <Field label={t("ai.admin.fallbackModel")} hint={t("ai.admin.fallbackHint")}>
+            <Select
+              value={form.student.fallbackProvider}
+              data-testid="student-fallback-provider"
+              onChange={(e) =>
+                set((f) => ({ ...f, student: { ...f.student, fallbackProvider: e.target.value } }))
+              }
+              options={providerOptions}
+            />
+          </Field>
+          <Field label={t("ai.admin.model")}>
+            <Input
+              value={form.student.fallbackModel}
+              dir="ltr"
+              className="font-mono text-sm"
+              data-testid="student-fallback-model"
+              onChange={(e) =>
+                set((f) => ({ ...f, student: { ...f.student, fallbackModel: e.target.value } }))
               }
             />
           </Field>
@@ -486,7 +530,16 @@ function Usage() {
             key: "student",
             header: t("ai.admin.studentRequests"),
             align: "end",
-            cell: (r) => <span className="ltr-nums">{f.number(r.studentRequests)}</span>,
+            cell: (r) => (
+              <span className="ltr-nums">
+                {f.number(r.studentRequests)}
+                {r.studentFallbackChecks > 0 && (
+                  <span className="block text-xs text-muted-foreground">
+                    {t("ai.admin.onFallback", { n: f.number(r.studentFallbackChecks) })}
+                  </span>
+                )}
+              </span>
+            ),
           },
           {
             key: "tokens",

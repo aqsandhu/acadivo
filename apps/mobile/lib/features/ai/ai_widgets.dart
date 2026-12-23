@@ -90,6 +90,11 @@ class AiNotice extends ConsumerWidget {
       );
     }
     final (IconData icon, Color color, String text) = switch (problem.kind) {
+      AiProblemKind.dailyCap => (
+          Icons.schedule_rounded,
+          AppTheme.warning,
+          context.tr("You have used today's AI checks. You can check again after midnight.")
+        ),
       AiProblemKind.quota => (
           Icons.schedule_rounded,
           AppTheme.warning,
@@ -334,9 +339,27 @@ class VerifyCard extends StatelessWidget {
           Text(context.tr('AI check'), style: t.textTheme.titleSmall),
           VerdictChip(r.verdict),
         ]),
-        if (showRemaining) ...[
+        if (showRemaining && r.today.dailyLimit > 0) ...[
           const SizedBox(height: 4),
-          Text(context.tr('{n} checks left this month', {'n': r.remaining}), style: t.textTheme.bodySmall),
+          if (r.today.onFallbackModel)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Container(
+                key: const Key('ai-fallback-badge'),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(color: t.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(20)),
+                child: Text(context.tr('Simpler AI model'), style: t.textTheme.labelSmall),
+              ),
+            ),
+          Text(
+            key: const Key('ai-daily-usage'),
+            r.today.usedToday > r.today.dailyLimit
+                ? context.tr("{used} checks today — today's {limit} are used, so answers now come from a simpler AI model until midnight",
+                    {'used': r.today.usedToday, 'limit': r.today.dailyLimit})
+                : context.tr('{used} of {limit} today — after that answers continue with a simpler AI model',
+                    {'used': r.today.usedToday, 'limit': r.today.dailyLimit}),
+            style: t.textTheme.bodySmall,
+          ),
         ],
         if (r.verdict == 'NEEDS_REVIEW') ...[
           const SizedBox(height: 8),
@@ -523,13 +546,19 @@ class _StudentAiPlanCardState extends ConsumerState<StudentAiPlanCard> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${context.tr('AI study helper')} · ${context.tr('Active')}', style: t.textTheme.titleSmall),
-              Text(
-                context.tr('{n} checks left · renews {date}', {
-                  'n': jInt(s, ['remaining']),
-                  'date': fmtDate(jDate(s, ['renewsAt'])?.toLocal(), context.lang)
-                }),
-                style: t.textTheme.bodySmall,
-              ),
+              Builder(builder: (context) {
+                final d = StudentAiDaily.fromJson(s);
+                final date = fmtDate(jDate(s, ['renewsAt'])?.toLocal(), context.lang);
+                return Text(
+                  key: const Key('student-ai-today'),
+                  d.onFallbackModel
+                      ? context.tr('{used} checks today — answers now come from a simpler AI model until midnight · renews {date}',
+                          {'used': d.usedToday, 'date': date})
+                      : context.tr('{used} of {limit} today — after that answers continue with a simpler AI model · renews {date}',
+                          {'used': d.usedToday, 'limit': d.dailyLimit, 'date': date}),
+                  style: t.textTheme.bodySmall,
+                );
+              }),
             ]),
           ),
         ]),
@@ -537,7 +566,7 @@ class _StudentAiPlanCardState extends ConsumerState<StudentAiPlanCard> {
     }
     if (jAt(s, 'enabled') == false) return const SizedBox.shrink();
     final price = jNum(s, ['priceMonthly']) ?? 0;
-    final checks = jInt(s, ['monthlyVerifications']);
+    final daily = jInt(s, ['dailyLimit']);
     final name = widget.childName;
     return Container(
       key: const Key('student-ai-plan'),
@@ -564,7 +593,7 @@ class _StudentAiPlanCardState extends ConsumerState<StudentAiPlanCard> {
                 {'name': name})),
         const SizedBox(height: 10),
         for (final line in [
-          if (checks > 0) context.tr('{n} AI checks every month', {'n': checks}),
+          if (daily > 0) context.tr('{n} AI checks a day — after that answers continue with a simpler AI model', {'n': daily}),
           context.tr('Simple explanations and key points'),
           context.tr('Your teacher always stays in charge'),
         ])

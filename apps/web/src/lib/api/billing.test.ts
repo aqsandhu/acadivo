@@ -44,7 +44,7 @@ const PLANS = {
       ai: { modelLabel: "Basic AI", monthlyRequests: 1000 },
     },
   ],
-  student: { priceMonthly: 199, monthlyVerifications: 100, currency: "PKR", enabled: true },
+  student: { priceMonthly: 199, dailyLimit: 20, fallbackAfterLimit: true, currency: "PKR", enabled: true },
 };
 
 describe("normalizers", () => {
@@ -59,7 +59,8 @@ describe("normalizers", () => {
     expect(p.institution[0]!.ai.modelLabel).toBe("");
     expect(p.student).toEqual({
       priceMonthly: 199,
-      monthlyVerifications: 100,
+      dailyLimit: 20,
+      fallbackAfterLimit: true,
       currency: "PKR",
       enabled: true,
     });
@@ -69,7 +70,15 @@ describe("normalizers", () => {
     const e = normalizeEntitlements({
       tier: "BASIC",
       features: { AI_TEACHER: true, AI_STUDENT_VERIFY: false, SMS: true, ONLINE_CLASSES: false },
-      studentAi: { active: true, remaining: 7, renewsAt: "2027-01-22" },
+      studentAi: {
+        active: true,
+        usedToday: 13,
+        dailyLimit: 20,
+        onFallbackModel: false,
+        resetsAt: "2027-01-02T19:00:00.000Z",
+        remaining: 7,
+        renewsAt: "2027-01-22",
+      },
     });
     expect(e.tier).toBe("BASIC");
     expect(e.features).toEqual({
@@ -78,7 +87,20 @@ describe("normalizers", () => {
       SMS: true,
       ONLINE_CLASSES: false,
     });
-    expect(e.studentAi).toEqual({ active: true, remaining: 7, renewsAt: "2027-01-22" });
+    expect(e.studentAi).toEqual({
+      active: true,
+      usedToday: 13,
+      dailyLimit: 20,
+      onFallbackModel: false,
+      resetsAt: "2027-01-02T19:00:00.000Z",
+      remaining: 7,
+      renewsAt: "2027-01-22",
+    });
+    // an older API without onFallbackModel: derived from the count
+    expect(
+      normalizeEntitlements({ tier: "FREE", features: {}, studentAi: { active: true, usedToday: 21, dailyLimit: 20 } })
+        .studentAi
+    ).toMatchObject({ usedToday: 21, dailyLimit: 20, onFallbackModel: true });
     expect(normalizeEntitlements({ tier: "weird", features: ["SMS"] })).toMatchObject({
       tier: "FREE",
       features: { SMS: true, AI_TEACHER: false },
@@ -108,6 +130,9 @@ describe("normalizers", () => {
       normalizeVerify({ verdict: "WRONG", explanation: "x", keyPoints: ["a", "", 3] })
     ).toMatchObject({ verdict: "NEEDS_REVIEW", keyPoints: ["a", "3"] });
     expect(normalizeVerify({ verdict: "CORRECT", remaining: 9 }).remaining).toBe(9);
+    expect(
+      normalizeVerify({ verdict: "CORRECT", usedToday: 22, dailyLimit: 20, onFallbackModel: true, cached: false })
+    ).toMatchObject({ usedToday: 22, dailyLimit: 20, onFallbackModel: true, cached: false });
   });
 });
 
@@ -122,6 +147,12 @@ describe("aiProblemOf", () => {
     expect(
       aiProblemOf(new ApiError("x", 429, "AI_QUOTA_EXCEEDED", { resetsAt: "2027-01-01" }))
     ).toEqual({ kind: "quota", resetsAt: "2027-01-01" });
+    // the student plan's 429 is its daily safety cap (details carry dailyLimit), not a monthly quota
+    expect(
+      aiProblemOf(
+        new ApiError("x", 429, "AI_QUOTA_EXCEEDED", { resetsAt: "2027-01-01T19:00:00Z", limit: 200, dailyLimit: 20 })
+      )
+    ).toEqual({ kind: "dailyCap", resetsAt: "2027-01-01T19:00:00Z" });
     expect(aiProblemOf(new ApiError("x", 429, "AI_RATE_LIMITED"))).toEqual({ kind: "tooFast" });
     expect(aiProblemOf(new ApiError("x", 503, "AI_PROVIDER_UNAVAILABLE"))).toEqual({
       kind: "unavailable",
@@ -217,7 +248,11 @@ describe("API calls", () => {
         remaining: 0,
         renewsAt: null,
         priceMonthly: 199,
-        monthlyVerifications: 100,
+        usedToday: 0,
+        dailyLimit: 20,
+        onFallbackModel: false,
+        resetsAt: "2027-01-01T19:00:00.000Z",
+        fallbackAfterLimit: true,
         enabled: true,
       }),
     });
@@ -235,7 +270,9 @@ describe("API calls", () => {
     expect(await billingApi.studentAi("child-9")).toMatchObject({
       active: false,
       priceMonthly: 199,
-      monthlyVerifications: 100,
+      usedToday: 0,
+      dailyLimit: 20,
+      resetsAt: "2027-01-01T19:00:00.000Z",
     });
     expect(calls[4]!.query.get("studentId")).toBe("child-9");
   });
@@ -321,7 +358,12 @@ describe("super admin AI settings form", () => {
     student: {
       enabled: true,
       priceMonthly: 199,
-      monthlyVerifications: 100,
+      dailySoftLimit: 20,
+      dailyHardCap: 200,
+      fallbackProvider: "DEEPSEEK",
+      fallbackModel: "deepseek-chat",
+      fallbackInputUsdPerMTok: 0.3,
+      fallbackOutputUsdPerMTok: 1.2,
       provider: "DEEPSEEK",
       model: "deepseek-chat",
       label: "Student AI",
@@ -383,9 +425,15 @@ describe("super admin AI settings form", () => {
     });
     expect(body.student).toMatchObject({
       priceMonthly: 249,
-      monthlyVerifications: 100,
+      dailySoftLimit: 20,
+      dailyHardCap: 200,
+      fallbackProvider: "DEEPSEEK",
+      fallbackModel: "deepseek-chat",
       enabled: true,
     });
+    expect(body.student).not.toHaveProperty("monthlyVerifications");
+    // read-only cost fields of the fallback model are not sent
+    expect(body.student).not.toHaveProperty("fallbackInputUsdPerMTok");
     expect(body.maxOutputTokens).toBe(1500);
   });
 
@@ -400,7 +448,7 @@ describe("super admin AI settings form", () => {
           code: "LHR001",
           tier: "BASIC",
           teacher: { requests: 10, limit: 1000, tokens: 600 },
-          student: { requests: 5, tokens: 300 },
+          student: { requests: 5, tokens: 300, checks: 5, fallbackChecks: 2 },
           costUsd: 0.01,
           costPkr: 3,
         },
@@ -412,6 +460,7 @@ describe("super admin AI settings form", () => {
       requests: 15,
       tokens: 900,
       teacherLimit: 1000,
+      studentFallbackChecks: 2,
       costPkr: 3,
     });
     expect(usageByTier(raw)).toEqual([{ tier: "BASIC", schools: 1, requests: 15, costPkr: 3 }]);

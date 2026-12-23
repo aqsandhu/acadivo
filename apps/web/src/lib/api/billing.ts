@@ -36,9 +36,32 @@ export interface Plans {
   /** `enabled` false: the platform does not sell the student AI plan right now. */
   student: {
     priceMonthly: number;
-    monthlyVerifications: number;
+    /** Checks a day on the plan's model (no monthly count); after that, a simpler model answers. */
+    dailyLimit: number;
+    /** Always true: reaching the daily limit never blocks, checks continue on a simpler model. */
+    fallbackAfterLimit: boolean;
     currency: string;
     enabled: boolean;
+  };
+}
+
+/** Today's Student AI checks (the count starts again at midnight Pakistan time). */
+export interface StudentAiDaily {
+  usedToday: number;
+  dailyLimit: number;
+  /** Today's daily limit is used up: checks continue on a simpler AI model. */
+  onFallbackModel: boolean;
+  resetsAt: string | null;
+}
+
+function pickDaily(r: Rec): StudentAiDaily {
+  const usedToday = pickNum(r, "usedToday");
+  const dailyLimit = pickNum(r, "dailyLimit");
+  return {
+    usedToday,
+    dailyLimit,
+    onFallbackModel: r.onFallbackModel === undefined ? dailyLimit > 0 && usedToday >= dailyLimit : Boolean(r.onFallbackModel),
+    resetsAt: pickStr(r, "resetsAt") || null,
   };
 }
 
@@ -67,19 +90,20 @@ export function normalizePlans(raw: unknown): Plans {
     institution,
     student: {
       priceMonthly: pickNum(s, "priceMonthly", "price"),
-      monthlyVerifications: pickNum(s, "monthlyVerifications", "quota"),
+      dailyLimit: pickNum(s, "dailyLimit", "dailySoftLimit"),
+      fallbackAfterLimit: s.fallbackAfterLimit !== false,
       currency: pickStr(s, "currency") || "PKR",
       enabled: s.enabled !== false,
     },
   };
 }
 
-export interface StudentAiStatus {
+export interface StudentAiStatus extends StudentAiDaily {
   active: boolean;
+  /** @deprecated max(0, dailyLimit - usedToday) — use usedToday / dailyLimit. */
   remaining: number;
   renewsAt: string | null;
   priceMonthly: number;
-  monthlyVerifications: number;
   /** false: the platform does not sell the student AI plan right now. */
   enabled: boolean;
 }
@@ -88,10 +112,10 @@ export function normalizeStudentAi(raw: unknown): StudentAiStatus {
   const r = (raw ?? {}) as Rec;
   return {
     active: Boolean(r.active),
+    ...pickDaily(r),
     remaining: pickNum(r, "remaining"),
     renewsAt: pickStr(r, "renewsAt", "endDate") || null,
     priceMonthly: pickNum(r, "priceMonthly", "price"),
-    monthlyVerifications: pickNum(r, "monthlyVerifications", "limit", "quota"),
     enabled: r.enabled !== false,
   };
 }
@@ -99,7 +123,7 @@ export function normalizeStudentAi(raw: unknown): StudentAiStatus {
 export interface Entitlements {
   tier: Tier;
   features: Record<PremiumFeature, boolean>;
-  studentAi?: { active: boolean; remaining: number; renewsAt: string | null };
+  studentAi?: StudentAiDaily & { active: boolean; remaining: number; renewsAt: string | null };
 }
 
 export function normalizeEntitlements(raw: unknown): Entitlements {
@@ -118,6 +142,7 @@ export function normalizeEntitlements(raw: unknown): Entitlements {
     studentAi: sa
       ? {
           active: Boolean(sa.active),
+          ...pickDaily(sa),
           remaining: pickNum(sa, "remaining"),
           renewsAt: pickStr(sa, "renewsAt") || null,
         }
@@ -175,12 +200,15 @@ export interface DraftResult {
 
 export type Verdict = "CORRECT" | "PARTIALLY_CORRECT" | "NEEDS_REVIEW";
 
-export interface VerifyResult {
+export interface VerifyResult extends StudentAiDaily {
   verdict: Verdict;
   explanation: string;
   keyPoints: string[];
   disclaimer: string;
+  /** @deprecated max(0, dailyLimit - usedToday). */
   remaining: number;
+  /** Answered from an earlier check of the same answer (used no check). */
+  cached: boolean;
   createdAt?: string;
 }
 
@@ -192,7 +220,9 @@ export function normalizeVerify(raw: unknown): VerifyResult {
     explanation: pickStr(r, "explanation"),
     keyPoints: asList<unknown>(r.keyPoints).map(String).filter(Boolean),
     disclaimer: pickStr(r, "disclaimer"),
+    ...pickDaily(r),
     remaining: pickNum(r, "remaining"),
+    cached: Boolean(r.cached),
     createdAt: pickStr(r, "createdAt") || undefined,
   };
 }
@@ -253,6 +283,8 @@ export type AiProblem =
   | { kind: "notInPlan" }
   | { kind: "studentNotSubscribed" }
   | { kind: "quota"; resetsAt: string | null }
+  /** Student AI: today's safety cap is used up (the soft daily limit never blocks). */
+  | { kind: "dailyCap"; resetsAt: string | null }
   | { kind: "tooFast" }
   | { kind: "unavailable" }
   | { kind: "blocked" }
@@ -269,7 +301,9 @@ export function aiProblemOf(err: unknown): AiProblem {
       return { kind: "studentNotSubscribed" };
     case "AI_QUOTA_EXCEEDED": {
       const d = (err.details ?? {}) as Rec;
-      return { kind: "quota", resetsAt: pickStr(d, "resetsAt") || null };
+      const resetsAt = pickStr(d, "resetsAt") || null;
+      // The student plan's 429 carries `dailyLimit`: its daily safety cap, not a monthly quota.
+      return d.dailyLimit !== undefined ? { kind: "dailyCap", resetsAt } : { kind: "quota", resetsAt };
     }
     case "AI_RATE_LIMITED":
     case "RATE_LIMITED":

@@ -156,7 +156,8 @@ void main() {
         'enabled': jBool(before, ['student.enabled'], true),
         'provider': jStr(before, ['student.provider']),
         'priceMonthly': jNum(before, ['student.priceMonthly']),
-        'monthlyVerifications': jInt(before, ['student.monthlyVerifications']),
+        'dailySoftLimit': jInt(before, ['student.dailySoftLimit']),
+        'dailyHardCap': jInt(before, ['student.dailyHardCap']),
       },
     };
     final after = await act('save', () => AppActions(api: api).saveAiSettings(patch));

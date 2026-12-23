@@ -105,10 +105,11 @@ and **Reserve for {child}** a book that is out; the child collects it when it is
 An optional AI helper for your child's questions: after the teacher answers, AI checks the answer and
 explains it step by step, in English or Urdu. School use stays free.
 
-1. Open **AI study helper**. For each child you see whether the plan is **Active** and how many checks are
-   left, or **Not active**.
+1. Open **AI study helper**. For each child you see whether the plan is **Active** and how many checks the
+   child has used today (e.g. **3 of 20 today**), or **Not active**. There is no monthly count: after the
+   day's checks, answers continue with a simpler AI model, and the count starts again at midnight.
 2. **Get it for {child}** → the payment page opens → pay. It starts as soon as the payment is done and lasts a
-   month (buying again adds another month and keeps unused checks).
+   month (buying again adds another month).
 3. Your child then taps **Check & explain with AI** under a teacher's answer.
 
 ## Ask for a progress report

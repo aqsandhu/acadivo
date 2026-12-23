@@ -69,7 +69,8 @@ Check: the website opens with a padlock, and `https://acadivo.pk/api/v1/health/l
    6,999 / 14,999 a month).
 2. **AI & pricing**: the top line must say **Live** (if it says Test mode, ask the developer to set
    `AI_PROVIDER_MODE=live` and the keys). Every provider you use shows **Ready**. Choose the model and
-   monthly requests per plan, the **Student AI plan** price and checks (default Rs 199 / 100), and the
+   monthly requests per plan, the **Student AI plan** price, daily limit, safety cap and fallback model (default Rs 199 a month, 20
+   checks a day then the cheaper fallback model, cap 200 a day), and the
    **Premium features**.
 3. Try it: on a test school, let a teacher press **Write full answer with AI** once.
 

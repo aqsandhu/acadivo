@@ -39,7 +39,18 @@ export interface AiSettingsForm {
   teacherAiEnabled: boolean;
   providersEnabled: Record<string, boolean>;
   tiers: Record<Paid, TierCfg>;
-  student: ModelCfg & { enabled: boolean; priceMonthly: string; monthlyVerifications: string };
+  /**
+   * Student plan: no monthly count. `dailySoftLimit` checks a day (Pakistan day) on the main model,
+   * then checks continue on the fallback model; `dailyHardCap` is the safety ceiling (then 429).
+   */
+  student: ModelCfg & {
+    enabled: boolean;
+    priceMonthly: string;
+    dailySoftLimit: string;
+    dailyHardCap: string;
+    fallbackProvider: string;
+    fallbackModel: string;
+  };
   maxOutputTokens: string;
   usdToPkr: string;
   /** Read-only. */
@@ -105,7 +116,10 @@ export function toForm(raw: unknown): AiSettingsForm {
       ...modelOf(st),
       enabled: st.enabled !== false,
       priceMonthly: str(st.priceMonthly),
-      monthlyVerifications: str(st.monthlyVerifications),
+      dailySoftLimit: str(st.dailySoftLimit),
+      dailyHardCap: str(st.dailyHardCap),
+      fallbackProvider: str(st.fallbackProvider),
+      fallbackModel: str(st.fallbackModel),
     },
     maxOutputTokens: str(s.maxOutputTokens),
     usdToPkr: str(s.usdToPkr),
@@ -148,7 +162,10 @@ export function toBody(f: AiSettingsForm) {
       ...model(f.student),
       enabled: f.student.enabled,
       priceMonthly: n(f.student.priceMonthly),
-      monthlyVerifications: n(f.student.monthlyVerifications),
+      dailySoftLimit: n(f.student.dailySoftLimit),
+      dailyHardCap: n(f.student.dailyHardCap),
+      fallbackProvider: f.student.fallbackProvider || undefined,
+      fallbackModel: f.student.fallbackModel.trim() || undefined,
     }),
     ...strip({ maxOutputTokens: n(f.maxOutputTokens), usdToPkr: n(f.usdToPkr) }),
   };
@@ -162,6 +179,8 @@ export interface UsageRow {
   teacherRequests: number;
   teacherLimit: number;
   studentRequests: number;
+  /** Student checks this month that ran on the cheaper fallback model (daily limit reached). */
+  studentFallbackChecks: number;
   requests: number;
   tokens: number;
   costPkr: number;
@@ -181,6 +200,7 @@ export function usageRows(raw: unknown): UsageRow[] {
       teacherRequests,
       teacherLimit: pickNum(r, "teacher.limit"),
       studentRequests,
+      studentFallbackChecks: pickNum(r, "student.fallbackChecks"),
       requests: teacherRequests + studentRequests || pickNum(r, "requests"),
       tokens: pickNum(r, "teacher.tokens") + pickNum(r, "student.tokens") || pickNum(r, "tokens"),
       costPkr: pickNum(r, "costPkr"),

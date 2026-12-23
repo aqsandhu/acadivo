@@ -230,9 +230,9 @@ class _StudentAiPlansScreenState extends ConsumerState<StudentAiPlansScreen> {
                     Text(jStr(r, ['school.name']), style: t.textTheme.bodySmall),
                     const SizedBox(height: 4),
                     Text(
-                      '${fmtDate(jDate(r, ['periodStart']), context.lang)} – ${fmtDate(jDate(r, ['periodEnd']), context.lang)} · ${context.tr('{used} of {quota} used', {
-                            'used': jInt(r, ['used']),
-                            'quota': jInt(r, ['quota'])
+                      '${fmtDate(jDate(r, ['periodStart']), context.lang)} – ${fmtDate(jDate(r, ['periodEnd']), context.lang)} · ${context.tr('{used} of {limit} today', {
+                            'used': jInt(r, ['usedToday']),
+                            'limit': jInt(r, ['dailyLimit'])
                           })}',
                       style: t.textTheme.labelMedium,
                     ),
@@ -261,7 +261,6 @@ class GrantStudentAiScreen extends ConsumerStatefulWidget {
 class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
   late final _ref = TextEditingController(text: widget.student);
   final _months = TextEditingController(text: '1');
-  final _checks = TextEditingController();
   final _reference = TextEditingController();
   final _amount = TextEditingController();
   final _note = TextEditingController();
@@ -278,7 +277,7 @@ class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
 
   @override
   void dispose() {
-    for (final c in [_ref, _months, _checks, _reference, _amount, _note]) {
+    for (final c in [_ref, _months, _reference, _amount, _note]) {
       c.dispose();
     }
     super.dispose();
@@ -310,7 +309,6 @@ class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
         (dup) => ref.read(actionsProvider).grantStudentAi(
               student: jStr(student, ['uniqueId'], _ref.text.trim().toUpperCase()),
               months: int.tryParse(_months.text.trim()) ?? 1,
-              verifications: int.tryParse(_checks.text.trim()),
               payment: payment,
               allowDuplicateReference: dup,
               note: _note.text,
@@ -377,7 +375,7 @@ class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
                   style: t.textTheme.bodyMedium,
                 ),
                 if (jBool(sub, ['active']))
-                  Text(context.tr('The running plan will be extended; unused checks are kept.'), style: t.textTheme.bodySmall),
+                  Text(context.tr('The running plan will be extended from its current end date.'), style: t.textTheme.bodySmall),
                 if (notCurrent)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
@@ -394,31 +392,21 @@ class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
             ),
             if (!notCurrent) ...[
               const SizedBox(height: 12),
-              Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: _months,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: InputDecoration(labelText: context.tr('Months')),
-                  ),
+              TextField(
+                controller: _months,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(labelText: context.tr('Months')),
+              ),
+              if (jInt(plan, ['dailyLimit']) > 0) ...[
+                const SizedBox(height: 8),
+                Text(
+                  key: const Key('grant-daily-limit'),
+                  context.tr('{n} AI checks a day — after that answers continue with a simpler AI model. Change the limit in AI settings.',
+                      {'n': jInt(plan, ['dailyLimit'])}),
+                  style: t.textTheme.bodySmall,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: _checks,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: InputDecoration(
-                      labelText: context.tr('AI checks'),
-                      helperText: jInt(plan, ['monthlyVerifications']) > 0
-                          ? context.tr('Leave empty for {n} checks a month.', {'n': jInt(plan, ['monthlyVerifications'])})
-                          : null,
-                      helperMaxLines: 2,
-                    ),
-                  ),
-                ),
-              ]),
+              ],
               SectionTitle(context.tr('Payment')),
               Text(context.tr('Without a payment it is saved as a free / complimentary grant.'), style: t.textTheme.bodySmall),
               const SizedBox(height: 8),

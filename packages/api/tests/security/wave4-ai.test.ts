@@ -1,7 +1,7 @@
 /**
  * Wave 4 security review — AI helpers.
  * Prompt injection cannot step out of the data tags, the provider never receives personal data
- * (inspected on the real HTTP payload of a live provider), quotas hold under parallel requests,
+ * (inspected on the real HTTP payload of a live provider), quotas and the student daily cap hold under parallel requests,
  * a cached verification is never another student's, provider errors and keys never reach a
  * client, and the super-admin settings cannot hold secrets or endpoint URLs.
  */
@@ -156,8 +156,8 @@ describe("quotas under parallel requests", () => {
     await settings({ tiers: { BASIC: { monthlyRequests: 1000 } } });
   });
 
-  it("a student's own quota holds: 2 checks left, 8 parallel checks of 8 questions → exactly 2 succeed", async () => {
-    expect((await settings({ student: { monthlyVerifications: 2 } })).status).toBe(200);
+  it("a student's daily abuse ceiling holds: 2 checks left under the hard cap, 8 parallel checks of 8 questions → exactly 2 succeed", async () => {
+    expect((await settings({ student: { dailySoftLimit: 1, dailyHardCap: 2 } })).status).toBe(200);
     await buyStudentAi(S.s5);
     const qids: string[] = [];
     for (let i = 0; i < 8; i++) {
@@ -167,10 +167,12 @@ describe("quotas under parallel requests", () => {
     }
     const res = await Promise.all(qids.map((q) => verify(S.s5, q)));
     expect(res.filter((r) => r.status === 200)).toHaveLength(2);
-    const sub = await prisma.studentAiSubscription.findUniqueOrThrow({ where: { studentId: S.s5.id } });
-    expect(sub.used).toBe(2);
-    expect(sub.used).toBeLessThanOrEqual(sub.quota);
-    await settings({ student: { monthlyVerifications: 100 } });
+    expect(res.filter((r) => r.status !== 200).every((r) => r.status === 429 && r.body.error.code === "AI_QUOTA_EXCEEDED")).toBe(true);
+    // the soft limit (1) only switched the model: one check on the plan's model, one on the fallback
+    expect(res.filter((r) => r.status === 200).map((r) => r.body.data.onFallbackModel).sort()).toEqual([false, true]);
+    const day = await prisma.studentAiDailyUsage.findFirstOrThrow({ where: { studentId: S.s5.id } });
+    expect(day).toMatchObject({ checks: 2, fallbackChecks: 1, tenantId: S.tenantId });
+    await settings({ student: { dailySoftLimit: 20, dailyHardCap: 200 } });
   });
 });
 

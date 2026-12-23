@@ -27,7 +27,7 @@ beforeAll(async () => {
   owner = (await getPlatform()).owner;
 });
 afterAll(async () => {
-  await request(app).put(`${SA}/ai/settings`).set(pauth(owner)).send({ premiumFeatures: ["AI_TEACHER", "AI_STUDENT_VERIFY", "SMS", "ONLINE_CLASSES"], student: { enabled: true, priceMonthly: 199, monthlyVerifications: 100 } });
+  await request(app).put(`${SA}/ai/settings`).set(pauth(owner)).send({ premiumFeatures: ["AI_TEACHER", "AI_STUDENT_VERIFY", "SMS", "ONLINE_CLASSES"], student: { enabled: true, priceMonthly: 199, dailySoftLimit: 20 } });
   setPaymentGateway(null);
   await prisma.$disconnect();
 });
@@ -46,7 +46,8 @@ describe("plans and entitlements", () => {
     expect(tiers[1].features).toEqual(expect.arrayContaining(["AI_TEACHER", "SMS", "ONLINE_CLASSES"]));
     expect(tiers[1].ai).toMatchObject({ modelLabel: "Basic AI", monthlyRequests: expect.any(Number) });
     expect(tiers[3].ai.modelLabel).toBe("Premium AI");
-    expect(res.body.data.student).toMatchObject({ priceMonthly: 199, monthlyVerifications: 100 });
+    expect(res.body.data.student).toMatchObject({ priceMonthly: 199, dailyLimit: 20, fallbackAfterLimit: true });
+    expect(res.body.data.student).not.toHaveProperty("monthlyVerifications");
     // no vendor model ids or keys in what clients see
     expect(JSON.stringify(res.body)).not.toMatch(/deepseek|claude|gpt|api[_-]?key/i);
     await request(app).get(`${B}/plans`).expect(401);
@@ -60,7 +61,7 @@ describe("plans and entitlements", () => {
 
     await prisma.tenant.update({ where: { id: other.tenantId }, data: { subscriptionPlan: "STANDARD", subscriptionExpiry: new Date(Date.now() + 86400000) } });
     const paid = await request(app).get(`${B}/entitlements`).set(auth(other.s1)).expect(200);
-    expect(paid.body.data).toMatchObject({ tier: "STANDARD", features: { AI_TEACHER: true, SMS: true, ONLINE_CLASSES: true }, studentAi: { active: false, remaining: 0, renewsAt: null } });
+    expect(paid.body.data).toMatchObject({ tier: "STANDARD", features: { AI_TEACHER: true, SMS: true, ONLINE_CLASSES: true }, studentAi: { active: false, usedToday: 0, dailyLimit: 20, onFallbackModel: false, remaining: 0, renewsAt: null } });
     expect(await hasFeature(other.tenantId, "ONLINE_CLASSES")).toBe(true);
 
     await prisma.tenant.update({ where: { id: other.tenantId }, data: { subscriptionExpiry: new Date(Date.now() - 1000) } });
@@ -191,7 +192,8 @@ describe("institution subscription — checkout, confirm, cancel", () => {
 describe("student AI plan", () => {
   it("a student sees and buys the plan for self; staff cannot", async () => {
     const st = await request(app).get(`${B}/student-ai`).set(auth(sc.s1)).expect(200);
-    expect(st.body.data).toMatchObject({ active: false, remaining: 0, renewsAt: null, priceMonthly: 199 });
+    expect(st.body.data).toMatchObject({ active: false, remaining: 0, renewsAt: null, priceMonthly: 199, usedToday: 0, dailyLimit: 20, fallbackAfterLimit: true });
+    expect(st.body.data).not.toHaveProperty("monthlyVerifications");
     await request(app).get(`${B}/student-ai`).query({ studentId: sc.s2.id }).set(auth(sc.s1)).expect(403);
     await request(app).get(`${B}/student-ai`).set(auth(sc.mathTeacher)).expect(403);
     await request(app).post(`${B}/student-ai/checkout`).set(auth(sc.principal)).send({}).expect(403);
@@ -201,10 +203,10 @@ describe("student AI plan", () => {
     expect((await pay(sc.s2, co.body.data.paymentId)).status).toBe(403);
     expect((await pay(sc.s1, co.body.data.paymentId)).body.data).toMatchObject({ status: "COMPLETED", kind: "STUDENT_AI" });
     const after = await request(app).get(`${B}/student-ai`).set(auth(sc.s1)).expect(200);
-    expect(after.body.data).toMatchObject({ active: true, remaining: 100 });
+    expect(after.body.data).toMatchObject({ active: true, usedToday: 0, dailyLimit: 20, onFallbackModel: false, remaining: 20 });
     expect(new Date(after.body.data.renewsAt).getTime()).toBeGreaterThan(Date.now() + 27 * 86400000);
     const ent = await request(app).get(`${B}/entitlements`).set(auth(sc.s1)).expect(200);
-    expect(ent.body.data.studentAi).toMatchObject({ active: true, remaining: 100 });
+    expect(ent.body.data.studentAi).toMatchObject({ active: true, usedToday: 0, dailyLimit: 20, remaining: 20 });
     // works although the institution itself is on FREE
     expect(ent.body.data.tier).toBe("FREE");
     expect(await prisma.auditLog.count({ where: { tenantId: sc.tenantId, entityType: "StudentAiSubscription" } })).toBe(1);
@@ -218,7 +220,7 @@ describe("student AI plan", () => {
     const co = await request(app).post(`${B}/student-ai/checkout`).set(auth(sc.parent2)).send({ studentId: sc.s2.id }).expect(201);
     expect((await pay(sc.parent2, co.body.data.paymentId)).status).toBe(200);
     const st = await request(app).get(`${B}/student-ai`).query({ studentId: sc.s2.id }).set(auth(sc.parent2)).expect(200);
-    expect(st.body.data).toMatchObject({ active: true, remaining: 100, studentId: sc.s2.id });
+    expect(st.body.data).toMatchObject({ active: true, usedToday: 0, dailyLimit: 20, studentId: sc.s2.id });
     const notes = await notificationsFor(sc.s2.id);
     expect(notes.some((n) => (n.data as any)?.kind === "STUDENT_AI_ACTIVE")).toBe(true);
   });
@@ -282,7 +284,8 @@ describe("super admin — AI settings and usage", () => {
       expect(d.premiumFeatures).toEqual(["AI_TEACHER", "AI_STUDENT_VERIFY", "SMS", "ONLINE_CLASSES"]);
       expect(d.tiers.BASIC).toMatchObject({ provider: "DEEPSEEK", model: "deepseek-chat", label: "Basic AI" });
       expect(d.tiers.PREMIUM.monthlyRequests).toBeGreaterThan(0);
-      expect(d.student).toMatchObject({ priceMonthly: 199, monthlyVerifications: 100, enabled: true });
+      expect(d.student).toMatchObject({ priceMonthly: 199, dailySoftLimit: 20, dailyHardCap: 200, fallbackProvider: "DEEPSEEK", fallbackModel: "deepseek-chat", enabled: true });
+      expect(d.student).not.toHaveProperty("monthlyVerifications");
       expect(d.providers.find((p: any) => p.id === "DEEPSEEK")).toMatchObject({ configured: true, enabled: true, keyEnv: "AI_PROVIDER_DEEPSEEK_API_KEY" });
       expect(d.providers.find((p: any) => p.id === "OPENAI").configured).toBe(false);
       expect(JSON.stringify(res.body)).not.toContain("sk-super-secret-value-987");
@@ -292,18 +295,18 @@ describe("super admin — AI settings and usage", () => {
   });
 
   it("updates part of the settings, validates input, and audits the change", async () => {
-    const bad = [{ tiers: { BASIC: { provider: "SKYNET" } } }, { tiers: { BASIC: { apiKey: "sk-x" } } }, { student: { priceMonthly: -5 } }, { premiumFeatures: ["FREE_LUNCH"] }, { apiKeys: { DEEPSEEK: "sk-x" } }, { tiers: { BASIC: { model: "bad model; rm -rf" } } }];
+    const bad = [{ tiers: { BASIC: { provider: "SKYNET" } } }, { tiers: { BASIC: { apiKey: "sk-x" } } }, { student: { priceMonthly: -5 } }, { student: { monthlyVerifications: 100 } }, { student: { dailySoftLimit: 0 } }, { student: { dailyHardCap: 5 } }, { student: { fallbackProvider: "SKYNET" } }, { premiumFeatures: ["FREE_LUNCH"] }, { apiKeys: { DEEPSEEK: "sk-x" } }, { tiers: { BASIC: { model: "bad model; rm -rf" } } }];
     for (const body of bad) await request(app).put(`${SA}/ai/settings`).set(pauth(owner)).send(body).expect(400);
 
     const res = await request(app)
       .put(`${SA}/ai/settings`)
       .set(pauth(owner))
-      .send({ tiers: { STANDARD: { provider: "OPENAI", model: "gpt-mid-1", monthlyRequests: 1234 } }, student: { priceMonthly: 249, monthlyVerifications: 80 }, premiumFeatures: ["AI_TEACHER", "AI_STUDENT_VERIFY", "ONLINE_CLASSES"] })
+      .send({ tiers: { STANDARD: { provider: "OPENAI", model: "gpt-mid-1", monthlyRequests: 1234 } }, student: { priceMonthly: 249, dailySoftLimit: 30 }, premiumFeatures: ["AI_TEACHER", "AI_STUDENT_VERIFY", "ONLINE_CLASSES"] })
       .expect(200);
     expect(res.body.data.tiers.STANDARD).toMatchObject({ provider: "OPENAI", model: "gpt-mid-1", monthlyRequests: 1234, label: "Standard AI" });
     expect(res.body.data.tiers.BASIC.model).toBe("deepseek-chat"); // untouched
     const plans = await request(app).get(`${B}/plans`).set(auth(sc.s1)).expect(200);
-    expect(plans.body.data.student).toMatchObject({ priceMonthly: 249, monthlyVerifications: 80 });
+    expect(plans.body.data.student).toMatchObject({ priceMonthly: 249, dailyLimit: 30 });
     expect(plans.body.data.institution[2].ai.monthlyRequests).toBe(1234);
     // SMS is no longer premium → free for everyone, also on FREE
     expect(await hasFeature(sc.tenantId, "SMS")).toBe(true);
@@ -312,7 +315,7 @@ describe("super admin — AI settings and usage", () => {
     const audit = await prisma.auditLog.findFirst({ where: { entityType: "AiSettings" }, orderBy: { createdAt: "desc" } });
     expect(audit).toMatchObject({ action: "UPDATE", severity: "HIGH", userId: owner.id });
 
-    await request(app).put(`${SA}/ai/settings`).set(pauth(owner)).send({ tiers: { STANDARD: { provider: "ANTHROPIC", model: "claude-sonnet-5-6", monthlyRequests: 1000 } }, student: { priceMonthly: 199, monthlyVerifications: 100 }, premiumFeatures: ["AI_TEACHER", "AI_STUDENT_VERIFY", "SMS", "ONLINE_CLASSES"] }).expect(200);
+    await request(app).put(`${SA}/ai/settings`).set(pauth(owner)).send({ tiers: { STANDARD: { provider: "ANTHROPIC", model: "claude-sonnet-5-6", monthlyRequests: 1000 } }, student: { priceMonthly: 199, dailySoftLimit: 20 }, premiumFeatures: ["AI_TEACHER", "AI_STUDENT_VERIFY", "SMS", "ONLINE_CLASSES"] }).expect(200);
     expect(await hasFeature(sc.tenantId, "SMS")).toBe(false);
   });
 

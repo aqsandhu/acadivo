@@ -231,7 +231,7 @@ premium features. Contract: [AI_AND_BILLING_CONTRACT.md](./AI_AND_BILLING_CONTRA
   the teacher edits and sends through Q&A with `aiAssisted: true` (badge). Usage is counted per
   institution per calendar month (`AiUsage`, scope TEACHER).
 - **Student AI** (`POST /ai/student/questions/:id/verify`) needs a `StudentAiSubscription` (bought by the
-  student or a parent; default Rs 199 / 100 checks). Verdict CORRECT / PARTIALLY_CORRECT / NEEDS_REVIEW;
+  student or a parent; default Rs 199 a month, 20 checks a day on the plan's model then a cheaper fallback model, no monthly count). Verdict CORRECT / PARTIALLY_CORRECT / NEEDS_REVIEW;
   NEEDS_REVIEW privately notifies the teacher. Re-checking an unchanged answer is cached and free.
 - **Providers** (`src/services/ai`): OpenAI-compatible and native adapters; keys only in env
   (`AI_PROVIDER_*_API_KEY`); timeout, retries and a circuit breaker per provider; per-user rate limit.

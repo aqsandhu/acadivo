@@ -132,8 +132,9 @@ query filters by it in the service layer and the tenant guard checks bulk querie
 |---|---|
 | `PlatformSetting` | Platform key/value settings; key `ai` holds the AI / billing configuration (tier → provider, model, label, monthly requests, features; student plan price and quota; premium feature list; cost rates). Never API keys. |
 | `AiUsage` | Monthly counters per tenant (`month` YYYY-MM, `scope` TEACHER = the institution quota, STUDENT = reporting): requests, tokens, estimated cost (micro-USD). |
-| `AiInteraction` | Audit row per AI call: kind (TEACHER_GENERATE / TEACHER_REFINE / STUDENT_VERIFY), status, tier, provider, model, input (PII-redacted), output, verdict, tokens, cost, latency. |
-| `StudentAiSubscription` | A student's own AI plan (`studentId` = the student's user id): period, quota, used, who bought it. |
+| `AiInteraction` | Audit row per AI call: kind (TEACHER_GENERATE / TEACHER_REFINE / STUDENT_VERIFY), status, tier, provider, model, `fallback` (student check served by the cheaper fallback model), input (PII-redacted), output, verdict, tokens, cost, latency. |
+| `StudentAiSubscription` | A student's own AI plan (`studentId` = the student's user id): period and who bought it. `quota` / `used` are deprecated (0) since 2026-12-23 — the plan has a daily limit, not a monthly count. |
+| `StudentAiDailyUsage` | Student AI checks per student per Pakistan day (`day` = YYYY-MM-DD in SCHOOL_TIMEZONE): `checks`, `fallbackChecks`. Unique (studentId, day); changed only by one atomic upsert per check. |
 | `BillingPayment` | Payments for Acadivo itself: kind INSTITUTION (tier) or STUDENT_AI, amount, status PENDING/COMPLETED/FAILED, gateway reference. |
 
 ### Online classes and parent-teacher meetings

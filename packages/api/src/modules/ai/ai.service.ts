@@ -1,7 +1,8 @@
 /**
  * AI helpers on top of Q&A:
  *  - teacher draft (generate | refine) — institution feature AI_TEACHER, tier decides the model;
- *  - student verify — the student's own subscription, independent of the institution tier.
+ *  - student verify — the student's own subscription, independent of the institution tier. It has a
+ *    daily soft limit (then a cheaper fallback model) and a daily abuse ceiling, see ./student-daily.ts.
  *
  * Order of checks on every call: object exists in the caller's tenant and belongs to the caller
  * (404) → entitlement (402) → moderation (422) → quota (429) → provider (503).
@@ -18,6 +19,7 @@ import { getAiSettings } from "../billing/settings";
 import { BlockCategory, detectScript, moderate, redactPii } from "./ai.safety";
 import { DISCLAIMER, parseVerdict, PromptContext, teacherSystemPrompt, teacherUserPrompt, verifySystemPrompt, verifyUserPrompt } from "./ai.prompts";
 import { costMicroUsd, getUsage, nextMonthStart, recordTokens, releaseRequest, reserveRequest } from "./ai.usage";
+import { dailyStatus, releaseStudentCheck, reserveStudentCheck, studentDailyStatus } from "./student-daily";
 
 const questionSelect = {
   id: true,
@@ -124,6 +126,7 @@ interface LogInput {
   outputTokens?: number;
   costMicroUsd?: number;
   latencyMs?: number;
+  fallback?: boolean;
 }
 
 async function logInteraction(i: LogInput) {
@@ -147,6 +150,7 @@ async function logInteraction(i: LogInput) {
       outputTokens: i.outputTokens ?? 0,
       costMicroUsd: BigInt(i.costMicroUsd ?? 0),
       latencyMs: i.latencyMs,
+      fallback: i.fallback ?? false,
     },
   });
 }
@@ -238,11 +242,15 @@ export async function teacherDraft(actor: Actor, questionId: string, input: Draf
 // Student: verify the teacher's answer
 // ─────────────────────────────────────────────
 
-/** Current state of a student's AI subscription. */
+/**
+ * Current state of a student's AI subscription and of today's checks. There is no monthly count:
+ * `usedToday` of `dailyLimit` (soft limit, then the fallback model); `remaining` is a deprecated alias.
+ */
 export async function studentAiState(tenantId: string, studentId: string) {
-  const sub = await prisma.studentAiSubscription.findFirst({ where: { tenantId, studentId } });
+  const [sub, settings] = await Promise.all([prisma.studentAiSubscription.findFirst({ where: { tenantId, studentId } }), getAiSettings()]);
   const active = !!sub && sub.status === "ACTIVE" && sub.periodEnd.getTime() > Date.now();
-  return { sub, active, remaining: active && sub ? Math.max(0, sub.quota - sub.used) : 0, renewsAt: active && sub ? sub.periodEnd : null };
+  const today = await studentDailyStatus(studentId, settings.student);
+  return { sub, active, ...today, remaining: active ? today.remaining : 0, renewsAt: active && sub ? sub.periodEnd : null };
 }
 
 function presentVerification(row: { id: string; verdict: string | null; result: unknown; createdAt: Date }) {
@@ -261,14 +269,17 @@ export async function studentVerify(actor: Actor, questionId: string, input: { l
   if (!state.active || !state.sub) {
     throw new ApiError("You need the Student AI plan to use this.", 402, true, "STUDENT_AI_NOT_SUBSCRIBED", { priceMonthly: settings.student.priceMonthly });
   }
-  const sub = state.sub;
 
-  // Same question + same answer already checked → return it again without using the quota.
+  // Same question + same answer already checked → return it again without using one of today's checks.
   const previous = await prisma.aiInteraction.findFirst({
     where: { tenantId: actor.tenantId, questionId, kind: "STUDENT_VERIFY", status: "OK", userId: actor.userId, createdAt: { gt: q.answeredAt } },
     orderBy: { createdAt: "desc" },
   });
-  if (previous) return { ...presentVerification(previous), remaining: state.remaining, cached: true };
+  const today = (used: number) => {
+    const d = dailyStatus(used, settings.student);
+    return { usedToday: d.usedToday, dailyLimit: d.dailyLimit, resetsAt: d.resetsAt, remaining: d.remaining };
+  };
+  if (previous) return { ...presentVerification(previous), ...today(state.usedToday), onFallbackModel: previous.fallback, cached: true };
 
   const category = moderate(q.title, q.content, q.answer);
   if (category) {
@@ -277,13 +288,28 @@ export async function studentVerify(actor: Actor, questionId: string, input: { l
     throw blocked(category, true);
   }
 
-  const cfg = settings.student;
-  assertProviderEnabled(settings.providersEnabled, cfg);
-  const reserved = await prisma.studentAiSubscription.updateMany({ where: { id: sub.id, tenantId: actor.tenantId, used: { lt: sub.quota } }, data: { used: { increment: 1 } } });
-  if (reserved.count !== 1) {
-    throw new ApiError("You have used all AI checks of this period.", 429, true, "AI_QUOTA_EXCEEDED", { resetsAt: sub.periodEnd.toISOString(), limit: sub.quota });
+  // Daily limit (no monthly count): up to the soft limit the plan's model answers; after it the
+  // check continues on the cheaper fallback model. Only the abuse ceiling blocks (429).
+  const reservation = await reserveStudentCheck(actor.tenantId, actor.userId, settings.student);
+  if (!reservation.ok) {
+    throw new ApiError("You have used today's AI checks. You can check again after midnight.", 429, true, "AI_QUOTA_EXCEEDED", {
+      resetsAt: reservation.resetsAt.toISOString(),
+      limit: settings.student.dailyHardCap,
+      dailyLimit: settings.student.dailySoftLimit,
+    });
   }
-  const release = () => prisma.studentAiSubscription.updateMany({ where: { id: sub.id, tenantId: actor.tenantId, used: { gt: 0 } }, data: { used: { decrement: 1 } } });
+  const s = settings.student;
+  const cfg: ModelChoice = reservation.fallback
+    ? { provider: s.fallbackProvider, model: s.fallbackModel, label: s.label, inputUsdPerMTok: s.fallbackInputUsdPerMTok, outputUsdPerMTok: s.fallbackOutputUsdPerMTok }
+    : { provider: s.provider, model: s.model, label: s.label, inputUsdPerMTok: s.inputUsdPerMTok, outputUsdPerMTok: s.outputUsdPerMTok };
+  const fallback = reservation.fallback;
+  const release = () => releaseStudentCheck(actor.userId, reservation);
+  try {
+    assertProviderEnabled(settings.providersEnabled, cfg);
+  } catch (err) {
+    await release();
+    throw err;
+  }
 
   const pii = piiOf(q);
   const language = input.language ?? "auto";
@@ -315,7 +341,7 @@ export async function studentVerify(actor: Actor, questionId: string, input: { l
     const cost = costMicroUsd(inTok, outTok, cfg.inputUsdPerMTok, cfg.outputUsdPerMTok);
     if (inTok || outTok) await recordTokens(actor.tenantId, "STUDENT", inTok, outTok, cost);
     const refusal = err instanceof AiProviderError && err.kind === "REFUSAL";
-    await logInteraction({ actor, questionId, kind: "STUDENT_VERIFY", status: refusal ? "BLOCKED" : "ERROR", tier: "STUDENT", provider: cfg.provider, model: cfg.model, input: user, blockReason: refusal ? "PROVIDER_REFUSAL" : undefined, errorCode: err instanceof AiProviderError ? err.kind : "UNKNOWN", inputTokens: inTok, outputTokens: outTok, costMicroUsd: cost });
+    await logInteraction({ actor, questionId, kind: "STUDENT_VERIFY", status: refusal ? "BLOCKED" : "ERROR", tier: "STUDENT", provider: cfg.provider, model: cfg.model, input: user, blockReason: refusal ? "PROVIDER_REFUSAL" : undefined, errorCode: err instanceof AiProviderError ? err.kind : "UNKNOWN", inputTokens: inTok, outputTokens: outTok, costMicroUsd: cost, fallback });
     throw refusal ? blocked("PROVIDER", true) : unavailable(err);
   }
 
@@ -324,14 +350,14 @@ export async function studentVerify(actor: Actor, questionId: string, input: { l
   const outBlocked = verdict ? moderate(verdict.explanation, ...verdict.keyPoints) : null;
   if (!verdict || outBlocked === "SEXUAL" || outBlocked === "VIOLENCE") {
     await release();
-    await logInteraction({ actor, questionId, kind: "STUDENT_VERIFY", status: "ERROR", tier: "STUDENT", provider: last?.provider, model: last?.model, input: user, output: last?.text, errorCode: verdict ? "OUTPUT_BLOCKED" : "BAD_OUTPUT", inputTokens: inTok, outputTokens: outTok, costMicroUsd: cost, latencyMs: last?.latencyMs });
+    await logInteraction({ actor, questionId, kind: "STUDENT_VERIFY", status: "ERROR", tier: "STUDENT", provider: last?.provider, model: last?.model, input: user, output: last?.text, errorCode: verdict ? "OUTPUT_BLOCKED" : "BAD_OUTPUT", inputTokens: inTok, outputTokens: outTok, costMicroUsd: cost, latencyMs: last?.latencyMs, fallback });
     if (verdict) throw blocked("PROVIDER", true);
     throw new ApiError("The AI assistant is temporarily unavailable. Please try again in a little while.", 503, true, "AI_PROVIDER_UNAVAILABLE", { reason: "BAD_OUTPUT" });
   }
 
   const disclaimer = DISCLAIMER[language === "auto" ? detectScript(`${q.content} ${verdict.explanation}`) : language];
   const result = { explanation: verdict.explanation, keyPoints: verdict.keyPoints, disclaimer };
-  const row = await logInteraction({ actor, questionId, kind: "STUDENT_VERIFY", status: "OK", tier: "STUDENT", provider: last!.provider, model: last!.model, input: user, output: last!.text, verdict: verdict.verdict, result, inputTokens: inTok, outputTokens: outTok, costMicroUsd: cost, latencyMs: last!.latencyMs });
+  const row = await logInteraction({ actor, questionId, kind: "STUDENT_VERIFY", status: "OK", tier: "STUDENT", provider: last!.provider, model: last!.model, input: user, output: last!.text, verdict: verdict.verdict, result, inputTokens: inTok, outputTokens: outTok, costMicroUsd: cost, latencyMs: last!.latencyMs, fallback });
   await reserveRequest(actor.tenantId, "STUDENT", null).catch(() => undefined); // reporting counter only
 
   if (verdict.verdict === "NEEDS_REVIEW") {
@@ -346,8 +372,7 @@ export async function studentVerify(actor: Actor, questionId: string, input: { l
     });
   }
 
-  const after = await studentAiState(actor.tenantId, actor.userId);
-  return { ...presentVerification(row), remaining: after.remaining, cached: false };
+  return { ...presentVerification(row), ...today(reservation.n), onFallbackModel: fallback, cached: false };
 }
 
 export async function listVerifications(actor: Actor, questionId: string) {

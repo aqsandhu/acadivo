@@ -34,6 +34,7 @@ import { AttendanceStatus, FeeStatus, Prisma, PrismaClient, TenantType, UserGend
 import { generateUniqueId, parentIdFromStudentId } from "../src/utils/idGenerator";
 import { protectCnic } from "../src/modules/auth/identity.utils";
 import { seedPhase2, Phase2Summary } from "./seed.phase2";
+import { schoolDateKey } from "../src/modules/academic-common/dates";
 
 const prisma = new PrismaClient();
 
@@ -713,11 +714,13 @@ async function main() {
     if (spec.plan !== "FREE") {
       const st = students[0];
       const reference = `JC-${spec.code}-${t0.getUTCFullYear()}${String(t0.getUTCMonth() + 1).padStart(2, "0")}-01`;
-      await prisma.studentAiSubscription.create({ data: { tenantId, studentId: st.id, status: "ACTIVE", periodStart: addDays(now, -6), periodEnd: addDays(now, 24), quota: 100, used: 3, purchasedBy: superAdmin.id } });
+      await prisma.studentAiSubscription.create({ data: { tenantId, studentId: st.id, status: "ACTIVE", periodStart: addDays(now, -6), periodEnd: addDays(now, 24), purchasedBy: superAdmin.id } });
+      // No monthly count: 20 checks a day on the plan's model, then a simpler model. 3 used today.
+      await prisma.studentAiDailyUsage.create({ data: { tenantId, studentId: st.id, day: schoolDateKey(now), checks: 3 } });
       await prisma.billingPayment.create({
         data: { tenantId, payerId: superAdmin.id, recordedBy: superAdmin.id, kind: "STUDENT_AI", studentId: st.id, amount: 199, status: "COMPLETED", gateway: "OFFLINE", method: "JAZZCASH", reference, transactionId: reference, note: "Paid by the parent through JazzCash", paidAt: addDays(now, -6), createdAt: addDays(now, -6) },
       });
-      extras.push(`Student AI plan: ${st.uniqueId} (${st.name}) — 97 of 100 checks left`);
+      extras.push(`Student AI plan: ${st.uniqueId} (${st.name}) — 3 of 20 checks used today (then a simpler AI model)`);
     }
     extras.push(`${spec.code} plan: ${spec.plan}${spec.plan === "FREE" ? " (no AI, SMS or online classes)" : " (teacher AI, SMS, online classes)"}`);
   }
