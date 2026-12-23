@@ -47,3 +47,65 @@ Everything above is implemented as written. Additions and the few places where t
 - **`GET /super-admin/ai/usage?month=YYYY-MM&page&limit`** → `{ month, totals: { schools, requests, tokens, costUsd, costPkr, activeStudentPlans }, byTier: { [tier]: { schools, requests, tokens, costUsd, costPkr } }, schools: [{ tenantId, name, code, city, type, tier, teacher: { requests, limit, tokens }, student: { requests, tokens }, costUsd, costPkr }], note }` with `meta` paging.
 - **Institution types**: `SCHOOL | COLLEGE | UNIVERSITY | INSTITUTE | ACADEMY`.
 - **SMS**: a tenant without the `SMS` feature silently gets no SMS copies of notifications (in-app and push still go). Login / password / first-login codes and account-creation texts are never gated.
+
+## Manual grants (sales before a payment gateway exists) — W6-OPS
+
+Until JazzCash / EasyPaisa are connected, institutions and families pay by bank transfer, JazzCash /
+EasyPaisa account transfer, cash or cheque, and a super admin with **SUBSCRIPTIONS_MANAGE** switches the
+plan on by hand. Every grant is audit-logged (severity HIGH) and notifies the people concerned.
+A recorded payment is a `BillingPayment` row with `gateway: "OFFLINE"`, `status: "COMPLETED"`, so it shows
+in the school's own `GET /billing/subscription` → `payments[]` like an online one.
+
+**Payment object** (optional on every grant; leave it out for a free / complimentary grant):
+```
+payment?: {
+  method: "BANK_TRANSFER" | "JAZZCASH" | "EASYPAISA" | "CASH" | "CHEQUE" | "OTHER",
+  reference: string,          // 2–100 chars: bank transaction id, JazzCash/EasyPaisa TID, receipt or cheque no.
+  amount: number,             // PKR, >= 0
+  paidAt?: ISO date,          // default now; never in the future
+  note?: string               // <= 500 chars
+}
+```
+The same `method + reference` can be recorded only once: a second use answers **409
+`DUPLICATE_PAYMENT_REFERENCE`** (`error.details.paymentId`) unless the request sends `allowDuplicateReference: true`
+(e.g. one bank transfer paying for two siblings).
+
+### Institution plan (existing endpoint, extended)
+`POST /super-admin/schools/:id/subscription` — body as before (`plan` or `planId`, `billingCycle`,
+`durationMonths`, `startDate`, `endDate`, `status`, `amountPaid`, `paymentMethod`, `autoRenew`, `force`) plus:
+- `extend?: boolean` (default false) — when the school already has the **same tier** running, the new period
+  starts where the current one ends (days already paid are kept). Ignored for a different tier.
+- `payment?` (above) and `allowDuplicateReference?: boolean`. When `payment` is given, `amountPaid` defaults to
+  `payment.amount` and `paymentMethod` to `payment.method`.
+- `note?: string` (<= 500, stored in the audit log).
+→ **201** `{ change: "UPGRADE"|"DOWNGRADE"|"RENEWAL", subscription: {…, paymentReference}, warnings: string[], extended: boolean, payment: PaymentRecord | null }`.
+The school's own `GET /billing/subscription` → `payments[]` now also carries `gateway`, `method`, `reference`.
+`PATCH /super-admin/subscriptions/:id` also accepts `paymentReference` (to correct a typo). Every SchoolSubscription
+row carries `paymentReference` (null when none).
+Notifies the school's principal(s) and administration (as before).
+
+### Student AI plan (new)
+- `GET /super-admin/student-ai?q&tenantId&status&page&limit` — list Student AI subscriptions.
+  `q` matches the student ID (`STD-…`), name or school; `status`: `ACTIVE | EXPIRED | CANCELLED`
+  (ACTIVE = status ACTIVE and not past `periodEnd`). Items:
+  `{ id, studentId (user id), student: { id, uniqueId, firstName, lastName }, school: { id, name, code }, status, active, periodStart, periodEnd, quota, used, remaining, purchasedBy, updatedAt }`, `meta` paging.
+- `GET /super-admin/student-ai/lookup?student=STD-LHR001-0001` — the student (by student ID or user id) and
+  their current plan, for the grant form: `{ student: { id, uniqueId, firstName, lastName, className, sectionName, isCurrent }, school: { id, name, code }, parents: [{ id, uniqueId, firstName, lastName }], subscription: Item | null, plan: { priceMonthly, monthlyVerifications, enabled } }`.
+  404 `STUDENT_NOT_FOUND`.
+- `POST /super-admin/student-ai/grants` body
+  `{ student: string (STD-… student ID or user id), months?: 1–24 (default 1), verifications?: 1–100000 (default months × the plan's monthly verifications), payment?, allowDuplicateReference?, note? }`
+  → **201** `{ subscription: Item, payment: PaymentRecord | null, extended: boolean, warnings: string[] }`.
+  A plan still running is **extended** (period end + months, unused verifications kept, new ones added);
+  otherwise a new period starts now. Only a current student can get it (400 `STUDENT_NOT_ACTIVE`).
+  When Student AI is switched off in AI settings the grant is still saved with a warning.
+  Notifies the student and their linked parents (`data.kind = "STUDENT_AI_ACTIVE"`).
+- `POST /super-admin/student-ai/:studentId/revoke` body `{ reason: string (3–500) }` — ends the plan now
+  (status `CANCELLED`); 404 `SUBSCRIPTION_NOT_FOUND`. Audit-logged; the student is notified. Payments are not
+  refunded by this (refunds are handled outside Acadivo).
+
+### Payments ledger (new)
+- `GET /super-admin/payments?kind=INSTITUTION|STUDENT_AI&gateway=OFFLINE|mock&method&tenantId&q&from&to&page&limit`
+  → PaymentRecord[] newest first with `meta`. `q` matches the reference or the school name/code.
+  **PaymentRecord** = `{ id, kind, tenantId, school: {id, name, code}, studentId, student: {id, uniqueId, firstName, lastName} | null, tier, amount, currency, status, gateway, method, reference, note, paidAt, recordedBy: {id, uniqueId, firstName, lastName} | null, createdAt }`.
+
+All four are under `authMiddleware + SUPER_ADMIN + SUBSCRIPTIONS_MANAGE` and listed in the security route matrix.

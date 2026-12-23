@@ -13,6 +13,7 @@ import '../../services/app_actions.dart';
 import '../common/form_page.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
+import 'manual_billing_screens.dart';
 
 const _tiers = [Choice('FREE', 'Free'), Choice('BASIC', 'Basic'), Choice('STANDARD', 'Standard'), Choice('PREMIUM', 'Premium')];
 
@@ -78,7 +79,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(context.tr('Plans & subscriptions')),
+          title: Text(context.tr('Platform plans & subscriptions')),
           bottom: TabBar(tabs: [Tab(text: context.tr('Plans')), Tab(text: context.tr('Subscriptions'))]),
         ),
         body: TabBarView(children: [
@@ -274,21 +275,24 @@ class AssignPlanScreen extends ConsumerWidget {
             Choice('YEARLY', 'Yearly'),
             Choice('MONTHLY', 'Monthly'),
           ]),
-          const FieldSpec('amountPaid', 'Amount received (Rs)', type: FieldType.number, required: false),
-          const FieldSpec('paymentMethod', 'Paid by', type: FieldType.choice, required: false, options: [
-            Choice('BANK_TRANSFER', 'Bank transfer'),
-            Choice('CASH', 'Cash'),
-            Choice('JAZZCASH', 'JazzCash'),
-            Choice('EASYPAYSA', 'EasyPaisa'),
-            Choice('CHEQUE', 'Cheque'),
-          ]),
+          const FieldSpec('extend', 'Same plan already running: add the new period after the current one', type: FieldType.toggle, initial: false),
+          ...paymentFieldSpecs,
         ],
-        onSubmit: (v, _) => ref.read(actionsProvider).assignSubscription(
-              schoolId,
-              planId: '${v['planId']}',
-              billingCycle: '${v['billingCycle'] ?? 'YEARLY'}',
-              amountPaid: v['amountPaid'] as num?,
-              paymentMethod: v['paymentMethod'] as String?,
-            ),
+        onSubmit: (v, _) async {
+          final payment = paymentFromForm(v);
+          final r = await withDuplicateCheck(
+            context,
+            (dup) => ref.read(actionsProvider).assignSubscription(
+                  schoolId,
+                  planId: '${v['planId']}',
+                  billingCycle: '${v['billingCycle'] ?? 'YEARLY'}',
+                  extend: v['extend'] == true,
+                  payment: payment,
+                  allowDuplicateReference: dup,
+                  note: v['note'] as String?,
+                ),
+          );
+          if (context.mounted) await showGrantWarnings(context, r['warnings']);
+        },
       );
 }

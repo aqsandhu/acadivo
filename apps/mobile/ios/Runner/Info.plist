@@ -28,9 +28,9 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Van drivers only: while a school trip you started is running, Acadivo shares the van's location with the parents of the students on it and with the school.</string>
+	<string>Van drivers only: while a school trip you started is running, Acadivo shares the van's location with the parents of the students on it and with the school. If you lock the phone during the trip, sharing continues and iOS shows the blue location indicator. Sharing stops when you end the trip.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Van drivers only: Acadivo keeps sharing the van's location during a running trip when the phone is locked. Sharing stops when you end the trip.</string>
+	<string>Van drivers only: Acadivo asks only for access "While Using the App". During a trip you started it keeps sharing the van's location when the phone is locked (with the blue location indicator) and stops when you end the trip. It never tracks you outside a trip.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

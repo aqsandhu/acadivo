@@ -250,12 +250,20 @@ jobs:
       - name: Validate compose files and nginx config
         run: |
           docker compose -f docker/docker-compose.yml config -q
-          WEB_URL=https://example.invalid API_URL=https://example.invalid \
-          NEXT_PUBLIC_API_URL=https://example.invalid/api/v1 GRAFANA_ADMIN_PASSWORD=ci \
-            docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml config -q
-          mkdir -p /tmp/le/live/acadivo.com
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=acadivo.com" \
-            -keyout /tmp/le/live/acadivo.com/privkey.pem -out /tmp/le/live/acadivo.com/fullchain.pem
-          docker run --rm --add-host api:127.0.0.1 --add-host web:127.0.0.1 \
-            -v "$PWD/docker/nginx.conf:/etc/nginx/nginx.conf:ro" -v /tmp/le:/etc/letsencrypt:ro \
-            nginx:1.27-alpine nginx -t
+          for mode in https http; do
+            WEB_URL=https://example.invalid API_URL=https://example.invalid DOMAIN=example.invalid NGINX_MODE=$mode \
+            NEXT_PUBLIC_API_URL=https://example.invalid/api/v1 GRAFANA_ADMIN_PASSWORD=ci \
+              docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml config -q
+          done
+          mkdir -p /tmp/le/live/example.invalid
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=example.invalid" \
+            -keyout /tmp/le/live/example.invalid/privkey.pem -out /tmp/le/live/example.invalid/fullchain.pem
+          # The nginx config is a template (docker/nginx/): render it the way the image does, then test it.
+          for mode in https http; do
+            docker run --rm --add-host api:127.0.0.1 --add-host web:127.0.0.1 \
+              -e ACADIVO_DOMAIN=example.invalid -e "ACADIVO_SERVER_NAMES=example.invalid www.example.invalid" \
+              -e NGINX_ENVSUBST_FILTER=ACADIVO_ -e NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx \
+              -v "$PWD/docker/nginx/nginx.conf.template:/etc/nginx/templates/nginx.conf.template:ro" \
+              -v "$PWD/docker/nginx/site-$mode.conf.template:/etc/nginx/templates/conf.d/acadivo-site.conf.template:ro" \
+              -v /tmp/le:/etc/letsencrypt:ro nginx:1.27-alpine nginx -t
+          done

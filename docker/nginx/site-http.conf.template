@@ -1,0 +1,25 @@
+# Acadivo site — HTTP-only bootstrap mode (NGINX_MODE=http), used once before the first certificate
+# exists: nginx can start, Let's Encrypt can reach /.well-known/acme-challenge/, and every other
+# request gets a short "starting" page. scripts/certbot-init.sh switches to site-https afterwards.
+# Included inside http { } by nginx.conf.template.
+
+server {
+    listen 80 default_server;
+    server_name ${ACADIVO_SERVER_NAMES};
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location = /nginx-health {
+        access_log off;
+        default_type text/plain;
+        return 200 "healthy\n";
+    }
+
+    location / {
+        default_type text/plain;
+        add_header Retry-After 300 always;
+        return 503 "Acadivo is being set up. Please try again in a few minutes.\n";
+    }
+}

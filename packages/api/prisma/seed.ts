@@ -14,10 +14,18 @@
  *
  * Every demo account uses the password  Acadivo@123  (override with SEED_PASSWORD).
  *
- * The seed WIPES all existing data first. It refuses to run in production unless
- * SEED_ALLOW_PRODUCTION=true.
+ * Phase 2 demo data (prisma/seed.phase2.ts): van driver DRV-… with vehicle/route/stops/riders,
+ * alumni ALM-… with profiles/events/jobs, library, canteen, a PTM day with a booking and upcoming
+ * live classes. Plans: LHR001 on STANDARD (bought by bank transfer, recorded as an offline payment),
+ * KHI001 on FREE; one LHR001 student has the Student AI plan.
  *
- *   npm run db:seed          (from packages/api)
+ * The seed WIPES all existing data first. With NODE_ENV=production it refuses to run unless the
+ * command line says --force-demo (a demo/staging server), and even then it refuses a database that
+ * holds any institution other than the demo ones.
+ *
+ *   npm run db:seed                                   (from packages/api, development)
+ *   npm run db:seed -- --force-demo                   (demo server, NODE_ENV=production)
+ *   node dist/prisma/seed.js --force-demo             (inside the API Docker image)
  */
 
 import "../src/config/env";
@@ -25,6 +33,7 @@ import bcrypt from "bcryptjs";
 import { AttendanceStatus, FeeStatus, Prisma, PrismaClient, TenantType, UserGender, UserRole } from "@prisma/client";
 import { generateUniqueId, parentIdFromStudentId } from "../src/utils/idGenerator";
 import { protectCnic } from "../src/modules/auth/identity.utils";
+import { seedPhase2, Phase2Summary } from "./seed.phase2";
 
 const prisma = new PrismaClient();
 
@@ -87,7 +96,7 @@ interface SchoolSpec {
   phone: string;
   email: string;
   phoneBlock: string; // unique digits used to build phone numbers
-  plan: "STANDARD" | "PREMIUM";
+  plan: "FREE" | "STANDARD" | "PREMIUM";
   principal: { firstName: string; lastName: string; gender: UserGender };
   admin: { firstName: string; lastName: string; gender: UserGender };
   teachers: Array<{ firstName: string; lastName: string; gender: UserGender; subject: string; qualifications: string }>;
@@ -143,7 +152,7 @@ const SCHOOLS: SchoolSpec[] = [
     phone: "+922134980002",
     email: "info@qasc.edu.pk",
     phoneBlock: "22",
-    plan: "PREMIUM",
+    plan: "FREE",
     principal: { firstName: "Anwar", lastName: "Hussain", gender: "MALE" },
     admin: { firstName: "Saima", lastName: "Rehman", gender: "FEMALE" },
     teachers: [
@@ -196,12 +205,36 @@ interface Account {
   email: string | null;
 }
 
-async function main() {
-  if (process.env.NODE_ENV === "production" && process.env.SEED_ALLOW_PRODUCTION !== "true") {
-    throw new Error("Refusing to seed a production database (set SEED_ALLOW_PRODUCTION=true to override).");
+export const DEMO_TENANT_CODES = ["SYSTEM", ...SCHOOLS.map((s) => s.code)];
+
+/**
+ * Production guard. The seed deletes everything and creates accounts with one public password, so
+ * on NODE_ENV=production it needs --force-demo on the command line (a demo / staging server), and it
+ * never wipes a database that holds a real institution (any tenant other than the demo ones).
+ */
+export class SeedRefused extends Error {}
+
+export async function assertSeedAllowed(db: Pick<PrismaClient, "tenant">, argv: string[] = process.argv, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  if (env.NODE_ENV !== "production") return;
+  if (!argv.includes("--force-demo")) {
+    throw new SeedRefused(
+      "Refusing to run the demo seed with NODE_ENV=production: it deletes ALL data and creates demo accounts with a public password.\n" +
+        "Use it only on a separate demo/staging server, and then run it as `npm run db:seed -- --force-demo` (or `node dist/prisma/seed.js --force-demo`).\n" +
+        "For a real server create the owner account with `npm run bootstrap:owner` instead."
+    );
   }
+  const real = await db.tenant.findMany({ where: { code: { notIn: DEMO_TENANT_CODES } }, select: { code: true }, take: 5 });
+  if (real.length) {
+    throw new SeedRefused(`Refusing to wipe this database: it holds institutions that are not demo data (${real.map((t) => t.code).join(", ")}${real.length === 5 ? ", …" : ""}).`);
+  }
+}
+
+async function main() {
+  await assertSeedAllowed(prisma);
   console.log("🌱 Seeding Acadivo demo data …");
   await wipe();
+  const phase2: Array<{ code: string; summary: Phase2Summary }> = [];
+  const extras: string[] = [];
 
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
   const accounts: Account[] = [];
@@ -274,16 +307,23 @@ async function main() {
         email: spec.email,
         status: "ACTIVE",
         subscriptionPlan: spec.plan,
-        subscriptionExpiry: addDays(t0, 240),
+        subscriptionExpiry: spec.plan === "FREE" ? null : addDays(t0, 240),
         maxTeachers: 100,
         maxStudents: 2000,
         createdBy: superAdmin.id,
       },
     });
     const tenantId = tenant.id;
-    await prisma.schoolSubscription.create({
-      data: { tenantId, planId: planByName[spec.plan].id, status: "ACTIVE", startDate: addDays(t0, -125), endDate: addDays(t0, 240), amountPaid: planByName[spec.plan].priceYearly, paymentMethod: "BANK_TRANSFER", autoRenew: true },
-    });
+    if (spec.plan !== "FREE") {
+      // Sold before an online gateway exists: a bank transfer recorded by the super admin (manual grant).
+      const reference = `HBL-${spec.code}-${t0.getUTCFullYear()}-0001`;
+      await prisma.schoolSubscription.create({
+        data: { tenantId, planId: planByName[spec.plan].id, status: "ACTIVE", startDate: addDays(t0, -125), endDate: addDays(t0, 240), amountPaid: planByName[spec.plan].priceYearly, paymentMethod: "BANK_TRANSFER", paymentReference: reference, autoRenew: true, createdBy: superAdmin.id },
+      });
+      await prisma.billingPayment.create({
+        data: { tenantId, payerId: superAdmin.id, recordedBy: superAdmin.id, kind: "INSTITUTION", tier: spec.plan, amount: planByName[spec.plan].priceYearly, status: "COMPLETED", gateway: "OFFLINE", method: "BANK_TRANSFER", reference, transactionId: reference, note: "Yearly plan, paid by bank transfer", paidAt: addDays(now, -125), createdAt: addDays(now, -125) },
+      });
+    }
 
     const mkUser = async (role: UserRole, d: { firstName: string; lastName: string; gender?: UserGender | null; email?: string | null; phone?: string; dateOfBirth?: Date; cnic?: string; uniqueId?: string; address?: string }) => {
       const uniqueId = d.uniqueId ?? (await generateUniqueId(prisma, { role, tenantId, schoolCode: spec.code }));
@@ -413,9 +453,9 @@ async function main() {
       for (let i = 0; i < spec.studentsPerSection; i++) {
         const isBoy = rand() < 0.5;
         // Every 7th student is a sibling of the previous one (same parent account, linked by phone).
-        const sibling = lastParent !== null && students.length % 7 === 6;
-        const surname = sibling ? lastParent!.surname : pick(SURNAMES);
-        const fatherName = sibling ? lastParent!.fatherName : pick(FATHER_NAMES);
+        const sibling: boolean = lastParent !== null && students.length % 7 === 6;
+        const surname: string = sibling ? lastParent!.surname : pick(SURNAMES);
+        const fatherName: string = sibling ? lastParent!.fatherName : pick(FATHER_NAMES);
         const firstName = pick(isBoy ? BOY_NAMES : GIRL_NAMES);
         const age = Number(spec.classes.find((c) => c.name === s.className)!.grade) + 5;
 
@@ -644,6 +684,42 @@ async function main() {
     await prisma.notification.createMany({ data: notif });
 
     console.log(`    ${teachers.length} teachers, ${sectionsCtx.length} sections, ${students.length} students, ${new Set(students.map((s) => s.parentId)).size} parents`);
+
+    // Phase 2: transport, alumni, library, canteen, PTM, live classes (online classes need a paid plan).
+    const lastSection = sectionsCtx[sectionsCtx.length - 1];
+    const summary = await seedPhase2({
+      prisma,
+      tenantId,
+      code: spec.code,
+      city: spec.city,
+      domain,
+      now,
+      t0,
+      onlineClasses: spec.plan !== "FREE",
+      principalId: principal.id,
+      adminId: admin.id,
+      teachers,
+      students: students.map((st) => ({ id: st.id, uniqueId: st.uniqueId, name: st.name, firstName: st.firstName, parentId: st.parentId, section: st.section })),
+      subjectByName,
+      teacherBySubject,
+      lastClass: { classId: lastSection.classId, sectionId: lastSection.sectionId, className: lastSection.className },
+      mkUser,
+      accounts,
+    });
+    phase2.push({ code: spec.code, summary });
+    console.log(`    phase 2: driver ${summary.driver} (${summary.riders} riders), alumni ${summary.alumni.join(", ")}, ${summary.books} books, ${summary.canteenItems} canteen items, ${summary.ptmSlots} PTM slots, ${summary.liveClasses} live classes`);
+
+    // Student AI plan for the first student of a paid school (bought by JazzCash, recorded offline).
+    if (spec.plan !== "FREE") {
+      const st = students[0];
+      const reference = `JC-${spec.code}-${t0.getUTCFullYear()}${String(t0.getUTCMonth() + 1).padStart(2, "0")}-01`;
+      await prisma.studentAiSubscription.create({ data: { tenantId, studentId: st.id, status: "ACTIVE", periodStart: addDays(now, -6), periodEnd: addDays(now, 24), quota: 100, used: 3, purchasedBy: superAdmin.id } });
+      await prisma.billingPayment.create({
+        data: { tenantId, payerId: superAdmin.id, recordedBy: superAdmin.id, kind: "STUDENT_AI", studentId: st.id, amount: 199, status: "COMPLETED", gateway: "OFFLINE", method: "JAZZCASH", reference, transactionId: reference, note: "Paid by the parent through JazzCash", paidAt: addDays(now, -6), createdAt: addDays(now, -6) },
+      });
+      extras.push(`Student AI plan: ${st.uniqueId} (${st.name}) — 97 of 100 checks left`);
+    }
+    extras.push(`${spec.code} plan: ${spec.plan}${spec.plan === "FREE" ? " (no AI, SMS or online classes)" : " (teacher AI, SMS, online classes)"}`);
   }
 
   // ── Advertisements (shown only as a notification + on the Ads/Offers page) ──
@@ -676,11 +752,17 @@ async function main() {
   console.log(pad("ROLE", 12) + pad("SCHOOL", 10) + pad("LOGIN ID", 18) + pad("PHONE", 16) + "NAME");
   for (const a of accounts) console.log(pad(a.role, 12) + pad(a.school, 10) + pad(a.uniqueId, 18) + pad(a.phone, 16) + a.name);
   console.log("\nParent ID rule: STD-LHR001-0001 ↔ PRT-LHR001-0001 (same number, different prefix).");
+  console.log("Alumni keep their student number: STD-LHR001-0031 → ALM-LHR001-0031.");
+  console.log("\nDemo data:");
+  for (const line of extras) console.log(`  • ${line}`);
+  for (const p of phase2) {
+    console.log(`  • ${p.code}: van driver ${p.summary.driver}; alumni ${p.summary.alumni.join(", ")}; ${p.summary.books} library books (${p.summary.loans} loans); ${p.summary.canteenItems} canteen items, ${p.summary.wallets} wallets, ${p.summary.canteenOrders} orders for the next school day; PTM day with ${p.summary.ptmSlots} slots (1 booked); ${p.summary.liveClasses} upcoming live classes`);
+  }
 }
 
-main()
+if (require.main === module) main()
   .catch(async (e) => {
-    console.error("❌ Seed failed:", e);
+    console.error("❌ Seed failed:", e instanceof SeedRefused ? e.message : e);
     await prisma.$disconnect();
     process.exit(1);
   })

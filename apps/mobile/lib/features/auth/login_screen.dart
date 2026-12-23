@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/api_client.dart';
 import '../../core/settings.dart';
 import '../../l10n/l10n.dart';
 import '../common/widgets.dart';
@@ -77,6 +78,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _hide = true;
   String? _error;
 
+  /// 401 INVALID_CREDENTIALS: the ID may simply have no password yet — offer "First login".
+  bool _firstLoginHint = false;
+
   @override
   void dispose() {
     _id.dispose();
@@ -90,6 +94,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     setState(() {
       _busy = true;
       _error = null;
+      _firstLoginHint = false;
     });
     try {
       final outcome = await ref.read(authProvider.notifier).login(_id.text, _password.text);
@@ -99,18 +104,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           break; // the router moves to the dashboard
         case LoginNeedsTwoFactor(:final tempToken):
           await push(context, TwoFactorScreen(tempToken: tempToken));
-        case LoginNeedsPasswordSetup(:final uniqueId):
-          await _openOtp(OtpMode.firstLogin, uniqueId);
+        case LoginNeedsPasswordSetup(:final uniqueId, :final setupToken):
+          await _openOtp(OtpMode.firstLogin, uniqueId, setupToken);
       }
     } catch (e) {
-      if (mounted) setState(() => _error = errorText(context, e));
+      if (mounted) {
+        setState(() {
+          _error = errorText(context, e);
+          _firstLoginHint = e is ApiException && e.code == 'INVALID_CREDENTIALS';
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _openOtp(OtpMode mode, [String? id]) async {
-    final doneId = await push<String>(context, PasswordOtpScreen(mode: mode, initialId: id ?? _id.text.trim()));
+  Future<void> _openOtp(OtpMode mode, [String? id, String setupToken = '']) async {
+    final doneId = await push<String>(
+        context, PasswordOtpScreen(mode: mode, initialId: id ?? _id.text.trim().toUpperCase(), setupToken: setupToken));
     if (doneId != null && mounted) {
       _id.text = doneId;
       _password.clear();
@@ -181,6 +192,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         Expanded(child: Text(_error!, style: TextStyle(color: s.onErrorContainer))),
                       ]),
                     ),
+                    if (_firstLoginHint) ...[
+                      const SizedBox(height: 6),
+                      Text(context.tr('New ID, or never set a password? Set your password first with a code to your phone.'),
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant)),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          key: const Key('login-first-login-hint'),
+                          onPressed: _busy ? null : () => _openOtp(OtpMode.firstLogin, _id.text.trim().toUpperCase()),
+                          icon: const Icon(Icons.key_rounded, size: 18),
+                          label: Text(context.tr('First login / Set password')),
+                        ),
+                      ),
+                    ],
                   ],
                   const SizedBox(height: 20),
                   BusyButton(

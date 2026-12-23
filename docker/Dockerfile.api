@@ -4,6 +4,13 @@
 #
 # On start the container runs `prisma migrate deploy` (set RUN_MIGRATIONS=false when a separate
 # migration job does it, e.g. Kubernetes) and then `node dist/index.js`.
+#
+# The operational scripts are compiled too (tsconfig.scripts.json → dist/scripts, dist/prisma), so
+# they run with plain node in this image — no ts-node:
+#   node dist/scripts/bootstrap-owner.js --help      first owner super admin (production)
+#   node dist/scripts/run-job.js [job]               run a background job now
+#   node dist/scripts/backfill-cnic.js --dry-run     one-off data fix
+#   node dist/prisma/seed.js --force-demo            demo data — demo/staging servers ONLY (wipes everything)
 # =============================================================================
 
 # ── Stage 1: install all workspace dependencies for the API (incl. dev, for the build) ──
@@ -25,7 +32,7 @@ RUN npm ci --workspace @acadivo/api --include-workspace-root=false --no-audit --
 # ── Stage 2: build (prisma client + TypeScript) ──
 FROM deps AS builder
 COPY packages/api ./packages/api
-RUN cd packages/api && npx prisma generate && npm run build
+RUN cd packages/api && npx prisma generate && npm run build && npm run build:scripts
 
 # ── Stage 3: production dependencies only ──
 FROM node:20-alpine AS prod-deps

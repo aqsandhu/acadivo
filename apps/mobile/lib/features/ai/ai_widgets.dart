@@ -448,6 +448,9 @@ class _StudentAiPlanCardState extends ConsumerState<StudentAiPlanCard> {
   Object? _error;
   bool _busy = false;
 
+  /// 400 STUDENT_NOT_ACTIVE: the student has left / graduated — nothing to buy; the reason is shown instead.
+  String? _notCurrent;
+
   @override
   void initState() {
     super.initState();
@@ -472,12 +475,21 @@ class _StudentAiPlanCardState extends ConsumerState<StudentAiPlanCard> {
   Future<void> _buy() async {
     setState(() => _busy = true);
     try {
-      final c = await ref.read(actionsProvider).startStudentAiCheckout(studentId: widget.studentId);
+      final actions = ref.read(actionsProvider);
+      final c = await actions.startStudentAiCheckout(studentId: widget.studentId);
       if (!mounted) return;
-      final done = await runCheckout(context, ref, c, studentPlan: true);
+      final done = await runCheckout(context, ref, c,
+          studentPlan: true, restart: () => actions.startStudentAiCheckout(studentId: widget.studentId));
       if (done) {
         ref.invalidate(entitlementsProvider);
         await _load();
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.code == 'STUDENT_NOT_ACTIVE') {
+        setState(() => _notCurrent = errorText(context, e));
+      } else {
+        showToast(context, errorText(context, e), error: true);
       }
     } catch (e) {
       if (mounted) showToast(context, errorText(context, e), error: true);
@@ -569,6 +581,9 @@ class _StudentAiPlanCardState extends ConsumerState<StudentAiPlanCard> {
           Text(context.tr('{price} / month', {'price': fmtMoney(price)}),
               key: const Key('student-ai-price'), style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
+        if (_notCurrent != null)
+          Text(_notCurrent!, key: const Key('student-ai-not-current'), style: TextStyle(color: t.colorScheme.error))
+        else
         SizedBox(
           width: double.infinity,
           child: BusyButton(
@@ -587,7 +602,11 @@ class _StudentAiPlanCardState extends ConsumerState<StudentAiPlanCard> {
 /// Opens the payment for a `{paymentId, checkoutUrl}` checkout. With the built-in test gateway the
 /// payment is confirmed in the app; a real gateway opens in the browser and the user comes back.
 /// Returns true when the payment went through (or the user says it did).
-Future<bool> runCheckout(BuildContext context, WidgetRef ref, Json checkout, {bool studentPlan = false}) async {
+///
+/// [restart] starts a fresh checkout: used when the API answers 409 PAYMENT_EXPIRED (a checkout
+/// older than 30 minutes cannot be confirmed any more).
+Future<bool> runCheckout(BuildContext context, WidgetRef ref, Json checkout,
+    {bool studentPlan = false, Future<Json> Function()? restart}) async {
   final paymentId = jStr(checkout, ['paymentId']);
   final url = jStr(checkout, ['checkoutUrl']);
   final uri = Uri.tryParse(url);
@@ -620,6 +639,22 @@ Future<bool> runCheckout(BuildContext context, WidgetRef ref, Json checkout, {bo
     if (success == null || !context.mounted) return false;
     try {
       await ref.read(actionsProvider).confirmBillingPayment(paymentId, success: success);
+    } on ApiException catch (e) {
+      if (!context.mounted) return false;
+      if (isExpiredCheckout(e) && restart != null) {
+        final again = await confirm(context, errorText(context, e), yes: context.tr('Start the payment again'));
+        if (!again || !context.mounted) return false;
+        try {
+          final fresh = await restart();
+          if (!context.mounted) return false;
+          return runCheckout(context, ref, fresh, studentPlan: studentPlan, restart: restart);
+        } catch (e2) {
+          if (context.mounted) showToast(context, errorText(context, e2), error: true);
+          return false;
+        }
+      }
+      showToast(context, errorText(context, e), error: true);
+      return false;
     } catch (e) {
       if (context.mounted) showToast(context, errorText(context, e), error: true);
       return false;
@@ -637,3 +672,6 @@ Future<bool> runCheckout(BuildContext context, WidgetRef ref, Json checkout, {bo
   }
   return confirm(context, context.tr('Finish paying in your browser, then come back.'), yes: context.tr('I have paid'));
 }
+
+/// 409 PAYMENT_EXPIRED / PAYMENT_NOT_PENDING: this checkout is finished; only a new one can pay.
+bool isExpiredCheckout(Object e) => e is ApiException && (e.code == 'PAYMENT_EXPIRED' || e.code == 'PAYMENT_NOT_PENDING');

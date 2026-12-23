@@ -196,6 +196,12 @@ class ApiConstants {
   static const String superSubscriptions = '/super-admin/subscriptions';
   static String superSubscription(String id) => '/super-admin/subscriptions/$id';
   static String superSchoolSubscription(String schoolId) => '/super-admin/schools/$schoolId/subscription';
+  // Manual grants (docs/AI_AND_BILLING_CONTRACT.md → "Manual grants"): payments received offline.
+  static const String superPayments = '/super-admin/payments';
+  static const String superStudentAi = '/super-admin/student-ai';
+  static const String superStudentAiLookup = '/super-admin/student-ai/lookup';
+  static const String superStudentAiGrants = '/super-admin/student-ai/grants';
+  static String superStudentAiRevoke(String studentId) => '/super-admin/student-ai/$studentId/revoke';
   static const String superAdmins = '/super-admin/admins';
   static String superAdminPermissions(String id) => '/super-admin/admins/$id/permissions';
   static String superAdminStatus(String id) => '/super-admin/admins/$id/status';

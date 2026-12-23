@@ -79,7 +79,7 @@ class LiveUpsell extends StatelessWidget {
         EmptyState(
           icon: Icons.workspace_premium_outlined,
           message: context.tr(manager
-              ? 'Online classes are a premium feature. Choose a paid plan in Plan & billing to let teachers hold live video classes.'
+              ? 'Online classes are a premium feature. Choose a paid plan in Our plan & billing to let teachers hold live video classes.'
               : 'Your school has not turned on online classes yet. Please ask the school administration.'),
         ),
       ]);

@@ -52,9 +52,9 @@ void main() {
       expect(ids('ADMIN'), containsAll(['people', 'notify', 'fee-collection', 'defaulters', 'notices', 'attendance', 'timetable']));
     });
     test('super admin: owner sees everything, sub-admin only what was granted', () {
-      expect(ids('SUPER_ADMIN'), ['schools', 'announcement', 'ads', 'analytics', 'plans', 'ai-pricing', 'team']);
+      expect(ids('SUPER_ADMIN'), ['schools', 'announcement', 'ads', 'analytics', 'plans', 'student-ai', 'payments', 'ai-pricing', 'team']);
       expect(ids('SUPER_ADMIN', permissions: {'ADS_MANAGE'}), ['ads']);
-      expect(ids('SUPER_ADMIN', permissions: {'SUBSCRIPTIONS_MANAGE'}), ['plans', 'ai-pricing']);
+      expect(ids('SUPER_ADMIN', permissions: {'SUBSCRIPTIONS_MANAGE'}), ['plans', 'student-ai', 'payments', 'ai-pricing']);
       // Managing the super-admin team is for the owner only, whatever a sub-admin holds.
       expect(ids('SUPER_ADMIN', permissions: {'SUPER_ADMINS_MANAGE', 'ADS_MANAGE'}), ['ads']);
       expect(ids('SUPER_ADMIN', permissions: {}), isEmpty);

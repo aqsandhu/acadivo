@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/api_client.dart';
 import '../../l10n/l10n.dart';
 import '../common/form_page.dart';
 import '../common/widgets.dart';
@@ -37,9 +38,13 @@ class OtpField extends StatelessWidget {
 }
 
 class PasswordOtpScreen extends ConsumerStatefulWidget {
-  const PasswordOtpScreen({super.key, required this.mode, this.initialId = ''});
+  const PasswordOtpScreen({super.key, required this.mode, this.initialId = '', this.setupToken = ''});
   final OtpMode mode;
   final String initialId;
+
+  /// From a login with a temporary password (403 PASSWORD_SETUP_REQUIRED): skip the SMS
+  /// code and go straight to choosing a password.
+  final String setupToken;
   @override
   ConsumerState<PasswordOtpScreen> createState() => _PasswordOtpScreenState();
 }
@@ -54,10 +59,19 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
   bool _busy = false;
   bool _hide = true;
   String _sentTo = '';
+  String _serverNotice = '';
+  late final String _setupToken = widget.mode == OtpMode.firstLogin ? widget.setupToken : '';
   int _wait = 0;
   Timer? _timer;
 
   bool get _first => widget.mode == OtpMode.firstLogin;
+  bool get _withToken => _setupToken.isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_withToken) _codeSent = true; // straight to "choose a password"
+  }
 
   @override
   void dispose() {
@@ -88,7 +102,13 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
     setState(() => _busy = true);
     final auth = ref.read(authProvider.notifier);
     final ok = await guard(context, () async {
-      _sentTo = _first ? await auth.requestParentOtp(_id.text) : await auth.requestPasswordReset(_id.text);
+      if (_first) {
+        final r = await auth.requestFirstLoginCode(_id.text);
+        _sentTo = r.sentTo;
+        _serverNotice = r.message;
+      } else {
+        _sentTo = await auth.requestPasswordReset(_id.text);
+      }
     });
     if (!mounted) return;
     setState(() {
@@ -100,7 +120,7 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
 
   Future<void> _save() async {
     if (!(_form.currentState?.validate() ?? false)) return;
-    if (_otp.text.trim().length != 6) {
+    if (!_withToken && _otp.text.trim().length != 6) {
       showToast(context, context.tr('Enter the 6-digit code'), error: true);
       return;
     }
@@ -108,8 +128,17 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
     final auth = ref.read(authProvider.notifier);
     final nav = Navigator.of(context);
     var signedIn = false;
+    var tokenExpired = false;
     final ok = await guard(context, () async {
-      if (_first) {
+      if (_withToken) {
+        try {
+          signedIn = await auth.setPasswordWithSetupToken(uniqueId: _id.text, setupToken: _setupToken, password: _pass.text);
+        } on ApiException catch (e) {
+          // The ~10-minute step ran out: sign in again with the temporary password.
+          if (e.code == 'INVALID_SETUP_TOKEN') tokenExpired = true;
+          rethrow;
+        }
+      } else if (_first) {
         signedIn = await auth.setParentPassword(uniqueId: _id.text, otp: _otp.text, password: _pass.text);
       } else {
         await auth.resetPassword(uniqueId: _id.text, code: _otp.text, password: _pass.text);
@@ -117,6 +146,7 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
     });
     if (!ok) {
       if (mounted) setState(() => _busy = false);
+      if (tokenExpired && mounted) nav.pop(_id.text.trim().toUpperCase());
       return;
     }
     if (signedIn) return; // the router has already opened the dashboard
@@ -168,25 +198,44 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
               )
             else ...[
               const SizedBox(height: 12),
-              _StepHeader(
-                number: 2,
-                title: context.tr('Enter the code'),
-                subtitle: _sentTo.isEmpty
-                    ? context.tr('We sent a 6-digit code to the phone number saved by your school.')
-                    : context.tr('We sent a 6-digit code to {phone}.', {'phone': _sentTo}),
-              ),
-              const SizedBox(height: 12),
-              OtpField(controller: _otp),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: TextButton(
-                  onPressed: _wait > 0 || _busy ? null : _sendCode,
-                  child: Text(_wait > 0
-                      ? context.tr('Send again in {s}s', {'s': _wait})
-                      : context.tr('Send code again')),
+              if (_withToken)
+                Container(
+                  key: const Key('otp-temp-password-notice'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: t.colorScheme.primaryContainer.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    context.tr('You signed in with a temporary password. Choose your own password to continue.'),
+                    style: TextStyle(color: t.colorScheme.onPrimaryContainer),
+                  ),
+                )
+              else ...[
+                _StepHeader(
+                  number: 2,
+                  title: context.tr('Enter the code'),
+                  subtitle: _sentTo.isNotEmpty
+                      ? context.tr('We sent a 6-digit code to {phone}.', {'phone': _sentTo})
+                      : _first
+                          ? context.tr(_serverNotice.isNotEmpty
+                              ? _serverNotice
+                              : 'If this ID is waiting for its first password, a 6-digit code has been sent to the mobile number registered with the school.')
+                          : context.tr('We sent a 6-digit code to the phone number saved by your school.'),
                 ),
-              ),
-              _StepHeader(number: 3, title: context.tr('Choose a new password')),
+                const SizedBox(height: 12),
+                OtpField(controller: _otp),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton(
+                    onPressed: _wait > 0 || _busy ? null : _sendCode,
+                    child: Text(_wait > 0
+                        ? context.tr('Send again in {s}s', {'s': _wait})
+                        : context.tr('Send code again')),
+                  ),
+                ),
+              ],
+              _StepHeader(number: _withToken ? 2 : 3, title: context.tr('Choose a new password')),
               const SizedBox(height: 12),
               TextFormField(
                 key: const Key('otp-password'),
@@ -227,12 +276,14 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
                 busy: _busy,
                 onPressed: _save,
               ),
-              TextButton(
-                onPressed: _busy ? null : () => setState(() => _codeSent = false),
-                child: Text(context.tr('Change ID')),
-              ),
+              if (!_withToken)
+                TextButton(
+                  onPressed: _busy ? null : () => setState(() => _codeSent = false),
+                  child: Text(context.tr('Change ID')),
+                ),
             ],
             const SizedBox(height: 16),
+            if (!_withToken)
             Text(
               context.tr('No code? Ask your school office to check your phone number.'),
               textAlign: TextAlign.center,

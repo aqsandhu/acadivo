@@ -1,13 +1,13 @@
 /// Small, reusable building blocks shared by every screen.
 library;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../core/json.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
+import 'app_image.dart';
 
 const kPagePadding = EdgeInsets.fromLTRB(16, 12, 16, 24);
 
@@ -24,7 +24,7 @@ void showToast(BuildContext context, String message, {bool error = false}) {
 
 /// Human text for any error, translated when we know the sentence.
 String errorText(BuildContext context, Object e) =>
-    e is ApiException ? context.tr(e.message) : context.tr('Something went wrong.');
+    e is ApiException ? context.tr(e.message, e.args) : context.tr('Something went wrong.');
 
 /// Runs [action], showing errors as a toast. Returns true on success.
 Future<bool> guard(BuildContext context, Future<void> Function() action, {String? success}) async {
@@ -141,8 +141,8 @@ class Avatar extends StatelessWidget {
     if (!url.startsWith('http')) return fallback;
     final px = (radius * 2 * MediaQuery.devicePixelRatioOf(context)).round();
     return ClipOval(
-      child: CachedNetworkImage(
-        imageUrl: url,
+      child: AppNetworkImage(
+        url: url,
         width: radius * 2,
         height: radius * 2,
         fit: BoxFit.cover,

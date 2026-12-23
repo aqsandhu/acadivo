@@ -93,3 +93,6 @@ tmp/
 packages/api/uploads/
 packages/api/backups/
 dump.rdb
+
+# Server-side secret files (e.g. secrets/metrics_token for Prometheus) — never commit
+secrets/

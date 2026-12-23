@@ -9,7 +9,7 @@ App-level details (structure, offline behaviour, tests) are in `apps/mobile/READ
 - Flutter **3.24+** (Dart 3.5+). In this repo's cloud workspace: `export PATH=/home/user/flutter/bin:$PATH`.
 - Android: Android Studio / SDK 34+, JDK 17. Release package id **`com.acadivo.app`**.
 - iOS: macOS with Xcode 15+, CocoaPods, an Apple Developer account. Current bundle id
-  `com.acadivo.acadivo` (change it in Xcode to the id you register, e.g. `com.acadivo.app`).
+  `com.acadivo.app` (change it in Xcode to the id you register, e.g. `com.acadivo.app`).
 
 ## Run in development
 
@@ -115,7 +115,7 @@ trip. Code: `lib/core/location.dart`, screens in `lib/features/transport/`.
    the bundle id, add Push Notifications + Background Modes (Remote notifications).
 3. The project's iOS deployment target is 12.0; the Firebase Messaging plugin needs **iOS 13+** —
    raise *Minimum Deployments* to 13.0 (and `platform :ios, '13.0'` in the generated `Podfile`).
-   The bundle id in the project is still `com.acadivo.acadivo`.
+   The bundle id in the project is still `com.acadivo.app`.
 4. `Info.plist` already has the location texts (`NSLocationWhenInUseUsageDescription`,
    `NSLocationAlwaysAndWhenInUseUsageDescription`) and `UIBackgroundModes` = `remote-notification`,
    `location`. In *App Store Connect → App Review Information* explain that background location is used

@@ -1,0 +1,97 @@
+# Acadivo site — HTTPS (normal operation). Included inside http { } by nginx.conf.template.
+# Needs the certificate in /etc/letsencrypt/live/${ACADIVO_DOMAIN}/ (see scripts/certbot-init.sh).
+# ===================================================================
+# HTTP → HTTPS (+ ACME challenge)
+# ===================================================================
+server {
+    listen 80;
+    server_name _;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location = /nginx-health {
+        access_log off;
+        default_type text/plain;
+        return 200 "healthy\n";
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+# ===================================================================
+# Application — one domain for web, API and realtime
+# ===================================================================
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${ACADIVO_SERVER_NAMES};
+
+    ssl_certificate     /etc/letsencrypt/live/${ACADIVO_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${ACADIVO_DOMAIN}/privkey.pem;
+
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+    # ── API (REST) ───────────────────────────────────────────────────────
+    location /api/ {
+        limit_req  zone=api_limit burst=100 nodelay;
+        limit_conn conn_limit 50;
+
+        proxy_pass http://api_backend;     # no URI part: /api/v1/… reaches the API unchanged
+        proxy_set_header Connection "";
+        proxy_connect_timeout 10s;
+        proxy_send_timeout 60s;
+        proxy_read_timeout 60s;           # report PDFs / exports can take a few seconds
+        proxy_buffering on;
+    }
+
+    # ── Realtime (Socket.io embedded in the API) ─────────────────────────
+    location /socket.io/ {
+        limit_req zone=socket_limit burst=50 nodelay;
+
+        proxy_pass http://api_backend;
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_connect_timeout 10s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;          # > Socket.io pingInterval + pingTimeout
+        proxy_buffering off;
+    }
+
+    # ── Locally stored uploads (STORAGE_DRIVER=local) ────────────────────
+    location /uploads/ {
+        proxy_pass http://api_backend;
+        proxy_set_header Connection "";
+        expires 7d;
+    }
+
+    # ── Next.js static assets (immutable) ────────────────────────────────
+    location /_next/static/ {
+        proxy_pass http://web_backend;
+        proxy_set_header Connection "";
+        expires 1y;
+        add_header Cache-Control "public, immutable" always;
+        access_log off;
+    }
+
+    # ── Web app ──────────────────────────────────────────────────────────
+    location / {
+        limit_req zone=general burst=100 nodelay;
+
+        proxy_pass http://web_backend;
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_connect_timeout 10s;
+        proxy_send_timeout 30s;
+        proxy_read_timeout 30s;
+    }
+
+    location = /nginx-health {
+        access_log off;
+        default_type text/plain;
+        return 200 "healthy\n";
+    }
+}

@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/auth/auth_controller.dart';
 import 'api_client.dart';
+import 'files.dart';
 import 'json.dart';
 import 'providers.dart';
 import 'storage.dart';
@@ -60,7 +61,8 @@ class DataRepo {
       final r = await api.get(path, query: query);
       if (cache) {
         await store.putJson(cacheKey(path, query), {
-          'd': r.data,
+          // Signed file links expire after ~15 min: keep the stable addresses (core/files.dart).
+          'd': stripSignedFileUrls(r.data),
           'm': r.meta,
           't': DateTime.now().toIso8601String(),
         });

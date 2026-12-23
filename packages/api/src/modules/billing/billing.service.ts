@@ -86,7 +86,7 @@ export async function subscription(actor: Actor) {
       where: { tenantId: actor.tenantId, kind: "INSTITUTION" },
       orderBy: { createdAt: "desc" },
       take: 24,
-      select: { id: true, tier: true, amount: true, currency: true, status: true, paidAt: true, createdAt: true },
+      select: { id: true, tier: true, amount: true, currency: true, status: true, paidAt: true, createdAt: true, gateway: true, method: true, reference: true },
     }),
   ]);
   const limit = t.tier === "FREE" ? 0 : settings.tiers[t.tier].monthlyRequests;

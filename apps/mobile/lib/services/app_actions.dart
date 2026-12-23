@@ -380,16 +380,48 @@ class AppActions {
           : await api.patch(ApiConstants.superPlan(id), body: values))
       .map;
 
-  /// Puts a school on a plan (upgrade, downgrade or renew).
-  Future<void> assignSubscription(String schoolId,
-          {required String planId, String billingCycle = 'YEARLY', int? durationMonths, num? amountPaid, String? paymentMethod}) =>
-      api.post(ApiConstants.superSchoolSubscription(schoolId), body: {
+  /// Puts a school on a plan (upgrade, downgrade or renew). [payment] is the payment received
+  /// offline (`{method, reference, amount, paidAt?, note?}`); leave it out for a free grant.
+  /// Returns `{change, subscription, warnings, extended, payment}`.
+  Future<Json> assignSubscription(String schoolId,
+          {required String planId,
+          String billingCycle = 'YEARLY',
+          int? durationMonths,
+          bool extend = false,
+          Json? payment,
+          bool allowDuplicateReference = false,
+          String? note}) async =>
+      (await api.post(ApiConstants.superSchoolSubscription(schoolId), body: {
         'planId': planId,
         'billingCycle': billingCycle,
         if (durationMonths != null) 'durationMonths': durationMonths,
-        if (amountPaid != null) 'amountPaid': amountPaid,
-        if (paymentMethod != null && paymentMethod.isNotEmpty) 'paymentMethod': paymentMethod,
-      });
+        'extend': extend,
+        'force': true,
+        if (payment != null) 'payment': payment,
+        if (allowDuplicateReference) 'allowDuplicateReference': true,
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      }))
+          .map;
+
+  /// Super admin: a student (by STD-… ID) and their Student AI plan, for the grant form.
+  Future<Json> lookupStudentAi(String student) async =>
+      (await api.get(ApiConstants.superStudentAiLookup, query: {'student': student.trim().toUpperCase()})).map;
+
+  /// Super admin: switch on / extend a student's AI plan after an offline payment.
+  Future<Json> grantStudentAi(
+          {required String student, int months = 1, int? verifications, Json? payment, bool allowDuplicateReference = false, String? note}) async =>
+      (await api.post(ApiConstants.superStudentAiGrants, body: {
+        'student': student,
+        'months': months,
+        if (verifications != null) 'verifications': verifications,
+        if (payment != null) 'payment': payment,
+        if (allowDuplicateReference) 'allowDuplicateReference': true,
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      }))
+          .map;
+
+  Future<void> revokeStudentAi(String studentId, String reason) =>
+      api.post(ApiConstants.superStudentAiRevoke(studentId), body: {'reason': reason.trim()});
 
   Future<void> setSubscriptionStatus(String subscriptionId, String status) =>
       api.patch(ApiConstants.superSubscription(subscriptionId), body: {'status': status});

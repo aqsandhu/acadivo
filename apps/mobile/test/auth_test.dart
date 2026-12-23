@@ -101,11 +101,13 @@ void main() {
       expect(auth.state.user!.role, UserRole.parent);
     });
 
-    test('wrong password surfaces the server message and stays signed out', () async {
+    test('wrong password gives a short, translatable message and stays signed out', () async {
       adapter.handler = (r) => (401, err('Invalid ID or password', code: 'INVALID_CREDENTIALS'));
       await expectLater(
         auth.login('STD-LHR001-0001', 'bad'),
-        throwsA(isA<ApiException>().having((e) => e.message, 'message', 'Invalid ID or password')),
+        throwsA(isA<ApiException>()
+            .having((e) => e.message, 'message', 'The ID or password is not correct.')
+            .having((e) => e.code, 'code', 'INVALID_CREDENTIALS')),
       );
       expect(auth.state.isSignedIn, isFalse);
       expect(tokens.accessToken, isNull);

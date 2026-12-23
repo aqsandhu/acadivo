@@ -15,6 +15,7 @@ import {
 } from "../../middleware/superAdminPermissions";
 import { adsAdminRouter } from "../advertisement/advertisement.routes";
 import aiSettingsRouter from "./ai-settings.routes";
+import manualBillingRouter from "./manual-billing.routes";
 import * as c from "./super-admin.controller";
 import * as v from "./super-admin.validator";
 
@@ -61,6 +62,9 @@ router.put("/subscriptions/:id", need("SUBSCRIPTIONS_MANAGE"), id, validate(v.up
 
 // ── AI + billing settings and usage (SUBSCRIPTIONS_MANAGE enforced inside) ──
 router.use("/ai", aiSettingsRouter);
+
+// ── Manual grants + payments ledger: /payments, /student-ai… (SUBSCRIPTIONS_MANAGE enforced inside) ──
+router.use(manualBillingRouter);
 
 // ── All users' data ──
 router.get("/users", need("USERS_DATA_VIEW"), validate(v.searchUsersQuery, "query"), c.searchUsers);

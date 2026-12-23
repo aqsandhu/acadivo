@@ -1,0 +1,173 @@
+/// Light "today" cards on the student / teacher / parent dashboards:
+///  - the next online class (premium: hidden when the school's plan has no online classes)
+///  - today's canteen order (parents)
+///  - the school van while a trip is running (parents / students)
+/// Each card appears only when it has something to say, so the dashboard stays light. These
+/// are "right now" facts, so they are never served from the offline cache; joining a class
+/// always goes through the online-classes screen, which asks the API for a fresh link.
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../constants/api_constants.dart';
+import '../../core/json.dart';
+import '../../core/providers.dart';
+import '../../core/theme.dart';
+import '../../l10n/l10n.dart';
+import '../canteen/canteen_screens.dart' show pkDay;
+import '../common/widgets.dart';
+import 'features.dart';
+
+class TodayCards extends ConsumerStatefulWidget {
+  const TodayCards({super.key, required this.features, required this.role, this.studentId});
+
+  /// The dashboard's features: a card opens the matching one ('live-classes', 'canteen', 'transport').
+  final List<Feature> features;
+
+  /// 'STUDENT', 'TEACHER' or 'PARENT'.
+  final String role;
+
+  /// Parent: the selected child.
+  final String? studentId;
+
+  @override
+  ConsumerState<TodayCards> createState() => _TodayCardsState();
+}
+
+class _TodayCardsState extends ConsumerState<TodayCards> {
+  Json? _live;
+  List<Json> _orders = const [];
+  List<Json> _vans = const [];
+
+  bool get _parent => widget.role == 'PARENT';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(TodayCards old) {
+    super.didUpdateWidget(old);
+    if (old.studentId != widget.studentId) _load();
+  }
+
+  Future<dynamic> _get(String path, [Map<String, dynamic>? query]) async {
+    try {
+      return (await ref.read(apiProvider).get(path, query: query)).data;
+    } catch (_) {
+      return null; // feature off (402 / 403), offline …: simply no card
+    }
+  }
+
+  Future<void> _load() async {
+    final kid = _parent ? widget.studentId : null;
+    final results = await Future.wait([
+      _get(ApiConstants.liveClasses, {'when': 'upcoming', 'limit': 1, 'studentId': kid}),
+      _parent ? _get(ApiConstants.canteenOrders, {'date': pkDay(), 'studentId': kid, 'limit': 10}) : Future.value(null),
+      widget.role == 'TEACHER' ? Future.value(null) : _get(ApiConstants.transportMy),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      final live = jList(results[0], const ['items']);
+      _live = live.isEmpty ? null : live.first;
+      _orders = jList(results[1], const ['items']).where((o) => jStr(o, ['status']) != 'CANCELLED').toList();
+      _vans = jList(results[2])
+          .where((r) => jStr(r, ['activeTrip.status']) == 'ACTIVE' && (kid == null || jStr(r, ['studentId']) == kid))
+          .toList();
+    });
+  }
+
+  void _open(String id) {
+    for (final f in widget.features) {
+      if (f.id == id) return f.open(context);
+    }
+  }
+
+  Widget _card({required Key key, required IconData icon, required Color color, required String title, required Widget body, required String feature}) {
+    final t = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: AppCard(
+        key: key,
+        onTap: () => _open(feature),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(children: [
+          Icon(icon, color: color),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: t.textTheme.labelMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+              body,
+            ]),
+          ),
+          const Icon(Icons.chevron_right_rounded),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final cards = <Widget>[
+      if (_live != null)
+        _card(
+          key: const Key('today-live-class'),
+          icon: Icons.videocam_outlined,
+          color: AppTheme.danger,
+          title: context.tr('Next online class'),
+          feature: 'live-classes',
+          body: Text(
+            jStr(_live, ['status']) == 'LIVE'
+                ? '${jStr(_live, ['title'])} · ${context.tr('Live now')}'
+                : '${jStr(_live, ['title'])} · ${fmtDate(jDate(_live, ['startAt'])?.toLocal(), context.lang)} ${fmtTime(jDate(_live, ['startAt'])?.toLocal())}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: t.textTheme.titleSmall,
+          ),
+        ),
+      if (_orders.isNotEmpty)
+        _card(
+          key: const Key('today-canteen'),
+          icon: Icons.restaurant_menu_outlined,
+          color: const Color(0xFFF79009),
+          title: context.tr("Today's lunch order"),
+          feature: 'canteen',
+          body: Text(
+            _orders.map((o) => '${jStr(o, ['orderNumber'])} · ${context.tr(statusLabel(jStr(o, ['status'])))}').join('\n'),
+            style: t.textTheme.titleSmall,
+          ),
+        ),
+      if (_vans.isNotEmpty)
+        _card(
+          key: const Key('today-van'),
+          icon: Icons.directions_bus_outlined,
+          color: const Color(0xFF0BA5EC),
+          title: context.tr('School van on the way'),
+          feature: 'transport',
+          body: Text(
+            _vans.map((r) {
+              final eta = jInt(r, ['activeTrip.eta.etaSeconds']);
+              return [
+                if (_parent || _vans.length > 1) jStr(r, ['studentName']),
+                if (eta > 0) context.tr('About {n} min to your stop', {'n': (eta / 60).ceil()}),
+              ].where((e) => e.isNotEmpty).join(' · ');
+            }).where((e) => e.isNotEmpty).join('\n').ifEmpty(context.tr('On a trip now')),
+            style: t.textTheme.titleSmall,
+          ),
+        ),
+    ];
+    if (cards.isEmpty) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SectionTitle(context.tr('Today')),
+      ...cards,
+    ]);
+  }
+}
+
+extension on String {
+  String ifEmpty(String other) => isEmpty ? other : this;
+}

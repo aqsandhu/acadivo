@@ -25,7 +25,7 @@ type Step = "id" | "code" | "done";
  * Used for a parent's first login and for "forgot password".
  */
 export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const { signInWith } = useAuth();
   const [step, setStep] = useState<Step>("id");
@@ -66,7 +66,8 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
     if (err instanceof ApiError) {
       const fe = err.fieldErrors;
       setFieldErrors({ ...fe, uniqueId: fe.identifier ?? fe.uniqueId, otp: fe.code ?? fe.otp });
-      setError(err.status === 429 ? t("auth.accountLocked") : err.message);
+      // 429 TOO_MANY_ATTEMPTS / OTP_RATE_LIMITED: the client already wrote "try again in N minutes".
+      setError(err.status === 429 && (!err.code || err.code === "ERROR") ? t("auth.accountLocked") : err.message);
     } else setError(t("common.errorBody"));
   };
 
@@ -82,8 +83,10 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
         { identifier: uniqueId.trim().toUpperCase() },
         { skipAuthRefresh: true }
       );
-      setPhoneHint((data?.maskedPhone as string) ?? null);
-      setNotice(null);
+      setPhoneHint((data?.maskedPhone as string) || null);
+      // The API answers every ID the same way (maskedPhone is always null now) and explains in
+      // data.message that a code went out *if* the ID is waiting for its first password.
+      setNotice(mode === "setup" ? (locale === "en" && typeof data?.message === "string" && data.message ? data.message : t("auth.setupCodeIfEligible")) : null);
       if (data?.resendAfterSeconds) setCooldown(Number(data.resendAfterSeconds));
       setStep("code");
       setCooldown((c) => (c > 0 ? c : 60));

@@ -8,7 +8,7 @@ Urdu: [GO_LIVE.ur.md](./GO_LIVE.ur.md).
 - Keys and passwords go **only** into the server's `.env` file and your password manager — never into
   GitHub (the repository is public), WhatsApp or email.
 - **Never run the demo seed (`npm run db:seed`) on the live server.** It deletes everything and creates
-  demo accounts that all share one public password.
+  demo accounts that all share one public password. (On a production server it refuses to run anyway.)
 
 ## 1. Domain and server (day 1)
 
@@ -47,16 +47,19 @@ password manager (e.g. Bitwarden, 1Password).
 
 Follow [DEPLOYMENT.md → Production on one server](./DEPLOYMENT.md#production-on-one-server-docker):
 `.env` with `NODE_ENV=production`, `WEB_URL=https://acadivo.pk`, `API_URL=https://acadivo.pk`,
-`NEXT_PUBLIC_API_URL=https://acadivo.pk/api/v1`; your domain in `docker/nginx.conf`; the free SSL
-certificate; `docker compose … up -d --build`. The database tables are created automatically.
+`NEXT_PUBLIC_API_URL=https://acadivo.pk/api/v1`, `DOMAIN=acadivo.pk`; `docker compose … up -d --build`; the
+free SSL certificate with `scripts/certbot-init.sh`. The database tables are created automatically.
 
 Check: the website opens with a padlock, and `https://acadivo.pk/api/v1/health/live` answers `ok`.
 
 ## 5. Your owner account (once)
 
-1. The developer creates `SA-0001` with **your** mobile number using the SQL in
-   [DEPLOYMENT.md → First super admin](./DEPLOYMENT.md#first-super-admin-production). (Not the seed.)
+1. The developer runs the owner command once with **your** name and mobile number
+   (`bootstrap-owner`, see [DEPLOYMENT.md → First super admin](./DEPLOYMENT.md#first-super-admin-production)).
+   Not the seed. If the SMS account is not ready yet, the command prints a **one-time temporary password**
+   instead — the developer gives it to you in person or by phone, never by WhatsApp or email.
 2. Open the website → **"First time here? Set your password"** → `SA-0001` → SMS code → a strong password.
+   (With a temporary password: sign in with `SA-0001` and it; the website asks for your own password at once.)
 3. **Profile → Two-step verification** → on. This account can see every school.
 4. **Super admin team** → add helpers with only the permissions they need.
 
@@ -98,8 +101,12 @@ Check: the website opens with a padlock, and `https://acadivo.pk/api/v1/health/l
 4. Start with a few teachers and parents for one week, then the whole school. Share the
    [user guides](./user-guides/README.md) (English and Urdu) on the school's WhatsApp groups.
 5. When the school wants AI or online classes: it chooses a plan on **Plan & billing**. Until online
-   payment is connected, take a bank transfer and set the plan yourself (school → **Subscription** →
-   **Change plan**).
+   payment is connected, take a bank transfer (or JazzCash / EasyPaisa) and set the plan yourself:
+   school → **Subscription** → **Change plan**, and type the transfer's **reference / receipt number** in
+   the payment box — it is saved with the plan, shown to the school and checked so one receipt is not used
+   twice. A family that wants the **Student AI plan** the same way: **Plans & billing → Student AI** →
+   the student's ID (e.g. `STD-LHR001-0001`) → months + the receipt number. The student and parent get a
+   notification. (Endpoints: [AI_AND_BILLING_CONTRACT.md → Manual grants](./AI_AND_BILLING_CONTRACT.md#manual-grants-sales-before-a-payment-gateway-exists--w6-ops).)
 
 ## 10. After launch
 

@@ -197,6 +197,8 @@ export const enums = {
     CASH: ["Cash", "نقد"],
     BANK_TRANSFER: ["Bank transfer", "بینک ٹرانسفر"],
     EASYPAYSA: ["Easypaisa", "ایزی پیسہ"],
+    EASYPAISA: ["Easypaisa", "ایزی پیسہ"],
+    OTHER: ["Other", "دیگر"],
     JAZZCASH: ["JazzCash", "جاز کیش"],
     CHEQUE: ["Cheque", "چیک"],
     CARD: ["Card", "کارڈ"],

@@ -727,7 +727,10 @@ void writeFlows(String? skip) {
     expect(jStr(sub, ['tenant.name']), isNotEmpty);
     expect(jStr(sub, ['plan.name']), isNotEmpty);
     await act('assign plan', () => actions.assignSubscription(jStr(sub, ['tenantId', 'tenant.id']),
-        planId: jStr(sub, ['planId', 'plan.id']), billingCycle: 'YEARLY', amountPaid: 1000, paymentMethod: 'BANK_TRANSFER'));
+        planId: jStr(sub, ['planId', 'plan.id']),
+        billingCycle: 'YEARLY',
+        payment: {'method': 'BANK_TRANSFER', 'reference': 'LIVE-$stamp', 'amount': 1000},
+        allowDuplicateReference: true));
     await get(api, ApiConstants.superSubscriptions, query: {'status': 'ACTIVE', 'page': 1, 'limit': 20});
 
     // Ad with an uploaded picture, published to parents in Lahore.

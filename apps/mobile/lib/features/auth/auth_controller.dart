@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_constants.dart';
 import '../../core/api_client.dart';
+import '../../core/files.dart';
 import '../../core/json.dart';
 import '../../core/providers.dart';
 import '../../core/repo.dart';
@@ -36,9 +37,16 @@ class LoginNeedsTwoFactor extends LoginOutcome {
 /// First login of a parent (or any account without a password yet):
 /// go to "ID → OTP → set password".
 class LoginNeedsPasswordSetup extends LoginOutcome {
-  const LoginNeedsPasswordSetup(this.uniqueId, {this.maskedPhone = ''});
+  const LoginNeedsPasswordSetup(this.uniqueId, {this.maskedPhone = '', this.setupToken = ''});
   final String uniqueId;
   final String maskedPhone;
+
+  /// Set when the user signed in with a temporary password from the school (403
+  /// PASSWORD_SETUP_REQUIRED, error.details.setupToken): it proves who they are for ~10
+  /// minutes, so they choose their own password straight away — no SMS code needed.
+  /// Kept in memory only (never stored).
+  final String setupToken;
+  bool get hasSetupToken => setupToken.isNotEmpty;
 }
 
 /// Pure parsing of the login response (unit-tested).
@@ -111,7 +119,11 @@ class AuthController extends StateNotifier<AuthState> {
       return _complete(parseLoginResponse(r.data, uniqueId: id), r.data);
     } on ApiException catch (e) {
       if (_passwordSetupCodes.contains(e.code)) {
-        return LoginNeedsPasswordSetup(id, maskedPhone: jStr(e.details, ['maskedPhone', 'phone']));
+        return LoginNeedsPasswordSetup(
+          jStr(e.details, ['uniqueId']).isEmpty ? id : jStr(e.details, ['uniqueId']),
+          maskedPhone: jStr(e.details, ['maskedPhone', 'phone']),
+          setupToken: jStr(e.details, ['setupToken']),
+        );
       }
       rethrow;
     }
@@ -134,7 +146,7 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> _setUser(AppUser u) async {
-    await store.putJson(_userKey, u.toJson());
+    await store.putJson(_userKey, stripSignedFileUrls(u.toJson()));
     if (mounted) state = AuthState(status: AuthStatus.signedIn, user: u);
   }
 
@@ -165,13 +177,19 @@ class AuthController extends StateNotifier<AuthState> {
 
   // ── Password setup / reset by OTP ──────────────────────────────────────
 
-  /// Step 1 (parent first login): send an OTP to the phone number the school
-  /// stored for this ID. Returns the masked phone for display.
-  Future<String> requestParentOtp(String uniqueId) async {
+  /// Step 1 (first login): ask the API to send an OTP to the phone number the school
+  /// stored for this ID. The API answers every ID the same way (200, `maskedPhone: null`)
+  /// and explains in `data.message` that a code went out *if* the ID is waiting for its
+  /// first password — show that message. Older servers still return a masked phone.
+  Future<({String sentTo, String message})> requestFirstLoginCode(String uniqueId) async {
     final id = uniqueId.trim().toUpperCase();
     final r = await api.post(ApiConstants.firstLoginRequestOtp, body: {'uniqueId': id});
-    return jStr(r.data, ['maskedPhone', 'smsSentTo', 'sentTo']);
+    final message = jStr(r.data, ['message']);
+    return (sentTo: jStr(r.data, ['maskedPhone', 'smsSentTo', 'sentTo']), message: message.isEmpty ? r.message : message);
   }
+
+  /// The masked phone only (kept for older callers).
+  Future<String> requestParentOtp(String uniqueId) async => (await requestFirstLoginCode(uniqueId)).sentTo;
 
   /// Step 2: verify the OTP and set the password. The API signs the user in
   /// straight away; returns true when that happened.
@@ -183,6 +201,19 @@ class AuthController extends StateNotifier<AuthState> {
       return await _complete(parseLoginResponse(r.data), r.data) is LoginSuccess;
     } on ApiException {
       return false; // password is set; the user can sign in normally
+    }
+  }
+
+  /// First login after a temporary password: choose the password with the setupToken from
+  /// the login answer (no SMS). The API signs the user in; returns true when that happened.
+  Future<bool> setPasswordWithSetupToken({required String uniqueId, required String setupToken, required String password}) async {
+    final r = await api.post(ApiConstants.firstLoginSetPassword,
+        body: {'identifier': uniqueId.trim().toUpperCase(), 'setupToken': setupToken, 'newPassword': password});
+    if (jStr(r.data, ['tokens.accessToken']).isEmpty) return false;
+    try {
+      return await _complete(parseLoginResponse(r.data), r.data) is LoginSuccess;
+    } on ApiException {
+      return false;
     }
   }
 

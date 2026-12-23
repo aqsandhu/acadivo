@@ -2067,6 +2067,7 @@ model SchoolSubscription {
   paymentMethod     String?
   autoRenew         Boolean                  @default(false)
   cancelAtPeriodEnd Boolean                  @default(false) // self-service downgrade to FREE at endDate
+  paymentReference  String? // offline payment reference (bank transfer / JazzCash receipt) for a manual grant
   createdAt         DateTime                 @default(now())
   updatedAt         DateTime                 @updatedAt
   isDeleted         Boolean                  @default(false)
@@ -2675,12 +2676,20 @@ model BillingPayment {
   gatewayRef    String?   @unique
   transactionId String?
   paidAt        DateTime?
+  /// Offline payments recorded by a super admin (gateway "OFFLINE"): BANK_TRANSFER | JAZZCASH | EASYPAISA | CASH | CHEQUE | OTHER
+  method        String?
+  /// Bank / JazzCash / EasyPaisa transaction id, receipt or cheque number (offline payments)
+  reference     String?
+  note          String?
+  /// Super admin who recorded an offline payment
+  recordedBy    String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
   @@index([tenantId])
   @@index([payerId])
   @@index([status])
+  @@index([method, reference])
 }
 
 // ═══════════════════════════════════════════════════

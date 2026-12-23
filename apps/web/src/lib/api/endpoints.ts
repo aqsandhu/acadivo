@@ -83,6 +83,12 @@ export const E = {
     plan: (pid: string) => `/super-admin/plans/${id(pid)}`,
     subscriptions: "/super-admin/subscriptions",
     subscription: (sid: string) => `/super-admin/subscriptions/${id(sid)}`,
+    /** Manual grants (sales before a payment gateway): docs/AI_AND_BILLING_CONTRACT.md → "Manual grants". */
+    payments: "/super-admin/payments",
+    studentAi: "/super-admin/student-ai",
+    studentAiLookup: "/super-admin/student-ai/lookup",
+    studentAiGrants: "/super-admin/student-ai/grants",
+    studentAiRevoke: (studentId: string) => `/super-admin/student-ai/${id(studentId)}/revoke`,
     users: "/super-admin/users",
     user: (uid: string) => `/super-admin/users/${id(uid)}`,
     announcements: "/super-admin/announcements",

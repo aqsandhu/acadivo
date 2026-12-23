@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../constants/api_constants.dart';
 import '../../core/api_client.dart';
+import '../../core/files.dart';
 import '../../core/json.dart';
 import '../../core/providers.dart';
 import '../../l10n/l10n.dart';
@@ -115,10 +116,39 @@ Future<Json> uploadAttachment(ApiClient api, String path, String name, {String e
 }
 
 /// Opens an attachment / document link in the phone's own viewer.
+///
+/// A private upload is downloaded from its stable address with the user's token first
+/// (core/files.dart): a signed link shown more than ~15 minutes ago has expired, and a
+/// browser cannot send the token. If that fails, the link is opened as given.
 Future<void> openLink(BuildContext context, String url) async {
-  final uri = Uri.tryParse(absoluteUrl(url));
+  final abs = absoluteUrl(url);
+  if (isPrivateApiFile(abs)) {
+    ApiClient? api;
+    try {
+      api = ProviderScope.containerOf(context, listen: false).read(apiProvider);
+    } catch (_) {
+      api = null; // outside a ProviderScope (tests): use the link as given
+    }
+    if (api != null && await _openPrivateFile(api, abs)) return;
+    if (!context.mounted) return;
+  }
+  final uri = Uri.tryParse(abs);
   if (uri == null || !(await launchUrl(uri, mode: LaunchMode.externalApplication))) {
     if (context.mounted) showToast(context, context.tr('Could not open the file'), error: true);
+  }
+}
+
+Future<bool> _openPrivateFile(ApiClient api, String url) async {
+  try {
+    final canonical = canonicalFileUrl(url);
+    final last = Uri.parse(canonical).pathSegments.where((p) => p.isNotEmpty).lastOrNull ?? 'file';
+    final safe = last.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    final dir = await getTemporaryDirectory();
+    final file = '${dir.path}/${safe.isEmpty ? 'file' : safe}';
+    await api.download(canonical, file);
+    return (await OpenFilex.open(file)).type == ResultType.done;
+  } catch (_) {
+    return false;
   }
 }
 

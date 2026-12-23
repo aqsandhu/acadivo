@@ -83,9 +83,10 @@ class _PlanBillingScreenState extends ConsumerState<PlanBillingScreen> {
     if (!ok || !mounted) return;
     setState(() => _going = p.tier);
     try {
-      final c = await ref.read(actionsProvider).startPlanCheckout(p.tier);
+      final actions = ref.read(actionsProvider);
+      final c = await actions.startPlanCheckout(p.tier);
       if (!mounted) return;
-      if (await runCheckout(context, ref, c)) {
+      if (await runCheckout(context, ref, c, restart: () => actions.startPlanCheckout(p.tier))) {
         ref.invalidate(entitlementsProvider);
         await _view.currentState?.reload();
       }
@@ -111,7 +112,7 @@ class _PlanBillingScreenState extends ConsumerState<PlanBillingScreen> {
   Widget build(BuildContext context) {
     final plans = ref.watch(plansProvider);
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Plan & billing'))),
+      appBar: AppBar(title: Text(context.tr('Our plan & billing'))),
       body: ResourceView(
         key: _view,
         path: ApiConstants.billingSubscription,
@@ -323,7 +324,7 @@ class SuperAiSettingsScreen extends StatelessWidget {
         length: 2,
         child: Scaffold(
           appBar: AppBar(
-            title: Text(context.tr('AI & pricing')),
+            title: Text(context.tr('AI models & pricing')),
             bottom: TabBar(tabs: [Tab(text: context.tr('Settings')), Tab(text: context.tr('Usage by school'))]),
           ),
           body: const TabBarView(children: [_AiSettingsForm(), _AiUsage()]),

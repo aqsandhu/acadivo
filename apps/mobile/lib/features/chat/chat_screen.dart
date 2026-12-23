@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -19,6 +18,7 @@ import '../common/attachments.dart';
 import '../common/widgets.dart';
 import '../notifications/notification_center.dart';
 import 'chat_models.dart';
+import '../common/app_image.dart';
 
 /// "Last seen just now" / "Last seen at 4:15 PM" / "Last seen on 12 Dec 2026".
 String lastSeenText(BuildContext context, DateTime at, {DateTime? now}) {
@@ -464,8 +464,8 @@ class _ImageAttachment extends StatelessWidget {
         onTap: () => openLink(context, url),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
-          child: CachedNetworkImage(
-            imageUrl: absoluteUrl(url),
+          child: AppNetworkImage(
+            url: absoluteUrl(url),
             width: 220,
             height: 220,
             fit: BoxFit.cover,

@@ -28,6 +28,8 @@ export function LoginForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(params?.get("expired") ? t("app.sessionExpired") : null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  /** 401 INVALID_CREDENTIALS: the ID may simply have no password yet — point to "First login". */
+  const [firstLoginHint, setFirstLoginHint] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
 
   const go = (role: string) => {
@@ -56,8 +58,13 @@ export function LoginForm() {
         if (typeof d.setupToken === "string" && d.setupToken) rememberPasswordSetup(id, d.setupToken, Number(d.expiresInSeconds) || 600);
         return router.push(`/set-password?id=${encodeURIComponent(id.trim().toUpperCase())}`);
       }
-      if (err.status === 401) return setError(t("auth.invalidCredentials"));
-      if (err.status === 423 || err.status === 429) return setError(t("auth.accountLocked"));
+      if (err.status === 401) {
+        if (err.code === "INVALID_CREDENTIALS" && !tempToken) setFirstLoginHint(true);
+        return setError(t("auth.invalidCredentials"));
+      }
+      if (err.status === 423) return setError(t("auth.accountLocked"));
+      // 429 TOO_MANY_ATTEMPTS / *_RATE_LIMITED: the client already wrote "try again in N minutes".
+      if (err.status === 429) return setError(err.code && err.code !== "ERROR" ? err.message : t("auth.accountLocked"));
       return setError(err.message);
     }
     setError(t("common.errorBody"));
@@ -67,6 +74,7 @@ export function LoginForm() {
     e.preventDefault();
     setError(null);
     setFieldErrors({});
+    setFirstLoginHint(false);
     if (!id.trim() || !password) return;
     setBusy(true);
     try {
@@ -127,6 +135,17 @@ export function LoginForm() {
     <AuthLayout title={t("auth.loginTitle")} subtitle={t("auth.loginSubtitle")}>
       <form onSubmit={onSubmit} className="space-y-5" noValidate data-testid="login-form">
         <FormError message={error} />
+        {firstLoginHint && (
+          <div className="rounded-lg border border-primary/25 bg-primary/5 px-3 py-2.5 text-sm" data-testid="first-login-hint">
+            <p className="text-muted-foreground">{t("auth.noPasswordYetHint")}</p>
+            <Link
+              href={`/set-password${id.trim() ? `?id=${encodeURIComponent(id.trim().toUpperCase())}` : ""}`}
+              className="mt-1 inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
+            >
+              <KeyRound className="h-4 w-4" aria-hidden /> {t("auth.firstLoginLink")}
+            </Link>
+          </div>
+        )}
         <Field label={t("auth.idLabel")} hint={t("auth.idHint")} error={fieldErrors.uniqueId ?? fieldErrors.email}>
           <Input
             name="uniqueId"

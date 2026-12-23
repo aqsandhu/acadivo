@@ -22,3 +22,5 @@ packages/api/backups
 apps/mobile
 monitoring
 infrastructure
+# Server secret files (Prometheus token etc.) never go into an image
+secrets

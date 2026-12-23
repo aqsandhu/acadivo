@@ -11,6 +11,8 @@ import { ApiError } from "../../utils/ApiError";
 import { DEFAULT_PLANS, TIER_ORDER } from "./platform.constants";
 import { NOT_PLATFORM, getTenantLimits, writeAudit } from "./platform.helpers";
 import { deliverNotifications } from "./platform.delivery";
+import { invalidateEntitlements } from "../billing/entitlements";
+import { assertReferenceUnused, presentPayment, recordOfflinePayment } from "./manual-billing.service";
 import type { AssignSubscriptionInput, CreatePlanInput, ListSubscriptionsQuery, UpdatePlanInput, UpdateSubscriptionInput } from "./super-admin.validator";
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -168,6 +170,7 @@ export interface StartOptions {
   paymentMethod?: string;
   autoRenew?: boolean;
   actorId?: string;
+  paymentReference?: string | null;
 }
 
 /** Cancel the current subscription(s) and start a new one; syncs plan limits onto the tenant. */
@@ -192,6 +195,7 @@ export async function startSubscription(db: Db, tenantId: string, plan: Platform
       amountPaid: o.amountPaid,
       paymentMethod: o.paymentMethod,
       autoRenew: o.autoRenew ?? false,
+      paymentReference: o.paymentReference ?? null,
       createdBy: o.actorId,
     },
     include: { plan: { select: { id: true, name: true, tier: true } } },
@@ -234,19 +238,37 @@ export async function assignSubscription(tenantId: string, input: AssignSubscrip
   const change =
     TIER_ORDER[plan.tier] > TIER_ORDER[prevTier] ? "UPGRADE" : TIER_ORDER[plan.tier] < TIER_ORDER[prevTier] ? "DOWNGRADE" : "RENEWAL";
 
-  const subscription = await prisma.$transaction((tx) =>
-    startSubscription(tx, tenantId, plan, {
+  if (input.payment) await assertReferenceUnused(input.payment, input.allowDuplicateReference);
+
+  // extend=true on the same tier that is still running: the new period starts where the current one
+  // ends, so days already paid for are kept (a renewal sold by bank transfer).
+  const now = new Date();
+  const extending =
+    !!input.extend && !input.startDate && !input.endDate && prevTier === plan.tier && !!tenant.subscriptionExpiry && tenant.subscriptionExpiry > now;
+  let endDate = input.endDate;
+  if (extending) {
+    endDate = addMonths(tenant.subscriptionExpiry!, input.durationMonths ?? (input.billingCycle === "MONTHLY" ? 1 : 12));
+  }
+
+  const { subscription, payment } = await prisma.$transaction(async (tx) => {
+    const sub = await startSubscription(tx, tenantId, plan, {
       billingCycle: input.billingCycle,
       durationMonths: input.durationMonths,
       startDate: input.startDate,
-      endDate: input.endDate,
+      endDate,
       status: input.status,
-      amountPaid: input.amountPaid,
-      paymentMethod: input.paymentMethod,
+      amountPaid: input.amountPaid ?? input.payment?.amount,
+      paymentMethod: input.paymentMethod ?? input.payment?.method,
       autoRenew: input.autoRenew,
       actorId,
-    })
-  );
+      paymentReference: input.payment?.reference.trim() ?? null,
+    });
+    const pay = input.payment
+      ? await recordOfflinePayment(tx, input.payment, { tenantId, kind: "INSTITUTION", tier: plan.tier, actorId })
+      : null;
+    return { subscription: sub, payment: pay };
+  });
+  invalidateEntitlements(tenantId);
 
   await writeAudit({
     req,
@@ -255,7 +277,19 @@ export async function assignSubscription(tenantId: string, input: AssignSubscrip
     entityType: "SchoolSubscription",
     entityId: subscription.id,
     oldValues: { plan: prevTier },
-    newValues: { plan: plan.tier, planId: plan.id, change, endDate: subscription.endDate },
+    newValues: {
+      plan: plan.tier,
+      planId: plan.id,
+      change,
+      endDate: subscription.endDate,
+      via: "MANUAL_GRANT",
+      extended: extending,
+      paymentId: payment?.id ?? null,
+      method: input.payment?.method ?? null,
+      reference: input.payment?.reference ?? null,
+      amount: input.payment?.amount ?? input.amountPaid ?? null,
+      note: input.note ?? null,
+    },
     severity: "HIGH",
   });
 
@@ -272,7 +306,7 @@ export async function assignSubscription(tenantId: string, input: AssignSubscrip
     data: { kind: "subscription", planId: plan.id, tier: plan.tier, change },
   });
 
-  return { change, subscription, warnings: over };
+  return { change, subscription, warnings: over, extended: extending, payment: await presentPayment(payment) };
 }
 
 export async function updateSubscription(id: string, input: UpdateSubscriptionInput, actorId: string, req?: Request) {
@@ -289,6 +323,7 @@ export async function updateSubscription(id: string, input: UpdateSubscriptionIn
   if (latest?.id === id) {
     await prisma.tenant.update({ where: { id: sub.tenantId }, data: { subscriptionExpiry: updated.endDate } });
   }
+  invalidateEntitlements(sub.tenantId);
   await writeAudit({ req, tenantId: sub.tenantId, action: "UPDATE", entityType: "SchoolSubscription", entityId: id, oldValues: { status: sub.status, endDate: sub.endDate }, newValues: input });
   return { ...updated, amountPaid: updated.amountPaid === null ? null : Number(updated.amountPaid) };
 }

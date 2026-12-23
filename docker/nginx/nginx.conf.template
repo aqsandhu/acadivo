@@ -1,5 +1,13 @@
 # =============================================================================
-# Acadivo — Nginx reverse proxy
+# Acadivo — Nginx reverse proxy (template, rendered by the nginx image's envsubst step at start)
+#   Rendered to /etc/nginx/nginx.conf (NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx). Only variables whose name
+#   starts with ACADIVO_ are substituted (NGINX_ENVSUBST_FILTER), so nginx's own $host, $remote_addr …
+#   are left alone. The site (server blocks) comes from conf.d/acadivo-site.conf, rendered from
+#   site-https.conf.template (normal) or site-http.conf.template (first start, before a certificate):
+#   docker-compose.prod.yml picks it with NGINX_MODE=https|http.
+#   ACADIVO_DOMAIN        the main domain (its Let's Encrypt folder: /etc/letsencrypt/live/<domain>/)
+#   ACADIVO_SERVER_NAMES  every name nginx answers to, e.g. "acadivo.pk www.acadivo.pk"
+#
 #   /            → web (Next.js standalone)
 #   /api/        → API (REST, path kept as is: /api/v1/…)
 #   /socket.io/  → API (Socket.io is embedded in the API; WebSocket upgrade + long-polling)
@@ -97,100 +105,5 @@ http {
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Request-ID      $request_id;
 
-    # ===================================================================
-    # HTTP → HTTPS (+ ACME challenge)
-    # ===================================================================
-    server {
-        listen 80;
-        server_name _;
-
-        location /.well-known/acme-challenge/ {
-            root /var/www/certbot;
-        }
-
-        location = /nginx-health {
-            access_log off;
-            default_type text/plain;
-            return 200 "healthy\n";
-        }
-
-        location / {
-            return 301 https://$host$request_uri;
-        }
-    }
-
-    # ===================================================================
-    # Application — one domain for web, API and realtime
-    # (replace acadivo.com with your domain and certificate paths)
-    # ===================================================================
-    server {
-        listen 443 ssl;
-        http2 on;
-        server_name acadivo.com www.acadivo.com;
-
-        ssl_certificate     /etc/letsencrypt/live/acadivo.com/fullchain.pem;
-        ssl_certificate_key /etc/letsencrypt/live/acadivo.com/privkey.pem;
-
-        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-
-        # ── API (REST) ───────────────────────────────────────────────────────
-        location /api/ {
-            limit_req  zone=api_limit burst=100 nodelay;
-            limit_conn conn_limit 50;
-
-            proxy_pass http://api_backend;     # no URI part: /api/v1/… reaches the API unchanged
-            proxy_set_header Connection "";
-            proxy_connect_timeout 10s;
-            proxy_send_timeout 60s;
-            proxy_read_timeout 60s;           # report PDFs / exports can take a few seconds
-            proxy_buffering on;
-        }
-
-        # ── Realtime (Socket.io embedded in the API) ─────────────────────────
-        location /socket.io/ {
-            limit_req zone=socket_limit burst=50 nodelay;
-
-            proxy_pass http://api_backend;
-            proxy_set_header Upgrade    $http_upgrade;
-            proxy_set_header Connection $connection_upgrade;
-            proxy_connect_timeout 10s;
-            proxy_send_timeout 120s;
-            proxy_read_timeout 120s;          # > Socket.io pingInterval + pingTimeout
-            proxy_buffering off;
-        }
-
-        # ── Locally stored uploads (STORAGE_DRIVER=local) ────────────────────
-        location /uploads/ {
-            proxy_pass http://api_backend;
-            proxy_set_header Connection "";
-            expires 7d;
-        }
-
-        # ── Next.js static assets (immutable) ────────────────────────────────
-        location /_next/static/ {
-            proxy_pass http://web_backend;
-            proxy_set_header Connection "";
-            expires 1y;
-            add_header Cache-Control "public, immutable" always;
-            access_log off;
-        }
-
-        # ── Web app ──────────────────────────────────────────────────────────
-        location / {
-            limit_req zone=general burst=100 nodelay;
-
-            proxy_pass http://web_backend;
-            proxy_set_header Upgrade    $http_upgrade;
-            proxy_set_header Connection $connection_upgrade;
-            proxy_connect_timeout 10s;
-            proxy_send_timeout 30s;
-            proxy_read_timeout 30s;
-        }
-
-        location = /nginx-health {
-            access_log off;
-            default_type text/plain;
-            return 200 "healthy\n";
-        }
-    }
+    include /etc/nginx/conf.d/acadivo-site.conf;
 }

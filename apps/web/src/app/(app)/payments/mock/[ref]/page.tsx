@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { CheckCircle2, FlaskConical, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, FlaskConical, RotateCcw, XCircle } from "lucide-react";
 import { ApiError, api } from "@/lib/api/client";
 import { billingApi, clearPendingCheckout, pendingCheckout, type PendingCheckout } from "@/lib/api/billing";
 import { billingPathFor } from "@/lib/hooks/billing";
@@ -28,7 +28,7 @@ export default function MockCheckout() {
   const params = useParams<{ ref: string }>();
   const sp = useSearchParams();
   const paymentId = sp.get("ref") ?? "";
-  const [done, setDone] = useState<"ok" | "failed" | null>(null);
+  const [done, setDone] = useState<"ok" | "failed" | "expired" | null>(null);
   const [receiptNo, setReceiptNo] = useState<string | null>(null);
   // Set when this checkout pays for a plan or the student AI helper (not a fee).
   const [billing, setBilling] = useState<PendingCheckout | null>(null);
@@ -57,6 +57,14 @@ export default function MockCheckout() {
       return confirmBilling({ paymentId, kind: "institution", returnTo: "" });
     }
   }, {
+    onError: (e) => {
+      // 409 PAYMENT_EXPIRED (checkout older than 30 min) / PAYMENT_NOT_PENDING: this checkout is
+      // finished; the only way forward is a fresh checkout from the plan page.
+      if (e.code === "PAYMENT_EXPIRED" || e.code === "PAYMENT_NOT_PENDING") {
+        clearPendingCheckout();
+        setDone("expired");
+      }
+    },
     onSuccess: (r) => {
       if (r.billing) {
         clearPendingCheckout();
@@ -71,8 +79,8 @@ export default function MockCheckout() {
       setDone(success ? "ok" : "failed");
     }
   };
-  const back = billing
-    ? billing.returnTo || billingPathFor(user?.role) || (user ? homeFor(user.role) : "/")
+  const back = billing || done === "expired"
+    ? billing?.returnTo || billingPathFor(user?.role) || (user ? homeFor(user.role) : "/")
     : user
       ? `${homeFor(user.role)}/fees`
       : "/";
@@ -80,7 +88,23 @@ export default function MockCheckout() {
   return (
     <div className="page-container flex justify-center">
       <div className="surface w-full max-w-md p-6 text-center">
-        {done ? (
+        {done === "expired" ? (
+          <div data-testid="checkout-expired">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-warning/10 text-warning">
+              <Clock className="h-8 w-8" />
+            </div>
+            <p className="text-lg font-semibold" role="status">
+              {t("ai.checkout.expired")}
+            </p>
+            <div className="mt-6 flex justify-center">
+              <Button asChild>
+                <Link href={back}>
+                  <RotateCcw /> {t("ai.checkout.startAgain")}
+                </Link>
+              </Button>
+            </div>
+          </div>
+        ) : done ? (
           <>
             <div className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl ${done === "ok" ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"}`}>
               {done === "ok" ? <CheckCircle2 className="h-8 w-8" /> : <XCircle className="h-8 w-8" />}

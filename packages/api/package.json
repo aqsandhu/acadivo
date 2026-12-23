@@ -27,7 +27,9 @@
     "db:reset": "prisma migrate reset --force",
     "job": "ts-node --transpile-only scripts/run-job.ts",
     "docs:openapi": "ts-node --transpile-only scripts/openapi/generate.ts",
-    "backfill:cnic": "ts-node --transpile-only scripts/backfill-cnic.ts"
+    "backfill:cnic": "ts-node --transpile-only scripts/backfill-cnic.ts",
+    "bootstrap:owner": "ts-node --transpile-only scripts/bootstrap-owner.ts",
+    "build:scripts": "tsc -p tsconfig.scripts.json"
   },
   "dependencies": {
     "@acadivo/shared": "*",

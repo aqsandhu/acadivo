@@ -4,14 +4,20 @@
  * Ensures all required environment variables are present and correctly typed at boot time.
  */
 
+import fs from "fs";
 import path from "path";
 import dotenv from "dotenv";
 import { z } from "zod";
 import { configProblems } from "./productionChecks";
 
 // Load env files before validation: packages/api/.env first, then the repo-root .env (never overrides).
-dotenv.config({ path: path.resolve(__dirname, "../../.env") });
-dotenv.config({ path: path.resolve(__dirname, "../../../../.env") });
+// This file runs from src/config (ts-node), dist/config (server build) or dist/src/config (compiled
+// scripts, tsconfig.scripts.json): find the API package folder (the one holding prisma/schema.prisma).
+const apiDir =
+  [path.resolve(__dirname, "../.."), path.resolve(__dirname, "../../..")].find((d) => fs.existsSync(path.join(d, "prisma", "schema.prisma"))) ??
+  path.resolve(__dirname, "../..");
+dotenv.config({ path: path.join(apiDir, ".env") });
+dotenv.config({ path: path.resolve(apiDir, "../../.env") });
 
 const emptyToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 const optionalUrl = z.preprocess(emptyToUndefined, z.string().url().optional());

@@ -218,6 +218,30 @@ export const schemas: Record<string, any> = {
     properties: { id, tenantId: { type: "string" }, planId: { type: "string" }, status: e("ACTIVE", "TRIAL", "EXPIRED", "CANCELLED"), startDate: dt, endDate: dt, amountPaid: money, autoRenew: { type: "boolean" } },
     additionalProperties: true,
   },
+  OfflinePaymentRecord: {
+    type: "object",
+    description: "A payment for an Acadivo plan (institution tier or Student AI). Offline payments recorded by a super admin have gateway OFFLINE, a method and a reference.",
+    properties: {
+      id, kind: e("INSTITUTION", "STUDENT_AI"), tenantId: { type: "string" }, school: { type: ["object", "null"], additionalProperties: true }, studentId: strN, student: { type: ["object", "null"], additionalProperties: true },
+      tier: strN, amount: { type: "number" }, currency: { type: "string", example: "PKR" }, status: e("PENDING", "COMPLETED", "FAILED"), gateway: strN,
+      method: { type: ["string", "null"], enum: ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA", "CASH", "CHEQUE", "OTHER", null] }, reference: strN, note: strN, paidAt: dtN,
+      recordedBy: { type: ["object", "null"], additionalProperties: true }, createdAt: dt,
+    },
+    additionalProperties: true,
+  },
+  StudentAiPlan: {
+    type: "object",
+    properties: {
+      id, studentId: { type: "string" }, student: { type: ["object", "null"], additionalProperties: true }, school: { type: ["object", "null"], additionalProperties: true },
+      status: e("ACTIVE", "EXPIRED", "CANCELLED"), active: { type: "boolean" }, periodStart: dt, periodEnd: dt, quota: { type: "integer" }, used: { type: "integer" }, remaining: { type: "integer" }, purchasedBy: strN, updatedAt: dt,
+    },
+    additionalProperties: true,
+  },
+  StudentAiGrant: {
+    type: "object",
+    properties: { subscription: ref("StudentAiPlan"), payment: { oneOf: [ref("OfflinePaymentRecord"), { type: "null" }] }, extended: { type: "boolean" }, warnings: { type: "array", items: { type: "string" } } },
+    additionalProperties: true,
+  },
   SuperAdmin: {
     type: "object",
     properties: { user: ref("User"), isOwner: { type: "boolean" }, permissions: { type: "array", items: { type: "string" } } },
@@ -644,6 +668,10 @@ export const responseRules: ResponseRule[] = [
   { test: /^\/super-admin\/schools\/\{id\}\/accounts$/, methods: ["get"], schema: "Person", list: true },
   { test: /^\/super-admin\/schools\/\{id\}\/accounts$/, schema: "CreatedAccount" },
   { test: /^\/super-admin\/schools\/\{id\}\/subscription$/, schema: "SchoolSubscription" },
+  { test: /^\/super-admin\/payments$/, methods: ["get"], schema: "OfflinePaymentRecord", list: true },
+  { test: /^\/super-admin\/student-ai$/, methods: ["get"], schema: "StudentAiPlan", list: true },
+  { test: /^\/super-admin\/student-ai\/grants$/, schema: "StudentAiGrant" },
+  { test: /^\/super-admin\/student-ai\/\{studentId\}\/revoke$/, schema: "StudentAiPlan" },
   { test: /^\/super-admin\/schools/, schema: "Tenant" },
   { test: /^\/super-admin\/plans$/, methods: ["get"], schema: "PlatformPlan", list: true },
   { test: /^\/super-admin\/plans/, schema: "PlatformPlan" },

@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10,6 +9,7 @@ import '../../services/app_actions.dart';
 import '../common/attachments.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
+import '../common/app_image.dart';
 
 /// The ONLY place advertisements appear. Daily-work screens never show ads;
 /// an ad notification brings the user here.
@@ -59,8 +59,8 @@ class _OffersScreenState extends ConsumerState<OffersScreen> {
               if (image.startsWith('http'))
                 AspectRatio(
                   aspectRatio: 16 / 9,
-                  child: CachedNetworkImage(
-                    imageUrl: image,
+                  child: AppNetworkImage(
+                    url: image,
                     fit: BoxFit.cover,
                     memCacheWidth: 720,
                     placeholder: (_, __) => ColoredBox(color: t.colorScheme.surfaceContainerHighest),

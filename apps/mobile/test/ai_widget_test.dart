@@ -282,6 +282,63 @@ void main() {
     expect(find.byKey(const Key('student-ai-active')), findsOneWidget);
   });
 
+  testWidgets('student: an expired checkout (409 PAYMENT_EXPIRED) starts a fresh one and then activates', (tester) async {
+    await _tall(tester);
+    var active = false;
+    var checkouts = 0;
+    final adapter = _adapter('STUDENT', {
+      'GET ${ApiConstants.studentAi}': (_) => (200, ok({'active': active, 'remaining': active ? 100 : 0, 'priceMonthly': 199, 'monthlyVerifications': 100, 'enabled': true})),
+      'POST ${ApiConstants.studentAiCheckout}': (_) {
+        checkouts++;
+        return (200, ok({'paymentId': 'pay-$checkouts', 'checkoutUrl': 'http://localhost:3000/payments/mock/M-$checkouts?ref=pay-$checkouts'}));
+      },
+      'POST ${ApiConstants.billingConfirm('pay-1')}': (_) =>
+          (409, {'success': false, 'message': 'This checkout has expired. Please start the payment again.', 'error': {'code': 'PAYMENT_EXPIRED'}}),
+      'POST ${ApiConstants.billingConfirm('pay-2')}': (_) {
+        active = true;
+        return (200, ok({'paymentId': 'pay-2', 'status': 'COMPLETED'}));
+      },
+    });
+    await tester.pumpWidget(testApp(const _SignedIn(child: Scaffold(body: SingleChildScrollView(child: StudentAiPlanCard()))), adapter: adapter));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('student-ai-subscribe')));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.tap(find.byKey(const Key('mock-pay')));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('This checkout has expired. Please start the payment again.'), findsOneWidget);
+    await tester.tap(find.text('Start the payment again'));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(checkouts, 2);
+    await tester.tap(find.byKey(const Key('mock-pay')));
+    await _settle(tester);
+    expect(adapter.to(ApiConstants.billingConfirm('pay-2')), hasLength(1));
+    expect(find.byKey(const Key('student-ai-active')), findsOneWidget);
+  });
+
+  testWidgets('parent: a child who has left (400 STUDENT_NOT_ACTIVE) — the buy button goes, the reason shows', (tester) async {
+    await _tall(tester);
+    final adapter = _adapter('PARENT', {
+      'GET ${ApiConstants.studentAi}': (_) => (200, ok({'active': false, 'remaining': 0, 'priceMonthly': 199, 'monthlyVerifications': 100, 'enabled': true})),
+      'POST ${ApiConstants.studentAiCheckout}': (_) =>
+          (400, {'success': false, 'message': 'The Student AI plan is only for current students', 'error': {'code': 'STUDENT_NOT_ACTIVE'}}),
+    });
+    await tester.pumpWidget(testApp(
+        const _SignedIn(child: Scaffold(body: SingleChildScrollView(child: StudentAiPlanCard(studentId: 's9', childName: 'Ali')))),
+        adapter: adapter,
+        locale: const Locale('ur')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('student-ai-subscribe')));
+    await _settle(tester);
+    expect(find.byKey(const Key('student-ai-subscribe')), findsNothing);
+    expect(find.text('اسٹوڈنٹ اے آئی پلان صرف موجودہ طلبہ کے لیے ہے۔'), findsOneWidget);
+  });
+
   testWidgets('student: hidden when the school plan has no student AI', (tester) async {
     await _tall(tester);
     final adapter = _adapter('STUDENT', {'GET ${ApiConstants.billingEntitlements}': (_) => (200, ok(_ent(studentAi: false)))});

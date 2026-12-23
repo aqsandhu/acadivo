@@ -30534,6 +30534,123 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/ServerError"
+  /api/v1/super-admin/payments:
+    get:
+      tags:
+        - Super Admin
+      summary: Payments
+      operationId: getSuperAdminPayments
+      description: "Roles: SUPER_ADMIN. Super-admin permission required: SUBSCRIPTIONS_MANAGE (owners have all)."
+      x-roles:
+        - SUPER_ADMIN
+      x-permissions:
+        - SUBSCRIPTIONS_MANAGE
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            default: 1
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - INSTITUTION
+              - STUDENT_AI
+        - name: gateway
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 30
+        - name: method
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - BANK_TRANSFER
+              - JAZZCASH
+              - EASYPAISA
+              - CASH
+              - CHEQUE
+              - OTHER
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - COMPLETED
+              - FAILED
+        - name: tenantId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: List (paginated)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/OfflinePaymentRecord"
+                      meta:
+                        $ref: "#/components/schemas/PaginationMeta"
+                    required:
+                      - data
+                      - meta
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
   /api/v1/super-admin/permissions:
     get:
       tags:
@@ -31909,6 +32026,48 @@ paths:
             schema:
               type: object
               properties:
+                extend:
+                  default: false
+                  type: boolean
+                payment:
+                  type: object
+                  properties:
+                    method:
+                      type: string
+                      enum:
+                        - BANK_TRANSFER
+                        - JAZZCASH
+                        - EASYPAISA
+                        - CASH
+                        - CHEQUE
+                        - OTHER
+                    reference:
+                      type: string
+                      minLength: 2
+                      maxLength: 100
+                    amount:
+                      type: number
+                      minimum: 0
+                      maximum: 100000000
+                    paidAt:
+                      type: string
+                      format: date-time
+                    note:
+                      type: string
+                      minLength: 1
+                      maxLength: 500
+                  required:
+                    - method
+                    - reference
+                    - amount
+                  additionalProperties: false
+                allowDuplicateReference:
+                  default: false
+                  type: boolean
+                note:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
                 planId:
                   type: string
                   format: uuid
@@ -32198,6 +32357,280 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/ServerError"
+  /api/v1/super-admin/student-ai:
+    get:
+      tags:
+        - Super Admin
+      summary: Student ai
+      operationId: getSuperAdminStudentAi
+      description: "Roles: SUPER_ADMIN. Super-admin permission required: SUBSCRIPTIONS_MANAGE (owners have all)."
+      x-roles:
+        - SUPER_ADMIN
+      x-permissions:
+        - SUBSCRIPTIONS_MANAGE
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            default: 1
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: tenantId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - EXPIRED
+              - CANCELLED
+      responses:
+        "200":
+          description: List (paginated)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/StudentAiPlan"
+                      meta:
+                        $ref: "#/components/schemas/PaginationMeta"
+                    required:
+                      - data
+                      - meta
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/super-admin/student-ai/{studentId}/revoke:
+    post:
+      tags:
+        - Super Admin
+      summary: Create / send revoke
+      operationId: postSuperAdminStudentAiByStudentIdRevoke
+      description: "Roles: SUPER_ADMIN. Super-admin permission required: SUBSCRIPTIONS_MANAGE (owners have all)."
+      x-roles:
+        - SUPER_ADMIN
+      x-permissions:
+        - SUBSCRIPTIONS_MANAGE
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: studentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  minLength: 3
+                  maxLength: 500
+              required:
+                - reason
+              additionalProperties: false
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/StudentAiPlan"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/super-admin/student-ai/grants:
+    post:
+      tags:
+        - Super Admin
+      summary: Create / send grants
+      operationId: postSuperAdminStudentAiGrants
+      description: "Roles: SUPER_ADMIN. Super-admin permission required: SUBSCRIPTIONS_MANAGE (owners have all)."
+      x-roles:
+        - SUPER_ADMIN
+      x-permissions:
+        - SUBSCRIPTIONS_MANAGE
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                student:
+                  type: string
+                  minLength: 3
+                  maxLength: 60
+                months:
+                  default: 1
+                  type: integer
+                  minimum: 1
+                  maximum: 24
+                verifications:
+                  type: integer
+                  minimum: 1
+                  maximum: 100000
+                payment:
+                  type: object
+                  properties:
+                    method:
+                      type: string
+                      enum:
+                        - BANK_TRANSFER
+                        - JAZZCASH
+                        - EASYPAISA
+                        - CASH
+                        - CHEQUE
+                        - OTHER
+                    reference:
+                      type: string
+                      minLength: 2
+                      maxLength: 100
+                    amount:
+                      type: number
+                      minimum: 0
+                      maximum: 100000000
+                    paidAt:
+                      type: string
+                      format: date-time
+                    note:
+                      type: string
+                      minLength: 1
+                      maxLength: 500
+                  required:
+                    - method
+                    - reference
+                    - amount
+                  additionalProperties: false
+                allowDuplicateReference:
+                  default: false
+                  type: boolean
+                note:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+              required:
+                - student
+              additionalProperties: false
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/StudentAiGrant"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/super-admin/student-ai/lookup:
+    get:
+      tags:
+        - Super Admin
+      summary: Lookup
+      operationId: getSuperAdminStudentAiLookup
+      description: "Roles: SUPER_ADMIN. Super-admin permission required: SUBSCRIPTIONS_MANAGE (owners have all)."
+      x-roles:
+        - SUPER_ADMIN
+      x-permissions:
+        - SUBSCRIPTIONS_MANAGE
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: student
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 60
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
   /api/v1/super-admin/subscriptions:
     get:
       tags:
@@ -32333,6 +32766,10 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 50
+                paymentReference:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
       responses:
         "200":
           description: Success
@@ -32402,6 +32839,10 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 50
+                paymentReference:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
       responses:
         "200":
           description: Success
@@ -37043,6 +37484,149 @@ components:
           example: "2500.00"
         autoRenew:
           type: boolean
+      additionalProperties: true
+    OfflinePaymentRecord:
+      type: object
+      description: A payment for an Acadivo plan (institution tier or Student AI). Offline payments recorded by a super admin have gateway OFFLINE, a method and a reference.
+      properties:
+        id:
+          type: string
+          description: Database id (cuid/uuid)
+        kind:
+          type: string
+          enum:
+            - INSTITUTION
+            - STUDENT_AI
+        tenantId:
+          type: string
+        school:
+          type:
+            - object
+            - "null"
+          additionalProperties: true
+        studentId:
+          type:
+            - string
+            - "null"
+        student:
+          type:
+            - object
+            - "null"
+          additionalProperties: true
+        tier:
+          type:
+            - string
+            - "null"
+        amount:
+          type: number
+        currency:
+          type: string
+          example: PKR
+        status:
+          type: string
+          enum:
+            - PENDING
+            - COMPLETED
+            - FAILED
+        gateway:
+          type:
+            - string
+            - "null"
+        method:
+          type:
+            - string
+            - "null"
+          enum:
+            - BANK_TRANSFER
+            - JAZZCASH
+            - EASYPAISA
+            - CASH
+            - CHEQUE
+            - OTHER
+            - null
+        reference:
+          type:
+            - string
+            - "null"
+        note:
+          type:
+            - string
+            - "null"
+        paidAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        recordedBy:
+          type:
+            - object
+            - "null"
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+      additionalProperties: true
+    StudentAiPlan:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Database id (cuid/uuid)
+        studentId:
+          type: string
+        student:
+          type:
+            - object
+            - "null"
+          additionalProperties: true
+        school:
+          type:
+            - object
+            - "null"
+          additionalProperties: true
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - EXPIRED
+            - CANCELLED
+        active:
+          type: boolean
+        periodStart:
+          type: string
+          format: date-time
+        periodEnd:
+          type: string
+          format: date-time
+        quota:
+          type: integer
+        used:
+          type: integer
+        remaining:
+          type: integer
+        purchasedBy:
+          type:
+            - string
+            - "null"
+        updatedAt:
+          type: string
+          format: date-time
+      additionalProperties: true
+    StudentAiGrant:
+      type: object
+      properties:
+        subscription:
+          $ref: "#/components/schemas/StudentAiPlan"
+        payment:
+          oneOf:
+            - $ref: "#/components/schemas/OfflinePaymentRecord"
+            - type: "null"
+        extended:
+          type: boolean
+        warnings:
+          type: array
+          items:
+            type: string
       additionalProperties: true
     SuperAdmin:
       type: object

@@ -7,11 +7,13 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 
 import '../constants/api_constants.dart';
+import '../l10n/l10n.dart' show trKey;
+import 'files.dart';
 import 'json.dart';
 import 'storage.dart';
 
 class ApiException implements Exception {
-  ApiException(this.message, {this.statusCode, this.code, this.isNetwork = false, this.details});
+  ApiException(this.message, {this.statusCode, this.code, this.isNetwork = false, this.details, this.args});
   final String message;
   final int? statusCode;
   final String? code;
@@ -19,8 +21,64 @@ class ApiException implements Exception {
   /// True when the server could not be reached (offline / timeout).
   final bool isNetwork;
   final dynamic details;
+
+  /// Values for `{placeholders}` in [message] (e.g. the wait time), filled after translation.
+  final Map<String, Object?>? args;
+
+  /// Seconds the API asks us to wait (429 TOO_MANY_ATTEMPTS / OTP cool-down), if it said.
+  int? get retryAfterSeconds => retryAfterOf(details);
+
   @override
-  String toString() => message;
+  String toString() {
+    var s = message;
+    args?.forEach((k, v) => s = s.replaceAll('{$k}', '${v ?? ''}'));
+    return s;
+  }
+}
+
+int? retryAfterOf(dynamic details) {
+  final v = details is Map ? details['retryAfterSeconds'] : null;
+  final n = v is num ? v : num.tryParse('${v ?? ''}');
+  return n == null || n <= 0 ? null : n.ceil();
+}
+
+/// Friendly text for API error codes the app explains itself (security review section 8).
+/// English text is the key: `errorText()` translates it, then fills [ApiException.args].
+/// Returns null to keep the server's own message.
+({String message, Map<String, Object?>? args})? knownApiError(String? code, dynamic details) {
+  switch (code) {
+    case 'PAYMENT_EXPIRED':
+    case 'PAYMENT_NOT_PENDING':
+      return (message: trKey('This checkout has expired. Please start the payment again.'), args: null);
+    case 'STUDENT_NOT_ACTIVE':
+      return (message: trKey('The Student AI plan is only for current students.'), args: null);
+    case 'CONFIRM_NOT_ALLOWED':
+      return (message: trKey('This payment is confirmed by the payment provider, not here.'), args: null);
+    case 'IMPORT_TOO_LARGE':
+      return (message: trKey('The file is too large. Import at most 1,000 rows at a time, or save it again as .xlsx or .csv.'), args: null);
+    case 'WRITE_RATE_LIMITED':
+      return (message: trKey('You have made a lot of changes in a short time. Please wait a few minutes and try again.'), args: null);
+    case 'UPLOAD_RATE_LIMITED':
+      return (message: trKey('Too many uploads in a short time. Please wait a few minutes and try again.'), args: null);
+    case 'RATE_LIMITED':
+      return (message: trKey('Too many requests right now. Please wait a moment and try again.'), args: null);
+    case 'LOGIN_RATE_LIMITED':
+    case 'AUTH_RATE_LIMITED':
+      return (message: trKey('Too many sign-in attempts. Please wait a few minutes and try again.'), args: null);
+    case 'OTP_RATE_LIMITED':
+      return (message: trKey('Too many code requests. Please wait a few minutes and try again.'), args: null);
+    case 'INVALID_CREDENTIALS':
+      return (message: trKey('The ID or password is not correct.'), args: null);
+    case 'TOO_MANY_ATTEMPTS':
+      final s = retryAfterOf(details);
+      if (s == null) return (message: trKey('Too many failed attempts. Please wait a few minutes and try again.'), args: null);
+      if (s < 60) return (message: trKey('Too many failed attempts. Please try again in {n} seconds.'), args: {'n': s});
+      return (message: trKey('Too many failed attempts. Please try again in {n} minutes.'), args: {'n': (s / 60).ceil()});
+    case 'OTP_COOLDOWN':
+      final s = retryAfterOf(details) ?? 60;
+      return (message: trKey('Please wait {n} seconds before asking for a new code.'), args: {'n': s});
+  }
+  return null;
 }
 
 class ApiResult {
@@ -46,16 +104,31 @@ class ApiResult {
 }
 
 class ApiClient {
+  /// AI answers take a while to write: the API allows them up to ~60 s, so wait 90 s like the web.
+  static const aiTimeout = Duration(seconds: 90);
+  static const defaultReceiveTimeout = Duration(seconds: 30);
+
+  /// Per-request receive timeout: long for `/ai/...`, null (the 30 s default) for everything else.
+  static Duration? timeoutFor(String path) {
+    var p = Uri.tryParse(path)?.path ?? path;
+    final api = RegExp(r'/api/v\d+').firstMatch(p);
+    if (api != null) p = p.substring(api.end);
+    if (!p.startsWith('/')) p = '/$p';
+    return p.startsWith('/ai/') ? aiTimeout : null;
+  }
+
   ApiClient({required this.tokens, Dio? dio, String? baseUrl, this.onSessionExpired})
       : dio = dio ??
             Dio(BaseOptions(
               baseUrl: baseUrl ?? ApiConstants.baseUrl,
               connectTimeout: const Duration(seconds: 20),
-              receiveTimeout: const Duration(seconds: 30),
+              receiveTimeout: defaultReceiveTimeout,
               sendTimeout: const Duration(seconds: 60),
               headers: {'Accept': 'application/json'},
             )) {
     this.dio.interceptors.add(QueuedInterceptorsWrapper(onRequest: _onRequest, onError: _onError));
+    // Private files load from their stable address with the bearer token (core/files.dart).
+    FileAuth.accessToken = () => tokens.accessToken;
   }
 
   final Dio dio;
@@ -83,6 +156,8 @@ class ApiClient {
       o.headers['Authorization'] = 'Bearer $t';
     }
     o.headers['Accept-Language'] = languageCode;
+    final long = timeoutFor(o.path);
+    if (long != null) o.receiveTimeout = long;
     h.next(o);
   }
 
@@ -185,8 +260,11 @@ class ApiClient {
       final res = await run();
       final body = res.data;
       if (body is Map && body['success'] == false) {
-        throw ApiException(_message(body) ?? 'Request failed',
-            statusCode: res.statusCode, code: jStr(body, ['error.code', 'code']));
+        final code = jStr(body, ['error.code', 'code']);
+        final details = jAny(body, ['error.details']);
+        final known = knownApiError(code, details);
+        throw ApiException(known?.message ?? _message(body) ?? 'Request failed',
+            statusCode: res.statusCode, code: code, details: details, args: known?.args);
       }
       return ApiResult.fromBody(body);
     } on DioException catch (e) {
@@ -226,9 +304,10 @@ class ApiClient {
       >= 500 => 'The server has a problem. Please try again later.',
       _ => 'Something went wrong.',
     };
-    return ApiException(_message(res.data) ?? fallback,
-        statusCode: code,
-        code: jStr(res.data, ['error.code', 'code']),
-        details: jAny(res.data, ['error.details', 'data']));
+    final errorCode = jStr(res.data, ['error.code', 'code']);
+    final details = jAny(res.data, ['error.details', 'data']);
+    final known = knownApiError(errorCode, details);
+    return ApiException(known?.message ?? _message(res.data) ?? fallback,
+        statusCode: code, code: errorCode, details: details, args: known?.args);
   }
 }

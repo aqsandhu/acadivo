@@ -53,8 +53,8 @@ export function resolve(path: string, ids: Ids): Record<string, string> | null {
     [/^\/marks\/student\//, { studentId: ids.student }],
     [/^\/marks\/:id/, one(ids.mark)],
     [/^\/notifications\/:id/, one(ids.notification)],
-    // wave 4 (AI-CORE): another school's fee-payment id is simply "not found" for billing
-    [/^\/billing\/payments\//, { paymentId: ids.payment }],
+    // wave 4 (AI-CORE): another school's PENDING Acadivo plan payment (wave 6: a real BillingPayment id)
+    [/^\/billing\/payments\//, { paymentId: ids.billingPayment ?? ids.payment }],
     [/^\/ai\/(teacher|student)\/questions\//, { questionId: ids.question }],
     // Phase 2 (P2-A) — ids exist when the seeded school has them; a missing one still proves "foreign id refused".
     [/^\/live-classes\//, one(ids.liveClass ?? "00000000-0000-4000-8000-00000000a001")],

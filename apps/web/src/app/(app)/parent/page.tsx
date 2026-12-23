@@ -21,6 +21,7 @@ import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
 import { useEntitlements } from "@/lib/hooks/billing";
+import { TodayCards } from "@/components/feature/dashboard/TodayCards";
 
 export default function ParentDashboard() {
   const { t, tx } = useI18n();
@@ -68,6 +69,7 @@ export default function ParentDashboard() {
             <StatCard loading={loading} tone="rose" icon={<Wallet />} label={t("family.pdash.outstanding")} value={f.money(pickNum(d, "totals.feesOutstanding"))} href="/parent/fees" />
             <StatCard loading={loading} tone="violet" icon={<FileText />} label={t("family.pdash.pendingRequests")} value={f.number(pickNum(d, "totals.pendingReportRequests"))} href="/parent/reports" />
           </StatGrid>
+          <TodayCards base="/parent" role="PARENT" />
 
           {loading ? (
             <div className="surface p-4">

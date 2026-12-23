@@ -21,6 +21,7 @@ import '../timetable/timetable_screen.dart';
 import 'child_provider.dart';
 import '../transport/transport_screens.dart';
 import 'features.dart';
+import 'today_cards.dart';
 
 /// Sub-permissions of the signed-in super admin (`null` = owner, everything).
 final superPermissionsProvider = FutureProvider.autoDispose<Set<String>?>((ref) async {
@@ -264,6 +265,7 @@ class _StudentDashboard extends StatelessWidget {
                   color: AppTheme.warning,
                   onTap: () => push(context, const FeesScreen(path: ApiConstants.studentFees))),
           ]),
+          TodayCards(key: const ValueKey('today-cards'), features: features, role: 'STUDENT'),
           if (classes.isNotEmpty) ...[
             SectionTitle(context.tr("Today's classes")),
             _todayClasses(context, classes, teacher: false),
@@ -395,6 +397,7 @@ class _ParentDashboard extends ConsumerWidget {
                     color: const Color(0xFF0BA5EC)),
             ]),
           ],
+          if (child.isNotEmpty) TodayCards(key: const ValueKey('today-cards'), features: features, role: 'PARENT', studentId: jId(child)),
           SectionTitle(context.tr('What would you like to do?')),
           _FeatureGrid(features: features),
           if (ready.isNotEmpty) ...[
@@ -446,6 +449,7 @@ class _TeacherDashboard extends StatelessWidget {
                 color: const Color(0xFF7A5AF8),
                 onTap: () => push(context, const TeacherHomeworkScreen())),
           ]),
+          TodayCards(key: const ValueKey('today-cards'), features: features, role: 'TEACHER'),
           if (classes.isNotEmpty) ...[
             SectionTitle(context.tr("Today's classes")),
             _todayClasses(context, classes, teacher: true),

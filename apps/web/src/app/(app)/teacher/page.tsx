@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
+import { TodayCards } from "@/components/feature/dashboard/TodayCards";
 
 export default function TeacherDashboard() {
   const { t, tx } = useI18n();
@@ -58,6 +59,7 @@ export default function TeacherDashboard() {
             <StatCard loading={loading} tone="violet" icon={<FileText />} label={t("classroom.tdash.reportRequests")} value={f.number(pickNum(d, "stats.pendingReportRequests"))} href="/teacher/reports" />
             <StatCard loading={loading} tone="blue" icon={<BookOpenCheck />} label={t("classroom.tdash.toGrade")} value={f.number(pickNum(d, "stats.homeworkToGrade"))} href="/teacher/homework" />
           </StatGrid>
+          <TodayCards base="/teacher" role="TEACHER" />
 
           <div className="grid gap-6 lg:grid-cols-3">
             <Panel className="lg:col-span-2" title={t("classroom.tdash.todayClasses")} action={<Button asChild variant="ghost" size="sm"><Link href="/teacher/timetable">{t("nav.timetable")}</Link></Button>}>

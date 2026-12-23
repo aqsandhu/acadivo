@@ -83,20 +83,28 @@ Password for every demo account: **`Acadivo@123`** (demo data only; `SEED_PASSWO
 | Teacher | `TCH-LHR001-0001` … `TCH-LHR001-0006` | `TCH-KHI001-0001` … `TCH-KHI001-0006` |
 | Student | `STD-LHR001-0001` … `STD-LHR001-0030` | `STD-KHI001-0001` … `STD-KHI001-0020` |
 | Parent | `PRT-LHR001-0001` (parent of `STD-LHR001-0001`), … | `PRT-KHI001-0001`, … |
+| Van driver | `DRV-LHR001-0001` | `DRV-KHI001-0001` |
+| Alumni | `ALM-LHR001-0031` … `ALM-LHR001-0033` | `ALM-KHI001-0021` … `ALM-KHI001-0023` |
 
 **ID format**: `ROLE-SCHOOLCODE-NNNN` — `PRN` principal, `ADM` administration, `TCH` teacher, `STD`
 student, `PRT` parent, `DRV` van driver, `ALM` alumni. A parent's ID is the child's student ID with `PRT`
-instead of `STD`; siblings share one parent account, so a few `PRT` numbers do not exist.
-`PRT-LHR001-0003` shows a 3-day absence alert. Both demo schools are on paid plans (LHR001 Standard,
-KHI001 Premium), so AI help and online classes can be tried; in development AI answers come from the mock.
+instead of `STD`; siblings share one parent account, so a few `PRT` numbers do not exist. An alumnus keeps
+the student number (`STD-LHR001-0031` → `ALM-LHR001-0031`). `PRT-LHR001-0003` shows a 3-day absence alert.
 
-The seed creates **no van driver or alumni accounts** and no library, canteen, transport, PTM or live-class
-data. To try them: sign in as `ADM-LHR001-0001` → **Transport → Drivers → Add driver** (the new `DRV-…`
-ID sets its password with the SMS code printed in the API console), and **Alumni → Move students to alumni**
-(the student keeps the password `Acadivo@123` and signs in as `ALM-…`).
+**Plans**: `LHR001` is on **Standard** (teacher AI, SMS copies, online classes — three upcoming live classes),
+`KHI001` is on **Free** (everything for daily work; AI and online classes answer "not in your plan").
+`STD-LHR001-0001` has the **Student AI** plan (97 of 100 checks left). In development AI answers come from
+the built-in mock. Super admin → payments shows the two offline payments (bank transfer, JazzCash).
+
+**Phase 2 demo data** in both institutes: the van driver's vehicle, route, four stops and six riders
+(`STD-…-0001` … `0006`, parents see the van), library books with loans (one overdue) and a hold, canteen
+items with the next school day's menu, wallets and orders (`PRT-…-0001`, `PRT-…-0002`), a parent-teacher
+meeting day on the coming Saturday with one booked slot (`PRT-…-0001`), and the alumni network (reunion
+event, job post, mentorship request from `STD-…-0001`). The seed prints every demo ID when it finishes.
 
 **Never run the seed on a production server** — it deletes all data and creates accounts with a known
-password. The production owner account is created as described in
+password (with `NODE_ENV=production` it refuses unless `--force-demo` is given, for a demo server). The
+production owner account is created with `npm run bootstrap:owner` as described in
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#first-super-admin-production).
 
 ## Repository layout

@@ -1,8 +1,8 @@
 /** AI help, plans and billing (wave 4). Every string: [English, Urdu]. */
 export const ai = {
   nav: {
-    billing: ["Plan & billing", "پلان اور بلنگ"],
-    aiPricing: ["AI & pricing", "اے آئی اور قیمتیں"],
+    billing: ["Our plan & billing", "ہمارا پلان اور بلنگ"],
+    aiPricing: ["AI models & pricing", "اے آئی ماڈلز اور قیمتیں"],
     aiHelper: ["AI study helper", "اے آئی اسٹڈی ہیلپر"],
   },
   badge: ["AI-assisted", "اے آئی کی مدد سے"],
@@ -132,7 +132,7 @@ export const ai = {
     redirecting: ["Opening the payment page…", "ادائیگی کا صفحہ کھل رہا ہے…"],
   },
   billing: {
-    title: ["Plan & billing", "پلان اور بلنگ"],
+    title: ["Our plan & billing", "ہمارا پلان اور بلنگ"],
     subtitle: [
       "Choose an AI plan for your teachers. Everything else stays free.",
       "اپنے اساتذہ کے لیے اے آئی پلان چنیں۔ باقی سب کچھ مفت رہے گا۔",
@@ -196,6 +196,11 @@ export const ai = {
     everythingElse: ["All school work, free", "اسکول کا تمام کام، مفت"],
   },
   checkout: {
+    expired: [
+      "This checkout has expired, so nothing was charged. Please start the payment again.",
+      "اس ادائیگی کا وقت ختم ہو گیا ہے، اس لیے کوئی رقم نہیں کٹی۔ براہِ کرم ادائیگی دوبارہ شروع کریں۔",
+    ],
+    startAgain: ["Start the payment again", "ادائیگی دوبارہ شروع کریں"],
     planActive: [
       "Payment received — your plan is active.",
       "ادائیگی موصول — آپ کا پلان فعال ہو گیا۔",
@@ -218,7 +223,7 @@ export const ai = {
     ],
   },
   admin: {
-    title: ["AI & pricing", "اے آئی اور قیمتیں"],
+    title: ["AI models & pricing", "اے آئی ماڈلز اور قیمتیں"],
     subtitle: [
       "Pick the AI model for each plan, set monthly limits, the student plan and which features are premium.",
       "ہر پلان کا اے آئی ماڈل، ماہانہ حدیں، طلبہ کا پلان اور پریمیم سہولتیں طے کریں۔",

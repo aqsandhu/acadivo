@@ -1,0 +1,19 @@
+{
+  // Compiles the operational scripts (owner bootstrap, demo seed, jobs, backfills) together with the
+  // sources they import, so they run with plain `node` inside the API image (no ts-node):
+  //   node dist/scripts/bootstrap-owner.js     node dist/prisma/seed.js --force-demo
+  //   node dist/scripts/run-job.js <job>       node dist/scripts/backfill-cnic.js --dry-run
+  // The server itself is built by tsconfig.json (dist/index.js); this adds dist/src, dist/scripts, dist/prisma.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "./dist",
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "incremental": false
+  },
+  "include": ["src/**/*", "scripts/*.ts", "prisma/*.ts"],
+  "exclude": ["node_modules", "dist", "**/*.test.ts", "**/*.spec.ts", "scripts/openapi/**"]
+}

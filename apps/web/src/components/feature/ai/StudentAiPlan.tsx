@@ -37,6 +37,8 @@ export function StudentAiPlanCard({
   const p = usePlans();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  /** 400 STUDENT_NOT_ACTIVE: this child has left / graduated — nothing to buy. */
+  const [notCurrent, setNotCurrent] = useState(false);
 
   if (s.loading) return <Skeleton className={cn("h-40 w-full rounded-xl", className)} />;
   if (s.error && !s.status && aiProblemOf(s.error).kind === "notInPlan")
@@ -79,6 +81,7 @@ export function StudentAiPlanCard({
         throw new Error(t("ai.errors.checkoutFailed"));
       // Browser is leaving for the payment page; keep the spinner.
     } catch (e) {
+      if (e instanceof ApiError && e.code === "STUDENT_NOT_ACTIVE") setNotCurrent(true);
       setErr(e instanceof ApiError ? e.message : t("ai.errors.checkoutFailed"));
       setBusy(false);
     }
@@ -135,10 +138,12 @@ export function StudentAiPlanCard({
         ) : (
           <span />
         )}
-        <Button onClick={() => void buy()} loading={busy} className="min-w-36">
-          <Sparkles />{" "}
-          {childName ? t("ai.plan.buyFor", { name: childName }) : t("ai.plan.subscribe")}
-        </Button>
+        {!notCurrent && (
+          <Button onClick={() => void buy()} loading={busy} className="min-w-36">
+            <Sparkles />{" "}
+            {childName ? t("ai.plan.buyFor", { name: childName }) : t("ai.plan.subscribe")}
+          </Button>
+        )}
       </div>
       {busy && (
         <p className="mt-2 text-xs text-muted-foreground" role="status">

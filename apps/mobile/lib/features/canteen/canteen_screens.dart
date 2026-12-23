@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_constants.dart';
+import '../../core/api_client.dart';
 import '../../core/json.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
@@ -406,9 +407,17 @@ class _FamilyOrdersView extends ConsumerWidget {
                   onPressed: () async {
                     if (!await confirm(context, context.tr('Cancel order'), message: context.tr('The amount goes back to the canteen wallet.'))) return;
                     if (!context.mounted) return;
-                    if (await guard(context, () => ref.read(actionsProvider).cancelLunchOrder(jId(o)), success: context.tr('Order cancelled'))) {
-                      reload();
-                    }
+                    var kitchenStarted = false;
+                    final done = await guard(context, () async {
+                      try {
+                        await ref.read(actionsProvider).cancelLunchOrder(jId(o));
+                      } on ApiException catch (e) {
+                        // 409: the kitchen started this order a moment ago — show its new status.
+                        kitchenStarted = e.statusCode == 409;
+                        rethrow;
+                      }
+                    }, success: context.tr('Order cancelled'));
+                    if (done || kitchenStarted) reload();
                   },
                 ),
             ]),

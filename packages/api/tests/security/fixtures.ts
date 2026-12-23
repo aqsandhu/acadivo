@@ -68,6 +68,14 @@ export async function seedSchool(): Promise<SeededSchool> {
   const ptmEvent = await prisma.ptmEvent.create({ data: { tenantId, title: `${marker} PTM`, date: new Date(Date.UTC(2030, 0, 15)), createdBy: sc.principal.id } });
   const ptmSlot = await prisma.ptmSlot.create({ data: { tenantId, eventId: ptmEvent.id, teacherId: sc.classTeacher.id, startAt: new Date(Date.now() + 3 * 86400000), endAt: new Date(Date.now() + 3 * 86400000 + 900000), createdBy: sc.principal.id } });
   const ptmBooking = await prisma.ptmBooking.create({ data: { tenantId, slotId: ptmSlot.id, eventId: ptmEvent.id, teacherId: sc.classTeacher.id, parentId: sc.parent1.id, studentId: sc.s1.id, agenda: `${marker} agenda`, teacherNotes: `${marker} notes`, activeSlotKey: ptmSlot.id, activeChildKey: `${ptmEvent.id}:${sc.s1.id}:${sc.classTeacher.id}` } });
+  // Billing + AI (wave 4/6): a pending Acadivo plan payment, an offline one, a plan, a Student AI plan, usage and an AI call.
+  const basicPlan = await prisma.platformPlan.findFirst({ where: { tier: "BASIC" } }) ?? (await prisma.platformPlan.create({ data: { name: `Basic ${marker}`, tier: "BASIC", priceMonthly: 2999, priceYearly: 29990, maxStudents: 1000, maxTeachers: 100, maxStorageMb: 1000, smsQuotaMonthly: 0, maxUsersPerSchool: 1100, features: [] } }));
+  const schoolSubscription = await prisma.schoolSubscription.create({ data: { tenantId, planId: basicPlan.id, status: "ACTIVE", startDate: new Date(), endDate: new Date(Date.now() + 30 * 86400000), paymentReference: `REF-${marker}` } });
+  const billingPayment = await prisma.billingPayment.create({ data: { tenantId, payerId: sc.principal.id, kind: "INSTITUTION", tier: "BASIC", amount: 2999, status: "PENDING", gateway: "mock", gatewayRef: `gw-${marker}` } });
+  await prisma.billingPayment.create({ data: { tenantId, payerId: sc.principal.id, kind: "STUDENT_AI", studentId: sc.s1.id, amount: 199, status: "COMPLETED", gateway: "OFFLINE", method: "JAZZCASH", reference: `TID-${marker}`, note: `${marker} receipt`, paidAt: new Date() } });
+  const studentAi = await prisma.studentAiSubscription.create({ data: { tenantId, studentId: sc.s1.id, periodStart: new Date(), periodEnd: new Date(Date.now() + 30 * 86400000), quota: 100, used: 3 } });
+  await prisma.aiUsage.create({ data: { tenantId, month: new Date().toISOString().slice(0, 7), scope: "TEACHER", requests: 2, inputTokens: 100, outputTokens: 200 } });
+  await prisma.aiInteraction.create({ data: { tenantId, userId: sc.s1.id, questionId: question.id, kind: "STUDENT_VERIFY", status: "OK", tier: "STUDENT", provider: "MOCK", model: "mock", input: `${marker} prompt`, output: `${marker} output`, verdict: "CORRECT", result: { explanation: `${marker} explanation`, keyPoints: [], disclaimer: "x" } } });
 
   return {
     ...sc,
@@ -87,6 +95,7 @@ export async function seedSchool(): Promise<SeededSchool> {
       scheme: scheme.id, conversation: conversation.id, message: message.id, question: question.id,
       reportRequest: reportRequest.id, pendingReport: pendingReport.id, notification: notification.id, deviceToken: deviceToken.id,
       liveClass: liveClass.id, ptmEvent: ptmEvent.id, ptmSlot: ptmSlot.id, ptmBooking: ptmBooking.id,
+      billingPayment: billingPayment.id, schoolSubscription: schoolSubscription.id, studentAi: studentAi.id,
     },
   };
 }
@@ -95,7 +104,7 @@ export async function seedSchool(): Promise<SeededSchool> {
  * Stable picture of everything a school owns (soft-deleted rows included) — used to prove a
  * foreign user changed nothing. Table names are a fixed list (no user input).
  */
-const TENANT_TABLES = ["User", "Teacher", "Student", "Parent", "StudentParent", "Class", "Section", "Subject", "TeacherSubject", "ClassSchedule", "Attendance", "AttendanceAlert", "Homework", "HomeworkSubmission", "Exam", "Mark", "Result", "ResultDetail", "ReportRequest", "Question", "Conversation", "ConversationMember", "Message", "Notification", "Announcement", "FeeStructure", "FeeRecord", "Installment", "FeeDiscount", "FeePayment", "GradingScheme", "DeviceToken", "LiveClass", "LiveClassAttendance", "PtmEvent", "PtmSlot", "PtmBooking", ...P2B_TABLES, ...P2C_TABLES];
+const TENANT_TABLES = ["User", "Teacher", "Student", "Parent", "StudentParent", "Class", "Section", "Subject", "TeacherSubject", "ClassSchedule", "Attendance", "AttendanceAlert", "Homework", "HomeworkSubmission", "Exam", "Mark", "Result", "ResultDetail", "ReportRequest", "Question", "Conversation", "ConversationMember", "Message", "Notification", "Announcement", "FeeStructure", "FeeRecord", "Installment", "FeeDiscount", "FeePayment", "GradingScheme", "DeviceToken", "LiveClass", "LiveClassAttendance", "PtmEvent", "PtmSlot", "PtmBooking", "SchoolSubscription", "BillingPayment", "StudentAiSubscription", "AiUsage", "AiInteraction", ...P2B_TABLES, ...P2C_TABLES];
 
 export async function snapshot(tenantId: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};

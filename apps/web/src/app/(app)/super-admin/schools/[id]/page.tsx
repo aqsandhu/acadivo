@@ -29,6 +29,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { emptyPayment, GrantWarnings, paymentBody, paymentReady, PaymentFields, useDuplicateAwareGrant, type PaymentForm } from "@/components/feature/admin/ManualBilling";
 
 export default function SchoolDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -399,28 +400,37 @@ function PlanModal({ schoolId, onClose }: { schoolId: string; onClose: () => voi
   const f = useFormat();
   const toast = useToast();
   const plans = asList<Rec>(useApi<unknown>(E.superAdmin.plans).data, "plans");
-  const [form, setForm] = useState({ planId: "", billingCycle: "YEARLY", durationMonths: "12", status: "ACTIVE", amountPaid: "", paymentMethod: "", startDate: "", autoRenew: false });
+  const [form, setForm] = useState({ planId: "", billingCycle: "YEARLY", durationMonths: "12", status: "ACTIVE", startDate: "", autoRenew: false, extend: false, note: "" });
+  // Manual grant (no payment gateway yet): the payment received by bank transfer, JazzCash, cash…
+  const [payment, setPayment] = useState<PaymentForm>(emptyPayment());
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const { send, dialog } = useDuplicateAwareGrant();
   const m = useMutation(
     () =>
-      api.post(
-        E.superAdmin.schoolSubscription(schoolId),
-        compact({
-          planId: form.planId,
-          billingCycle: form.billingCycle,
-          durationMonths: form.durationMonths ? Number(form.durationMonths) : undefined,
-          status: form.status,
-          amountPaid: form.amountPaid ? Number(form.amountPaid) : undefined,
-          paymentMethod: form.paymentMethod,
-          startDate: dateInputToISO(form.startDate),
+      send((allowDuplicateReference) =>
+        api.post<Rec>(E.superAdmin.schoolSubscription(schoolId), {
+          ...compact({
+            planId: form.planId,
+            billingCycle: form.billingCycle,
+            durationMonths: form.durationMonths ? Number(form.durationMonths) : undefined,
+            status: form.status,
+            startDate: dateInputToISO(form.startDate),
+            note: form.note.trim() || undefined,
+          }),
           autoRenew: form.autoRenew,
+          extend: form.extend,
           force: true,
+          ...(paymentBody(payment) ? { payment: paymentBody(payment) } : {}),
+          ...(allowDuplicateReference ? { allowDuplicateReference: true } : {}),
         })
       ),
     {
-      onSuccess: () => {
+      onSuccess: (r) => {
         toast.success(t("common.savedOk"));
-        invalidate(E.superAdmin.school(schoolId), E.superAdmin.schools, E.superAdmin.subscriptions);
-        onClose();
+        invalidate(E.superAdmin.school(schoolId), E.superAdmin.schools, E.superAdmin.subscriptions, E.superAdmin.payments);
+        const w = asList<string>(r.data?.warnings);
+        if (w.length) setWarnings(w);
+        else onClose();
       },
     }
   );
@@ -437,14 +447,16 @@ function PlanModal({ schoolId, onClose }: { schoolId: string; onClose: () => voi
           <Button variant="outline" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button loading={m.pending} disabled={!form.planId} onClick={() => void m.run()}>
+          <Button loading={m.pending} disabled={!form.planId || !paymentReady(payment) || warnings.length > 0} onClick={() => void m.run()}>
             {t("common.save")}
           </Button>
         </>
       }
     >
+      {dialog}
       <div className="space-y-4">
         <FormError message={m.error?.message} />
+        <GrantWarnings warnings={warnings} />
         <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label={t("platform.schools.plan")}>
           {plans
             .filter((p) => p.isActive !== false)
@@ -479,17 +491,19 @@ function PlanModal({ schoolId, onClose }: { schoolId: string; onClose: () => voi
           <Field label={t("platform.plans.start")} optional error={fe.startDate}>
             <Input type="date" value={form.startDate} onChange={set("startDate")} />
           </Field>
-          <Field label={t("platform.schools.amountPaid")} optional error={fe.amountPaid}>
-            <Input type="number" min={0} value={form.amountPaid} onChange={set("amountPaid")} />
-          </Field>
-          <Field label={t("platform.schools.paymentMethod")} optional>
-            <Select value={form.paymentMethod} onChange={set("paymentMethod")} placeholder="—" options={["CASH", "BANK_TRANSFER", "JAZZCASH", "EASYPAYSA", "CHEQUE"].map((p) => ({ value: p, label: tx(`enums.payment.${p}`) }))} />
-          </Field>
         </FormGrid>
         <label className="flex items-center gap-3 text-sm font-medium">
           <Checkbox checked={form.autoRenew} onChange={(e) => setForm((p) => ({ ...p, autoRenew: e.target.checked }))} />
           {t("platform.schools.autoRenew")}
         </label>
+        <label className="flex items-start gap-3 text-sm font-medium">
+          <Checkbox checked={form.extend} onChange={(e) => setForm((p) => ({ ...p, extend: e.target.checked }))} />
+          {t("platform.grants.extend")}
+        </label>
+        <PaymentFields value={payment} onChange={setPayment} errors={fe} />
+        <Field label={t("platform.grants.note")} optional error={fe.note}>
+          <Textarea rows={2} maxLength={500} value={form.note} onChange={(e) => setForm((p) => ({ ...p, note: e.target.value }))} />
+        </Field>
       </div>
     </Modal>
   );

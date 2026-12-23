@@ -10,6 +10,8 @@
 #
 # Realtime (Socket.io) runs inside the API — there is no separate socket service.
 # The API container applies database migrations on start (prisma migrate deploy).
+# One-off commands run the compiled scripts in the same image, e.g. the first owner account:
+#   docker compose -f docker/docker-compose.yml run --rm api node dist/scripts/bootstrap-owner.js --help
 # =============================================================================
 
 name: acadivo
@@ -106,6 +108,11 @@ services:
       args:
         # Compiled into the browser bundle: the address browsers use to reach the API.
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:5000/api/v1}
+        # Jitsi host for online classes / PTMs (CSP frame-src + camera/mic permission), map tiles for
+        # the van map, extra picture origins (S3_PUBLIC_URL / CDN). Empty = the app's defaults.
+        NEXT_PUBLIC_JITSI_DOMAIN: ${NEXT_PUBLIC_JITSI_DOMAIN:-meet.jit.si}
+        NEXT_PUBLIC_MAP_TILE_URL: ${NEXT_PUBLIC_MAP_TILE_URL:-}
+        NEXT_PUBLIC_MEDIA_ORIGINS: ${NEXT_PUBLIC_MEDIA_ORIGINS:-}
         # Used by the server-side /api rewrite.
         API_URL: http://api:5000
     image: ${WEB_IMAGE:-acadivo-web:local}

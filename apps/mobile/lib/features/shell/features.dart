@@ -38,6 +38,7 @@ import '../reports/report_screens.dart';
 import '../results/marks_entry.dart';
 import '../results/results_admin.dart';
 import '../results/results_screen.dart';
+import '../superadmin/manual_billing_screens.dart';
 import '../superadmin/plans_screens.dart';
 import '../superadmin/super_screens.dart';
 import '../superadmin/team_screens.dart';
@@ -273,7 +274,7 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
         _resultsFeature(),
         Feature('teacher-activity', trKey('Teacher activity'), Icons.co_present_outlined, _pink,
             (c) => ReportPage(title: c.tr('Teacher activity'), path: ApiConstants.principalTeacherActivity)),
-        Feature('billing', trKey('Plan & billing'), Icons.workspace_premium_outlined, _violet, (_) => const PlanBillingScreen()),
+        Feature('billing', trKey('Our plan & billing'), Icons.workspace_premium_outlined, _violet, (_) => const PlanBillingScreen()),
         _libraryFeature(reader: false),
         _canteenCounter(),
         _liveClasses(manage: true),
@@ -312,7 +313,7 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
             (c) => ReportPage(title: c.tr('Teacher activity'), path: ApiConstants.adminTeacherActivity)),
         Feature('result-scale', trKey('Grading scheme'), Icons.rule_rounded, AppTheme.seed, (_) => const GradingSchemesScreen()),
         _resultsFeature(),
-        Feature('billing', trKey('Plan & billing'), Icons.workspace_premium_outlined, _violet, (_) => const PlanBillingScreen()),
+        Feature('billing', trKey('Our plan & billing'), Icons.workspace_premium_outlined, _violet, (_) => const PlanBillingScreen()),
         _libraryFeature(reader: false),
         _canteenCounter(),
         _liveClasses(manage: true),
@@ -333,9 +334,13 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
         Feature('analytics', trKey('Platform analytics'), Icons.insights_outlined, AppTheme.seed,
             (c) => ReportPage(title: c.tr('Platform analytics'), path: ApiConstants.superAnalytics),
             permission: 'ANALYTICS_VIEW'),
-        Feature('plans', trKey('Plans & subscriptions'), Icons.workspace_premium_outlined, _pink, (_) => const PlansScreen(),
+        Feature('plans', trKey('Platform plans'), Icons.workspace_premium_outlined, _pink, (_) => const PlansScreen(),
             permission: 'SUBSCRIPTIONS_MANAGE'),
-        Feature('ai-pricing', trKey('AI & pricing'), Icons.smart_toy_outlined, AppTheme.info, (_) => const SuperAiSettingsScreen(),
+        Feature('student-ai', trKey('Student AI plans'), Icons.auto_awesome_outlined, _violet, (_) => const StudentAiPlansScreen(),
+            permission: 'SUBSCRIPTIONS_MANAGE'),
+        Feature('payments', trKey('Payments received'), Icons.receipt_long_outlined, AppTheme.success, (_) => const PaymentsLedgerScreen(),
+            permission: 'SUBSCRIPTIONS_MANAGE'),
+        Feature('ai-pricing', trKey('AI models & pricing'), Icons.smart_toy_outlined, AppTheme.info, (_) => const SuperAiSettingsScreen(),
             permission: 'SUBSCRIPTIONS_MANAGE'),
         // Owner only (`permissions == null`): who else is a super admin and what they may do.
         Feature('team', trKey('Super admin team'), Icons.admin_panel_settings_outlined, AppTheme.info,

@@ -13,7 +13,7 @@ A short, ordered owner checklist is in [GO_LIVE.md](./GO_LIVE.md) ([اردو](./
 | Extra realtime nodes (optional) | `packages/socket` (port 5001) | Redis shared with the API |
 | Database | PostgreSQL 15/16 | daily backups |
 | Cache / fan-out | Redis 7 (optional on one server, required for 2+ API instances) | |
-| Reverse proxy | nginx (`docker/nginx.conf`) + Let's Encrypt (certbot) | domain + DNS |
+| Reverse proxy | nginx (templates in `docker/nginx/`) + Let's Encrypt (certbot) | domain + DNS |
 | Video for online classes / online PTMs | a Jitsi Meet server (`meet.jit.si` for trying, own/hosted Jitsi for production) | `JITSI_DOMAIN` |
 | Map tiles (van tracking) | OpenStreetMap's public tile server by default, or your own tile server | `NEXT_PUBLIC_MAP_TILE_URL`, app `MAP_TILE_URL` |
 
@@ -25,7 +25,7 @@ only sent when the website and the API are on the **same site** (same registrabl
 
 | Layout | Works? |
 |---|---|
-| One domain: `https://acadivo.pk` (website) with the API under `https://acadivo.pk/api/v1` — what `docker/nginx.conf` does | ✅ recommended |
+| One domain: `https://acadivo.pk` (website) with the API under `https://acadivo.pk/api/v1` — what `docker/nginx/` does | ✅ recommended |
 | Sub-domains of one domain: `https://acadivo.pk` + `https://api.acadivo.pk` | ✅ (add the website origin to `CORS_ORIGINS` if it is not `WEB_URL`) |
 | Different domains: `https://acadivo.vercel.app` + `https://api.acadivo.pk` | ❌ users are signed out on every page reload |
 
@@ -234,23 +234,29 @@ route and the school's staff.
 | `API_REPLICAS`, `WEB_REPLICAS` | `2` each in production |
 | `RUN_MIGRATIONS` | `true`: the API container runs `prisma migrate deploy` on start; `false` when a separate job does it |
 | `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD` | Grafana login (prod compose refuses to start without a password) |
-| `CERTBOT_DOMAIN`, `CERTBOT_EMAIL` | Let's Encrypt |
+| `DOMAIN` | your main domain, e.g. `acadivo.pk` (prod compose refuses to start without it): nginx's certificate folder `/etc/letsencrypt/live/<DOMAIN>/` |
+| `SERVER_NAMES` | every name nginx answers to (default `<DOMAIN> www.<DOMAIN>`) |
+| `NGINX_MODE` | `https` (default) or `http` = HTTP-only bootstrap site before the first certificate (`scripts/certbot-init.sh` sets it) |
+| `CERTBOT_EMAIL` | Let's Encrypt account / expiry notices (`scripts/certbot-init.sh`) |
+| `METRICS_TOKEN_FILE` | file with the `METRICS_TOKEN` value for Prometheus, default `secrets/metrics_token` in the repo root |
+| `OWNER_FIRST_NAME`, `OWNER_LAST_NAME`, `OWNER_PHONE`, `OWNER_EMAIL`, `OWNER_TEMP_PASSWORD` | optional input of the owner bootstrap command (flags win) |
 
 ### Seed and tests
 
 | Variable | Meaning |
 |---|---|
 | `SEED_PASSWORD` | password of every demo account (default `Acadivo@123`) |
-| `SEED_ALLOW_PRODUCTION` | the seed refuses `NODE_ENV=production` unless this is `true`. **Never set it on a real server** — the seed wipes all data and creates demo accounts with a known password. |
+| (`--force-demo` flag) | with `NODE_ENV=production` the seed refuses to run unless the command line says `--force-demo`, and even then refuses a database that holds any institution other than the demo ones. **Never on a real server** — the seed wipes all data and creates demo accounts with a known password. (`SEED_ALLOW_PRODUCTION` is no longer read.) |
 | `TEST_DATABASE_URL` | database for `npm test`; its name must end in `_test` |
 
-### Variables in `.env.example` that the code does not read
+### Removed from `.env.example`
 
-Kept for compatibility, safe to leave empty: `JWT_SECRET`, `JWT_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN`,
-`TWILIO_TOKEN` (the API reads `TWILIO_AUTH_TOKEN`), `SMS_JAZZ_API`, `SMS_ZONG_API`, `SMS_UFONE_API`,
-`CLOUDINARY_SECRET` (the API reads `CLOUDINARY_API_SECRET`), `STRIPE_*`, `RATE_LIMIT_MAX_REQUESTS`
-(the API reads `RATE_LIMIT_MAX`), `PAK_SMS_PROVIDER`, `SENTRY_DSN`, `SENTRY_ENVIRONMENT`,
-`NEXT_PUBLIC_GA_ID`, `NEXT_PUBLIC_GTM_ID`, `SOCKET_URL`, `APP_URL`, `PRISMA_LOG_LEVEL`.
+Nothing read these, so they were removed (an old `.env` may still have them; they are ignored):
+`JWT_SECRET`, `JWT_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN`, `SMS_JAZZ_API`, `SMS_ZONG_API`, `SMS_UFONE_API`,
+`CLOUDINARY_SECRET` (use `CLOUDINARY_API_SECRET`), `STRIPE_*`, `RATE_LIMIT_MAX_REQUESTS` (use `RATE_LIMIT_MAX`),
+`SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `NEXT_PUBLIC_GA_ID`, `NEXT_PUBLIC_GTM_ID`, `APP_URL`, `PRISMA_LOG_LEVEL`,
+`CERTBOT_DOMAIN` (use `DOMAIN` / `SERVER_NAMES`). `TWILIO_TOKEN` still works as a fallback name for
+`TWILIO_AUTH_TOKEN`.
 
 ## Local development
 
@@ -272,49 +278,63 @@ managed PostgreSQL if the budget allows. The default layout is **one domain**: n
 at `/` and proxies `/api/`, `/socket.io/` and `/uploads/` to the API.
 
 1. **DNS**: `A` records for `acadivo.pk` and `www.acadivo.pk` → server IP.
-2. **Your domain in the config files** (they ship with `acadivo.com`):
-   `docker/nginx.conf` (`server_name` and the two `ssl_certificate` paths) and, if you use it,
-   `scripts/certbot-init.sh` (`DOMAINS`).
-3. **Secrets**: create `.env` in the repo root from `.env.example`: everything under *Required*,
+2. **Secrets**: create `.env` in the repo root from `.env.example`: everything under *Required*,
    `POSTGRES_PASSWORD`, `NODE_ENV=production`, `WEB_URL=https://acadivo.pk`, `API_URL=https://acadivo.pk`,
    `NEXT_PUBLIC_API_URL=https://acadivo.pk/api/v1`, `CORS_ORIGINS=https://www.acadivo.pk` (if www is served),
-   `METRICS_TOKEN`, `GRAFANA_ADMIN_PASSWORD`, `LOG_TO_FILE=false`, the providers you have, and
-   `AI_PROVIDER_MODE=live` + keys when AI should work. `chmod 600 .env`.
-4. **First certificate** (nginx's TLS block needs it before nginx can start):
+   **`DOMAIN=acadivo.pk`** (and `SERVER_NAMES="acadivo.pk www.acadivo.pk"` if you serve other names),
+   `CERTBOT_EMAIL`, `METRICS_TOKEN`, `GRAFANA_ADMIN_PASSWORD`, `LOG_TO_FILE=false`, the providers you have,
+   `AI_PROVIDER_MODE=live` + keys when AI should work, and — with your own Jitsi / tile server / CDN —
+   `NEXT_PUBLIC_JITSI_DOMAIN`, `NEXT_PUBLIC_MAP_TILE_URL`, `NEXT_PUBLIC_MEDIA_ORIGINS` (build arguments of the
+   website image). `chmod 600 .env`. No file needs editing for your domain: nginx's config is rendered
+   from `docker/nginx/*.template` with `DOMAIN` / `SERVER_NAMES` when the container starts.
+3. **Prometheus token file** (the API's `/api/v1/metrics` needs the bearer token):
    ```bash
-   docker run --rm -p 80:80 -v acadivo_certbot_data:/etc/letsencrypt certbot/certbot \
-     certonly --standalone -d acadivo.pk -d www.acadivo.pk --email you@acadivo.pk --agree-tos --non-interactive
+   mkdir -p secrets && printf '%s' "<the METRICS_TOKEN value>" > secrets/metrics_token
+   sudo chown 65534:65534 secrets/metrics_token && sudo chmod 400 secrets/metrics_token   # Prometheus runs as nobody
    ```
-   The `certbot` service renews it every 12 hours afterwards.
-5. **Build and start**:
+   (`secrets/` is git-ignored; another path: `METRICS_TOKEN_FILE`.)
+4. **Build and start**:
    ```bash
    docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml --env-file .env up -d --build
    ```
-   The API container applies migrations on start (`RUN_MIGRATIONS=true`). Check:
-   `curl https://acadivo.pk/api/v1/health/live` and `docker compose … logs api`.
-6. **Owner account** — see [First super admin](#first-super-admin-production). **Do not run the seed.**
+   The API container applies migrations on start (`RUN_MIGRATIONS=true`). nginx cannot start its HTTPS
+   site yet (no certificate) — that is the next step.
+5. **First certificate**: `scripts/certbot-init.sh` (reads `DOMAIN`, `SERVER_NAMES`, `CERTBOT_EMAIL` from `.env`,
+   or `-d acadivo.pk -d www.acadivo.pk -e you@acadivo.pk`; add `--staging` for a dry run against Let's
+   Encrypt's test server). It starts nginx in HTTP-only bootstrap mode (`NGINX_MODE=http`: only the ACME
+   challenge, every other page answers "being set up"), obtains one certificate for all names and restarts
+   nginx in HTTPS mode. The `certbot` service renews it every 12 hours; reload nginx after a renewal
+   (`docker compose … exec nginx nginx -s reload`, e.g. from a monthly cron job).
+   Check: `curl https://acadivo.pk/api/v1/health/live` and `docker compose … logs api`.
+6. **Owner account** — `bootstrap-owner`, see [First super admin](#first-super-admin-production). **Do not run the seed.**
 7. **Backups**, **monitoring**: see below.
 
-### Things to check in the Docker files before the first deploy
+### One-off commands in the API image
 
-- `docker/Dockerfile.web` and the compose `web.build.args` pass only `NEXT_PUBLIC_API_URL` (and the
-  Dockerfile accepts `NEXT_PUBLIC_MEDIA_ORIGINS`, which compose does not pass). `NEXT_PUBLIC_JITSI_DOMAIN`
-  and `NEXT_PUBLIC_MAP_TILE_URL` are not build arguments yet, so a Docker-built website always uses
-  `meet.jit.si` and the OpenStreetMap tiles. With your own Jitsi / tile server / S3 CDN, add them as
-  `ARG`/`ENV` in `Dockerfile.web` and as build args in the compose files.
-- `monitoring/prometheus.yml` reads the API metrics token from `/etc/prometheus/metrics_token`, which
-  `docker-compose.prod.yml` does not mount. Mount a file containing `METRICS_TOKEN` there, or the API
-  scrape fails.
-- `scripts/seed-prod.sh` is an old script for a schema that no longer exists (it inserts into a
-  `roles` table). Do not use it.
+The API image contains only compiled JavaScript (no `ts-node`); the operational scripts are compiled
+too (`packages/api/tsconfig.scripts.json`, `npm run build:scripts`) and run with plain `node`:
+
+```bash
+C="docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml --env-file .env"
+$C run --rm api node dist/scripts/bootstrap-owner.js --help           # first owner super admin
+$C run --rm api node dist/scripts/run-job.js                          # list jobs; add a name to run one now
+$C run --rm api node dist/scripts/backfill-cnic.js --dry-run          # one-off data fix
+$C run --rm api node dist/prisma/seed.js --force-demo                 # demo data — demo/staging servers ONLY
+```
+
+`run` starts a fresh container from the image (it applies pending migrations first, like the
+service; add `-e RUN_MIGRATIONS=false` to skip that). From a checkout without Docker, the same commands are
+`npm run bootstrap:owner -- …`, `npm run job -- …`, `npm run backfill:cnic -- …`, `npm run db:seed -- …`
+in `packages/api`.
 
 ### Without Docker (PM2 / systemd)
 
 ```bash
 npm ci
 cd packages/api
-npx prisma generate && npm run build && npx prisma migrate deploy
+npx prisma generate && npm run build && npm run build:scripts && npx prisma migrate deploy
 NODE_ENV=production node dist/index.js        # or: pm2 start dist/index.js --name acadivo-api -i 2
+NODE_ENV=production node dist/scripts/bootstrap-owner.js --help   # once: the owner account
 cd ../../apps/web
 NEXT_PUBLIC_API_URL=https://acadivo.pk/api/v1 NEXT_PUBLIC_JITSI_DOMAIN=meet.your-domain.pk npm run build && npm start
 ```
@@ -322,49 +342,56 @@ NEXT_PUBLIC_API_URL=https://acadivo.pk/api/v1 NEXT_PUBLIC_JITSI_DOMAIN=meet.your
 ## First super admin (production)
 
 The demo seed is for development and demo servers only: it **deletes all data** and creates demo
-schools whose accounts all share one known password. It refuses to run when `NODE_ENV=production`
-(unless `SEED_ALLOW_PRODUCTION=true` — never set that on a real server). Platform plans
-(Free/Basic/Standard/Premium with the default prices) are created automatically the first time plans are
-read; AI settings start from their defaults.
+schools whose accounts all share one known password. With `NODE_ENV=production` it refuses to run unless
+the command line says `--force-demo`. Platform plans (Free/Basic/Standard/Premium with the default prices)
+are created by the bootstrap command (and automatically the first time plans are read); AI settings start
+from their defaults.
 
-There is no bootstrap command yet; create the owner account once with SQL. Replace the name, phone
-(`+92…`, it receives the first-login SMS) and email:
+Create the owner account **once** with the bootstrap command. It creates the internal `SYSTEM` tenant (if
+missing) and the first super admin with the owner flag — normally `SA-0001`, every permission. It never
+deletes anything, is safe to run twice (the same owner → "already exists", exit 0) and refuses when a
+different owner exists (exit 2). Every run is in the audit log (severity CRITICAL).
 
-```sql
--- psql "$DATABASE_URL"   (Docker: docker compose exec postgres psql -U acadivo acadivo)
-BEGIN;
-INSERT INTO "Tenant" ("id", "name", "code", "type", "city", "address", "phone", "email", "status", "subscriptionPlan", "maxTeachers", "maxStudents", "updatedAt")
-VALUES (gen_random_uuid()::text, 'Acadivo Platform', 'SYSTEM', 'SCHOOL', 'Lahore', 'Head office', '+923001234567', 'owner@acadivo.pk', 'ACTIVE', 'PREMIUM', 0, 0, now());
-INSERT INTO "User" ("id", "uniqueId", "passwordHash", "role", "tenantId", "firstName", "lastName", "phone", "email", "isActive", "isVerified", "passwordSetupRequired", "updatedAt")
-SELECT gen_random_uuid()::text, 'SA-0001', '!', 'SUPER_ADMIN', "id", 'Owner', 'Name', '+923001234567', 'owner@acadivo.pk', true, true, true, now()
-FROM "Tenant" WHERE "code" = 'SYSTEM';
-INSERT INTO "SuperAdminProfile" ("userId", "isOwner", "updatedAt")
-SELECT "id", true, now() FROM "User" WHERE "uniqueId" = 'SA-0001';
-COMMIT;
+```bash
+C="docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml --env-file .env"
+
+# A) An SMS provider is connected: the owner sets the password with the first-login SMS code.
+$C run --rm api node dist/scripts/bootstrap-owner.js \
+  --first-name Abdul --last-name Qadir --phone 03001234567 --email owner@acadivo.pk
+
+# B) No SMS provider yet: a one-time temporary password is printed ONCE (store it in your password manager
+#    for the next few minutes only). The first sign-in on the website asks for a new password at once —
+#    a temporary password can never open a session.
+$C run --rm api node dist/scripts/bootstrap-owner.js \
+  --first-name Abdul --last-name Qadir --phone 03001234567 --email owner@acadivo.pk --temp-password
 ```
 
-Then open the website → **"First time here? Set your password"** → `SA-0001` → the SMS code → choose a
-strong password → **Profile → Two-step verification** on. (Tested against a fresh database migrated with
-`prisma migrate deploy`.)
+Without Docker: `cd packages/api && npm run bootstrap:owner -- <the same flags>`. `--dry-run` checks the
+input and changes nothing; `--help` lists the options (they can also come from `OWNER_FIRST_NAME`,
+`OWNER_LAST_NAME`, `OWNER_PHONE`, `OWNER_EMAIL`, `OWNER_TEMP_PASSWORD=true`). The phone must be a Pakistani
+mobile number (`03…` or `+92…`); it receives the first-login and password-reset codes. On a production
+server with `SMS_PROVIDER=mock`, mode A is refused (the code could never arrive) — use B.
 
-**No SMS provider yet?** Use a temporary password instead: generate a hash on the server
-(`cd packages/api && node -e "console.log(require('bcryptjs').hashSync(process.argv[1], 12))" 'Temp-Pass-123'`),
-put it in place of `'!'` and replace `"passwordSetupRequired"` with `"mustChangePassword"` in the
-`INSERT INTO "User"` column list. Logging in with the temporary password on the **website** then asks for
-a new password at once (a temporary password can never open a session).
+Then: open the website → **"First time here? Set your password"** → `SA-0001` → the SMS code (A), or sign
+in with `SA-0001` and the temporary password (B) → choose a strong password → **Profile → Two-step
+verification** on.
 
 More super admins: Super admin → **Super admin team** (they get `SA-0002`, … and only the permissions you tick).
+The old SQL recipe is no longer needed.
 
 ## Demo / staging server
 
-A separate server (own database!) with demo data for sales and training:
-`NODE_ENV=production`, `SEED_ALLOW_PRODUCTION=true` **only for the one seed run**, `ALLOW_MOCK_PAYMENTS=true`,
-`ALLOW_MOCK_AI=true` (or real AI keys), `SEED_PASSWORD=<something not public>`. The API image contains
-only the compiled server (no `ts-node`), so run the seed from a checkout of the repository with the demo
-database's URL: `cd packages/api && npm ci && DATABASE_URL=<demo db> NODE_ENV=production
-SEED_ALLOW_PRODUCTION=true SEED_PASSWORD=… npm run db:seed` (the production checks need the demo server's
-real secrets in `packages/api/.env`), and never keep `SEED_ALLOW_PRODUCTION` in a server's `.env`. The seed creates no van driver or alumni accounts: create a driver
-under Transport → Drivers and move a student under Alumni → Move students to alumni.
+A separate server (own database!) with demo data for sales and training: `NODE_ENV=production`,
+`ALLOW_MOCK_PAYMENTS=true`, `ALLOW_MOCK_AI=true` (or real AI keys), `SEED_PASSWORD=<something not public>`,
+then once:
+
+```bash
+docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml --env-file .env \
+  run --rm -e SEED_PASSWORD=… api node dist/prisma/seed.js --force-demo
+```
+
+The seed refuses a database that holds any institution other than the demo ones (`SYSTEM`, `LHR001`,
+`KHI001`), so it cannot wipe a real server even with the flag. Running it again resets the demo data.
 
 ## Migrations
 
@@ -374,23 +401,31 @@ under Transport → Drivers and move a student under Alumni → Move students to
   (the Docker entrypoint does it). Never use `db push` or `migrate reset` against production.
 - Migrations so far: `20261222000000_init` (baseline), `20261222120000_auth_hardening`,
   `20261223130000_phase2_ai_billing` (AI + billing, live classes, PTM, library, canteen, transport, alumni,
-  roles `DRIVER` and `ALUMNI`). A database created earlier with `db push` can be baselined with
+  roles `DRIVER` and `ALUMNI`), `20261223180000_manual_billing_grants` (offline payment reference / method /
+  note on plan payments, for manual grants). A database created earlier with `db push` can be baselined with
   `npx prisma migrate resolve --applied <migration>`.
 
 ## Seed (development and demo only)
 
-`npm run db:seed` (packages/api) **deletes all data** and creates: plans, the `SYSTEM` tenant with
-super admin `SA-0001`, two demo institutes (`LHR001` school in Lahore, `KHI001` college in Karachi)
-with principal, administration, teachers, classes, timetable, students, parents, 30 days of
-attendance, homework, exams, published results, fees, notices, messages, Q&A, notifications and two
-ads. Every account's password is `Acadivo@123` (or `SEED_PASSWORD`). It contains no data for library,
-canteen, transport, alumni, live classes or PTM yet.
+`npm run db:seed` (packages/api; in the image `node dist/prisma/seed.js`) **deletes all data** and creates:
+plans, the `SYSTEM` tenant with super admin `SA-0001`, two demo institutes — `LHR001` school in Lahore on the
+**Standard** plan (paid by bank transfer, recorded as an offline payment) and `KHI001` college in Karachi on
+**Free** — with principal, administration, teachers, classes, timetable, students, parents, 30 days of
+attendance, homework, exams, published results, fees, notices, messages, Q&A, notifications and two ads.
+Phase 2 data in each institute: a van driver (`DRV-…`) with a vehicle, route, stops, six riders and
+yesterday's trip; three alumni (`ALM-…`, former students) with directory profiles, a reunion event, a job
+post, an RSVP, a comment and a mentorship request; library books, copies, loans (one overdue) and a hold
+(a teacher has the librarian duty); canteen items, the next school day's menu, wallets with top-ups and two
+orders; a parent-teacher meeting day with six slots and one booking; and — on `LHR001` only, because online
+classes are a premium feature — three upcoming live classes. The first `LHR001` student has the Student AI
+plan (paid by JazzCash, recorded offline). Every account's password is `Acadivo@123` (or `SEED_PASSWORD`);
+the seed prints every demo ID at the end. With `NODE_ENV=production` it needs `--force-demo` (see above).
 
 ## HTTPS
 
 - Terminate TLS at nginx with Let's Encrypt (above), or at a cloud load balancer / Cloudflare
   (then set `TRUST_PROXY` to the number of proxies).
-- Redirect HTTP → HTTPS (done in `docker/nginx.conf`), HSTS, TLS 1.2+.
+- Redirect HTTP → HTTPS (done in `docker/nginx/site-https.conf.template`), HSTS, TLS 1.2+.
 - In production the API redirects plain-HTTP GETs to HTTPS and refuses other plain-HTTP requests
   (`HTTPS_REQUIRED`), sends HSTS, and reads the proxy's `X-Forwarded-Proto`. Health probes are exempt.
 - The refresh cookie is `Secure` in production — the website must be served over HTTPS.
@@ -420,7 +455,8 @@ canteen, transport, alumni, live classes or PTM yet.
 - Readiness / details: `/api/v1/health/db`, `/api/v1/health/redis`, `/api/v1/health/deep`
   (`Authorization: Bearer HEALTH_TOKEN` in production).
 - Metrics: `docker-compose.prod.yml` runs Prometheus, Grafana, Loki/Promtail and exporters; Prometheus
-  scrapes `/api/v1/metrics` with `METRICS_TOKEN` (mount the token file, see above). Alert rules:
+  scrapes `/api/v1/metrics` with `METRICS_TOKEN`, read from `secrets/metrics_token` (`METRICS_TOKEN_FILE`;
+  see production step 3; keep it equal to `METRICS_TOKEN`). Alert rules:
   `monitoring/alert_rules.yml`. Keep Grafana off the public internet (SSH tunnel or a firewall rule).
 - Logs: `docker compose logs -f api`; the audit log is in Super admin → Audit log.
 - Watch the AI cost in Super admin → AI & pricing → Usage by school.
@@ -432,7 +468,7 @@ canteen, transport, alumni, live classes or PTM yet.
   - presence, OTP state, token blacklist and rate-limit/job locks are shared,
   - cron jobs run once (Redis lock) even though every instance schedules them.
 - **Realtime**: Socket.io needs **sticky sessions** when clients fall back to HTTP long-polling
-  (nginx `ip_hash` — already in `docker/nginx.conf`). Extra realtime-only nodes:
+  (nginx `ip_hash` — already in `docker/nginx/nginx.conf.template`). Extra realtime-only nodes:
   `npm start -w @acadivo/socket` with the same `REDIS_URL` and JWT secrets.
 - **Database**: a bigger instance / read replicas first; indexes lead with `tenantId`. PgBouncer for many
   API instances.

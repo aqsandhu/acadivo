@@ -434,7 +434,14 @@ function FamilyOrders({ studentId }: { studentId: string }) {
       toast.success(t("canteen.order.cancelled"));
       refreshCanteen();
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => {
+      toast.error(e.message);
+      // 409 CONFLICT: the kitchen started this order a moment ago — show its new status.
+      if (e.status === 409) {
+        refreshCanteen();
+        void q.reload();
+      }
+    },
   });
   const rows = asList<Rec>(q.data);
   return (

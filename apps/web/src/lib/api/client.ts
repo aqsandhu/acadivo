@@ -13,6 +13,7 @@
  */
 import { tokenStore } from "./tokens";
 import type { ApiEnvelope, ApiResult, PageMeta, Tokens } from "./types";
+import { documentLocale, knownErrorMessage } from "./errors";
 
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1").replace(/\/+$/, "");
 
@@ -213,9 +214,11 @@ async function parseError(res: Response): Promise<ApiError> {
   } catch {
     /* not JSON */
   }
-  const message = json?.message || res.statusText || "Request failed";
   const code = json?.error?.code || (res.status === 401 ? "UNAUTHORIZED" : res.status === 403 ? "FORBIDDEN" : "ERROR");
   const details = json?.error?.details ?? json?.errors;
+  // Codes the apps explain themselves (expired checkout, rate limits, wait times…) get a short
+  // sentence in the reader's language; everything else keeps the API's message.
+  const message = knownErrorMessage(code, details, documentLocale()) || json?.message || res.statusText || "Request failed";
   return new ApiError(message, res.status, code, details);
 }
 

@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
+import { TodayCards } from "@/components/feature/dashboard/TodayCards";
 
 export default function StudentDashboard() {
   const { t, tx } = useI18n();
@@ -71,6 +72,7 @@ export default function StudentDashboard() {
             <StatCard loading={loading} tone="violet" icon={<Trophy />} label={t("family.sdash.latestResult")} value={latest ? `${f.percent(pickNum(latest, "percentage"))}${latest.grade ? ` · ${latest.grade}` : ""}` : "—"} hint={latest ? `${latest.term ? tx(`classroom.terms.${latest.term}`) : ""} ${latest.academicYear ?? ""}` : t("family.sdash.noResult")} href="/student/results" />
             <StatCard loading={loading} tone="rose" icon={<Wallet />} label={t("family.sdash.feesDue")} value={f.money(pickNum(d, "fees.outstanding"))} href="/student/fees" />
           </StatGrid>
+          <TodayCards base="/student" role="STUDENT" />
 
           <div className="grid gap-6 lg:grid-cols-3">
             <Panel className="lg:col-span-2" title={t("family.sdash.todayClasses")} action={<Button asChild variant="ghost" size="sm"><Link href="/student/timetable">{t("nav.timetable")}</Link></Button>}>

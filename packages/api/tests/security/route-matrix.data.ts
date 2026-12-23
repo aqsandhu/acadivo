@@ -483,6 +483,12 @@ export const ROLE_MATRIX: Record<string, string> = {
   "GET /api/v1/super-admin/ai/settings": "SA",
   "PUT /api/v1/super-admin/ai/settings": "SA",
   "GET /api/v1/super-admin/ai/usage": "SA",
+  // Manual grants + payments ledger (SUBSCRIPTIONS_MANAGE; tests/super-admin.manual-billing.test.ts)
+  "GET /api/v1/super-admin/payments": "SA",
+  "GET /api/v1/super-admin/student-ai": "SA",
+  "GET /api/v1/super-admin/student-ai/lookup": "SA",
+  "POST /api/v1/super-admin/student-ai/grants": "SA",
+  "POST /api/v1/super-admin/student-ai/:studentId/revoke": "SA",
   // ── Phase 2 (P2-B): library (FREE). Teachers pass the role guard; the service needs the LIBRARIAN duty. ──
   "GET /api/v1/library/access": "SA PR AD TE ST PA",
   "GET /api/v1/library/settings": "SA PR AD TE ST PA",

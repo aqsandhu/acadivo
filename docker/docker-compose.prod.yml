@@ -3,12 +3,20 @@
 #   docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml up -d --build
 # =============================================================================
 # - nginx in front (TLS via certbot): / → web, /api/ and /socket.io/ → API (WebSocket upgrade,
-#   ip_hash stickiness for Socket.io long-polling), /uploads/ → API
+#   ip_hash stickiness for Socket.io long-polling), /uploads/ → API. The config is rendered from
+#   docker/nginx/*.template with DOMAIN / SERVER_NAMES from ../.env; NGINX_MODE=http starts an
+#   HTTP-only site (ACME challenge only) before the first certificate exists (scripts/certbot-init.sh).
 # - several API replicas (realtime events cross replicas through the Redis adapter; cron jobs
 #   take a Redis lock so each job runs once)
 # - no database / redis / API / web ports published on the host
 # - monitoring stack (Prometheus, Grafana, Loki, exporters)
 # Put real values in ../.env (NODE_ENV=production refuses weak secrets, see .env.example).
+# The Prometheus scrape token is read from ../secrets/metrics_token (METRICS_TOKEN_FILE): the same
+# value as METRICS_TOKEN, readable by uid 65534 (see docs/DEPLOYMENT.md → Monitoring).
+#
+# One-off commands in the API image (compiled JS, no ts-node):
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml run --rm api node dist/scripts/bootstrap-owner.js --help
+#   docker compose … run --rm api node dist/scripts/run-job.js database-backup
 # =============================================================================
 
 services:
@@ -50,6 +58,9 @@ services:
     build:
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?set NEXT_PUBLIC_API_URL (https://your-domain/api/v1) in .env}
+        NEXT_PUBLIC_JITSI_DOMAIN: ${NEXT_PUBLIC_JITSI_DOMAIN:-meet.jit.si}
+        NEXT_PUBLIC_MAP_TILE_URL: ${NEXT_PUBLIC_MAP_TILE_URL:-}
+        NEXT_PUBLIC_MEDIA_ORIGINS: ${NEXT_PUBLIC_MEDIA_ORIGINS:-}
     deploy:
       replicas: ${WEB_REPLICAS:-2}
       resources:
@@ -62,8 +73,16 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    environment:
+      ACADIVO_DOMAIN: ${DOMAIN:?set DOMAIN (your-domain.pk) in .env}
+      ACADIVO_SERVER_NAMES: ${SERVER_NAMES:-${DOMAIN} www.${DOMAIN}}
+      # Render only ACADIVO_* (nginx's own $host, $remote_addr … stay untouched) into /etc/nginx.
+      NGINX_ENVSUBST_FILTER: "ACADIVO_"
+      NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
     volumes:
-      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/nginx.conf.template:/etc/nginx/templates/nginx.conf.template:ro
+      # NGINX_MODE=http: HTTP-only bootstrap site (before the first certificate); default https.
+      - ./nginx/site-${NGINX_MODE:-https}.conf.template:/etc/nginx/templates/conf.d/acadivo-site.conf.template:ro
       - certbot_data:/etc/letsencrypt:ro
       - certbot_www:/var/www/certbot:ro
     depends_on:
@@ -97,6 +116,8 @@ services:
     volumes:
       - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      # Bearer token for /api/v1/metrics (same value as METRICS_TOKEN), see monitoring/prometheus.yml.
+      - ${METRICS_TOKEN_FILE:-../secrets/metrics_token}:/etc/prometheus/metrics_token:ro
       - prometheus_data:/prometheus
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"

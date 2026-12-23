@@ -134,8 +134,27 @@ const planBase = z.object({
 export const createPlanSchema = planBase;
 export const updatePlanSchema = partialUpdate(planBase).refine((v) => Object.keys(v).length > 0, "Nothing to update");
 
+// ── Offline payments (manual grants before a payment gateway exists) ──
+
+export const offlinePaymentSchema = z
+  .object({
+    method: z.enum(["BANK_TRANSFER", "JAZZCASH", "EASYPAISA", "CASH", "CHEQUE", "OTHER"]),
+    reference: trimmed(2, 100),
+    amount: z.coerce.number().min(0).max(100_000_000),
+    paidAt: z.coerce
+      .date()
+      .refine((d) => d.getTime() <= Date.now() + 5 * 60_000, "paidAt cannot be in the future")
+      .optional(),
+    note: trimmed(1, 500).optional(),
+  })
+  .strict();
+
 export const assignSubscriptionSchema = z
   .object({
+    extend: z.boolean().default(false),
+    payment: offlinePaymentSchema.optional(),
+    allowDuplicateReference: z.boolean().default(false),
+    note: trimmed(1, 500).optional(),
     planId: uuid.optional(),
     plan: tier.optional(),
     billingCycle: z.enum(["MONTHLY", "YEARLY"]).default("YEARLY"),
@@ -158,6 +177,7 @@ export const updateSubscriptionSchema = z
     autoRenew: z.boolean(),
     amountPaid: z.coerce.number().min(0),
     paymentMethod: trimmed(1, 50),
+    paymentReference: trimmed(2, 100),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
@@ -172,6 +192,45 @@ export const listSubscriptionsQuery = z.object({
 });
 
 export const listPlansQuery = z.object({ includeInactive: bool.optional() });
+
+export const listPaymentsQuery = z
+  .object({
+    page,
+    limit,
+    kind: z.enum(["INSTITUTION", "STUDENT_AI"]).optional(),
+    gateway: trimmed(1, 30).optional(),
+    method: offlinePaymentSchema.shape.method.optional(),
+    status: z.enum(["PENDING", "COMPLETED", "FAILED"]).optional(),
+    tenantId: uuid.optional(),
+    q: trimmed(1, 100).optional(),
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+  })
+  .refine((v) => !v.from || !v.to || v.from <= v.to, { message: "from must be before to", path: ["from"] });
+
+export const listStudentAiQuery = z.object({
+  page,
+  limit,
+  q: trimmed(1, 100).optional(),
+  tenantId: uuid.optional(),
+  status: z.enum(["ACTIVE", "EXPIRED", "CANCELLED"]).optional(),
+});
+
+export const studentRefQuery = z.object({ student: trimmed(3, 60) });
+
+export const grantStudentAiSchema = z
+  .object({
+    student: trimmed(3, 60),
+    months: z.coerce.number().int().min(1).max(24).default(1),
+    verifications: z.coerce.number().int().min(1).max(100_000).optional(),
+    payment: offlinePaymentSchema.optional(),
+    allowDuplicateReference: z.boolean().default(false),
+    note: trimmed(1, 500).optional(),
+  })
+  .strict();
+
+export const studentIdParam = z.object({ studentId: uuid });
+export const revokeStudentAiSchema = z.object({ reason: trimmed(3, 500) }).strict();
 
 // ── Analytics ──
 
@@ -268,6 +327,9 @@ export type UpdatePlanInput = z.infer<typeof updatePlanSchema>;
 export type AssignSubscriptionInput = z.infer<typeof assignSubscriptionSchema>;
 export type UpdateSubscriptionInput = z.infer<typeof updateSubscriptionSchema>;
 export type ListSubscriptionsQuery = z.infer<typeof listSubscriptionsQuery>;
+export type ListPaymentsQuery = z.infer<typeof listPaymentsQuery>;
+export type ListStudentAiQuery = z.infer<typeof listStudentAiQuery>;
+export type GrantStudentAiInput = z.infer<typeof grantStudentAiSchema>;
 export type AnalyticsQuery = z.infer<typeof analyticsQuery>;
 export type SearchUsersQuery = z.infer<typeof searchUsersQuery>;
 export type AudienceFilters = z.infer<typeof audienceFilters>;

@@ -1,0 +1,395 @@
+/**
+ * @file src/modules/super-admin/manual-billing.service.ts
+ * @description Sales before a payment gateway exists: a super admin (SUBSCRIPTIONS_MANAGE) records an
+ * offline payment (bank transfer, JazzCash / EasyPaisa transfer, cash, cheque) and switches a plan on
+ * by hand — an institution tier (via subscriptions.service#assignSubscription) or a student's own
+ * Student AI plan (here). Every grant is audit-logged (HIGH) and notifies the people concerned.
+ *
+ * A recorded payment is a BillingPayment row with gateway "OFFLINE" and status COMPLETED, so it shows
+ * in the school's own GET /billing/subscription → payments[] next to online payments.
+ * Contract: docs/AI_AND_BILLING_CONTRACT.md → "Manual grants".
+ */
+
+import { Prisma } from "@prisma/client";
+import type { Request } from "express";
+import { prisma } from "../../lib/prisma";
+import { ApiError } from "../../utils/ApiError";
+import { getAiSettings } from "../billing/settings";
+import { invalidateEntitlements } from "../billing/entitlements";
+import { addMonths } from "./subscriptions.service";
+import { deliverNotifications } from "./platform.delivery";
+import { NOT_PLATFORM, writeAudit } from "./platform.helpers";
+
+export const OFFLINE_GATEWAY = "OFFLINE";
+export const OFFLINE_METHODS = ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA", "CASH", "CHEQUE", "OTHER"] as const;
+export type OfflineMethod = (typeof OFFLINE_METHODS)[number];
+
+export interface OfflinePaymentInput {
+  method: OfflineMethod;
+  reference: string;
+  amount: number;
+  paidAt?: Date;
+  note?: string;
+}
+
+type Db = Prisma.TransactionClient | typeof prisma;
+
+const userBrief = { id: true, uniqueId: true, firstName: true, lastName: true } as const;
+
+// ── Payments ─────────────────────────────────────
+
+/** 409 when the same method + reference was already recorded (unless explicitly allowed). */
+export async function assertReferenceUnused(payment: OfflinePaymentInput, allowDuplicate?: boolean): Promise<void> {
+  if (allowDuplicate) return;
+  const existing = await prisma.billingPayment.findFirst({
+    where: { gateway: OFFLINE_GATEWAY, method: payment.method, reference: { equals: payment.reference.trim(), mode: "insensitive" }, status: "COMPLETED" },
+    select: { id: true, tenantId: true, kind: true, createdAt: true },
+  });
+  if (existing) {
+    throw new ApiError(
+      `This ${payment.method.replace("_", " ").toLowerCase()} reference was already recorded. Send allowDuplicateReference=true if one payment covers several plans.`,
+      409,
+      true,
+      "DUPLICATE_PAYMENT_REFERENCE",
+      { paymentId: existing.id, kind: existing.kind, recordedAt: existing.createdAt }
+    );
+  }
+}
+
+/** Insert the COMPLETED offline payment row (inside the grant's transaction). */
+export async function recordOfflinePayment(
+  db: Db,
+  p: OfflinePaymentInput,
+  ctx: { tenantId: string; kind: "INSTITUTION" | "STUDENT_AI"; tier?: string | null; studentId?: string | null; actorId: string }
+) {
+  return db.billingPayment.create({
+    data: {
+      tenantId: ctx.tenantId,
+      payerId: ctx.actorId,
+      recordedBy: ctx.actorId,
+      kind: ctx.kind,
+      tier: ctx.tier ?? null,
+      studentId: ctx.studentId ?? null,
+      amount: p.amount,
+      currency: "PKR",
+      status: "COMPLETED",
+      gateway: OFFLINE_GATEWAY,
+      method: p.method,
+      reference: p.reference.trim(),
+      transactionId: p.reference.trim(),
+      note: p.note?.trim() || null,
+      paidAt: p.paidAt ?? new Date(),
+    },
+  });
+}
+
+type PaymentRow = Prisma.BillingPaymentGetPayload<object>;
+
+async function presentPayments(rows: PaymentRow[]) {
+  const tenantIds = [...new Set(rows.map((r) => r.tenantId))];
+  const userIds = [...new Set(rows.flatMap((r) => [r.studentId, r.recordedBy]).filter((x): x is string => !!x))];
+  const [tenants, users] = await Promise.all([
+    tenantIds.length ? prisma.tenant.findMany({ where: { id: { in: tenantIds } }, select: { id: true, name: true, code: true } }) : [],
+    userIds.length ? prisma.user.findMany({ where: { id: { in: userIds } }, select: userBrief }) : [],
+  ]);
+  const t = new Map(tenants.map((x) => [x.id, x]));
+  const u = new Map(users.map((x) => [x.id, x]));
+  return rows.map((r) => ({
+    id: r.id,
+    kind: r.kind,
+    tenantId: r.tenantId,
+    school: t.get(r.tenantId) ?? null,
+    studentId: r.studentId,
+    student: r.studentId ? u.get(r.studentId) ?? null : null,
+    tier: r.tier,
+    amount: Number(r.amount),
+    currency: r.currency,
+    status: r.status,
+    gateway: r.gateway,
+    method: r.method,
+    reference: r.reference,
+    note: r.note,
+    paidAt: r.paidAt,
+    recordedBy: r.recordedBy ? u.get(r.recordedBy) ?? null : null,
+    createdAt: r.createdAt,
+  }));
+}
+
+export async function presentPayment(row: PaymentRow | null) {
+  if (!row) return null;
+  return (await presentPayments([row]))[0];
+}
+
+export interface ListPaymentsQuery {
+  page: number;
+  limit: number;
+  kind?: "INSTITUTION" | "STUDENT_AI";
+  gateway?: string;
+  method?: OfflineMethod;
+  status?: "PENDING" | "COMPLETED" | "FAILED";
+  tenantId?: string;
+  q?: string;
+  from?: Date;
+  to?: Date;
+}
+
+export async function listPayments(q: ListPaymentsQuery) {
+  const where: Prisma.BillingPaymentWhereInput = {};
+  if (q.kind) where.kind = q.kind;
+  if (q.gateway) where.gateway = q.gateway;
+  if (q.method) where.method = q.method;
+  if (q.status) where.status = q.status;
+  if (q.tenantId) where.tenantId = q.tenantId;
+  if (q.from || q.to) where.createdAt = { ...(q.from ? { gte: q.from } : {}), ...(q.to ? { lte: q.to } : {}) };
+  if (q.q) {
+    const term = q.q.trim();
+    const tenants = await prisma.tenant.findMany({
+      where: { OR: [{ name: { contains: term, mode: "insensitive" } }, { code: { contains: term, mode: "insensitive" } }] },
+      select: { id: true },
+      take: 200,
+    });
+    where.OR = [{ reference: { contains: term, mode: "insensitive" } }, { transactionId: { contains: term, mode: "insensitive" } }, { tenantId: { in: tenants.map((x) => x.id) } }];
+  }
+  const [total, rows] = await Promise.all([
+    prisma.billingPayment.count({ where }),
+    prisma.billingPayment.findMany({ where, orderBy: { createdAt: "desc" }, skip: (q.page - 1) * q.limit, take: q.limit }),
+  ]);
+  return { items: await presentPayments(rows), total };
+}
+
+// ── Student AI ───────────────────────────────────
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Find a student account by student ID (STD-…) or user id, in any school (never the platform tenant). */
+async function findStudent(ref: string) {
+  const key = ref.trim();
+  const user = await prisma.user.findFirst({
+    where: { ...(UUID_RE.test(key) ? { id: key } : { uniqueId: { equals: key, mode: "insensitive" } }), role: { in: ["STUDENT", "ALUMNI"] }, isDeleted: false, tenant: NOT_PLATFORM },
+    select: {
+      ...userBrief,
+      role: true,
+      isActive: true,
+      tenantId: true,
+      tenant: { select: { id: true, name: true, code: true } },
+      student: {
+        select: {
+          status: true,
+          isDeleted: true,
+          class: { select: { name: true } },
+          section: { select: { name: true } },
+          parentLinks: { where: { isDeleted: false }, select: { parent: { select: { user: { select: { ...userBrief, isActive: true, isDeleted: true, tenantId: true } } } } } },
+        },
+      },
+    },
+  });
+  if (!user) throw ApiError.notFound("No student with this ID", "STUDENT_NOT_FOUND");
+  const isCurrent = user.role === "STUDENT" && user.isActive && !!user.student && !user.student.isDeleted && user.student.status === "ACTIVE";
+  const parents = (user.student?.parentLinks ?? []).map((l) => l.parent.user).filter((p) => p.isActive && !p.isDeleted);
+  return { user, isCurrent, parents };
+}
+
+type SubRow = Prisma.StudentAiSubscriptionGetPayload<object>;
+
+async function presentSubs(rows: SubRow[]) {
+  const studentIds = [...new Set(rows.map((r) => r.studentId))];
+  const tenantIds = [...new Set(rows.map((r) => r.tenantId))];
+  const [users, tenants] = await Promise.all([
+    studentIds.length ? prisma.user.findMany({ where: { id: { in: studentIds } }, select: userBrief }) : [],
+    tenantIds.length ? prisma.tenant.findMany({ where: { id: { in: tenantIds } }, select: { id: true, name: true, code: true } }) : [],
+  ]);
+  const u = new Map(users.map((x) => [x.id, x]));
+  const t = new Map(tenants.map((x) => [x.id, x]));
+  const now = Date.now();
+  return rows.map((r) => {
+    const active = r.status === "ACTIVE" && r.periodEnd.getTime() > now;
+    return {
+      id: r.id,
+      studentId: r.studentId,
+      student: u.get(r.studentId) ?? null,
+      school: t.get(r.tenantId) ?? null,
+      status: r.status === "ACTIVE" && !active ? "EXPIRED" : r.status,
+      active,
+      periodStart: r.periodStart,
+      periodEnd: r.periodEnd,
+      quota: r.quota,
+      used: r.used,
+      remaining: active ? Math.max(0, r.quota - r.used) : 0,
+      purchasedBy: r.purchasedBy,
+      updatedAt: r.updatedAt,
+    };
+  });
+}
+
+export interface ListStudentAiQuery {
+  page: number;
+  limit: number;
+  q?: string;
+  tenantId?: string;
+  status?: "ACTIVE" | "EXPIRED" | "CANCELLED";
+}
+
+export async function listStudentAi(q: ListStudentAiQuery) {
+  const now = new Date();
+  const where: Prisma.StudentAiSubscriptionWhereInput = {};
+  if (q.tenantId) where.tenantId = q.tenantId;
+  if (q.status === "ACTIVE") Object.assign(where, { status: "ACTIVE", periodEnd: { gt: now } });
+  else if (q.status === "EXPIRED") where.OR = [{ status: "EXPIRED" }, { status: "ACTIVE", periodEnd: { lte: now } }];
+  else if (q.status === "CANCELLED") where.status = "CANCELLED";
+  if (q.q) {
+    const term = q.q.trim();
+    const [users, tenants] = await Promise.all([
+      prisma.user.findMany({
+        where: {
+          role: { in: ["STUDENT", "ALUMNI"] },
+          OR: [{ uniqueId: { contains: term, mode: "insensitive" } }, { firstName: { contains: term, mode: "insensitive" } }, { lastName: { contains: term, mode: "insensitive" } }],
+        },
+        select: { id: true },
+        take: 500,
+      }),
+      prisma.tenant.findMany({ where: { OR: [{ name: { contains: term, mode: "insensitive" } }, { code: { contains: term, mode: "insensitive" } }] }, select: { id: true }, take: 200 }),
+    ]);
+    where.AND = [{ OR: [{ studentId: { in: users.map((x) => x.id) } }, { tenantId: { in: tenants.map((x) => x.id) } }] }];
+  }
+  const [total, rows] = await Promise.all([
+    prisma.studentAiSubscription.count({ where }),
+    prisma.studentAiSubscription.findMany({ where, orderBy: { updatedAt: "desc" }, skip: (q.page - 1) * q.limit, take: q.limit }),
+  ]);
+  return { items: await presentSubs(rows), total };
+}
+
+export async function lookupStudentAi(ref: string) {
+  const { user, isCurrent, parents } = await findStudent(ref);
+  const [settings, sub] = await Promise.all([getAiSettings(), prisma.studentAiSubscription.findFirst({ where: { tenantId: user.tenantId, studentId: user.id } })]);
+  return {
+    student: {
+      id: user.id,
+      uniqueId: user.uniqueId,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      className: user.student?.class?.name ?? null,
+      sectionName: user.student?.section?.name ?? null,
+      isCurrent,
+    },
+    school: user.tenant,
+    parents: parents.map((p) => ({ id: p.id, uniqueId: p.uniqueId, firstName: p.firstName, lastName: p.lastName })),
+    subscription: sub ? (await presentSubs([sub]))[0] : null,
+    plan: { priceMonthly: settings.student.priceMonthly, monthlyVerifications: settings.student.monthlyVerifications, enabled: settings.student.enabled },
+  };
+}
+
+export interface GrantStudentAiInput {
+  student: string;
+  months: number;
+  verifications?: number;
+  payment?: OfflinePaymentInput;
+  allowDuplicateReference?: boolean;
+  note?: string;
+}
+
+export async function grantStudentAi(input: GrantStudentAiInput, actorId: string, req?: Request) {
+  const { user, isCurrent, parents } = await findStudent(input.student);
+  if (!isCurrent) throw ApiError.badRequest("The Student AI plan is only for current students", "STUDENT_NOT_ACTIVE");
+  const settings = await getAiSettings();
+  if (input.payment) await assertReferenceUnused(input.payment, input.allowDuplicateReference);
+
+  const warnings: string[] = [];
+  if (!settings.student.enabled) warnings.push("Student AI is switched off in AI settings: the plan is saved but cannot be used until it is switched on.");
+  const added = input.verifications ?? input.months * settings.student.monthlyVerifications;
+  const now = new Date();
+
+  const outcome = await prisma.$transaction(async (tx) => {
+    const existing = await tx.studentAiSubscription.findUnique({ where: { studentId: user.id } });
+    const running = !!existing && existing.tenantId === user.tenantId && existing.status === "ACTIVE" && existing.periodEnd > now;
+    const data = {
+      tenantId: user.tenantId,
+      status: "ACTIVE",
+      periodStart: running ? existing!.periodStart : now,
+      periodEnd: addMonths(running ? existing!.periodEnd : now, input.months),
+      quota: (running ? Math.max(0, existing!.quota - existing!.used) : 0) + added,
+      used: 0,
+      purchasedBy: actorId,
+    };
+    const sub = await tx.studentAiSubscription.upsert({ where: { studentId: user.id }, create: { studentId: user.id, ...data }, update: data });
+    const payment = input.payment
+      ? await recordOfflinePayment(tx, input.payment, { tenantId: user.tenantId, kind: "STUDENT_AI", studentId: user.id, actorId })
+      : null;
+    return { sub, payment, extended: running, before: existing ? { status: existing.status, periodEnd: existing.periodEnd, quota: existing.quota, used: existing.used } : null };
+  });
+
+  invalidateEntitlements(user.tenantId);
+  await writeAudit({
+    req,
+    tenantId: user.tenantId,
+    userId: actorId,
+    action: outcome.before ? "UPDATE" : "CREATE",
+    entityType: "StudentAiSubscription",
+    entityId: outcome.sub.id,
+    oldValues: outcome.before ?? undefined,
+    newValues: {
+      via: "MANUAL_GRANT",
+      studentId: user.id,
+      studentUniqueId: user.uniqueId,
+      months: input.months,
+      verificationsAdded: added,
+      periodEnd: outcome.sub.periodEnd,
+      quota: outcome.sub.quota,
+      extended: outcome.extended,
+      paymentId: outcome.payment?.id ?? null,
+      method: input.payment?.method ?? null,
+      reference: input.payment?.reference ?? null,
+      amount: input.payment?.amount ?? null,
+      note: input.note ?? null,
+    },
+    severity: "HIGH",
+  });
+
+  const until = outcome.sub.periodEnd.toISOString().slice(0, 10);
+  await deliverNotifications({
+    recipients: [{ id: user.id, tenantId: user.tenantId }],
+    title: "Student AI is active",
+    body: `You can now ask AI to check and explain your teachers' answers until ${until} (${outcome.sub.quota} checks).`,
+    type: "MESSAGE",
+    senderId: actorId,
+    data: { kind: "STUDENT_AI_ACTIVE", periodEnd: outcome.sub.periodEnd, quota: outcome.sub.quota },
+  });
+  if (parents.length) {
+    await deliverNotifications({
+      recipients: parents.map((p) => ({ id: p.id, tenantId: p.tenantId })),
+      title: "Student AI is active",
+      body: `${user.firstName}'s Student AI plan is active until ${until} (${outcome.sub.quota} checks).`,
+      type: "MESSAGE",
+      senderId: actorId,
+      data: { kind: "STUDENT_AI_ACTIVE", studentId: user.id, periodEnd: outcome.sub.periodEnd, quota: outcome.sub.quota },
+    });
+  }
+
+  return { subscription: (await presentSubs([outcome.sub]))[0], payment: await presentPayment(outcome.payment), extended: outcome.extended, warnings };
+}
+
+export async function revokeStudentAi(studentId: string, reason: string, actorId: string, req?: Request) {
+  const sub = await prisma.studentAiSubscription.findUnique({ where: { studentId } });
+  if (!sub || sub.status === "CANCELLED") throw ApiError.notFound("No Student AI plan to end for this student", "SUBSCRIPTION_NOT_FOUND");
+  const updated = await prisma.studentAiSubscription.update({ where: { id: sub.id }, data: { status: "CANCELLED", periodEnd: new Date() } });
+  invalidateEntitlements(sub.tenantId);
+  await writeAudit({
+    req,
+    tenantId: sub.tenantId,
+    userId: actorId,
+    action: "UPDATE",
+    entityType: "StudentAiSubscription",
+    entityId: sub.id,
+    oldValues: { status: sub.status, periodEnd: sub.periodEnd, quota: sub.quota, used: sub.used },
+    newValues: { status: "CANCELLED", via: "MANUAL_REVOKE", reason },
+    severity: "HIGH",
+  });
+  await deliverNotifications({
+    recipients: [{ id: sub.studentId, tenantId: sub.tenantId }],
+    title: "Student AI plan ended",
+    body: "Your Student AI plan has been ended by Acadivo. Contact your school or Acadivo support if you think this is a mistake.",
+    type: "MESSAGE",
+    senderId: actorId,
+    data: { kind: "STUDENT_AI_ENDED" },
+  });
+  return (await presentSubs([updated]))[0];
+}
