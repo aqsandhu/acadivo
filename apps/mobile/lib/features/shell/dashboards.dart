@@ -285,7 +285,7 @@ class _StudentDashboard extends StatelessWidget {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(jStr(hw, ['title']), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall),
+                        Text(jStr(hw, ['title']), textDirection: textDirectionOf(jStr(hw, ['title'])), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall),
                         Text('${jStr(hw, ['subject.name'])} · ${fmtDate(jDate(hw, ['dueDate']), context.lang)}',
                             style: Theme.of(context).textTheme.bodySmall),
                       ]),

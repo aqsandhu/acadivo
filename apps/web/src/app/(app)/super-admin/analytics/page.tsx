@@ -69,14 +69,14 @@ export default function AnalyticsPage() {
             <StatCard loading={loading} tone="amber" icon={<LogIn />} label={t("platform.analytics.logins")} value={f.number(pickNum(d, "activity.logins.inRange"))} hint={`${t("platform.analytics.neverLoggedIn")}: ${f.number(pickNum(d, "users.neverLoggedIn"))}`} />
           </StatGrid>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Panel title={t("platform.analytics.userGrowth")}>{series("users").length ? <AreaChart data={series("users")} format={f.number} label={t("platform.analytics.userGrowth")} /> : <EmptyState compact />}</Panel>
             <Panel title={t("platform.analytics.messageActivity")}>
               {series("messages").length ? <AreaChart data={series("messages")} color={CHART_COLORS[1]} format={f.number} label={t("platform.analytics.messageActivity")} /> : <EmptyState compact />}
             </Panel>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             <Panel title={t("platform.analytics.activeUsers")}>
               <div className="space-y-4">
                 {[
@@ -106,7 +106,7 @@ export default function AnalyticsPage() {
             </Panel>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Panel title={t("platform.analytics.byCity")}>
               {toBars(d?.schools?.byCity, (k) => k).length ? <BarChart data={toBars(d?.schools?.byCity, (k) => k)} format={f.number} /> : <EmptyState compact />}
             </Panel>

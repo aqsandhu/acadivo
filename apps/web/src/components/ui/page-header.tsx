@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { DocumentTitle } from "./document-title";
 
 export function PageHeader({
   title,
@@ -16,6 +17,7 @@ export function PageHeader({
 }) {
   return (
     <div className={cn("mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between", className)}>
+      {typeof title === "string" && <DocumentTitle title={title} />}
       <div className="flex min-w-0 items-start gap-3">
         {icon && <div className="mt-0.5 hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary sm:flex">{icon}</div>}
         <div className="min-w-0">

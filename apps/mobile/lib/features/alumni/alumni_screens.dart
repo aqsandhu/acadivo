@@ -528,7 +528,7 @@ Future<String?> _askNote(BuildContext context, String title, String label, {Stri
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c), child: Text(c.tr('Cancel'))),
-        FilledButton(key: const Key('note-ok'), onPressed: () => Navigator.pop(c, ctrl.text.trim()), child: Text(title)),
+        FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(88, 44)), key: const Key('note-ok'), onPressed: () => Navigator.pop(c, ctrl.text.trim()), child: Text(title)),
       ],
     ),
   );

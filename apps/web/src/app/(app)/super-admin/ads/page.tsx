@@ -97,7 +97,7 @@ export default function AdsPage() {
                   ) : (
                     <div className="flex h-full items-center justify-center bg-gradient-to-br from-primary/20 to-chart-2/20 p-4 text-center text-lg font-bold">{String(ad.title)}</div>
                   )}
-                  <Badge tone={toneFor(String(ad.status))} className="absolute start-3 top-3 shadow">
+                  <Badge tone={toneFor(String(ad.status))} className="absolute start-3 top-3 bg-card/95 shadow backdrop-blur-sm">
                     {tx(`enums.adStatus.${ad.status}`)}
                   </Badge>
                 </div>
@@ -149,10 +149,11 @@ export default function AdsPage() {
                         <Play /> {t("platform.ads.resume")}
                       </Button>
                     )}
+                    <div className="ms-auto flex items-center gap-0.5">
                     <Button size="icon-sm" variant="ghost" aria-label={t("platform.ads.stats")} title={t("platform.ads.stats")} onClick={() => setStats(ad)}>
                       <BarChart3 />
                     </Button>
-                    <Button size="icon-sm" variant="ghost" aria-label={t("common.edit")} onClick={() => setEdit(ad)}>
+                    <Button size="icon-sm" variant="ghost" aria-label={t("common.edit")} title={t("common.edit")} onClick={() => setEdit(ad)}>
                       <Pencil />
                     </Button>
                     {ad.status !== "ARCHIVED" && (
@@ -164,12 +165,14 @@ export default function AdsPage() {
                       size="icon-sm"
                       variant="ghost"
                       aria-label={t("common.delete")}
+                      title={t("common.delete")}
                       onClick={async () => {
                         if (await confirm({ title: t("common.confirmDelete"), danger: true, confirmLabel: t("common.delete") })) void act(() => api.delete(E.superAdmin.ad(id)), t("common.deletedOk"));
                       }}
                     >
                       <Trash2 />
                     </Button>
+                    </div>
                   </div>
                 </div>
               </article>
@@ -288,7 +291,7 @@ function AdForm({ ad, onClose }: { ad: Rec | null; onClose: () => void }) {
         </>
       }
     >
-      <form className="grid gap-6 lg:grid-cols-2" onSubmit={(e: FormEvent) => e.preventDefault()} noValidate>
+      <form className="grid grid-cols-1 gap-6 lg:grid-cols-2" onSubmit={(e: FormEvent) => e.preventDefault()} noValidate>
         <div className="space-y-4">
           <FormError message={save.error?.message} />
           <Field label={t("common.title")} error={fe.title}>
@@ -397,12 +400,22 @@ function AdStats({ ad, onClose }: { ad: Rec; onClose: () => void }) {
         <div className="space-y-6">
           <StatGrid>
             <StatCard icon={<BellRing />} label={t("platform.ads.reach")} value={f.number(pickNum(d, "notifiedCount"))} />
-            <StatCard tone="blue" icon={<Eye />} label={t("platform.ads.views")} value={f.number(pickNum(d, "impressions"))} hint={`${f.number(pickNum(d, "uniqueViewers"))} ${t("platform.dash.totalUsers")}`} />
+            <StatCard tone="blue" icon={<Eye />} label={t("platform.ads.views")} value={f.number(pickNum(d, "impressions"))} hint={t("platform.ads.uniqueViewers", { n: f.number(pickNum(d, "uniqueViewers")) })} />
             <StatCard tone="violet" icon={<MousePointerClick />} label={t("platform.ads.clicks")} value={f.number(pickNum(d, "clicks"))} />
             <StatCard tone="amber" icon={<BarChart3 />} label={t("platform.ads.ctr")} value={f.percent(pickNum(d, "ctr"))} />
           </StatGrid>
-          {daily.length > 0 && <AreaChart data={daily} format={f.number} label={t("platform.ads.views")} />}
-          {byRole.length > 0 && <BarChart data={byRole} format={f.number} label={t("platform.broadcast.roles")} />}
+          {daily.length > 0 && (
+            <section>
+              <h3 className="mb-2 text-sm font-semibold">{t("platform.ads.viewsByDay")}</h3>
+              <AreaChart data={daily} format={f.number} label={t("platform.ads.viewsByDay")} height={180} />
+            </section>
+          )}
+          {byRole.length > 0 && (
+            <section>
+              <h3 className="mb-2 text-sm font-semibold">{t("platform.ads.viewsByRole")}</h3>
+              <BarChart data={byRole} format={f.number} label={t("platform.ads.viewsByRole")} height={180} />
+            </section>
+          )}
         </div>
       )}
     </Modal>

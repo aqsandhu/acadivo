@@ -92,9 +92,9 @@ class _OffersScreenState extends ConsumerState<OffersScreen> {
                     ],
                   ]),
                   const SizedBox(height: 8),
-                  Text(jStr(ad, ['title']), style: t.textTheme.titleMedium),
+                  Text(jStr(ad, ['title']), textDirection: textDirectionOf(jStr(ad, ['title'])), style: t.textTheme.titleMedium),
                   const SizedBox(height: 4),
-                  Text(jStr(ad, ['description', 'content']), style: t.textTheme.bodyMedium),
+                  Text(jStr(ad, ['description', 'content']), textDirection: textDirectionOf(jStr(ad, ['description', 'content'])), style: t.textTheme.bodyMedium),
                   if (link.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     FilledButton.tonalIcon(

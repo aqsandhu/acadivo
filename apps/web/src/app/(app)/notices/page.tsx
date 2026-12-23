@@ -91,13 +91,14 @@ export default function NoticesPage() {
   const { confirm, dialog } = useConfirm();
   const [tab, setTab] = useState<Tab>("current");
   const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Rec | null | undefined>(undefined);
   const canPost = user?.role === "PRINCIPAL" || user?.role === "ADMIN" || user?.role === "TEACHER";
   const canPin = user?.role === "PRINCIPAL" || user?.role === "ADMIN";
   const nApi = noticeApi(user?.role);
 
-  const q = useApi<unknown>(nApi.list, { page, limit: 15, search: search || undefined, ...nApi.query(tab) });
+  const q = useApi<unknown>(nApi.list, { page, limit: 15, search: search || undefined, category: category || undefined, ...nApi.query(tab) });
   const notices = asList<Rec>(q.data, "announcements", "notices");
   useSocketEvent(SOCKET_EVENTS.ANNOUNCEMENT_NEW, () => invalidate(nApi.list));
 
@@ -140,7 +141,20 @@ export default function NoticesPage() {
             { value: "archived", label: t("comms.notices.archived") },
           ]}
         />
-        <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("common.search")} />
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          {/* Exams, holidays, events: readers filter the board by kind of notice. */}
+          <div className="sm:w-40">
+            <Select
+              aria-label={t("comms.notices.category")}
+              value={category}
+              onChange={(e) => { setCategory(e.target.value); setPage(1); }}
+              options={CATEGORIES.map((c) => ({ value: c, label: tx(`enums.noticeCategory.${c}`) }))}
+              placeholder={t("comms.notices.allCategories")}
+              className="h-10"
+            />
+          </div>
+          <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("common.search")} />
+        </div>
       </div>
 
       {q.initialLoading ? (

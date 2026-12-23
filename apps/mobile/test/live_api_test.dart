@@ -773,8 +773,12 @@ void writeFlows(String? skip) {
     // The helper signs in and sees only what the permission allows.
     final tokens = MemoryTokenStore();
     final hApi = ApiClient(tokens: tokens, dio: Dio(BaseOptions(baseUrl: _base)));
-    final o = await AuthController(api: hApi, tokens: tokens, store: MemoryStore()).login(newId, 'Helper@$tail');
-    expect(o, isA<LoginSuccess>());
+    final auth = AuthController(api: hApi, tokens: tokens, store: MemoryStore());
+    final o = await auth.login(newId, 'Helper@$tail');
+    // A password set by the owner is temporary (mustChangePassword): the helper chooses their own first.
+    expect(o, isA<LoginNeedsPasswordSetup>());
+    expect((o as LoginNeedsPasswordSetup).hasSetupToken, isTrue);
+    expect(await auth.setPasswordWithSetupToken(uniqueId: newId, setupToken: o.setupToken, password: 'Own@${tail}x'), isTrue);
     final me = (await get(hApi, ApiConstants.superMe)).map;
     expect(jBool(me, ['isOwner']), isFalse);
     expect(jAt(me, 'permissions'), ['ADS_MANAGE']);

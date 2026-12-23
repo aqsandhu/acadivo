@@ -40,7 +40,8 @@ export function routeFor(pathname: string, role: string | undefined): string | n
   const owner = AREA[seg];
   if (owner || SHARED.includes(seg)) {
     if (!known) return `/login?next=${encodeURIComponent(pathname)}`;
-    if (owner && owner !== known) return HOME[known]!;
+    // Another role's area: back to their own home, flagged so the page can say why.
+    if (owner && owner !== known) return `${HOME[known]!}?denied=1`;
   }
   return null;
 }

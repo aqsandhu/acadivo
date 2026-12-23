@@ -158,7 +158,7 @@ function ClassFeed({ path, studentId }: { path: string; studentId?: string }) {
         <ul className="space-y-3">
           {items.map((it) => (
             <QuestionCard key={String(it.id)} q={it}>
-              <p className="mt-2 text-xs text-muted-foreground">{it.isMine ? t("classroom.qa.mine") : t("classroom.qa.askedBy", { name: t("classroom.qa.anonymous") })}</p>
+              <p className="mt-2 text-xs text-muted-foreground">{it.isMine ? t("classroom.qa.askedByYou") : t("classroom.qa.askedByClassmate")}</p>
             </QuestionCard>
           ))}
         </ul>

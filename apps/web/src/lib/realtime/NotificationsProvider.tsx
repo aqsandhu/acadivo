@@ -22,6 +22,13 @@ const STAFF_SECTIONS: Partial<Record<Role, string[]>> = {
 };
 
 /** Where tapping a notification should take the user. */
+/** True when `n` is a chat-message notification for the conversation open (and visible) at `loc`. */
+export function isOpenConversation(n: Rec, loc: { pathname: string; search: string }, visibility: string = "visible"): boolean {
+  const data = (n.data ?? {}) as Rec;
+  if (visibility !== "visible" || !data.conversationId || loc.pathname !== "/messages") return false;
+  return new URLSearchParams(loc.search).get("c") === String(data.conversationId);
+}
+
 export function notificationHref(n: Rec, role: Role | undefined): string {
   const href = rawHref(n, role);
   const known = role ? STAFF_SECTIONS[role] : undefined;
@@ -62,8 +69,18 @@ function rawHref(n: Rec, role: Role | undefined): string {
     case "QA_ANSWERED":
     case "QA_SHARED":
     case "STUDENT_AI_ACTIVE":
+    case "STUDENT_AI_ENDED":
       // Q&A notices are of type MESSAGE with a sender, but they are not a chat.
+      if (role === "PARENT" && kind.startsWith("STUDENT_AI")) return withChild(`${base}/ai`);
       return role === "STUDENT" ? `${base}/questions` : "/notifications";
+    // Direct notifications sent by the school (not noticeboard posts): the full text lives in
+    // the notification list, so open that instead of the noticeboard where it never appears.
+    case "BROADCAST":
+    case "SCHOOL_NOTIFICATION":
+    case "PRINCIPAL_NOTICE":
+      return "/notifications";
+    case "CHILD_LINKED":
+      return role === "PARENT" ? withChild(base) : "/notifications";
     case "AI_REVIEW_SUGGESTED":
     case "AI_SAFEGUARDING":
       return role === "TEACHER" ? `${base}/questions` : "/notifications";
@@ -138,7 +155,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const { locale } = useI18n();
+  const { locale, setLocale } = useI18n();
   // Once per sign-in: take the user's sound settings from the server (set in Profile on any
   // device), and keep the server's language in step with the language chosen on this device.
   useEffect(() => {
@@ -156,7 +173,17 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     void api
       .get<Rec>(E.me.preferences)
       .then(({ data }) => {
-        if (!cancelled && data && data.language && data.language !== locale) void api.put(E.me.preferences, { language: locale }).catch(() => undefined);
+        if (cancelled || !data || !data.language || data.language === locale) return;
+        // A device where no language was ever picked (new phone, cleared browser) follows the
+        // language saved on the account; a language picked on this device updates the account.
+        let pickedHere = true;
+        try {
+          pickedHere = window.localStorage.getItem("acadivo.locale") !== null;
+        } catch {
+          /* private mode: keep this device's language */
+        }
+        if (!pickedHere && (data.language === "ur" || data.language === "en")) setLocale(data.language);
+        else void api.put(E.me.preferences, { language: locale }).catch(() => undefined);
       })
       .catch(() => undefined);
     return () => {
@@ -187,6 +214,13 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   useSocketEvent(SOCKET_EVENTS.NOTIFICATION_NEW, (payload) => {
     const n = ((payload as Rec)?.notification ?? payload) as Rec;
     if (!n || typeof n !== "object") return;
+    // A chat message in the conversation that is open on screen: the person is reading it
+    // already, so no toast over the composer, no chime and no unread badge.
+    if (typeof window !== "undefined" && isOpenConversation(n, window.location, document.visibilityState)) {
+      if (n.id) void api.put(E.notifications.read(String(n.id))).catch(() => undefined);
+      invalidate(E.notifications.list);
+      return;
+    }
     setRecent((rs) => [n, ...rs.filter((r) => r.id !== n.id)].slice(0, 8));
     setUnread((u) => u + 1);
     invalidate(E.notifications.list);

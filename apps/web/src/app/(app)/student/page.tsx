@@ -7,7 +7,7 @@ import { useApi } from "@/lib/api/hooks";
 import { asList, fullName, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { useFormat } from "@/lib/i18n/format";
+import { ltrIsolate, useFormat } from "@/lib/i18n/format";
 import { Hero } from "@/components/feature/Hero";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -69,7 +69,7 @@ export default function StudentDashboard() {
               hint={pickNum(d, "homework.overdue") ? t("family.sdash.overdue", { n: f.number(pickNum(d, "homework.overdue")) }) : undefined}
               href="/student/homework"
             />
-            <StatCard loading={loading} tone="violet" icon={<Trophy />} label={t("family.sdash.latestResult")} value={latest ? `${f.percent(pickNum(latest, "percentage"))}${latest.grade ? ` · ${latest.grade}` : ""}` : "—"} hint={latest ? `${latest.term ? tx(`classroom.terms.${latest.term}`) : ""} ${latest.academicYear ?? ""}` : t("family.sdash.noResult")} href="/student/results" />
+            <StatCard loading={loading} tone="violet" icon={<Trophy />} label={t("family.sdash.latestResult")} value={latest ? `${f.percent(pickNum(latest, "percentage"))}${latest.grade ? ` · ${latest.grade}` : ""}` : "—"} hint={latest ? `${latest.term ? tx(`classroom.terms.${latest.term}`) : ""} ${ltrIsolate(latest.academicYear)}` : t("family.sdash.noResult")} href="/student/results" />
             <StatCard loading={loading} tone="rose" icon={<Wallet />} label={t("family.sdash.feesDue")} value={f.money(pickNum(d, "fees.outstanding"))} href="/student/fees" />
           </StatGrid>
           <TodayCards base="/student" role="STUDENT" />

@@ -8,10 +8,16 @@ import '../../constants/api_constants.dart';
 import '../../constants/shared_contract.dart';
 import '../../core/api_client.dart';
 import '../../core/json.dart';
+import '../../core/repo.dart';
 import '../../core/router.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
+import '../../models/user.dart';
 import '../../services/app_actions.dart';
+import '../auth/auth_controller.dart';
+import '../shell/child_provider.dart';
+import '../shell/dashboards.dart' show superPermissionsProvider;
+import '../shell/features.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
 import 'notification_center.dart';
@@ -84,8 +90,30 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
     }
   }
 
+  /// The screen this notification is about, if this user has it (for a parent: of the child it names).
+  Feature? _featureFor(Json n) {
+    final ids = featuresForNotification(n);
+    final user = ref.read(currentUserProvider);
+    if (ids.isEmpty || user == null) return null;
+    Json? child;
+    if (user.role == UserRole.parent) {
+      final kids = jList(jAt(ref.read(repoProvider).peek(ApiConstants.parentDashboard)?.data, 'children'));
+      final named = jStr(n, ['data.studentId']);
+      final want = named.isNotEmpty ? named : (ref.read(selectedChildProvider) ?? '');
+      if (kids.isNotEmpty) child = kids.firstWhere((c) => jId(c) == want, orElse: () => kids.first);
+    }
+    final all = featuresFor(user, child: child, permissions: ref.read(superPermissionsProvider).valueOrNull);
+    for (final id in ids) {
+      for (final f in all) {
+        if (f.id == id) return f;
+      }
+    }
+    return null;
+  }
+
   void _showDetail(Json n) {
     final st = notificationStyle(jStr(n, ['type']));
+    final feature = _featureFor(n);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -101,10 +129,22 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
               Text(fmtDateTime(jDate(n, ['createdAt']), c.lang), style: Theme.of(c).textTheme.bodySmall),
             ]),
             const SizedBox(height: 12),
-            Text(jStr(n, ['title']), style: Theme.of(c).textTheme.titleLarge),
+            Text(jStr(n, ['title']), textDirection: textDirectionOf(jStr(n, ['title'])), style: Theme.of(c).textTheme.titleLarge),
             const SizedBox(height: 8),
             SelectableText(jStr(n, ['body', 'message']),
                 textDirection: textDirectionOf(jStr(n, ['body', 'message'])), style: Theme.of(c).textTheme.bodyLarge),
+            if (feature != null) ...[
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                key: const Key('notification-open-feature'),
+                onPressed: () {
+                  Navigator.pop(c);
+                  feature.open(context);
+                },
+                icon: Icon(feature.icon),
+                label: Text(c.tr(feature.title)),
+              ),
+            ],
           ]),
         ),
       ),
@@ -155,7 +195,7 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(
-                    child: Text(jStr(n, ['title']),
+                    child: Text(jStr(n, ['title']), textDirection: textDirectionOf(jStr(n, ['title'])),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context)

@@ -199,7 +199,7 @@ class _PlanCard extends StatelessWidget {
             style: t.textTheme.titleSmall?.copyWith(color: t.colorScheme.primary)),
         const SizedBox(height: 4),
         Text(
-            context.tr('Up to {s} students · {t} teachers', {'s': jInt(plan, ['maxStudents']), 't': jInt(plan, ['maxTeachers'])}),
+            context.tr('Up to {s} students · {t} teachers', {'s': fmtCount(jInt(plan, ['maxStudents'])), 't': fmtCount(jInt(plan, ['maxTeachers']))}),
             style: t.textTheme.bodySmall),
         Text(context.tr('{n} schools on this plan', {'n': jInt(plan, ['_count.subscriptions', 'subscriptionCount'])}),
             style: t.textTheme.bodySmall),

@@ -23,7 +23,12 @@ String currentAcademicYear([DateTime? now]) {
 
 const resultTerms = ['FIRST', 'SECOND', 'THIRD', 'FINAL'];
 
-String _pct(num? v) => v == null ? '—' : '${v % 1 == 0 ? v.toInt() : v.toStringAsFixed(1)}%';
+String _pct(num? v) {
+  if (v == null) return '—';
+  // 89.99 (top of a band) reads as 90%, not 90.0%.
+  final r = (v * 10).round() / 10;
+  return '${r % 1 == 0 ? r.toInt() : r.toStringAsFixed(1)}%';
+}
 
 /// The school's grading schemes (grade bands); one is the default.
 class GradingSchemesScreen extends ConsumerStatefulWidget {

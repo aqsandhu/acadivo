@@ -25,6 +25,20 @@ const RULES: Rule[] = [
   [/^Invalid CNIC/i, () => ["Enter the CNIC as 12345-1234567-1.", "شناختی کارڈ نمبر 12345-1234567-1 کی طرح درج کریں۔"]],
   [/^endDate must be after startDate/i, () => ["The end date must be after the start date.", "اختتامی تاریخ آغاز کی تاریخ کے بعد ہونی چاہیے۔"]],
   [/^Invalid enum value/i, () => ["Please choose one of the options.", "براہِ کرم دیے گئے انتخاب میں سے ایک چنیں۔"]],
+  // Sign-in and account messages (shown as sent in English, translated for Urdu readers).
+  [/^Your institution account is suspended/i, (m) => [m.input ?? "", "آپ کے ادارے کا اکاؤنٹ معطل ہے۔ براہِ کرم Acadivo سپورٹ سے رابطہ کریں۔"]],
+  [/^Your institution account is inactive/i, (m) => [m.input ?? "", "آپ کے ادارے کا اکاؤنٹ غیر فعال ہے۔ براہِ کرم Acadivo سپورٹ سے رابطہ کریں۔"]],
+  [/^Your institution account has been removed/i, (m) => [m.input ?? "", "آپ کے ادارے کا اکاؤنٹ Acadivo سے ہٹا دیا گیا ہے۔"]],
+  [/^Your institution account is awaiting activation/i, (m) => [m.input ?? "", "آپ کے ادارے کا اکاؤنٹ ابھی فعال ہونے کا منتظر ہے۔"]],
+  [/^Your institution account was not found/i, (m) => [m.input ?? "", "آپ کے ادارے کا اکاؤنٹ نہیں ملا۔"]],
+  [/^Your account has been deactivated/i, (m) => [m.input ?? "", "آپ کا اکاؤنٹ بند کر دیا گیا ہے۔ براہِ کرم اپنے ادارے یا منتظم سے رابطہ کریں۔"]],
+  [/^Invalid or expired code/i, (m) => [m.input ?? "", "کوڈ غلط ہے یا اس کی مدت ختم ہو گئی ہے۔"]],
+  [/^Invalid authentication code/i, (m) => [m.input ?? "", "تصدیقی کوڈ درست نہیں۔"]],
+  [/^Too many wrong attempts\. Please request a new code/i, (m) => [m.input ?? "", "بہت زیادہ غلط کوششیں۔ براہِ کرم نیا کوڈ منگوائیں۔"]],
+  [/^Current password is incorrect/i, (m) => [m.input ?? "", "موجودہ پاس ورڈ درست نہیں۔"]],
+  [/^New password must be different/i, (m) => [m.input ?? "", "نیا پاس ورڈ پچھلے پاس ورڈ سے مختلف ہونا چاہیے۔"]],
+  [/^This reset link is invalid or has expired/i, (m) => [m.input ?? "", "یہ ری سیٹ لنک درست نہیں یا اس کی مدت ختم ہو گئی ہے۔"]],
+  [/^Two-factor session expired/i, (m) => [m.input ?? "", "تصدیق کا وقت ختم ہو گیا۔ براہِ کرم دوبارہ لاگ اِن کریں۔"]],
 ];
 
 export function friendlyError(message: string | null | undefined, locale: Locale): string | null | undefined {

@@ -150,7 +150,7 @@ function Settings() {
         description={t("ai.admin.providersHint")}
         action={
           form.mode ? (
-            <Badge tone={form.mode === "live" ? "success" : "info"}>
+            <Badge tone={form.mode === "live" ? "success" : "info"} className="max-w-[11rem] whitespace-normal text-start sm:max-w-none">
               {form.mode === "live" ? t("ai.admin.modeLive") : t("ai.admin.modeMock")}
             </Badge>
           ) : undefined

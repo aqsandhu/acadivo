@@ -14,3 +14,12 @@ describe("friendlyError", () => {
     expect(friendlyError(undefined, "en")).toBeUndefined();
   });
 });
+
+describe("friendlyError: sign-in messages", () => {
+  it("translates blocked-school and code messages for Urdu and keeps English as sent", () => {
+    const msg = "Your institution account is suspended. Please contact Acadivo support.";
+    expect(friendlyError(msg, "en")).toBe(msg);
+    expect(friendlyError(msg, "ur")).toContain("معطل");
+    expect(friendlyError("Invalid or expired code", "ur")).toContain("کوڈ");
+  });
+});

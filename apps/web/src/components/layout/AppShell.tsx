@@ -17,12 +17,13 @@ import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/states";
+import { useToast } from "@/components/ui/toaster";
 import { Logo, LogoMark } from "./Logo";
 import { LanguageToggle, ThemeToggle } from "./ThemeToggle";
 import { NotificationBell } from "./NotificationBell";
 import { UserMenuButton } from "./UserMenuButton";
 import { useDeferredImport } from "@/lib/lazy";
-import { mobileNav, NAV, type NavItem } from "./nav";
+import { isActive, mobileNav, NAV, type NavItem } from "./nav";
 
 function useOnline() {
   const [online, setOnline] = useState(true);
@@ -40,16 +41,13 @@ function useOnline() {
   return online;
 }
 
-function isActive(pathname: string, href: string) {
-  const base = href.split("?")[0]!;
-  const isRoot = base.split("/").filter(Boolean).length === 1 && ["/super-admin", "/principal", "/admin", "/teacher", "/student", "/parent"].includes(base);
-  return isRoot ? pathname === base : pathname === base || pathname.startsWith(`${base}/`);
-}
 
 function useBadges() {
   const { unread } = useNotifications();
   const { user } = useAuth();
-  const msgs = useApi<Rec | number>(user && user.role !== "SUPER_ADMIN" ? E.communication.unreadMessages : null);
+  // Only roles that have a Messages link (not super admin, driver or alumni) may read the count.
+  const hasMessages = !!user && NAV[user.role].some((g) => g.items.some((i) => i.badge === "messages"));
+  const msgs = useApi<Rec | number>(hasMessages ? E.communication.unreadMessages : null);
   useSocketEvent(SOCKET_EVENTS.MESSAGE_NEW, () => invalidate(E.communication.unreadMessages));
   const m = typeof msgs.data === "number" ? msgs.data : pickNum(msgs.data as Rec, "messages", "count", "unreadCount", "unread");
   return { notifications: unread, messages: m };
@@ -141,7 +139,8 @@ function MobileBottomNav({ role, onMore }: { role: Role; onMore: () => void }) {
       : mobileNav(role);
   return (
     <nav aria-label={t("common.menu")} className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden no-print">
-      <ul className="grid grid-cols-5">
+      {/* One cell per link + "More": a driver's two links fill the bar instead of hugging one side. */}
+      <ul className="grid" style={{ gridTemplateColumns: `repeat(${items.length + 1}, minmax(0, 1fr))` }}>
         {items.map((item) => {
           const active = isActive(pathname, item.href);
           const Icon = item.icon;
@@ -149,7 +148,7 @@ function MobileBottomNav({ role, onMore }: { role: Role; onMore: () => void }) {
             <li key={item.href}>
               <Link href={item.href} aria-current={active ? "page" : undefined} className={cn("flex flex-col items-center gap-0.5 px-1 py-2 text-[11px] font-medium", active ? "text-primary" : "text-muted-foreground")}>
                 <Icon className="h-5 w-5" aria-hidden />
-                <span className="max-w-full truncate">{t(item.label)}</span>
+                <span className="max-w-full truncate">{t(item.short ?? item.label)}</span>
               </Link>
             </li>
           );
@@ -166,7 +165,7 @@ function MobileBottomNav({ role, onMore }: { role: Role; onMore: () => void }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { user, status } = useAuth();
+  const { user, status, unreachable } = useAuth();
   const router = useRouter();
   const pathname = usePathname() ?? "/";
   const { t } = useI18n();
@@ -176,14 +175,54 @@ export function AppShell({ children }: { children: ReactNode }) {
   const wrongArea = !!user && isForeignPath(user.role, pathname);
 
   useEffect(() => {
-    if (status === "anonymous") router.replace(`/login?next=${encodeURIComponent(pathname)}`);
-  }, [status, router, pathname]);
+    // Server unreachable at page load (bad signal, server restarting): stay here and retry
+    // instead of throwing a signed-in user to the login page.
+    if (status === "anonymous" && !unreachable) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+  }, [status, unreachable, router, pathname]);
 
   useEffect(() => {
-    if (wrongArea && user) router.replace(homeFor(user.role));
+    if (!unreachable) return;
+    const retry = () => window.location.reload();
+    const timer = window.setTimeout(retry, 15_000);
+    window.addEventListener("online", retry);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("online", retry);
+    };
+  }, [unreachable]);
+
+  useEffect(() => {
+    if (wrongArea && user) router.replace(`${homeFor(user.role)}?denied=1`);
   }, [wrongArea, user, router]);
 
+  // Sent back from another role's page (proxy or the redirect above): say why, once.
+  const toast = useToast();
+  useEffect(() => {
+    if (status !== "authenticated" || typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("denied") !== "1") return;
+    toast.info(t("shell.deniedTitle"), t("shell.deniedBody"));
+    url.searchParams.delete("denied");
+    window.history.replaceState(window.history.state, "", url.pathname + (url.search || "") + url.hash);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, pathname]);
+
   useEffect(() => setDrawer(false), [pathname]);
+
+  if (unreachable) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center p-6">
+        <div role="alert" className="flex max-w-sm flex-col items-center gap-4 text-center">
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-warning/15 text-[hsl(var(--warning-ink))]">
+            <WifiOff className="h-7 w-7" aria-hidden />
+          </span>
+          <h1 className="text-xl font-bold">{t("shell.unreachableTitle")}</h1>
+          <p className="text-sm text-muted-foreground">{t("shell.unreachableBody")}</p>
+          <Button onClick={() => window.location.reload()}>{t("shell.retryNow")}</Button>
+        </div>
+      </div>
+    );
+  }
 
   if (status !== "authenticated" || !user || wrongArea) {
     return (
@@ -240,7 +279,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <div className="lg:ps-[264px]">
+      <div className="lg:ps-[264px] print:!ps-0">
         <header className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur no-print">
           <div className="flex h-16 items-center gap-2 px-3 sm:px-6">
             <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setDrawer(true)} aria-label={t("common.openMenu")}>

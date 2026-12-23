@@ -58,7 +58,7 @@ export default function AdminDashboard() {
             <StatCard loading={loading} icon={<GraduationCap />} label={t("school.dash.students")} value={f.number(pickNum(d, "counts.students"))} href="/admin/students" />
             <StatCard loading={loading} tone="blue" icon={<UserCog />} label={t("school.dash.teachers")} value={f.number(pickNum(d, "counts.teachers"))} href="/admin/teachers" />
             <StatCard loading={loading} tone="violet" icon={<UsersRound />} label={t("school.dash.parents")} value={f.number(pickNum(d, "counts.parents"))} href="/admin/parents" />
-            <StatCard loading={loading} tone="amber" icon={<School />} label={t("school.dash.classes")} value={f.number(pickNum(d, "counts.classes"))} hint={`${f.number(pickNum(d, "counts.sections"))} ${t("common.section")}`} href="/admin/classes" />
+            <StatCard loading={loading} tone="amber" icon={<School />} label={t("school.dash.classes")} value={f.number(pickNum(d, "counts.classes"))} hint={t("school.dash.sectionsCount", { n: f.number(pickNum(d, "counts.sections")) })} href="/admin/classes" />
           </StatGrid>
           <StatGrid cols={3}>
             <StatCard loading={loading} icon={<CalendarCheck />} label={t("school.dash.attendanceToday")} value={f.percent(pickNum(d, "today.attendancePercentage"))} hint={t("school.dash.notMarked", { n: f.number(pickNum(d, "today.sectionsNotMarked")) })} href="/admin/attendance" />

@@ -30,6 +30,7 @@ const BY_CODE: Record<string, Text> = {
     null,
     "فائل بہت بڑی ہے۔ ایک وقت میں زیادہ سے زیادہ 1,000 قطاریں امپورٹ کریں، یا فائل کو دوبارہ .xlsx یا .csv کے طور پر محفوظ کریں۔",
   ],
+  TIMETABLE_CLASH: [null, "ٹائم ٹیبل میں ٹکراؤ ملا۔"],
   WRITE_RATE_LIMITED: [
     "You have made a lot of changes in a short time. Please wait a few minutes and try again.",
     "آپ نے تھوڑے وقت میں بہت زیادہ تبدیلیاں کی ہیں۔ براہِ کرم چند منٹ انتظار کر کے دوبارہ کوشش کریں۔",

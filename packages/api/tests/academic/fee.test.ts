@@ -82,6 +82,13 @@ describe("Fee records", () => {
     expect(again.body.data).toMatchObject({ created: 0, skippedExisting: 4 });
   });
 
+  it("office staff find a student's bill by name, ID or roll number", async () => {
+    const ids = async (search: string) => (await request(app).get(`/api/v1/fee/records?search=${encodeURIComponent(search)}`).set(auth(sc.admin))).body.data.map((r: any) => r.studentId);
+    expect(await ids("sara")).toEqual([sc.s1.id]);
+    expect(await ids(sc.s2.uniqueId)).toEqual([sc.s2.id]);
+    expect(await ids("nobody-here")).toEqual([]);
+  });
+
   it("parents/students see only their own fees; teachers none", async () => {
     const my = await request(app).get("/api/v1/fee/my").set(auth(sc.parent1));
     expect(my.status).toBe(200);

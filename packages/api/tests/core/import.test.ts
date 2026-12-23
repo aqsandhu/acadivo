@@ -76,6 +76,15 @@ describe("import", () => {
     );
   });
 
+  it("an empty roll number is allowed and becomes the student's ID number (as on the Add student form)", async () => {
+    const csv = "firstName,lastName,className,sectionName,guardianName,guardianPhone\nRida,Noroll,Class 5,A,Aamir Noroll,03451239876";
+    const res = await request(app).post("/api/v1/import/students").set(admin.auth).send({ csv });
+    expect(res.status).toBe(201);
+    const c = res.body.data.created[0];
+    const st = await prisma.student.findFirstOrThrow({ where: { user: { uniqueId: c.uniqueId } } });
+    expect(st.rollNumber).toBe(c.uniqueId.split("-")[2]);
+  });
+
   it("re-importing the same file creates nothing new (roll numbers already exist)", async () => {
     const before = await prisma.user.count({ where: { tenantId: admin.tenant.id } });
     const res = await request(app).post("/api/v1/import/students").set(admin.auth).send({ csv: studentsCsv });

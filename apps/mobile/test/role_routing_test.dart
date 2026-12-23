@@ -95,6 +95,22 @@ void main() {
       }
       expect(targetForNotification({'type': 'MESSAGE', 'senderId': 'u2', 'data': {'kind': 'MESSAGE'}}), NotificationTarget.chat);
     });
+    test('the detail sheet offers the screen a notice is about (walkthrough: van notice had no way to the van)', () {
+      expect(featuresForNotification({'type': 'TRANSPORT', 'data': {'kind': 'transport', 'event': 'van_approaching'}}), ['transport', 'my-van']);
+      expect(featuresForNotification({'type': 'TIMETABLE_CHANGE', 'data': {'kind': 'ptm_event'}}), ['ptm']);
+      expect(featuresForNotification({'type': 'TIMETABLE_CHANGE', 'data': {'kind': 'live_class'}}), ['live-classes']);
+      expect(featuresForNotification({'type': 'TIMETABLE_CHANGE', 'data': {'kind': 'timetable'}}), ['timetable']);
+      expect(featuresForNotification({'type': 'REPORT_READY', 'data': {'kind': 'REPORT_READY'}}), ['reports']);
+      expect(featuresForNotification({'type': 'MESSAGE', 'data': {'kind': 'REPORT_REQUESTED'}}), ['reports']);
+      expect(featuresForNotification({'type': 'MESSAGE', 'data': {'kind': 'QA_ANSWERED'}}), ['qa', 'class-qa']);
+      expect(featuresForNotification({'type': 'FEE_DUE', 'data': {'kind': 'fee-record'}}), ['fees', 'fee-collection']);
+      expect(featuresForNotification({'type': 'HOMEWORK', 'data': {'kind': 'homework-graded'}}), ['homework']);
+      expect(featuresForNotification({'type': 'RESULT'}), ['results']);
+      expect(featuresForNotification({'type': 'ANNOUNCEMENT', 'data': {'kind': 'ANNOUNCEMENT', 'announcementId': 'a1'}}), ['notices']);
+      // A teacher's broadcast is not a noticeboard post: nothing to open.
+      expect(featuresForNotification({'type': 'ANNOUNCEMENT', 'data': {'kind': 'BROADCAST'}}), isEmpty);
+      expect(featuresForNotification({'type': 'ANNOUNCEMENT'}), isEmpty);
+    });
   });
 
   group('notification sound settings', () {

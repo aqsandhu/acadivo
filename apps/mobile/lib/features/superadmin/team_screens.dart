@@ -239,7 +239,7 @@ class _CreateSuperAdminScreenState extends ConsumerState<CreateSuperAdminScreen>
               builder: (c) => AlertDialog(
                 title: Text(c.tr('Account created')),
                 content: SelectableText('${c.tr('Login ID')}: $id', textDirection: TextDirection.ltr),
-                actions: [FilledButton(onPressed: () => Navigator.pop(c), child: Text(c.tr('Done')))],
+                actions: [FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(88, 44)), onPressed: () => Navigator.pop(c), child: Text(c.tr('Done')))],
               ),
             );
           }

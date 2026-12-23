@@ -10,6 +10,8 @@ import '../../core/providers.dart';
 import '../../core/push.dart';
 import '../../core/realtime.dart';
 import '../../core/settings.dart';
+import '../../models/user.dart';
+import '../auth/auth_controller.dart';
 
 /// Unread counters shown as badges (notifications bell + messages tab).
 class Unread {
@@ -34,6 +36,30 @@ NotificationTarget targetForNotification(Json n) {
     return NotificationTarget.chat;
   }
   return NotificationTarget.notifications;
+}
+
+/// Which feature screen (ids in `features/shell/features.dart`, best first) a notification
+/// is about, so its detail sheet can offer to open it. Empty = nothing to open.
+List<String> featuresForNotification(Json n) {
+  final type = jStr(n, ['type', 'data.type']).toUpperCase();
+  final kind = jStr(n, ['data.kind', 'kind']).toLowerCase();
+  if (type == NotificationTypes.transport || kind.startsWith('transport')) return const ['transport', 'my-van'];
+  if (kind.startsWith('ptm')) return const ['ptm'];
+  if (kind.startsWith('live_class') || kind.startsWith('live-class')) return const ['live-classes'];
+  if (kind.startsWith('qa')) return const ['qa', 'class-qa'];
+  if (type == NotificationTypes.reportReady || kind.startsWith('report')) return const ['reports'];
+  if (type == NotificationTypes.feeDue || kind.startsWith('fee')) return const ['fees', 'fee-collection'];
+  if (type == NotificationTypes.homework || kind.startsWith('homework')) return const ['homework'];
+  if (kind == 'timetable') return const ['timetable'];
+  if (type == NotificationTypes.result) return const ['results'];
+  if (type == NotificationTypes.attendanceAlert) return const ['attendance'];
+  if (kind.startsWith('alumni')) return const ['alumni-mentorship', 'alumni', 'alumni-feed'];
+  if (kind.startsWith('library')) return const ['library'];
+  if (kind.startsWith('canteen')) return const ['canteen'];
+  if (type == NotificationTypes.announcement && (kind == 'announcement' || jStr(n, ['data.announcementId']).isNotEmpty)) {
+    return const ['notices'];
+  }
+  return const [];
 }
 
 /// Glue between realtime/FCM and the UI: keeps badge counts fresh, shows a
@@ -84,6 +110,9 @@ class NotificationCenter extends StateNotifier<Unread> {
       final c = _count(n);
       if (mounted) state = state.copyWith(notifications: c);
     } catch (_) {}
+    // Chat is only for school accounts (not the platform owner, a van driver or an alumnus).
+    final role = ref.read(currentUserProvider)?.role;
+    if (const [UserRole.superAdmin, UserRole.driver, UserRole.alumni].contains(role)) return;
     try {
       final m = await api.get(ApiConstants.messagesUnread);
       final c = _count(m);

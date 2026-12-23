@@ -8,10 +8,10 @@ import { Modal } from "./dialog";
 /** Ask before a destructive action. */
 export function useConfirm() {
   const { t } = useI18n();
-  const [state, setState] = useState<{ title: ReactNode; body?: ReactNode; danger?: boolean; confirmLabel?: string; resolve: (v: boolean) => void } | null>(null);
+  const [state, setState] = useState<{ title: ReactNode; body?: ReactNode; danger?: boolean; confirmLabel?: string; cancelLabel?: string; resolve: (v: boolean) => void } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const confirm = (opts: { title: ReactNode; body?: ReactNode; danger?: boolean; confirmLabel?: string }) =>
+  const confirm = (opts: { title: ReactNode; body?: ReactNode; danger?: boolean; confirmLabel?: string; /** Use when the action itself is a "cancel" (e.g. "Keep order"), so the two buttons do not both say Cancel. */ cancelLabel?: string }) =>
     new Promise<boolean>((resolve) => setState({ ...opts, resolve }));
 
   const close = (v: boolean) => {
@@ -29,7 +29,7 @@ export function useConfirm() {
       footer={
         <>
           <Button variant="outline" onClick={() => close(false)}>
-            {t("common.cancel")}
+            {state?.cancelLabel ?? t("common.cancel")}
           </Button>
           <Button
             variant={state?.danger ? "destructive" : "default"}

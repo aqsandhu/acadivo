@@ -50,7 +50,8 @@ export function LoanRow({ loan, showReader, actions }: { loan: Rec; showReader?:
   return (
     <li className="flex flex-wrap items-start gap-3 p-4">
       <Cover url={loan.book?.coverImageUrl} title={loan.book?.title} className="h-16 w-12" />
-      <div className="min-w-0 flex-1">
+      {/* basis-48: on a phone the buttons wrap under the text instead of squeezing it to a few pixels */}
+      <div className="min-w-0 flex-1 basis-48">
         <p className="font-semibold leading-snug" dir="auto">
           {String(loan.book?.title ?? "")}
         </p>
@@ -77,7 +78,7 @@ export function LoanRow({ loan, showReader, actions }: { loan: Rec; showReader?:
           )}
         </div>
       </div>
-      <div className="flex flex-col items-end gap-2">
+      <div className="flex max-w-full flex-col items-end gap-2">
         <div className="flex flex-wrap justify-end gap-1.5">
           <Badge tone={overdue ? "danger" : loan.status === "ACTIVE" ? "info" : loan.status === "LOST" ? "danger" : "success"}>{tx(`library.loanStatus.${status}`)}</Badge>
           {loan.fineStatus && loan.fineStatus !== "NONE" && <Badge tone={fineTone(loan.fineStatus)}>{tx(`library.fineStatus.${loan.fineStatus}`)}</Badge>}

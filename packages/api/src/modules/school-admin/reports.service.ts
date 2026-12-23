@@ -66,7 +66,12 @@ export async function dashboard(actor: Actor) {
       attendanceMarked: marked,
       attendancePercentage: pct(attended, marked),
       absent: todayAtt.find((r) => r.status === "ABSENT")?._count._all ?? 0,
-      sectionsNotMarked: Math.max(0, sections - (await prisma.attendance.groupBy({ by: ["sectionId"], where: { tenantId, date: { gte: today, lt: new Date(today.getTime() + DAY) } } })).length),
+      // Only sections that have students need a register (an empty new section is not "not marked").
+      sectionsNotMarked: Math.max(
+        0,
+        (await prisma.section.count({ where: { tenantId, isActive: true, students: { some: { status: "ACTIVE" } } } })) -
+          (await prisma.attendance.groupBy({ by: ["sectionId"], where: { tenantId, date: { gte: today, lt: new Date(today.getTime() + DAY) }, section: { students: { some: { status: "ACTIVE" } } } } })).length
+      ),
     },
     fees: { pendingRecords: feeDue._count._all, pendingAmount: Number(feeDue._sum.balance ?? 0) },
     noticeboard: { pinned },

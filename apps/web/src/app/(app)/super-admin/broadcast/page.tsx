@@ -26,7 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 
 const CHANNELS = ["IN_APP", "PUSH", "SMS", "EMAIL"] as const;
-const ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"] as const;
+const ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"] as const;
 const TYPES = ["SCHOOL", "COLLEGE", "UNIVERSITY"] as const;
 
 export default function BroadcastPage() {
@@ -62,7 +62,7 @@ export default function BroadcastPage() {
   const check = useMutation(() => api.post<Rec>(E.superAdmin.announcementPreview, { filters: filters() }), { onSuccess: ({ data }) => setPreview(data) });
   const send = useMutation(() => api.post<Rec>(E.superAdmin.announcements, { title, body, priority, category, channels, filters: filters(), postToNoticeboard: notice }), {
     onSuccess: ({ data }) => {
-      toast.success(t("platform.broadcast.sent"), t("comms.compose.sentTo", { n: pickNum(data, "recipients", "sent") }));
+      toast.success(t("platform.broadcast.sent"), t("comms.compose.sentTo", { n: pickNum(data, "delivery.recipientCount", "broadcast.recipientCount", "recipients", "sent") }));
       setTitle("");
       setBody("");
       setPreview(null);
@@ -82,7 +82,7 @@ export default function BroadcastPage() {
   return (
     <div className="page-container">
       <PageHeader icon={<Radio />} title={t("platform.broadcast.title")} description={t("platform.broadcast.subtitle")} />
-      <div className="grid gap-6 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <form onSubmit={(e) => void submit(e)} className="space-y-6 lg:col-span-3" noValidate>
           <Panel title={t("comms.compose.step2")}>
             <div className="space-y-4">

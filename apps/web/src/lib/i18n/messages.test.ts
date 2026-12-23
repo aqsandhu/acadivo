@@ -36,3 +36,14 @@ describe("translations", () => {
     expect(bad).toEqual([]);
   });
 });
+
+describe("interpolate plurals", () => {
+  it("picks singular for 1 and plural otherwise", async () => {
+    const { interpolate } = await import("./core");
+    expect(interpolate("{n} {n|record|records}", { n: 1 })).toBe("1 record");
+    expect(interpolate("{n} {n|record|records}", { n: 0 })).toBe("0 records");
+    expect(interpolate("{n} {n|record|records}", { n: "1,200" })).toBe("1,200 records");
+    expect(interpolate("{u} in {s} {s|school|schools}", { u: 6, s: "1" })).toBe("6 in 1 school");
+    expect(interpolate("{x|a|b}", {})).toBe("{x|a|b}");
+  });
+});

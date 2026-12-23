@@ -34,7 +34,15 @@ function defaultAnswer(req: AiCompletionRequest): string {
       keyPoints: ["Read the question carefully.", "Follow the teacher's steps one at a time.", "Check the final result."],
     });
   }
-  if (req.purpose === "teacher_refine") return `[MOCK refined answer] ${user.slice(0, 400)}`;
+  if (req.purpose === "teacher_refine") {
+    // Echo only the teacher's own draft (never the prompt wrapper), tidied the way a model would.
+    const draft = /<teacher_draft>([\s\S]*?)<\/teacher_draft>/.exec(user)?.[1]?.trim() ?? user;
+    const tidy = draft
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+      .join(" ");
+    return `[MOCK refined answer] ${tidy.slice(0, 400)}`;
+  }
   return `[MOCK draft answer] Step 1: understand the question. Step 2: work through it carefully. (${approxTokens(user)} tokens read)`;
 }
 

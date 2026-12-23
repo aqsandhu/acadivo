@@ -5,7 +5,7 @@
  * and Permissions-Policy allow only the Jitsi origin) or opened in a new tab. External
  * Zoom / Google Meet links always open in a new tab.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, CheckCircle2, ExternalLink, PlayCircle, Radio, Repeat, Sparkles, Users, Video, XCircle } from "lucide-react";
 import { ApiError, api } from "@/lib/api/client";
@@ -157,7 +157,7 @@ export function LiveClassRow({ lc, actions, extra }: { lc: Rec; actions?: React.
       <div className={cn("mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl", status === "LIVE" ? "bg-destructive/10 text-destructive" : "bg-primary/10 text-primary")}>
         {status === "LIVE" ? <Radio className="h-5 w-5 animate-pulse" aria-hidden /> : <Video className="h-5 w-5" aria-hidden />}
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-56">
         <p className="font-semibold leading-snug" dir="auto">
           {String(lc.title ?? "")}
         </p>
@@ -176,7 +176,8 @@ export function LiveClassRow({ lc, actions, extra }: { lc: Rec; actions?: React.
         {lc.cancelReason && status === "CANCELLED" && <p className="mt-1 text-xs text-warning">{String(lc.cancelReason)}</p>}
         {extra}
       </div>
-      <div className="flex flex-col items-end gap-2">
+      {/* Phones: badges + actions drop under the details instead of squeezing them into a narrow column. */}
+      <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto sm:flex-col sm:items-end">
         <div className="flex flex-wrap justify-end gap-1.5">
           <Badge tone={liveTone(status)}>{tx(`live.status.${status}`)}</Badge>
           {lc.seriesId && (
@@ -216,7 +217,8 @@ function MyAttendance({ lc }: { lc: Rec }) {
 
 type When = "upcoming" | "today" | "past";
 
-export function LiveClassBoard({ query, studentId, manage }: { query?: Rec; studentId?: string; manage?: boolean }) {
+/** `upsell={false}`: the page already shows the plan upsell once (staff pages, via LiveOverview), so show nothing here. */
+export function LiveClassBoard({ query, studentId, manage, upsell = true }: { query?: Rec; studentId?: string; manage?: boolean; upsell?: boolean }) {
   const { t } = useI18n();
   const { user } = useAuth();
   const role = user?.role;
@@ -227,7 +229,7 @@ export function LiveClassBoard({ query, studentId, manage }: { query?: Rec; stud
   const q = useApi<Rec[]>(E.liveClasses.list, { ...(query ?? {}), ...(studentId ? { studentId } : {}), when: tab, page, limit: 20 });
   const items = asList<Rec>(q.data);
 
-  if (isNotInPlan(q.error)) return <LiveUpsell />;
+  if (isNotInPlan(q.error)) return upsell ? <LiveUpsell /> : null;
   return (
     <div className="space-y-4">
       <Tabs
@@ -281,8 +283,22 @@ export function LiveClassBoard({ query, studentId, manage }: { query?: Rec; stud
   );
 }
 
+/** The join-window opening time while it is still in the future (re-checked every 20 s), else null. */
+function useJoinOpensAt(value: unknown): string | null {
+  const at = value ? new Date(String(value)).getTime() : NaN;
+  const [now, setNow] = useState(() => Date.now());
+  const waiting = Number.isFinite(at) && at > now;
+  useEffect(() => {
+    if (!waiting) return;
+    const id = window.setInterval(() => setNow(Date.now()), 20_000);
+    return () => window.clearInterval(id);
+  }, [waiting]);
+  return waiting ? new Date(at).toISOString() : null;
+}
+
 function RowActions({ lc, role, userId, manage, studentId, onEdit, onAttendance }: { lc: Rec; role?: string; userId?: string; manage?: boolean; studentId?: string; onEdit: () => void; onAttendance: () => void }) {
   const { t } = useI18n();
+  const f = useFormat();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
   const status = String(lc.status);
@@ -301,6 +317,17 @@ function RowActions({ lc, role, userId, manage, studentId, onEdit, onAttendance 
   const [cancelOpen, setCancelOpen] = useState(false);
   const joinLabel = role === "TEACHER" ? t("live.start") : role === "PRINCIPAL" || role === "ADMIN" || role === "SUPER_ADMIN" ? t("live.observe") : t("live.join");
   const parentKids = asList<Rec>(lc.forStudents);
+  // Students and parents can only join inside the join window: before it, show when it opens
+  // (in their language) instead of a Join button that only answers with an English error.
+  const opensAt = useJoinOpensAt(status === "SCHEDULED" && (role === "STUDENT" || role === "PARENT") ? lc.joinOpensAt : null);
+  if (opensAt) {
+    const sameDay = new Date(opensAt).toDateString() === new Date().toDateString();
+    return (
+      <Button size="sm" variant="outline" disabled data-testid="live-opens-at">
+        <CalendarClock /> {t("live.opensAt", { time: sameDay ? f.time(opensAt) : f.dateTime(opensAt) })}
+      </Button>
+    );
+  }
   return (
     <>
       {open && role === "PARENT" && parentKids.length > 1 && !studentId

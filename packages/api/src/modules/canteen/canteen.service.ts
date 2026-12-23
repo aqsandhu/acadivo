@@ -80,14 +80,17 @@ const toMinutes = (hhmm: string) => {
   return h * 60 + m;
 };
 
+/** Why ordering is closed, as a stable code the apps translate (the English `reason` stays for older clients). */
+export type OrderingClosedCode = "NOT_TAKING_ORDERS" | "DAY_PASSED" | "TOO_FAR_AHEAD" | "CLOSED_DAY" | "PAST_CUTOFF";
+
 /** May orders for `date` still be placed / changed by families right now? */
-export function orderingOpenFor(settings: CanteenSettingsView, date: Date, now: Date = new Date()): { open: boolean; reason?: string } {
+export function orderingOpenFor(settings: CanteenSettingsView, date: Date, now: Date = new Date()): { open: boolean; reason?: string; code?: OrderingClosedCode } {
   const today = toDateOnly(now);
-  if (!settings.isOpen) return { open: false, reason: "The canteen is not taking orders" };
-  if (date.getTime() < today.getTime()) return { open: false, reason: "This day has passed" };
-  if (date.getTime() > addDays(today, settings.maxAdvanceDays).getTime()) return { open: false, reason: `Orders open ${settings.maxAdvanceDays} days ahead` };
-  if (!settings.openDays.includes(date.getUTCDay())) return { open: false, reason: "The canteen is closed on this day" };
-  if (date.getTime() === today.getTime() && schoolMinutesNow(now) >= toMinutes(settings.orderCutoff)) return { open: false, reason: `Today's orders closed at ${settings.orderCutoff}` };
+  if (!settings.isOpen) return { open: false, code: "NOT_TAKING_ORDERS", reason: "The canteen is not taking orders" };
+  if (date.getTime() < today.getTime()) return { open: false, code: "DAY_PASSED", reason: "This day has passed" };
+  if (date.getTime() > addDays(today, settings.maxAdvanceDays).getTime()) return { open: false, code: "TOO_FAR_AHEAD", reason: `Orders open ${settings.maxAdvanceDays} days ahead` };
+  if (!settings.openDays.includes(date.getUTCDay())) return { open: false, code: "CLOSED_DAY", reason: "The canteen is closed on this day" };
+  if (date.getTime() === today.getTime() && schoolMinutesNow(now) >= toMinutes(settings.orderCutoff)) return { open: false, code: "PAST_CUTOFF", reason: `Today's orders closed at ${settings.orderCutoff}` };
   return { open: true };
 }
 
@@ -208,6 +211,8 @@ export async function getMenu(actor: Actor, dateKey?: string) {
     cutoff: settings.orderCutoff,
     orderingOpen: state.open,
     closedReason: state.reason ?? null,
+    closedCode: state.code ?? null,
+    maxAdvanceDays: settings.maxAdvanceDays,
     note: day?.note ?? null,
     customMenu: Boolean(day),
     items: items.map((i) => formatItem(i, i.dailyStock == null ? null : Math.max(0, i.dailyStock - (ordered.get(i.id) ?? 0)))),

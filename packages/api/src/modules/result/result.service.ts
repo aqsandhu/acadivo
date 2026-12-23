@@ -239,6 +239,8 @@ export async function setPublished(actor: Actor, scope: TermScope, publish: bool
   }
 
   let notified = 0;
+  // Families read this text: plain words, not the enum.
+  const RESULT_STATUS_TEXT: Record<string, string> = { PASS: "Passed", FAIL: "Not passed", INCOMPLETE: "Incomplete (some marks are missing)", ABSENT: "Absent", PROMOTED: "Promoted" };
   if (publish && rows.length) {
     const parents = await getParentsByStudent(actor.tenantId, rows.map((r) => r.studentId));
     const names = new Map(
@@ -250,7 +252,7 @@ export async function setPublished(actor: Actor, scope: TermScope, publish: bool
         tenantId: actor.tenantId,
         userIds: [r.studentId, ...(parents.get(r.studentId) ?? [])],
         title: `Result published: ${label}`,
-        body: `${names.get(r.studentId) ?? "Result"}: ${r.percentage}% (${r.grade}) — ${r.status}${r.rank ? `, position ${r.rank}` : ""}.`,
+        body: `${names.get(r.studentId) ?? "Result"}: ${r.percentage}% (${r.grade}) — ${RESULT_STATUS_TEXT[r.status] ?? r.status}${r.rank ? `, position ${r.rank}` : ""}.`,
         type: "RESULT",
         priority: "HIGH",
         senderId: actor.userId,

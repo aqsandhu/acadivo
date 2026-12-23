@@ -168,7 +168,7 @@ export function FeesView({ path }: { path: string }) {
             {payments.map((p, i) => (
               <li key={`${p.id ?? p.feeRecordId}-${i}`} className="flex items-center justify-between gap-3 py-3 text-sm">
                 <div className="min-w-0">
-                  <p className="truncate font-medium">{String(p.name ?? "")}</p>
+                  <p className="line-clamp-2 font-medium">{String(p.name ?? "")}</p>
                   <p className="text-xs text-muted-foreground">
                     {f.date(p.paidDate)}
                     {p.paymentMethod ? ` · ${tx(`enums.payment.${p.paymentMethod}`)}` : ""}

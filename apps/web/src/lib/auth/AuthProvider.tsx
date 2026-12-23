@@ -16,6 +16,8 @@ export type LoginOutcome = { kind: "ok"; user: SessionUser } | { kind: "2fa"; tw
 interface AuthValue {
   user: SessionUser | null;
   status: Status;
+  /** Page load could not reach the API (offline, server restarting): the session may still be fine. */
+  unreachable?: boolean;
   login: (identifier: string, password: string) => Promise<LoginOutcome>;
   verifyTwoFactor: (twoFactorToken: string, code: string) => Promise<SessionUser>;
   /** Start a session from a response that already holds { user, tokens } (e.g. first-login password set). */
@@ -97,6 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [status, setStatus] = useState<Status>("loading");
+  const [unreachable, setUnreachable] = useState(false);
 
   const applySession = useCallback((data: Rec | undefined): SessionUser => {
     const tokens = readTokens(data);
@@ -160,7 +163,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (outcome !== "ok") {
             // "network": keep the hint so the next load tries again; "invalid": the session is over.
             if (outcome === "invalid") tokenStore.clear();
-            if (!cancelled) setStatus("anonymous");
+            if (!cancelled) {
+              setUnreachable(outcome === "network");
+              setStatus("anonymous");
+            }
             return;
           }
         }
@@ -175,7 +181,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(u);
         setStatus("authenticated");
       } catch {
-        if (!cancelled) setStatus("anonymous");
+        // /auth/me failed without a 401 (network / 5xx): not signed out, just not reachable now.
+        if (!cancelled) {
+          setUnreachable(tokenStore.hasSessionHint());
+          setStatus("anonymous");
+        }
       }
     })();
     return () => {
@@ -269,8 +279,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AuthValue>(
-    () => ({ user, status, login, verifyTwoFactor, signInWith: applySession, logout, refreshUser, updateUser }),
-    [user, status, login, verifyTwoFactor, applySession, logout, refreshUser, updateUser]
+    () => ({ user, status, unreachable: status === "anonymous" && unreachable, login, verifyTwoFactor, signInWith: applySession, logout, refreshUser, updateUser }),
+    [user, status, unreachable, login, verifyTwoFactor, applySession, logout, refreshUser, updateUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

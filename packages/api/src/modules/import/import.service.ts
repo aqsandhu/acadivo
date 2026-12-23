@@ -343,7 +343,7 @@ export async function importStudents(tenantId: string, rows: RawRow[], defaultPa
       if (!r[field]) errors.push({ row: rowNo, field, message: `${label} is required` });
     };
     need("firstName", "First name");
-    need("rollNumber", "Roll number");
+    // Roll number is optional, as on the "Add student" form: an empty one becomes the ID's number.
     need("className", "Class");
     need("sectionName", "Section");
 
@@ -369,13 +369,13 @@ export async function importStudents(tenantId: string, rows: RawRow[], defaultPa
       result.errors.push(...errors);
       continue;
     }
-    seenRolls.add(r.rollNumber);
+    if (r.rollNumber) seenRolls.add(r.rollNumber);
     const studentPhone = validPhone(r.phone) ?? guardianPhone!;
     const guardianName = r.guardianName || `Guardian of ${firstName}`;
 
     try {
       const created = await prisma.$transaction(async (tx) => {
-        if (await tx.student.findFirst({ where: { tenantId, rollNumber: r.rollNumber }, select: { userId: true } })) {
+        if (r.rollNumber && (await tx.student.findFirst({ where: { tenantId, rollNumber: r.rollNumber }, select: { userId: true } }))) {
           throw new RowError("rollNumber", `Roll number ${r.rollNumber} already exists`);
         }
         const uniqueId = await generateUniqueId(tx, { role: "STUDENT", tenantId, schoolCode: tenant.code });
@@ -402,7 +402,7 @@ export async function importStudents(tenantId: string, rows: RawRow[], defaultPa
           data: {
             userId: user.id,
             tenantId,
-            rollNumber: r.rollNumber,
+            rollNumber: r.rollNumber || uniqueId.split("-")[2],
             admissionNumber: r.admissionNumber || null,
             classId: cls!.id,
             sectionId: section!.id,

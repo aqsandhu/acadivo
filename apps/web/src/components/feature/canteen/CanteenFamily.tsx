@@ -34,6 +34,13 @@ export function pkDateKey(offsetDays = 0, now: Date = new Date()): string {
 }
 
 /** A localized dish name: Urdu when the app is in Urdu and the dish has one. */
+const ORDER_ERRORS = ["DAILY_LIMIT_EXCEEDED", "INSUFFICIENT_BALANCE", "OUT_OF_STOCK", "ORDERING_CLOSED", "ORDER_IN_PROGRESS"];
+/** Order errors in the reader's language (the API's own text is English). */
+export function orderErrorText(tx: (key: string) => string, e: { code?: string; message?: string } | undefined | null): string | undefined {
+  if (!e) return undefined;
+  return e.code && ORDER_ERRORS.includes(e.code) ? tx(`canteen.cart.errors.${e.code}`) : e.message;
+}
+
 export function useDishName() {
   const { locale } = useI18n();
   return (i: Rec) => (locale === "ur" && i.nameUr ? String(i.nameUr) : String(i.nameEn ?? ""));
@@ -311,11 +318,20 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
     }
   );
   const days = Array.from({ length: 7 }, (_, i) => pkDateKey(i));
+  // The API sends a stable code for why ordering is closed; translate it (the English reason is only a fallback).
+  const closedWhy = (m: Rec) => {
+    const code = m.closedCode ? String(m.closedCode) : "";
+    if (!code) return m.closedReason ? String(m.closedReason) : "";
+    return tx(`canteen.menu.closedWhy.${code}`, String(m.closedReason ?? ""))
+      .replace("{time}", String(m.cutoff ?? ""))
+      .replace("{n}", String(m.maxAdvanceDays ?? ""));
+  };
+  const dietLabel = (tag: string) => tx(`canteen.item.diet.${tag.trim().toLowerCase()}`, tag);
   const bump = (id: string, d: number) => setCart((c) => ({ ...c, [id]: Math.max(0, Math.min(10, (c[id] ?? 0) + d)) }));
   const open = !!menu.data?.orderingOpen;
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-4">
         <div role="radiogroup" aria-label={t("canteen.menu.date")} className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
           {days.map((d) => (
             <button
@@ -334,7 +350,7 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
         {menu.data && (
           <p className={cn("flex items-center gap-2 text-sm", open ? "text-success" : "text-muted-foreground")}>
             <CalendarDays className="h-4 w-4" aria-hidden />
-            {open ? t("canteen.menu.open", { time: String(menu.data.cutoff) }) : `${t("canteen.menu.closed")}${menu.data.closedReason ? ` — ${menu.data.closedReason}` : ""}`}
+            {open ? t("canteen.menu.open", { time: String(menu.data.cutoff) }) : `${t("canteen.menu.closed")}${closedWhy(menu.data) ? ` — ${closedWhy(menu.data)}` : ""}`}
           </p>
         )}
         {menu.data?.note && <p className="rounded-lg bg-muted p-3 text-sm">{String(menu.data.note)}</p>}
@@ -366,7 +382,7 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
                       <Badge tone="outline">{tx(`canteen.category.${i.category}`)}</Badge>
                       {asList<string>(i.dietaryTags).map((tag) => (
                         <Badge key={tag} tone="neutral">
-                          {tag}
+                          {dietLabel(tag)}
                         </Badge>
                       ))}
                       {i.remaining != null && <Badge tone={soldOut ? "danger" : "warning"}>{soldOut ? t("canteen.item.soldOut") : t("canteen.item.left", { n: f.number(num(i.remaining)) })}</Badge>}
@@ -413,7 +429,7 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
             <Field label={t("canteen.cart.notes")} optional>
               <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={300} />
             </Field>
-            <FormError message={place.error?.message} />
+            <FormError message={orderErrorText(tx, place.error)} />
             <Button className="w-full" onClick={() => void place.run()} loading={place.pending} disabled={!open}>
               <ShoppingBag /> {t("canteen.cart.place")}
             </Button>
@@ -425,7 +441,7 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
 }
 
 function FamilyOrders({ studentId }: { studentId: string }) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
   const q = useApi<Rec[]>(E.canteen.orders, { studentId, limit: 50 });
@@ -435,7 +451,7 @@ function FamilyOrders({ studentId }: { studentId: string }) {
       refreshCanteen();
     },
     onError: (e) => {
-      toast.error(e.message);
+      toast.error(orderErrorText(tx, e) ?? e.message);
       // 409 CONFLICT: the kitchen started this order a moment ago — show its new status.
       if (e.status === 409) {
         refreshCanteen();
@@ -466,7 +482,7 @@ function FamilyOrders({ studentId }: { studentId: string }) {
                     size="sm"
                     variant="ghost"
                     onClick={async () => {
-                      if (await confirm({ title: t("canteen.order.cancel"), body: t("canteen.order.cancelBody") })) void cancel.run(String(o.id));
+                      if (await confirm({ title: t("canteen.order.cancel"), body: t("canteen.order.cancelBody"), danger: true, confirmLabel: t("canteen.order.cancel"), cancelLabel: t("canteen.order.keep") })) void cancel.run(String(o.id));
                     }}
                   >
                     <XCircle /> {t("canteen.order.cancel")}

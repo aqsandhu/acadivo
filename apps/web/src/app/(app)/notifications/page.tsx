@@ -85,7 +85,7 @@ export default function NotificationsPage() {
                   <button type="button" className="min-w-0 flex-1 text-start" onClick={() => open(n)}>
                     <div className="flex flex-wrap items-center gap-2">
                       <p className={cn("text-[15px]", !n.isRead && "font-semibold")}>{String(n.title ?? "")}</p>
-                      {n.type && <Badge tone="neutral">{tx(`enums.notificationType.${n.type}`)}</Badge>}
+                      {n.type && <Badge tone="neutral">{tx(`enums.notificationType.${notifKindLabel(n)}`)}</Badge>}
                       {(n.priority === "HIGH" || n.priority === "URGENT") && <Badge tone="danger">{tx(`enums.priority.${n.priority}`)}</Badge>}
                     </div>
                     <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{String(n.body ?? "")}</p>
@@ -105,4 +105,12 @@ export default function NotificationsPage() {
       </div>
     </div>
   );
+}
+
+/** Live-class and PTM notices travel as TIMETABLE_CHANGE; label them by what they are. */
+function notifKindLabel(n: Rec): string {
+  const kind = String((n.data as Rec | undefined)?.kind ?? "");
+  if (kind === "live_class") return "LIVE_CLASS";
+  if (kind === "ptm" || kind.startsWith("ptm")) return "PTM";
+  return String(n.type);
 }

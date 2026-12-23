@@ -45,8 +45,13 @@ export class ApiError extends Error {
     this.details = details;
   }
 
-  /** Field -> first message, for showing errors beside form inputs. */
+  /**
+   * Field -> first message, for showing errors beside form inputs. Only validation errors
+   * (400/422) carry per-field messages; other errors' details are data (a conflicting id, an
+   * opening time…) and must not hide the main message behind "field errors".
+   */
   get fieldErrors(): Record<string, string> {
+    if (this.status !== 400 && this.status !== 422) return {};
     return extractFieldErrors(this.details);
   }
 

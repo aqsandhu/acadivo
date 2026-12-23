@@ -197,7 +197,8 @@ async function resolveSingle(identifier: string): Promise<UserWithTenant | null>
 
 function assertTenantUsable(user: UserWithTenant) {
   if (!user.isActive) {
-    throw ApiError.forbidden("Your account has been deactivated. Please contact your school.", "ACCOUNT_DISABLED");
+    const who = user.role === "SUPER_ADMIN" ? "the Acadivo owner" : "your school";
+    throw ApiError.forbidden(`Your account has been deactivated. Please contact ${who}.`, "ACCOUNT_DISABLED");
   }
   if (user.role === "SUPER_ADMIN") return;
   // Any school status other than ACTIVE (or a deleted school) blocks sign-in: TENANT_<REASON>.

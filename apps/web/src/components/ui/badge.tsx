@@ -6,11 +6,11 @@ const badgeVariants = cva("inline-flex items-center gap-1 whitespace-nowrap roun
   variants: {
     tone: {
       neutral: "bg-muted text-muted-foreground",
-      primary: "bg-primary/10 text-primary",
-      success: "bg-success/10 text-success",
-      warning: "bg-warning/15 text-warning",
-      danger: "bg-destructive/10 text-destructive",
-      info: "bg-info/10 text-info",
+      primary: "bg-primary/10 text-[hsl(var(--primary-ink))]",
+      success: "bg-success/10 text-[hsl(var(--success-ink))]",
+      warning: "bg-warning/15 text-[hsl(var(--warning-ink))]",
+      danger: "bg-destructive/10 text-[hsl(var(--destructive-ink))]",
+      info: "bg-info/10 text-[hsl(var(--info-ink))]",
       outline: "border text-foreground",
     },
   },

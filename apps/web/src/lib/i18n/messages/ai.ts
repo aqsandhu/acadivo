@@ -332,7 +332,7 @@ export const ai = {
     teacherRequests: ["Teacher AI", "اساتذہ کا اے آئی"],
     studentRequests: ["Student checks", "طلبہ کی جانچیں"],
     month: ["Month", "مہینہ"],
-    activeStudentPlans: ["{n} student AI plans active", "{n} طلبہ کے اے آئی پلان فعال"],
-    schoolsN: ["{n} schools", "{n} ادارے"],
+    activeStudentPlans: ["{n} student AI {n|plan|plans} active", "{n} طلبہ کے اے آئی پلان فعال"],
+    schoolsN: ["{n} {n|school|schools}", "{n} ادارے"],
   },
 } as const;

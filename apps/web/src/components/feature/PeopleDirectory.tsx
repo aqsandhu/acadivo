@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { PageHeader } from "@/components/ui/page-header";
+import { PeopleExport } from "@/components/feature/admin/PeopleImportExport";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
 
@@ -104,7 +105,7 @@ export function PeopleDirectory({ role }: { role: Role }) {
 
   return (
     <div className="page-container">
-      <PageHeader icon={meta.icon} title={meta.title} description={meta.sub} />
+      <PageHeader icon={meta.icon} title={meta.title} description={meta.sub} actions={<PeopleExport entity={role === "TEACHER" ? "teachers" : role === "STUDENT" ? "students" : "parents"} classId={role !== "TEACHER" ? classId || undefined : undefined} />} />
       <div className="mb-4 flex flex-col gap-3 sm:flex-row">
         <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
         <div className="grid grid-cols-2 gap-2 sm:w-96">

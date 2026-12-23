@@ -12,7 +12,8 @@ export interface Credential {
 }
 
 /** Shows newly created login IDs (and a one-time temporary password) with copy buttons. */
-export function CredentialsCard({ items }: { items: Credential[] }) {
+/** `hideTitle`: the surrounding modal already says "Login IDs created". */
+export function CredentialsCard({ items, hideTitle }: { items: Credential[]; hideTitle?: boolean }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState<string | null>(null);
   const copy = async (text: string) => {
@@ -27,10 +28,12 @@ export function CredentialsCard({ items }: { items: Credential[] }) {
   const all = items.map((i) => `${i.label}: ${i.uniqueId}${i.password ? ` / ${i.password}` : ""}`).join("\n");
   return (
     <div className="rounded-xl border border-success/30 bg-success/5 p-4">
-      <div className="mb-3 flex items-center gap-2 text-success">
-        <KeyRound className="h-5 w-5" aria-hidden />
-        <p className="font-semibold">{t("common.generatedIds")}</p>
-      </div>
+      {!hideTitle && (
+        <div className="mb-3 flex items-center gap-2 text-success">
+          <KeyRound className="h-5 w-5" aria-hidden />
+          <p className="font-semibold">{t("common.generatedIds")}</p>
+        </div>
+      )}
       <ul className="space-y-2">
         {items.map((i) => (
           <li key={i.uniqueId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-card px-3 py-2">

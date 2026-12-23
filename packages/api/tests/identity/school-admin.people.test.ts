@@ -101,6 +101,15 @@ describe("teachers", () => {
     expect(list.status).toBe(200);
     expect(list.body.data.map((x: { id: string }) => x.id)).toContain(created.id);
     expect(list.body.meta).toMatchObject({ page: 1, limit: 20 });
+    // A full name ("first last") finds the person too
+    await request(app).put(`${base}/teachers/${created.id}`).set(as(admin)).send({ lastName: "Qadri" });
+    const byFull = await request(app).get(`${base}/teachers?search=${encodeURIComponent("searchable qadri")}`).set(as(admin));
+    expect(byFull.body.data.map((x: { id: string }) => x.id)).toContain(created.id);
+    const wrong = await request(app).get(`${base}/teachers?search=${encodeURIComponent("searchable nobodyelse")}`).set(as(admin));
+    expect(wrong.body.data.map((x: { id: string }) => x.id)).not.toContain(created.id);
+    // A whole class can be loaded at once (graduating class → alumni), within a sane cap
+    expect((await request(app).get(`${base}/students?limit=200`).set(as(admin))).status).toBe(200);
+    expect((await request(app).get(`${base}/students?limit=501`).set(as(admin))).status).toBe(400);
 
     const upd = await request(app).put(`${base}/teachers/${created.id}`).set(as(admin)).send({ specialization: "Physics", status: "ON_LEAVE" });
     expect(upd.status).toBe(200);

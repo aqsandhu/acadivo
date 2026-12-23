@@ -87,7 +87,7 @@ class _StudentHomeworkScreenState extends State<StudentHomeworkScreen> {
                     StatusChip(state),
                   ]),
                   const SizedBox(height: 4),
-                  Text(jStr(hw, ['title']), style: t.textTheme.titleSmall),
+                  Text(jStr(hw, ['title']), textDirection: textDirectionOf(jStr(hw, ['title'])), style: t.textTheme.titleSmall),
                   const SizedBox(height: 2),
                   Row(children: [
                     Icon(Icons.event_outlined, size: 14, color: t.colorScheme.onSurfaceVariant),
@@ -162,7 +162,7 @@ class _HomeworkDetailScreenState extends ConsumerState<HomeworkDetailScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(jStr(hw, ['subject.name'], context.tr('Homework')))),
       body: ListView(padding: kPagePadding, children: [
-        Text(jStr(hw, ['title']), style: t.textTheme.titleLarge),
+        Text(jStr(hw, ['title']), textDirection: textDirectionOf(jStr(hw, ['title'])), style: t.textTheme.titleLarge),
         const SizedBox(height: 6),
         Wrap(spacing: 8, runSpacing: 6, children: [
           StatusChip(_dueText(context, due), tone: due != null && due.isBefore(DateTime.now()) ? Tone.bad : Tone.info),
@@ -171,7 +171,7 @@ class _HomeworkDetailScreenState extends ConsumerState<HomeworkDetailScreen> {
           if (jName(hw['teacher']).isNotEmpty) StatusChip(jName(hw['teacher']), tone: Tone.neutral),
         ]),
         const SizedBox(height: 14),
-        SelectableText(jStr(hw, ['description']), style: t.textTheme.bodyLarge),
+        SelectableText(jStr(hw, ['description']), textDirection: textDirectionOf(jStr(hw, ['description'])), style: t.textTheme.bodyLarge),
         const SizedBox(height: 10),
         AttachmentChips(attachments: attachmentsOf(hw['attachments'])),
         if (submitted) ...[
@@ -297,7 +297,7 @@ class _TeacherHomeworkScreenState extends State<TeacherHomeworkScreen> {
                     tone: Tone.info),
               ]),
               const SizedBox(height: 4),
-              Text(jStr(hw, ['title']), style: t.textTheme.titleSmall),
+              Text(jStr(hw, ['title']), textDirection: textDirectionOf(jStr(hw, ['title'])), style: t.textTheme.titleSmall),
               Text(_dueText(context, jDate(hw, ['dueDate'])), style: t.textTheme.bodySmall),
             ]),
           );

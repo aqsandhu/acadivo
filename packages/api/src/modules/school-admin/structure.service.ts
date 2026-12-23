@@ -80,6 +80,9 @@ export async function listClasses(actor: Actor, q: { academicYear?: string; incl
     include: classInclude,
     orderBy: [{ grade: "asc" }, { name: "asc" }],
   });
+  // grade is text, so the database puts "10" before "5": order it the way people count.
+  const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+  rows.sort((a, b) => natural(a.grade ?? "", b.grade ?? "") || natural(a.name, b.name));
   return rows.map(presentClass);
 }
 
@@ -132,8 +135,11 @@ export async function createSection(actor: Actor, input: { classId: string; name
 export async function listSections(actor: Actor, q: { classId?: string }) {
   return prisma.section.findMany({
     where: { tenantId: actor.tenantId, ...(q.classId ? { classId: q.classId } : {}) },
-    include: { class: { select: { id: true, name: true, academicYear: true } } },
+    include: { class: { select: { id: true, name: true, academicYear: true, grade: true } } },
     orderBy: [{ class: { grade: "asc" } }, { name: "asc" }],
+  }).then((rows) => {
+    const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+    return rows.sort((a, b) => natural(a.class.grade, b.class.grade) || natural(a.class.name, b.class.name) || natural(a.name, b.name));
   });
 }
 
@@ -288,11 +294,14 @@ export async function assignSubject(actor: Actor, input: { teacherId: string; su
 }
 
 export async function listAssignments(actor: Actor, q: { teacherId?: string; classId?: string; sectionId?: string; subjectId?: string }) {
-  return prisma.teacherSubject.findMany({
+  const rows = await prisma.teacherSubject.findMany({
     where: { tenantId: actor.tenantId, isActive: true, ...q },
-    include: assignmentInclude,
+    include: { ...assignmentInclude, class: { select: { id: true, name: true, grade: true } } },
     orderBy: [{ class: { grade: "asc" } }, { section: { name: "asc" } }, { subject: { name: "asc" } }],
   });
+  // Class 5 before Class 10 (grade is text in the database).
+  const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+  return rows.sort((a, b) => natural(a.class.grade, b.class.grade) || natural(a.class.name, b.class.name) || natural(a.section.name, b.section.name) || natural(a.subject.name, b.subject.name));
 }
 
 export async function removeAssignment(actor: Actor, id: string) {

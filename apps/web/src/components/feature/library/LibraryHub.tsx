@@ -64,7 +64,7 @@ export function ParentLibrary() {
     <ParentChildPage icon={<LibraryIcon />} title={t("library.title")} description={t("library.subParent")}>
       {(c) => (
         <div className="space-y-6">
-          <Tabs label={t("library.title")} value={tab} onChange={setTab} items={[{ value: "books", label: t("library.tabs.mine") }, { value: "catalogue", label: t("library.tabs.catalogue") }]} />
+          <Tabs label={t("library.title")} value={tab} onChange={setTab} items={[{ value: "books", label: t("library.tabs.childBooks", { name: String(c.firstName || c.name || "").split(" ")[0] ?? "" }) }, { value: "catalogue", label: t("library.tabs.catalogue") }]} />
           {tab === "books" ? <ReaderSummary path={E.library.student(c.id)} /> : <CatalogueBrowser reserveFor={{ studentId: c.id, name: c.firstName || c.name }} />}
         </div>
       )}

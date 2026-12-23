@@ -560,7 +560,8 @@ export async function academicReport(actor: Actor, q: { academicYear?: string; t
     prisma.result.groupBy({ by: ["classId", "status"], where: rWhere, _count: { _all: true }, _avg: { percentage: true } }),
     prisma.resultDetail.groupBy({ by: ["subjectId"], where: { tenantId, result: rWhere }, _sum: { obtainedMarks: true, totalMarks: true }, _count: { _all: true } }),
     prisma.result.findMany({
-      where: rWhere,
+      // A result with missing marks (or absent) is not a "top" result: its percentage covers only some subjects.
+      where: { ...rWhere, status: { notIn: ["INCOMPLETE", "ABSENT"] } },
       orderBy: { percentage: "desc" },
       take: 10,
       select: {

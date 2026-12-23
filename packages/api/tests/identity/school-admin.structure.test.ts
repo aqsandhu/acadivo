@@ -55,6 +55,17 @@ describe("classes and sections", () => {
     expect((await request(app).get(`${base}/classes/${empty.id}`).set(as(admin))).status).toBe(404);
   });
 
+  it("lists classes in counting order (grade is text: Class 5 before Class 10)", async () => {
+    const own = await createSchool();
+    const a = await createUser(own, "ADMIN");
+    for (const [name, grade] of [["Class 10", "10"], ["Class 9", "9"], ["Class 5", "5"]])
+      await request(app).post(`${base}/classes`).set(as(a)).send({ name, grade, academicYear: "2026-27", sections: ["B", "A"] });
+    const list = await request(app).get(`${base}/classes`).set(as(a));
+    expect(list.body.data.map((c: { name: string }) => c.name)).toEqual(["Class 5", "Class 9", "Class 10"]);
+    const secs = await request(app).get(`${base}/sections`).set(as(a));
+    expect(secs.body.data.map((s: { class: { name: string }; name: string }) => `${s.class.name}${s.name}`)).toEqual(["Class 5A", "Class 5B", "Class 9A", "Class 9B", "Class 10A", "Class 10B"]);
+  });
+
   it("is tenant-scoped", async () => {
     const c = (await request(app).post(`${base}/classes`).set(as(admin)).send({ name: "Class 8", grade: "8", academicYear: "2026-27", sections: ["A"] })).body.data;
     expect((await request(app).get(`${base}/classes/${c.id}`).set(as(otherAdmin))).status).toBe(404);

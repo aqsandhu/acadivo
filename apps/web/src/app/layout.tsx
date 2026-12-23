@@ -16,14 +16,20 @@ const urdu = Noto_Nastaliq_Urdu({
   display: "swap",
   preload: false,
   variable: "--font-urdu",
-  fallback: ["Jameel Noori Nastaleeq", "serif"],
+  // No generic "serif" and no metric-adjusted local fallback here: those faces have no
+  // unicode-range, so every Latin name/number in Urdu mode rendered in Times New Roman.
+  // Latin text must fall through to --font-sans (see globals.css html[lang="ur"] body).
+  fallback: ["Jameel Noori Nastaleeq"],
+  adjustFontFallback: false,
 });
 
 export const metadata: Metadata = {
   title: { default: "Acadivo", template: "%s · Acadivo" },
   description: "Acadivo — one platform for every school, college and institute in Pakistan. Attendance, homework, results, fees and messages for principals, teachers, students and parents.",
   applicationName: "Acadivo",
-  icons: { icon: "/favicon.svg" },
+  // SVG for modern browsers, PNGs for "Add to home screen" (Android) and iOS.
+  icons: { icon: [{ url: "/favicon.svg", type: "image/svg+xml" }, { url: "/icon-192.png", sizes: "192x192", type: "image/png" }], apple: "/apple-touch-icon.png" },
+  manifest: "/manifest.webmanifest",
   formatDetection: { telephone: false },
 };
 

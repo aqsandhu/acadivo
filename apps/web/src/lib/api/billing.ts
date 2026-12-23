@@ -266,9 +266,10 @@ export const aiApi = {
       usage: { requestsUsed: pickNum(d, "usage.requestsUsed"), limit: pickNum(d, "usage.limit") },
     } satisfies DraftResult;
   },
-  verify: async (questionId: string) =>
+  /** language: the app language when it is Urdu (explain in Urdu script); otherwise "auto" (the question's own language). */
+  verify: async (questionId: string, language: "auto" | "en" | "ur" = "auto") =>
     normalizeVerify(
-      (await api.post<unknown>(E.ai.studentVerify(questionId), {}, { timeoutMs: 90_000 })).data
+      (await api.post<unknown>(E.ai.studentVerify(questionId), language === "auto" ? {} : { language }, { timeoutMs: 90_000 })).data
     ),
   verifications: async (questionId: string) =>
     asList<Rec>(

@@ -608,8 +608,23 @@ export interface RecordFilters {
   dueFrom?: string;
   dueTo?: string;
   overdueOnly?: boolean;
+  search?: string;
   page: number;
   limit: number;
+}
+
+/** Every word must match the student's first/last name, ID or roll number. */
+function studentSearchWhere(search?: string): Prisma.StudentWhereInput | undefined {
+  const words = (search ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 4);
+  if (!words.length) return undefined;
+  return {
+    AND: words.map((w) => ({
+      OR: [
+        { rollNumber: { contains: w, mode: "insensitive" as const } },
+        { user: { OR: [{ firstName: { contains: w, mode: "insensitive" as const } }, { lastName: { contains: w, mode: "insensitive" as const } }, { uniqueId: { contains: w, mode: "insensitive" as const } }] } },
+      ],
+    })),
+  };
 }
 
 export async function listRecords(actor: Actor, f: RecordFilters) {
@@ -628,7 +643,8 @@ export async function listRecords(actor: Actor, f: RecordFilters) {
   }
   const scoped = await scopedStudentIds(actor, f.studentId);
   if (scoped) where.studentId = { in: scoped };
-  if (f.classId || f.sectionId) where.student = { ...(f.classId ? { classId: f.classId } : {}), ...(f.sectionId ? { sectionId: f.sectionId } : {}) };
+  const byName = studentSearchWhere(f.search);
+  if (f.classId || f.sectionId || byName) where.student = { ...(f.classId ? { classId: f.classId } : {}), ...(f.sectionId ? { sectionId: f.sectionId } : {}), ...(byName ?? {}) };
 
   const [items, total, agg] = await Promise.all([
     prisma.feeRecord.findMany({ where, include: recordInclude, orderBy: [{ dueDate: "desc" }, { createdAt: "desc" }], skip: (f.page - 1) * f.limit, take: f.limit }),

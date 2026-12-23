@@ -20,7 +20,7 @@ export function RadixModal({ open, onOpenChange, title, description, children, f
         <DialogPrimitive.Content
           dir={dir}
           className={cn(
-            "fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] w-full flex-col rounded-t-2xl border bg-card text-card-foreground shadow-lift outline-none",
+            "fixed inset-x-0 bottom-0 z-50 flex max-h-[92vh] supports-[height:100dvh]:max-h-[92dvh] w-full flex-col rounded-t-2xl border bg-card text-card-foreground shadow-lift outline-none",
             "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-bottom-8 data-[state=closed]:fade-out-0",
             "sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[88vh] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:data-[state=open]:zoom-in-95 sm:data-[state=open]:slide-in-from-bottom-0",
             sizes[size]

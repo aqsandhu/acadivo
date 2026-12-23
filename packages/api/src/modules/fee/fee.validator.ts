@@ -93,6 +93,8 @@ export const recordQuery = z.object({
   dueFrom: dateInput.optional(),
   dueTo: dateInput.optional(),
   overdueOnly: z.enum(["true", "false"]).transform((v) => v === "true").optional(),
+  /** Student name, ID or roll number (office staff look a family up by name to record a payment). */
+  search: z.string().trim().max(60).optional(),
   ...page,
 });
 

@@ -50,12 +50,13 @@ export function Panel({
   return (
     <Card className={className}>
       {(title || action) && (
-        <div className="flex items-start justify-between gap-3 p-5 pb-3">
+        <div className="flex flex-wrap items-start justify-between gap-3 p-5 pb-3">
           <div className="min-w-0">
             {title && <h2 className="text-base font-semibold leading-tight">{title}</h2>}
             {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
           </div>
-          {action && <div className="shrink-0">{action}</div>}
+          {/* Wraps under the title on a phone (e.g. filter tabs) instead of pushing the page sideways. */}
+          {action && <div className="min-w-0 max-w-full shrink-0">{action}</div>}
         </div>
       )}
       <div className={cn("p-5", (title || action) && "pt-0", bodyClassName)}>{children}</div>

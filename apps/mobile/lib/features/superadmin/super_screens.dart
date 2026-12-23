@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_constants.dart';
@@ -29,7 +30,102 @@ const _roleChoices = [
 List<String> _cities(dynamic v) =>
     (v ?? '').toString().split(',').map((c) => c.trim()).where((c) => c.isNotEmpty).toList();
 
-/// Schools on the platform: search, activate, suspend.
+const _schoolTypes = [
+  Choice('SCHOOL', 'School'),
+  Choice('COLLEGE', 'College'),
+  Choice('UNIVERSITY', 'University'),
+  Choice('INSTITUTE', 'Institute'),
+  Choice('ACADEMY', 'Academy'),
+];
+const _provinces = [
+  Choice('Punjab', 'Punjab'),
+  Choice('Sindh', 'Sindh'),
+  Choice('Khyber Pakhtunkhwa', 'Khyber Pakhtunkhwa'),
+  Choice('Balochistan', 'Balochistan'),
+  Choice('Islamabad Capital Territory', 'Islamabad Capital Territory'),
+  Choice('Gilgit-Baltistan', 'Gilgit-Baltistan'),
+  Choice('Azad Jammu and Kashmir', 'Azad Jammu and Kashmir'),
+];
+const _tiers = [Choice('FREE', 'Free'), Choice('BASIC', 'Basic'), Choice('STANDARD', 'Standard'), Choice('PREMIUM', 'Premium')];
+
+/// Registers a new school with its principal's account (POST /super-admin/schools).
+/// Returns the API's answer: `{school, subscription, account{uniqueId, temporaryPassword}}`.
+Future<Json?> addSchool(BuildContext context, WidgetRef ref) async {
+  Json? created;
+  final ok = await push<bool>(
+    context,
+    FormPage(
+      title: context.tr('Add school'),
+      submitLabel: 'Add school',
+      submitIcon: Icons.add_business_outlined,
+      fields: const [
+        FieldSpec('name', 'School name', minLength: 2),
+        FieldSpec('type', 'Type', type: FieldType.choice, options: _schoolTypes, initial: 'SCHOOL'),
+        FieldSpec('code', 'School code', required: false),
+        FieldSpec('city', 'City', minLength: 2),
+        FieldSpec('province', 'Province', type: FieldType.choice, options: _provinces, initial: 'Punjab'),
+        FieldSpec('address', 'Address', minLength: 5),
+        FieldSpec('phone', 'School phone', type: FieldType.phone, hint: '04235870001'),
+        FieldSpec('email', 'School email'),
+        FieldSpec('plan', 'Plan', type: FieldType.choice, options: _tiers, initial: 'FREE'),
+        FieldSpec('firstName', 'Principal first name'),
+        FieldSpec('lastName', 'Principal last name'),
+        FieldSpec('adminEmail', 'Principal email'),
+        FieldSpec('adminPhone', 'Principal mobile number', type: FieldType.phone, hint: '03001234567'),
+      ],
+      onSubmit: (v, _) async {
+        final r = await ref.read(apiProvider).post(ApiConstants.superSchools, body: {
+          'name': v['name'],
+          'type': v['type'],
+          if ((v['code'] ?? '').toString().isNotEmpty) 'code': v['code'],
+          'city': v['city'],
+          'province': v['province'],
+          'address': v['address'],
+          'phone': v['phone'],
+          'email': v['email'],
+          'plan': v['plan'],
+          'admin': {
+            'role': RoleNames.principal,
+            'firstName': v['firstName'],
+            'lastName': v['lastName'],
+            'email': v['adminEmail'],
+            'phone': v['adminPhone'],
+          },
+        });
+        created = r.map;
+      },
+    ),
+  );
+  if (ok != true || created == null || !context.mounted) return null;
+  final id = jStr(created, ['account.uniqueId']);
+  final pw = jStr(created, ['account.temporaryPassword']);
+  await showDialog<void>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(c.tr('School added')),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(c.tr('Give these sign-in details to the principal. The password is shown only once.')),
+        const SizedBox(height: 12),
+        InfoRow(c.tr('School code'), jStr(created, ['school.code'])),
+        InfoRow(c.tr('Principal ID'), id),
+        if (pw.isNotEmpty) InfoRow(c.tr('Temporary password'), pw),
+      ]),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: '$id\n$pw'));
+            showToast(c, c.tr('Copied'));
+          },
+          child: Text(c.tr('Copy')),
+        ),
+        FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(88, 44)), onPressed: () => Navigator.pop(c), child: Text(c.tr('Done'))),
+      ],
+    ),
+  );
+  return created;
+}
+
+/// Schools on the platform: search, add, activate, suspend.
 class SchoolsScreen extends ConsumerStatefulWidget {
   const SchoolsScreen({super.key});
   @override
@@ -81,6 +177,14 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('Schools'))),
+      floatingActionButton: FloatingActionButton.extended(
+        key: const Key('add-school'),
+        onPressed: () async {
+          if (await addSchool(context, ref) != null) _list.currentState?.reload();
+        },
+        icon: const Icon(Icons.add_business_outlined),
+        label: Text(context.tr('Add school')),
+      ),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -122,8 +226,8 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
                       child: Text(
                           jStr(s, ['statusReason'],
                               context.tr('Up to {s} students · {t} teachers', {
-                                's': jInt(s, ['maxStudents']),
-                                't': jInt(s, ['maxTeachers']),
+                                's': fmtCount(jInt(s, ['maxStudents'])),
+                                't': fmtCount(jInt(s, ['maxTeachers'])),
                               })),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -222,10 +326,10 @@ class _AdsAdminScreenState extends ConsumerState<AdsAdminScreen> {
           return AppCard(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Expanded(child: Text(jStr(ad, ['title']), style: t.textTheme.titleSmall)),
+                Expanded(child: Text(jStr(ad, ['title']), textDirection: textDirectionOf(jStr(ad, ['title'])), style: t.textTheme.titleSmall)),
                 StatusChip(status),
               ]),
-              Text(jStr(ad, ['description']), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+              Text(jStr(ad, ['description']), textDirection: textDirectionOf(jStr(ad, ['description'])), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
               const SizedBox(height: 6),
               Text(
                   [

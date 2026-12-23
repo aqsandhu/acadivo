@@ -12,6 +12,7 @@ import 'widgets.dart';
 
 /// `attendancePercentage` → `Attendance percentage`.
 String humanize(String key) {
+  if (key == 'uniqueId') return 'ID';
   final spaced = key
       .replaceAllMapped(RegExp(r'([a-z0-9])([A-Z])'), (m) => '${m[1]} ${m[2]}')
       .replaceAll(RegExp(r'[_\-]+'), ' ')
@@ -49,7 +50,11 @@ String _scalar(BuildContext context, String key, dynamic v) {
   final k = key.toLowerCase();
   if (v is num) {
     if (k.contains('percent') || k.contains('rate')) return fmtPercent(v);
-    if (k.contains('amount') || k.contains('balance') || k.contains('outstanding') || k.contains('collected') || k.contains('revenue')) {
+    // Status counts come as UPPERCASE keys (`PAID: 47`, `OVERDUE: 13`): never money.
+    final count = key == key.toUpperCase();
+    if (!count &&
+        (k.contains('amount') || k.contains('balance') || k.contains('outstanding') || k.contains('collected') ||
+            k.contains('revenue') || k.contains('billed') || k == 'overdue' || k.contains('discountsgiven') || k.contains('fine'))) {
       return fmtMoney(v);
     }
     return v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(1);
@@ -112,6 +117,9 @@ class JsonReport extends StatelessWidget {
     final title = _rowTitle(r);
     final t = Theme.of(context);
     final fields = <MapEntry<String, dynamic>>[];
+    // Label to show for each field: a nested field whose label is already taken
+    // (`present` and `byStatus.PRESENT`) gets its group's name in front.
+    final labels = <String, String>{};
     void collect(Json m, String prefix) {
       for (final e in m.entries) {
         if (_hidden.contains(e.key) || e.value is List) continue;
@@ -122,7 +130,10 @@ class JsonReport extends StatelessWidget {
           continue;
         }
         if (const {'firstName', 'lastName', 'fullName', 'name', 'title', 'label', 'className', 'sectionName'}.contains(e.key)) continue;
-        fields.add(MapEntry(e.key, e.value));
+        final id = prefix.isEmpty ? e.key : '$prefix.${e.key}';
+        fields.add(MapEntry(id, e.value));
+        final base = context.tr(humanize(e.key));
+        labels[id] = prefix.isNotEmpty && labels.values.contains(base) ? '${context.tr(humanize(prefix))}: $base' : base;
       }
     }
 
@@ -131,7 +142,7 @@ class JsonReport extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (title.isNotEmpty) Text(title, style: t.textTheme.titleSmall),
-        for (final e in fields.take(8)) InfoRow(context.tr(humanize(e.key)), _scalar(context, e.key, e.value)),
+        for (final e in fields.take(8)) InfoRow(labels[e.key]!, _scalar(context, e.key.split('.').last, e.value)),
       ]),
     );
   }

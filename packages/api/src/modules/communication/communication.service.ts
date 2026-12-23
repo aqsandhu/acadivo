@@ -36,6 +36,24 @@ export interface Attachment {
 // Contacts
 // ═══════════════════════════════════════════════
 
+/**
+ * Name / ID search that also matches a full name ("Anaya Iqbal"): every word must match the
+ * first name, last name or unique ID.
+ */
+function personSearch(search?: string): Prisma.UserWhereInput {
+  const words = (search ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 4);
+  if (!words.length) return {};
+  return {
+    AND: words.map((w) => ({
+      OR: [
+        { firstName: { contains: w, mode: "insensitive" as const } },
+        { lastName: { contains: w, mode: "insensitive" as const } },
+        { uniqueId: { contains: w, mode: "insensitive" as const } },
+      ],
+    })),
+  };
+}
+
 export async function listContacts(
   actor: Actor,
   opts: { search?: string; role?: UserRole },
@@ -70,15 +88,8 @@ export async function listContacts(
     role: opts.role ? opts.role : { not: "SUPER_ADMIN" },
     AND: [
       scope,
-      opts.search
-        ? {
-            OR: [
-              { firstName: { contains: opts.search, mode: "insensitive" } },
-              { lastName: { contains: opts.search, mode: "insensitive" } },
-              { uniqueId: { contains: opts.search, mode: "insensitive" } },
-            ],
-          }
-        : {},
+      // A parent is also found by their child's name ("Hamza" finds Hamza's father).
+      opts.search ? { OR: [personSearch(opts.search), { parent: { children: { some: { isDeleted: false, student: { user: personSearch(opts.search) } } } } }] } : {},
     ],
   };
   const [items, total] = await Promise.all([
@@ -91,7 +102,20 @@ export async function listContacts(
     }),
     prisma.user.count({ where }),
   ]);
-  return { items, total };
+  // Show whose parent each parent is (teachers only see their own students' names).
+  const parentIds = items.filter((u) => u.role === "PARENT").map((u) => u.id);
+  if (!parentIds.length) return { items, total };
+  const visibleStudents = role === "TEACHER" ? await getTeacherStudentIds(userId, tenantId) : null;
+  const links = await prisma.studentParent.findMany({
+    where: { tenantId, parentId: { in: parentIds }, isDeleted: false, ...(visibleStudents ? { studentId: { in: visibleStudents } } : {}) },
+    select: { parentId: true, student: { select: { user: { select: { id: true, firstName: true, lastName: true } } } } },
+  });
+  return {
+    items: items.map((u) =>
+      u.role === "PARENT" ? { ...u, children: links.filter((l) => l.parentId === u.id).map((l) => l.student.user) } : u
+    ),
+    total,
+  };
 }
 
 // ═══════════════════════════════════════════════
@@ -211,13 +235,7 @@ export async function listConversations(actor: Actor, opts: { search?: string },
               members: {
                 some: {
                   userId: { not: actor.userId },
-                  user: {
-                    OR: [
-                      { firstName: { contains: opts.search, mode: "insensitive" } },
-                      { lastName: { contains: opts.search, mode: "insensitive" } },
-                      { uniqueId: { contains: opts.search, mode: "insensitive" } },
-                    ],
-                  },
+                  user: personSearch(opts.search),
                 },
               },
             },

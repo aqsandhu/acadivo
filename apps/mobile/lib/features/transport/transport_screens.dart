@@ -177,7 +177,7 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: Text(c.tr('Cancel'))),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(c.tr('Tell parents'))),
+            FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(88, 44)), onPressed: () => Navigator.pop(c, true), child: Text(c.tr('Tell parents'))),
           ],
         ),
       ),

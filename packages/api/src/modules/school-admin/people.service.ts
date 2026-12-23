@@ -174,8 +174,21 @@ function searchWhere(search?: string): Prisma.UserWhereInput {
   if (!search) return {};
   const s = search.trim();
   const phone = normalizePkPhone(s);
+  // "Ahmed Butt": every word must match a name or the ID (a full name is how people search).
+  const words = s.split(/\s+/).filter(Boolean).slice(0, 4);
+  const byWords: Prisma.UserWhereInput[] =
+    words.length > 1
+      ? [
+          {
+            AND: words.map((w) => ({
+              OR: [{ firstName: { contains: w, mode: "insensitive" as const } }, { lastName: { contains: w, mode: "insensitive" as const } }, { uniqueId: { contains: w.toUpperCase() } }],
+            })),
+          },
+        ]
+      : [];
   return {
     OR: [
+      ...byWords,
       { firstName: { contains: s, mode: "insensitive" } },
       { lastName: { contains: s, mode: "insensitive" } },
       { uniqueId: { contains: s.toUpperCase() } },

@@ -32,7 +32,8 @@ export const studentParentParams = z.object({ id: uuid, parentId: uuid });
 
 export const listQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  // Up to 500: screens that act on a whole class at once (e.g. moving a graduating class of 150 to alumni).
+  limit: z.coerce.number().int().min(1).max(500).default(20),
   search: z.string().trim().max(100).optional(),
   status: z.enum(["active", "inactive", "all"]).default("active"),
   classId: uuid.optional(),

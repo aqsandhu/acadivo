@@ -4,6 +4,16 @@ import { useMemo } from "react";
 import { useI18n } from "./I18nProvider";
 import type { Locale } from "./core";
 
+/**
+ * Keep a Latin run such as an academic year ("2026-2027") or a time range in left-to-right
+ * order inside Urdu text: after Urdu letters, digits count as Arabic numbers and the hyphen
+ * flips them ("2027-2026"). LRI … PDI isolates the run (Chromium 48+).
+ */
+export function ltrIsolate(v: unknown): string {
+  const s = v == null ? "" : String(v);
+  return s ? `\u2066${s}\u2069` : "";
+}
+
 function toDate(v: unknown): Date | null {
   if (!v) return null;
   const d = v instanceof Date ? v : new Date(String(v));
@@ -13,11 +23,17 @@ function toDate(v: unknown): Date | null {
 export function makeFormatter(locale: Locale, t: (k: never, vars?: Record<string, string | number>) => string) {
   // Latin digits are the norm in Pakistani apps, so Urdu text keeps 0-9.
   const tag = locale === "ur" ? "ur-PK-u-nu-latn" : "en-PK";
-  const dateFmt = new Intl.DateTimeFormat(tag, { day: "numeric", month: "short", year: "numeric" });
-  const dateTimeFmt = new Intl.DateTimeFormat(tag, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const timeFmt = new Intl.DateTimeFormat(tag, { hour: "numeric", minute: "2-digit" });
-  const weekdayFmt = new Intl.DateTimeFormat(tag, { weekday: "long", day: "numeric", month: "long" });
-  const dayMonthFmt = new Intl.DateTimeFormat(tag, { day: "numeric", month: "short" });
+  // Schools are in Pakistan: show every time in PKT, whatever the device clock is set to
+  // (a parent abroad or a phone with the wrong zone still sees the school's 8:00 am).
+  const zone = { timeZone: "Asia/Karachi" } as const;
+  const dateFmt = new Intl.DateTimeFormat(tag, { ...zone, day: "numeric", month: "short", year: "numeric" });
+  // CLDR's Urdu 12-hour clock prints the English "AM"/"PM"; ask for day periods instead
+  // ("صبح"، "دوپہر"، "شام"، "رات") so no English is left on Urdu screens.
+  const clock: Intl.DateTimeFormatOptions = locale === "ur" ? { hour: "numeric", minute: "2-digit", dayPeriod: "short" } : { hour: "numeric", minute: "2-digit" };
+  const dateTimeFmt = new Intl.DateTimeFormat(tag, { ...zone, day: "numeric", month: "short", ...clock });
+  const timeFmt = new Intl.DateTimeFormat(tag, { ...zone, ...clock });
+  const weekdayFmt = new Intl.DateTimeFormat(tag, { ...zone, weekday: "long", day: "numeric", month: "long" });
+  const dayMonthFmt = new Intl.DateTimeFormat(tag, { ...zone, day: "numeric", month: "short" });
   const numFmt = new Intl.NumberFormat("en-PK");
   const tt = t as unknown as (k: string, vars?: Record<string, string | number>) => string;
 

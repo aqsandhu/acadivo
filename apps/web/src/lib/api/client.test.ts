@@ -82,6 +82,16 @@ describe("request", () => {
     expect(e.fieldErrors).toEqual({ title: "Title is required" });
   });
 
+  it("does not turn a conflict's details (ids, times) into field errors", async () => {
+    fetchMock.mockResolvedValueOnce(
+      json(409, { success: false, message: "You already have a pending report request with this teacher", error: { code: "REPORT_ALREADY_REQUESTED", details: { requestId: ["abc"] } } })
+    );
+    const e = (await api.post("/parent/children/x/report-requests", {}).catch((x: unknown) => x)) as ApiError;
+    expect(e.status).toBe(409);
+    expect(e.details).toEqual({ requestId: ["abc"] });
+    expect(e.fieldErrors).toEqual({});
+  });
+
   it("refreshes once on 401 from the HttpOnly cookie and retries with the new token", async () => {
     tokenStore.setAccess("old");
     fetchMock

@@ -29,7 +29,7 @@ const limit = z.coerce.number().int().min(1).max(100).default(20);
 export const tenantType = z.enum(["SCHOOL", "COLLEGE", "UNIVERSITY", "INSTITUTE", "ACADEMY"]);
 export const province = z.enum(PK_PROVINCES);
 export const tier = z.enum(["FREE", "BASIC", "STANDARD", "PREMIUM"]);
-export const schoolRole = z.enum(["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"]);
+export const schoolRole = z.enum(["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"]);
 export const channel = z.enum(["IN_APP", "PUSH", "SMS", "EMAIL"]);
 export const permission = z.enum(SA_PERMISSIONS);
 
@@ -252,7 +252,7 @@ export const searchUsersQuery = z.object({
   q: z.string().trim().max(200).optional(),
   uniqueId: z.string().trim().max(50).optional(),
   phone: z.string().trim().max(30).optional(),
-  role: z.enum(["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"]).optional(),
+  role: z.enum(["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"]).optional(),
   tenantId: uuid.optional(),
   schoolCode: z.string().trim().max(20).optional(),
   city: z.string().trim().max(100).optional(),
@@ -267,7 +267,7 @@ export const audienceFilters = z
     cities: z.array(trimmed(1, 100)).max(500).default([]),
     provinces: z.array(province).max(10).default([]),
     types: z.array(tenantType).max(3).default([]),
-    roles: z.array(schoolRole).max(5).default([]),
+    roles: z.array(schoolRole).max(7).default([]),
   })
   .prefault({});
 

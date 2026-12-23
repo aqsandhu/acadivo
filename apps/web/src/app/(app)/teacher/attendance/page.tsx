@@ -24,10 +24,10 @@ const STATUSES = ["PRESENT", "ABSENT", "LATE", "LEAVE"] as const;
 type Status = (typeof STATUSES)[number] | "HALF_DAY" | "EXCUSED";
 
 const STATUS_STYLE: Record<string, string> = {
-  PRESENT: "data-[on=true]:bg-success data-[on=true]:text-white data-[on=true]:border-success",
-  ABSENT: "data-[on=true]:bg-destructive data-[on=true]:text-white data-[on=true]:border-destructive",
-  LATE: "data-[on=true]:bg-warning data-[on=true]:text-white data-[on=true]:border-warning",
-  LEAVE: "data-[on=true]:bg-info data-[on=true]:text-white data-[on=true]:border-info",
+  PRESENT: "data-[on=true]:bg-success data-[on=true]:text-success-foreground data-[on=true]:border-success",
+  ABSENT: "data-[on=true]:bg-destructive data-[on=true]:text-destructive-foreground data-[on=true]:border-destructive",
+  LATE: "data-[on=true]:bg-warning data-[on=true]:text-warning-foreground data-[on=true]:border-warning",
+  LEAVE: "data-[on=true]:bg-info data-[on=true]:text-info-foreground data-[on=true]:border-info",
 };
 
 interface Row {
@@ -189,7 +189,7 @@ export default function TeacherAttendance() {
           </ul>
           <FormError message={save.error?.message} />
           {editable && (
-            <div className="fixed inset-x-0 bottom-16 z-30 border-t bg-card/95 p-3 backdrop-blur lg:bottom-0 lg:ps-[264px] no-print">
+            <div className="fixed inset-x-0 bottom-16 z-30 border-t bg-card/95 p-3 backdrop-blur lg:bottom-0 lg:start-[264px] no-print">
               <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
                 <p className="text-sm text-muted-foreground" aria-live="polite">
                   {changed > 0 ? t("classroom.attendance.unsaved", { n: f.number(changed) }) : f.longDay(`${date}T12:00:00`)}

@@ -117,6 +117,20 @@ describe("super-admin: analytics, users data, announcements, audit", () => {
       expect(hist.body.data[0].sender.id).toBe(sender.id);
     });
 
+    it("reaches van drivers and alumni: with no role filter and when picked by role", async () => {
+      const s = await createSchool();
+      const driver = await prisma.user.create({
+        data: { tenantId: s.tenantId, uniqueId: `DRV-T${rnd(4)}-0001`, role: "DRIVER", firstName: "Van", lastName: "Driver", phone: `+9230${String(Date.now()).slice(-8)}`, passwordHash: "x" },
+      });
+      const everyone = await request(app).post(`${SA}/announcements/preview`).set(auth(owner)).send({ filters: { tenantIds: [s.tenantId] } }).expect(200);
+      expect(everyone.body.data.byRole.DRIVER).toBe(1);
+      const drivers = await request(app).post(`${SA}/announcements/preview`).set(auth(owner)).send({ filters: { tenantIds: [s.tenantId], roles: ["DRIVER", "ALUMNI"] } }).expect(200);
+      expect(drivers.body.data.recipients).toBe(1);
+      const sent = await request(app).post(`${SA}/announcements`).set(auth(owner)).send({ title: "Road closure", body: "Main road closed on Friday.", filters: { tenantIds: [s.tenantId], roles: ["DRIVER"] } }).expect(201);
+      expect(sent.body.data.delivery.recipientCount).toBe(1);
+      expect((await notificationsOf(driver.id))[0]).toMatchObject({ title: "Road closure" });
+    });
+
     it("targets specific schools and skips suspended schools; empty audience is a 400", async () => {
       const s = await createSchool();
       const suspended = await createSchool({ status: "SUSPENDED" });

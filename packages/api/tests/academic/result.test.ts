@@ -159,6 +159,13 @@ describe("Compile, rank, publish", () => {
     const locked = await request(app).post("/api/v1/marks/bulk").set(auth(sc.mathTeacher)).send({ examId, subjectId: sc.math.id, sectionId: sc.sectionA.id, entries: [{ studentId: sc.s1.id, obtainedMarks: 10 }] });
     expect(locked.status).toBe(409);
     expect(locked.body.error.code).toBe("RESULT_PUBLISHED");
+
+    // The marks sheet says so up front, so the teacher is not surprised on save.
+    const sheet = await request(app).get(`/api/v1/exams/${examId}/marks-sheet`).query({ sectionId: sc.sectionA.id, subjectId: sc.math.id }).set(auth(sc.mathTeacher));
+    expect(sheet.status).toBe(200);
+    const s1row = sheet.body.data.students.find((x: any) => x.studentId === sc.s1.id);
+    expect(s1row.locked).toBe(true);
+    expect(sheet.body.data.lockedCount).toBeGreaterThan(0);
   });
 
   it("ownership on /result/student/:id and /result/:id", async () => {

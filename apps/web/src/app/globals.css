@@ -22,12 +22,19 @@
     --accent-foreground: 161 84% 20%;
     --destructive: 0 72% 50%;
     --destructive-foreground: 0 0% 100%;
-    --success: 152 69% 33%;
+    --success: 152 69% 30%; /* 30% (was 33%): white text on it reaches 4.9:1 */
     --success-foreground: 0 0% 100%;
     --warning: 35 92% 45%;
-    --warning-foreground: 0 0% 100%;
+    /* Dark text on amber: white on amber was 2.9:1 (WCAG AA needs 4.5). */
+    --warning-foreground: 30 60% 10%;
     --info: 217 80% 50%;
     --info-foreground: 0 0% 100%;
+    /* Status text on its own pale tint (badges): darker "ink" shades so 12px text passes WCAG AA. */
+    --primary-ink: 161 84% 26%;
+    --success-ink: 152 69% 28%;
+    --warning-ink: 35 92% 31%;
+    --destructive-ink: 0 72% 46%;
+    --info-ink: 217 80% 47%;
     --border: 214 28% 89%;
     --input: 214 25% 84%;
     --ring: 161 84% 32%;
@@ -44,6 +51,8 @@
   }
 
   .dark {
+    /* Native controls (date pickers, select menus, scrollbars) follow the dark theme too. */
+    color-scheme: dark;
     --background: 222 40% 7%;
     --foreground: 210 30% 94%;
     --card: 222 35% 10%;
@@ -60,13 +69,19 @@
     --accent: 160 35% 15%;
     --accent-foreground: 155 60% 75%;
     --destructive: 0 70% 58%;
-    --destructive-foreground: 0 0% 100%;
+    /* Dark text on the lighter dark-mode red (white was 4.05:1). */
+    --destructive-foreground: 0 60% 8%;
     --success: 152 55% 45%;
     --success-foreground: 150 60% 8%;
     --warning: 38 92% 55%;
     --warning-foreground: 30 60% 8%;
     --info: 213 90% 65%;
     --info-foreground: 220 60% 10%;
+    --primary-ink: 158 64% 45%;
+    --success-ink: 152 55% 45%;
+    --warning-ink: 38 92% 55%;
+    --destructive-ink: 0 75% 68%;
+    --info-ink: 213 90% 65%;
     --border: 222 22% 19%;
     --input: 222 20% 24%;
     --ring: 158 64% 45%;
@@ -97,9 +112,26 @@
     font-feature-settings: "cv11", "ss01";
   }
 
+  /* Latin letters inside Urdu text (names, subjects, English notices). Noto Nastaliq ships its
+     own serif Latin glyphs, so without this face every English word on an Urdu screen looked
+     like Times. Only Latin code points (never the space or the ZWNJ/ZWJ/LRM marks Urdu shaping
+     needs) come from the phone's own sans font. */
+  @font-face {
+    font-family: "Acadivo Latin";
+    font-weight: 100 500;
+    src: local("Inter"), local("Inter Regular"), local("Roboto"), local("Roboto-Regular"), local("Segoe UI"), local("Helvetica Neue"), local("Arial"), local("ArialMT");
+    unicode-range: U+0021-007E, U+00A1-024F, U+2013-2014, U+2018-201D, U+2022, U+2026;
+  }
+  @font-face {
+    font-family: "Acadivo Latin";
+    font-weight: 600 900;
+    src: local("Inter SemiBold"), local("Inter Semi Bold"), local("Roboto Medium"), local("Roboto-Medium"), local("Segoe UI Semibold"), local("Helvetica Neue Medium"), local("Arial Bold"), local("Arial-BoldMT");
+    unicode-range: U+0021-007E, U+00A1-024F, U+2013-2014, U+2018-201D, U+2022, U+2026;
+  }
+
   /* Urdu: Nastaliq needs more vertical room */
   html[lang="ur"] body {
-    font-family: var(--font-urdu, "Noto Nastaliq Urdu"), "Jameel Noori Nastaleeq", var(--font-sans);
+    font-family: "Acadivo Latin", var(--font-urdu, "Noto Nastaliq Urdu"), "Jameel Noori Nastaleeq", var(--font-sans);
     line-height: 2.1;
   }
   html[lang="ur"] h1,
@@ -131,6 +163,14 @@
     font-family: var(--font-sans);
     direction: ltr;
     unicode-bidi: isolate;
+  }
+
+  /* Typed text follows its own language: English typed on an Urdu screen keeps its full stop at
+     the end (".Class of 2019" otherwise), Urdu typed on an English screen reads right-to-left. */
+  :is(input:not([type]), input[type="text"], input[type="search"], textarea),
+  /* Multi-line user text (notices, messages, questions, homework) is rendered with whitespace-pre-*. */
+  :is(.whitespace-pre-line, .whitespace-pre-wrap) {
+    unicode-bidi: plaintext;
   }
 
   ::selection {
@@ -195,6 +235,23 @@
   body {
     background: white;
   }
+  /* Printing from dark mode: print dark ink on white paper, not light text on nothing. */
+  .dark {
+    color-scheme: light;
+    --background: 0 0% 100%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --muted: 210 30% 95%;
+    --muted-foreground: 215 16% 35%;
+    --border: 214 28% 80%;
+    --primary: 161 84% 27%;
+    --primary-foreground: 0 0% 100%;
+  }
+  .surface,
+  .shadow-soft {
+    box-shadow: none !important;
+  }
 }
 
 /* Transport map markers (Leaflet divIcons — see components/feature/transport/LiveMap.tsx) */
@@ -241,4 +298,14 @@
 .leaflet-container {
   font: inherit;
   z-index: 0;
+}
+
+/* Old browsers (Chrome/Android WebView < 108, iOS < 15.4) do not know dvh units, so
+   Tailwind's min-h-dvh etc. are dropped and full-height layouts stop at their content.
+   Fall back to vh there. For arbitrary values use e.g.
+   "h-[calc(100vh-9rem)] supports-[height:100dvh]:h-[calc(100dvh-9rem)]". */
+@supports not (height: 100dvh) {
+  .min-h-dvh { min-height: 100vh; }
+  .h-dvh { height: 100vh; }
+  .max-h-dvh { max-height: 100vh; }
 }

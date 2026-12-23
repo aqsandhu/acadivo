@@ -210,13 +210,17 @@ export async function updateAd(id: string, input: UpdateAdInput, req?: Request) 
   return serialize(updated);
 }
 
+/** Ads go to the five school roles only (not van drivers or alumni) when no role is picked. */
+const AD_DEFAULT_ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"] as const;
+const adRolesOrDefault = (roles?: string[]) => (roles?.length ? roles : [...AD_DEFAULT_ROLES]) as AdTargeting["targetRoles"];
+
 export async function previewAdAudience(t: Partial<AdTargeting>) {
   return previewAudience({
     tenantIds: t.targetTenantIds ?? [],
     cities: t.targetCities ?? [],
     provinces: t.targetProvinces ?? [],
     types: t.targetSchoolTypes ?? [],
-    roles: t.targetRoles ?? [],
+    roles: adRolesOrDefault(t.targetRoles),
   });
 }
 
@@ -227,7 +231,7 @@ async function notifyAudience(ad: Advertisement, actorId: string) {
     cities: t.targetCities,
     provinces: t.targetProvinces,
     types: t.targetSchoolTypes,
-    roles: t.targetRoles,
+    roles: adRolesOrDefault(t.targetRoles),
   });
   const summary = ad.description.length > 140 ? `${ad.description.slice(0, 137)}...` : ad.description;
   const result = await deliverNotifications({

@@ -72,7 +72,8 @@ export function DataTable<T>({
     );
   }
   if (!rows || rows.length === 0) {
-    return <div className={cn("surface", className)}>{empty ?? <EmptyState />}</div>;
+    // A plain sentence gets the same padded empty state as the default (it used to sit unpadded on the border).
+    return <div className={cn("surface", className)}>{typeof empty === "string" ? <EmptyState compact title={empty} /> : (empty ?? <EmptyState />)}</div>;
   }
 
   const primary = columns.find((c) => c.primary) ?? columns[0]!;

@@ -102,7 +102,7 @@ export const common = {
   confirmDelete: ["Are you sure you want to delete this?", "کیا آپ واقعی اسے حذف کرنا چاہتے ہیں؟"],
   cannotUndo: ["This cannot be undone.", "یہ عمل واپس نہیں ہو سکتا۔"],
   page: ["Page {page} of {pages}", "صفحہ {page} از {pages}"],
-  showing: ["{count} records", "{count} ریکارڈ"],
+  showing: ["{count} {count|record|records}", "{count} ریکارڈ"],
   today: ["Today", "آج"],
   yesterday: ["Yesterday", "کل"],
   justNow: ["Just now", "ابھی ابھی"],
@@ -301,6 +301,9 @@ export const enums = {
     RESULT: ["Result", "نتیجہ"],
     TIMETABLE_CHANGE: ["Timetable change", "ٹائم ٹیبل میں تبدیلی"],
     ADVERTISEMENT: ["Offer", "آفر"],
+    TRANSPORT: ["School van", "اسکول وین"],
+    LIVE_CLASS: ["Online class", "آن لائن کلاس"],
+    PTM: ["Parent meeting", "والدین سے ملاقات"],
   },
   noticeCategory: {
     GENERAL: ["General", "عام"],

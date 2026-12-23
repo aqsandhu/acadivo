@@ -110,13 +110,21 @@ String fmtDate(DateTime? d, [String locale = 'en']) =>
     d == null ? '—' : DateFormat('d MMM yyyy', locale == 'ur' ? 'ur' : 'en').format(d);
 
 String fmtDateTime(DateTime? d, [String locale = 'en']) =>
-    d == null ? '—' : DateFormat('d MMM, h:mm a', locale == 'ur' ? 'ur' : 'en').format(d);
+    d == null ? '—' : '${DateFormat('d MMM', locale == 'ur' ? 'ur' : 'en').format(d)}, ${fmtTime(d)}';
 
-String fmtTime(DateTime? d) => d == null ? '' : DateFormat('h:mm a').format(d);
+/// Left-to-right mark: keeps a Latin/number run ("4:00 PM", "2026-2027", "451 / 600", "+92…")
+/// in reading order inside an Urdu (right-to-left) line. Invisible; no effect in English.
+const lrm = '\u200E';
+String ltr(String s) => s.isEmpty ? s : '$lrm$s';
+
+String fmtTime(DateTime? d) => d == null ? '' : ltr(DateFormat('h:mm a').format(d));
 
 String fmtApiDate(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 
 final _money = NumberFormat('#,##0', 'en');
+
+/// 100000 → 100,000.
+String fmtCount(num? v) => _money.format(v ?? 0);
 String fmtMoney(num? v) => 'Rs ${_money.format(v ?? 0)}';
 
 String fmtPercent(num? v) => v == null ? '—' : '${v.toStringAsFixed(v % 1 == 0 ? 0 : 1)}%';

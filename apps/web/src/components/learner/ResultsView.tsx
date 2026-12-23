@@ -8,7 +8,7 @@ import { useApi } from "@/lib/api/hooks";
 import { asList, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { useFormat } from "@/lib/i18n/format";
+import { ltrIsolate, useFormat } from "@/lib/i18n/format";
 import { AreaChart, ProgressBar } from "@/components/charts/charts";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,7 @@ export function ResultsView({ resultsPath, resultPath, marksPath }: { resultsPat
   const [page, setPage] = useState(1);
   const marks = useApi<unknown>(marksPath, { page, limit: 10 });
   const [open, setOpen] = useState<Rec | null>(null);
-  const termLabel = (r: Rec) => `${r.term ? tx(`classroom.terms.${r.term}`) : ""} ${r.academicYear ?? ""}`.trim();
+  const termLabel = (r: Rec) => `${r.term ? tx(`classroom.terms.${r.term}`) : ""} ${ltrIsolate(r.academicYear)}`.trim();
   const trend = [...list].reverse().map((r) => ({ label: termLabel(r), value: pickNum(r, "percentage") }));
 
   return (

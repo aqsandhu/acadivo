@@ -339,8 +339,18 @@ export const E = {
   export: {
     students: "/export/students",
     teachers: "/export/teachers",
+    parents: "/export/parents",
     attendance: "/export/attendance",
     fee: "/export/fee",
+    results: "/export/results",
+  },
+
+  /** Bulk import (CSV / XLSX, multipart field "file"). */
+  import: {
+    students: "/import/students",
+    teachers: "/import/teachers",
+    parents: "/import/parents",
+    template: (entity: string) => `/import/template/${id(entity)}`,
   },
 
   /** Plans, entitlements and AI subscriptions (wave 4: docs/AI_AND_BILLING_CONTRACT.md). */
@@ -460,6 +470,11 @@ export const E = {
     my: "/transport/my",
     myHistory: "/transport/my/history",
     driverHome: "/transport/driver/me",
+    driverTrips: "/transport/driver/trips",
+    driverTripLocation: (tid: string) => `/transport/driver/trips/${id(tid)}/location`,
+    driverTripRider: (tid: string, sid: string) => `/transport/driver/trips/${id(tid)}/riders/${id(sid)}`,
+    driverTripDelay: (tid: string) => `/transport/driver/trips/${id(tid)}/delay`,
+    driverTripEnd: (tid: string) => `/transport/driver/trips/${id(tid)}/end`,
     drivers: "/transport/drivers",
     driver: (did: string) => `/transport/drivers/${id(did)}`,
     vehicles: "/transport/vehicles",

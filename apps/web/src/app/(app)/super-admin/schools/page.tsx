@@ -8,6 +8,8 @@ import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, pickNum } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { useAuth } from "@/lib/auth/AuthProvider";
+import { hasPermission } from "@/lib/auth/roles";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { compact } from "@/lib/utils";
@@ -37,6 +39,8 @@ function SchoolsInner() {
   const [plan, setPlan] = useState("");
   const [deleted, setDeleted] = useState(false);
   const [page, setPage] = useState(1);
+  const { user } = useAuth();
+  const canManage = hasPermission(user?.permissions, "SCHOOLS_MANAGE");
   const [onboard, setOnboard] = useState(params?.get("onboard") === "1");
   const q = useApi<unknown>(E.superAdmin.schools, { page, limit: 20, search: search || undefined, status: status || undefined, type: type || undefined, plan: plan || undefined, includeDeleted: deleted || undefined });
   const rows = asList<Rec>(q.data, "schools");
@@ -48,9 +52,11 @@ function SchoolsInner() {
         title={t("platform.schools.title")}
         description={t("platform.schools.subtitle")}
         actions={
-          <Button onClick={() => setOnboard(true)}>
-            <Plus /> {t("platform.schools.onboard")}
-          </Button>
+          canManage && (
+            <Button onClick={() => setOnboard(true)}>
+              <Plus /> {t("platform.schools.onboard")}
+            </Button>
+          )
         }
       />
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
@@ -95,12 +101,12 @@ function SchoolsInner() {
           {
             key: "status",
             header: t("common.status"),
-            cell: (r) => (r.isDeleted ? <Badge tone="danger">{t("common.delete")}</Badge> : <Badge tone={toneFor(String(r.status))}>{r.status === "INACTIVE" ? t("common.inactive") : tx(`enums.tenantStatus.${r.status}`)}</Badge>),
+            cell: (r) => (r.isDeleted ? <Badge tone="danger">{t("platform.schools.deletedBadge")}</Badge> : <Badge tone={toneFor(String(r.status))}>{r.status === "INACTIVE" ? t("common.inactive") : tx(`enums.tenantStatus.${r.status}`)}</Badge>),
           },
           { key: "joined", header: t("platform.schools.joined"), cell: (r) => f.date(r.createdAt), mobileHidden: true },
         ]}
       />
-      {onboard && (
+      {onboard && canManage && (
         <OnboardModal
           onClose={() => {
             setOnboard(false);

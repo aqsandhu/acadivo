@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notificationHref } from "./NotificationsProvider";
+import { isOpenConversation, notificationHref } from "./NotificationsProvider";
 
 describe("notificationHref", () => {
   it("sends teachers to the report request list", () => {
@@ -41,5 +41,27 @@ describe("notificationHref", () => {
   });
   it("ignores protocol-relative links", () => {
     expect(notificationHref({ type: "ANNOUNCEMENT", data: { link: "//evil.example" } }, "STUDENT")).toBe("/notices");
+  });
+});
+
+describe("school notifications", () => {
+  it("open the notification list (they are not noticeboard posts)", () => {
+    for (const kind of ["BROADCAST", "SCHOOL_NOTIFICATION", "PRINCIPAL_NOTICE"]) {
+      expect(notificationHref({ type: "ANNOUNCEMENT", data: { kind } }, "PARENT")).toBe("/notifications");
+    }
+    expect(notificationHref({ type: "ANNOUNCEMENT", data: { kind: "CHILD_LINKED", studentId: "s9" } }, "PARENT")).toBe("/parent?child=s9");
+    expect(notificationHref({ type: "MESSAGE", data: { kind: "STUDENT_AI_ACTIVE", studentId: "s9" } }, "PARENT")).toBe("/parent/ai?child=s9");
+    expect(notificationHref({ type: "ANNOUNCEMENT", data: {} }, "PARENT")).toBe("/notices");
+  });
+});
+
+describe("isOpenConversation", () => {
+  const n = { type: "MESSAGE", data: { kind: "MESSAGE", conversationId: "c-1" } };
+  it("is true only for the conversation open and visible on /messages", () => {
+    expect(isOpenConversation(n, { pathname: "/messages", search: "?c=c-1" })).toBe(true);
+    expect(isOpenConversation(n, { pathname: "/messages", search: "?c=c-2" })).toBe(false);
+    expect(isOpenConversation(n, { pathname: "/parent", search: "" })).toBe(false);
+    expect(isOpenConversation(n, { pathname: "/messages", search: "?c=c-1" }, "hidden")).toBe(false);
+    expect(isOpenConversation({ type: "HOMEWORK", data: {} }, { pathname: "/messages", search: "?c=c-1" })).toBe(false);
   });
 });

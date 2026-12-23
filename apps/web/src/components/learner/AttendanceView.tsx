@@ -15,12 +15,13 @@ import { Panel } from "@/components/ui/card";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 
 const CELL: Record<string, string> = {
-  PRESENT: "bg-success text-white",
-  ABSENT: "bg-destructive text-white",
-  LATE: "bg-warning text-white",
-  LEAVE: "bg-info text-white",
-  EXCUSED: "bg-info/70 text-white",
-  HALF_DAY: "bg-warning/60 text-white",
+  // *-foreground pairs pass WCAG AA in both themes (white on amber / light dark-mode colours did not).
+  PRESENT: "bg-success text-success-foreground",
+  ABSENT: "bg-destructive text-destructive-foreground",
+  LATE: "bg-warning text-warning-foreground",
+  LEAVE: "bg-info text-info-foreground",
+  EXCUSED: "bg-info/70 text-info-foreground",
+  HALF_DAY: "bg-warning/60 text-warning-foreground",
 };
 
 function monthKey(d: Date) {
@@ -55,9 +56,10 @@ export function AttendanceView({ path }: { path: string }) {
 
   const daysInMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0).getDate();
   const firstDow = cursor.getDay(); // 0 = Sunday
+  // CLDR's "narrow" Urdu weekdays are Latin letters (S M T …), so Urdu shows the day names.
   const weekdayNames = useMemo(() => {
     const base = new Date(2024, 0, 7); // a Sunday
-    return Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(locale === "ur" ? "ur-PK" : "en-PK", { weekday: "narrow" }).format(new Date(base.getTime() + i * 86400000)));
+    return Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(locale === "ur" ? "ur-PK" : "en-PK", { weekday: locale === "ur" ? "short" : "narrow" }).format(new Date(base.getTime() + i * 86400000)));
   }, [locale]);
   const monthLabel = new Intl.DateTimeFormat(locale === "ur" ? "ur-PK" : "en-PK", { month: "long", year: "numeric" }).format(cursor);
 
@@ -101,7 +103,7 @@ export function AttendanceView({ path }: { path: string }) {
           <Panel className="lg:col-span-3" title={monthLabel}>
             <div className="grid grid-cols-7 gap-1.5 text-center" role="grid" aria-label={monthLabel}>
               {weekdayNames.map((w, i) => (
-                <div key={i} className="pb-1 text-xs font-semibold text-muted-foreground" role="columnheader">
+                <div key={i} className="truncate pb-1 text-xs font-semibold text-muted-foreground" role="columnheader">
                   {w}
                 </div>
               ))}

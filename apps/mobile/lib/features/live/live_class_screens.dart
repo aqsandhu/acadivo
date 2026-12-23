@@ -186,7 +186,8 @@ class _Overview extends StatelessWidget {
   const _Overview();
   @override
   Widget build(BuildContext context) => SizedBox(
-        height: 96,
+        // Room for a whole StatTile (icon, value and label; Nastaliq lines are taller).
+        height: context.isUrdu ? 136 : 122,
         child: ResourceView(
           path: ApiConstants.liveClassesOverview,
           builder: (context, d, _) {
@@ -247,12 +248,12 @@ class LiveClassCard extends ConsumerWidget {
           StatusChip(status, tone: liveTone(status)),
         ]),
         const SizedBox(height: 4),
-        Text(jStr(lc, ['title']), style: t.textTheme.titleSmall),
+        Text(jStr(lc, ['title']), textDirection: textDirectionOf(jStr(lc, ['title'])), style: t.textTheme.titleSmall),
         Text(_when(context, lc), style: t.textTheme.bodySmall),
         if (jStr(lc, ['teacher.name']).isNotEmpty) Text(jStr(lc, ['teacher.name']), style: t.textTheme.bodySmall),
         if (jStr(lc, ['description']).isNotEmpty) ...[
           const SizedBox(height: 4),
-          Text(jStr(lc, ['description']), maxLines: 3, overflow: TextOverflow.ellipsis),
+          Text(jStr(lc, ['description']), textDirection: textDirectionOf(jStr(lc, ['description'])), maxLines: 3, overflow: TextOverflow.ellipsis),
         ],
         if (myAtt.isNotEmpty) ...[
           const SizedBox(height: 6),
@@ -334,7 +335,7 @@ Future<String?> _askLink(BuildContext context, String label) {
       content: TextField(controller: ctrl, keyboardType: TextInputType.url, decoration: const InputDecoration(hintText: 'https://')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c), child: Text(c.tr('Cancel'))),
-        FilledButton(
+        FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(88, 44)), 
           onPressed: () {
             final v = ctrl.text.trim();
             if (!isSafeMeetingLink(v)) {

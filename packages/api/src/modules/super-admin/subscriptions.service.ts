@@ -84,14 +84,42 @@ function safeJsonArray(s: string): unknown[] {
   }
 }
 
-export async function listPlans(includeInactive = false) {
+export async function listPlans(includeInactive = false, withSchoolCounts = false) {
   await ensureDefaultPlans();
   const plans = await prisma.platformPlan.findMany({
     where: includeInactive ? {} : { isActive: true },
     orderBy: [{ sortOrder: "asc" }, { priceMonthly: "asc" }],
     include: { _count: { select: { subscriptions: true } } },
   });
-  return plans.map(serializePlan);
+  // Counting schools reads every school's subscription: only for the platform (super admin) view.
+  // School users (billing page) must not run a cross-tenant query (tenant guard → 500).
+  if (!withSchoolCounts) return plans.map(serializePlan);
+  const schoolsOnPlan = await countSchoolsOnPlans(plans);
+  // _count.subscriptions counted every past (cancelled / expired) row too; show the schools on the plan now.
+  return plans.map((p) => ({ ...serializePlan(p), _count: { subscriptions: schoolsOnPlan.get(p.id) ?? 0 }, schoolCount: schoolsOnPlan.get(p.id) ?? 0 }));
+}
+
+/**
+ * Schools whose current (ACTIVE / TRIAL, not ended) subscription is each plan. A school with no
+ * current subscription is on the free tier, counted under the first active FREE plan.
+ */
+async function countSchoolsOnPlans(plans: PlatformPlan[]): Promise<Map<string, number>> {
+  const now = new Date();
+  const current = await prisma.schoolSubscription.findMany({
+    where: { isDeleted: false, status: { in: ["ACTIVE", "TRIAL"] }, endDate: { gte: now }, tenant: { isDeleted: false, ...NOT_PLATFORM } },
+    select: { tenantId: true, planId: true },
+    orderBy: { startDate: "desc" },
+  });
+  const planOfTenant = new Map<string, string>();
+  for (const s of current) if (!planOfTenant.has(s.tenantId)) planOfTenant.set(s.tenantId, s.planId);
+  const counts = new Map<string, number>();
+  for (const planId of planOfTenant.values()) counts.set(planId, (counts.get(planId) ?? 0) + 1);
+  const freePlan = plans.find((p) => p.tier === "FREE" && p.isActive);
+  if (freePlan) {
+    const withoutPlan = await prisma.tenant.count({ where: { isDeleted: false, ...NOT_PLATFORM, id: { notIn: [...planOfTenant.keys()] } } });
+    counts.set(freePlan.id, (counts.get(freePlan.id) ?? 0) + withoutPlan);
+  }
+  return counts;
 }
 
 export async function resolvePlan(opts: { planId?: string; tier?: SubscriptionPlan }): Promise<PlatformPlan> {
@@ -329,7 +357,8 @@ export async function updateSubscription(id: string, input: UpdateSubscriptionIn
 }
 
 export async function listSubscriptions(q: ListSubscriptionsQuery) {
-  const where: Prisma.SchoolSubscriptionWhereInput = { isDeleted: false, tenant: NOT_PLATFORM };
+  // A deleted school's subscription is not listed (renewing it would answer 404 SCHOOL_NOT_FOUND).
+  const where: Prisma.SchoolSubscriptionWhereInput = { isDeleted: false, tenant: { ...NOT_PLATFORM, isDeleted: false } };
   if (q.status) where.status = q.status;
   if (q.tenantId) where.tenantId = q.tenantId;
   if (q.plan) where.plan = { tier: q.plan };

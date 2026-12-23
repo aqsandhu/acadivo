@@ -23,6 +23,13 @@ import { useToast } from "@/components/ui/toaster";
 
 type Filter = "pending" | "overdue" | "submitted" | "graded" | "all";
 
+/** The list's state, with the late flag folded in ("Submitted late" / "Checked (late)"). */
+function displayState(h: Rec): string {
+  const state = String(h.state ?? "PENDING");
+  if (h.isLate && (state === "SUBMITTED" || state === "GRADED")) return `${state}_LATE`;
+  return state;
+}
+
 function stateTone(s: string) {
   return s === "OVERDUE" ? "danger" : s === "PENDING" ? "warning" : toneFor(s);
 }
@@ -73,13 +80,14 @@ export function HomeworkView({ path, canSubmit }: { path: string; canSubmit?: bo
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {items.map((h) => {
             const state = String(h.state ?? "PENDING");
+            const shown = displayState(h);
             const sub = h.submission as Rec | null;
             return (
               <li key={String(h.id)}>
                 <button type="button" onClick={() => setOpen(h)} className="surface flex h-full w-full flex-col gap-2 p-4 text-start transition-shadow hover:shadow-lift">
                   <div className="flex items-start justify-between gap-2">
                     <Badge tone="primary">{pickStr(h, "subject.name")}</Badge>
-                    <Badge tone={stateTone(state)}>{tx(`enums.homework.${state}`)}</Badge>
+                    <Badge tone={stateTone(shown)}>{tx(`enums.homework.${shown}`)}</Badge>
                   </div>
                   <p className="line-clamp-2 font-semibold">{String(h.title)}</p>
                   <p className="line-clamp-2 text-sm text-muted-foreground">{String(h.description ?? "")}</p>
@@ -123,7 +131,7 @@ function HomeworkModal({ hw, canSubmit, onClose }: { hw: Rec; canSubmit?: boolea
 
   const m = useMutation(() => api.post(E.homework.submit(String(hw.id)), { submissionText: text.trim() || undefined, attachments: files }), {
     onSuccess: () => {
-      toast.success(t("common.sentOk"));
+      toast.success(t("classroom.homework.submitOk"));
       invalidate("/student", "/homework");
       onClose();
     },
@@ -160,7 +168,7 @@ function HomeworkModal({ hw, canSubmit, onClose }: { hw: Rec; canSubmit?: boolea
       }
     >
       <div className="space-y-4">
-        <Badge tone={stateTone(String(hw.state))}>{tx(`enums.homework.${hw.state ?? "PENDING"}`)}</Badge>
+        <Badge tone={stateTone(displayState(hw))}>{tx(`enums.homework.${displayState(hw)}`)}</Badge>
         <p className="whitespace-pre-wrap leading-relaxed">{String(hw.description ?? "")}</p>
         <AttachmentList value={hw.attachments} />
         {submitted && !editing && (

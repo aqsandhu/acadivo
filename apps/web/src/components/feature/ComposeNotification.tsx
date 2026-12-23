@@ -259,7 +259,10 @@ function PeoplePicker({ value, onChange, roles }: { value: Rec[]; onChange: (v: 
                     <Avatar name={fullName(p)} size={34} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{fullName(p)}</p>
-                      <p className="truncate text-xs text-muted-foreground ltr-nums">{String(p.uniqueId ?? "")}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        <span className="ltr-nums">{String(p.uniqueId ?? "")}</span>
+                        {asList<Rec>(p.children).length > 0 && ` · ${t("comms.compose.parentOf", { names: asList<Rec>(p.children).map((c) => fullName(c)).join(", ") })}`}
+                      </p>
                     </div>
                     <span className={cn("flex h-5 w-5 items-center justify-center rounded border", on ? "border-primary bg-primary text-primary-foreground" : "border-input")} aria-hidden>
                       {on ? "✓" : ""}

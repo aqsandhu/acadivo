@@ -160,11 +160,13 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
             )
           : null,
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: _select,
+        // Roles without chat get no Messages tab (it would only be a dead end).
+        selectedIndex: messaging ? _tab : (_tab == 0 ? 0 : _tab - 1),
+        onDestinationSelected: (i) => _select(messaging || i == 0 ? i : i + 1),
         destinations: [
           NavigationDestination(
               icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home_rounded), label: context.tr('Home')),
+          if (messaging)
           NavigationDestination(
             icon: Badge(
                 isLabelVisible: unread.messages > 0,

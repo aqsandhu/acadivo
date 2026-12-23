@@ -51,6 +51,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** Shown in the phone bottom bar. */
   mobile?: boolean;
+  /** Shorter label for the phone bottom bar (five narrow cells; long Urdu labels get cut). */
+  short?: TKey;
   permission?: SuperAdminPermission;
   badge?: "notifications" | "messages";
 }
@@ -83,7 +85,8 @@ const campus = (base: string): NavGroup => ({
 
 /** Phase 2 (P2-C): school van tracking + alumni network (free for every school). */
 const community = (base: string, role: "STAFF" | "STUDENT" | "PARENT"): NavGroup => ({
-  label: "transport.group",
+  // Parents only get the school van here: "Transport & alumni" promised a link they don't have.
+  label: role === "PARENT" ? "transport.nav" : "transport.group",
   items: [
     { href: `${base}/transport`, label: role === "STAFF" ? "transport.nav" : "transport.navFamily", icon: Bus },
     ...(role === "STAFF" ? [{ href: `${base}/alumni`, label: "alumni.nav" as const, icon: GraduationCap }] : []),
@@ -259,7 +262,7 @@ export const NAV: Record<Role, NavGroup[]> = {
   // Narrow roles: their own area + notifications. No messages / notices / offers.
   DRIVER: [
     {
-      label: "transport.group",
+      label: "transport.driverHome.group",
       items: [
         { href: "/driver", label: "transport.driverHome.title", icon: Bus, mobile: true },
         { href: "/notifications", label: "nav.notifications", icon: Bell, badge: "notifications", mobile: true },
@@ -270,11 +273,11 @@ export const NAV: Record<Role, NavGroup[]> = {
     {
       label: "alumni.group",
       items: [
-        { href: "/alumni", label: "alumni.navHome", icon: CalendarDays, mobile: true },
+        { href: "/alumni", label: "alumni.navHome", short: "alumni.navHomeShort", icon: CalendarDays, mobile: true },
         { href: "/alumni/directory", label: "alumni.navDirectory", icon: UsersRound, mobile: true },
-        { href: "/alumni/jobs", label: "alumni.navJobs", icon: Briefcase, mobile: true },
+        { href: "/alumni/jobs", label: "alumni.navJobs", short: "alumni.navJobsShort", icon: Briefcase, mobile: true },
         { href: "/alumni/mentorship", label: "alumni.navMentorship", icon: HeartHandshake },
-        { href: "/alumni/profile", label: "alumni.navProfile", icon: UserRound, mobile: true },
+        { href: "/alumni/profile", label: "alumni.navProfile", short: "alumni.navProfileShort", icon: UserRound, mobile: true },
         { href: "/notifications", label: "nav.notifications", icon: Bell, badge: "notifications" },
       ],
     },
@@ -283,4 +286,11 @@ export const NAV: Record<Role, NavGroup[]> = {
 
 export function mobileNav(role: Role): NavItem[] {
   return NAV[role].flatMap((g) => g.items).filter((i) => i.mobile).slice(0, 4);
+}
+
+/** Is this nav link the current page? Role homes ("/alumni") match only themselves, not their sub-pages. */
+export function isActive(pathname: string, href: string) {
+  const base = href.split("?")[0]!;
+  const isRoot = base.split("/").filter(Boolean).length === 1 && ["/super-admin", "/principal", "/admin", "/teacher", "/student", "/parent", "/driver", "/alumni"].includes(base);
+  return isRoot ? pathname === base : pathname === base || pathname.startsWith(`${base}/`);
 }

@@ -18,6 +18,7 @@ import { useFormat } from "@/lib/i18n/format";
 import { compact, dateInputToISO, isoToDateInput } from "@/lib/utils";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { CredentialsCard, type Credential } from "@/components/feature/CredentialsCard";
+import { PeopleExport, PeopleImport, type PeopleEntity } from "@/components/feature/admin/PeopleImportExport";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,7 @@ import { useToast } from "@/components/ui/toaster";
 type Kind = "TEACHER" | "STUDENT" | "PARENT";
 
 const listPath: Record<Kind, string> = { TEACHER: E.schoolAdmin.teachers, STUDENT: E.schoolAdmin.students, PARENT: E.schoolAdmin.parents };
+const ENTITY: Record<Kind, PeopleEntity> = { TEACHER: "teachers", STUDENT: "students", PARENT: "parents" };
 
 function useText() {
   const { t } = useI18n();
@@ -231,9 +233,13 @@ export function AdminPeople({ kind }: { kind: Kind }) {
         title={meta.title}
         description={meta.sub}
         actions={
-          <Button onClick={() => setEdit(null)}>
-            <Plus /> {meta.add}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <PeopleImport entity={ENTITY[kind]} />
+            <PeopleExport entity={ENTITY[kind]} classId={kind !== "TEACHER" ? classId || undefined : undefined} />
+            <Button onClick={() => setEdit(null)}>
+              <Plus /> {meta.add}
+            </Button>
+          </div>
         }
       />
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
@@ -276,7 +282,7 @@ export function AdminPeople({ kind }: { kind: Kind }) {
       {link && <LinkParentModal student={link} onClose={() => setLink(null)} onCreated={setCreds} />}
       {creds && (
         <Modal open onOpenChange={(o) => !o && setCreds(null)} title={t("common.generatedIds")} footer={<Button onClick={() => setCreds(null)}>{t("common.close")}</Button>}>
-          <CredentialsCard items={creds} />
+          <CredentialsCard items={creds} hideTitle />
         </Modal>
       )}
       {dialog}

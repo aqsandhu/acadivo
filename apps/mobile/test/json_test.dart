@@ -211,4 +211,27 @@ void main() {
       }
     });
   });
+
+  group('walkthrough fixes (WALK-6)', () {
+    test('times, years and marks keep their reading order in an Urdu line', () {
+      // A left-to-right mark in front stops the Urdu (Arabic-letter) context from turning
+      // "4:00 PM" into "PM 4:00" or "2026-2027" into "2027-2026".
+      final t = fmtTime(DateTime(2026, 12, 24, 16));
+      expect(t, '${lrm}4:00 PM');
+      expect(t.replaceAll(lrm, ''), '4:00 PM');
+      expect(ltr('2026-2027'), '${lrm}2026-2027');
+      expect(ltr(''), '');
+      expect(fmtTime(null), '');
+    });
+
+    test('large counts get thousands separators', () {
+      expect(fmtCount(100000), '100,000');
+      expect(fmtCount(null), '0');
+    });
+
+    test('uniqueId reads as ID, with an Urdu name', () {
+      expect(humanize('uniqueId'), 'ID');
+      expect(RegExp(r'[A-Za-z]{2,}').hasMatch(translate('ur', 'ID')), isFalse);
+    });
+  });
 }

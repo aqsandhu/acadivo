@@ -66,7 +66,7 @@ export default function SuperAdminDashboard() {
             <StatCard loading={loading} tone="violet" icon={<Activity />} label={t("platform.dash.dailyActive")} value={f.number(pickNum(d, "users.dau"))} hint={t("platform.dash.notificationsToday", { n: f.number(pickNum(d, "activityToday.notifications")) })} />
             <StatCard loading={loading} tone="amber" icon={<CalendarClock />} label={t("platform.dash.expiring")} value={f.number(pickNum(d, "subscriptionsExpiringIn30Days"))} href="/super-admin/subscriptions" />
           </StatGrid>
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             <Panel title={t("platform.dash.usersByRole")} className="lg:col-span-2">
               {byRole.length ? <BarChart data={byRole} format={f.number} label={t("platform.dash.usersByRole")} /> : <EmptyState compact />}
             </Panel>
@@ -74,7 +74,7 @@ export default function SuperAdminDashboard() {
               <DonutChart data={status} center={f.number(pickNum(d, "schools.total"))} centerLabel={t("platform.dash.totalSchools")} format={f.number} />
             </Panel>
           </div>
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             <Panel title={t("platform.dash.schoolsByPlan")}>
               <DonutChart data={byPlan} format={f.number} />
             </Panel>

@@ -250,7 +250,8 @@ class _PlanCard extends StatelessWidget {
           ]),
           const SizedBox(height: 4),
           Text(
-            plan.priceMonthly > 0 ? '${fmtMoney(plan.priceMonthly)} ${context.tr('/ month')}' : context.tr('Free'),
+            // The Free plan's name already says "Free": show its price as Rs 0, not "Free" twice.
+            plan.priceMonthly > 0 ? '${fmtMoney(plan.priceMonthly)} ${context.tr('/ month')}' : '${fmtMoney(0)} ${context.tr('/ month')}',
             style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 8),

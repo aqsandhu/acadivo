@@ -11,7 +11,7 @@ export default function StaffLiveClasses() {
     <div className="page-container space-y-6">
       <PageHeader icon={<Video />} title={t("live.title")} description={t("live.subStaff")} className="mb-0" />
       <LiveOverview />
-      <LiveClassBoard manage />
+      <LiveClassBoard manage upsell={false} />
     </div>
   );
 }

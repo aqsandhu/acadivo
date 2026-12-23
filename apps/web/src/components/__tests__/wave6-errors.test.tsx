@@ -159,7 +159,9 @@ describe("canteen", () => {
     fireEvent.click(await screen.findByRole("tab", { name: /my orders/i }));
     fireEvent.click(await screen.findByRole("button", { name: /cancel order/i }));
     const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: /confirm/i }));
+    // The dialog's own buttons say "Keep order" / "Cancel order" (never two "Cancel"s).
+    expect(within(dialog).getByRole("button", { name: /keep order/i })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: /cancel order/i }));
     expect(await screen.findByText(/kitchen has already started/i)).toBeInTheDocument();
     await waitFor(() => expect(calls.filter((c) => c.method === "GET" && c.path === "/canteen/orders").length).toBeGreaterThan(1));
     expect(await screen.findByText(/preparing/i)).toBeInTheDocument();
@@ -205,8 +207,13 @@ describe("first login", () => {
 });
 
 describe("dashboard today cards", () => {
+  const ENT = (online: boolean) => ok({ tier: online ? "STANDARD" : "FREE", features: { AI_TEACHER: online, AI_STUDENT_VERIFY: true, SMS: online, ONLINE_CLASSES: online } });
+  beforeEach(() => {
+    auth.user = { id: "p1", role: "PARENT", firstName: "P", lastName: "Two", uniqueId: "PRT-X-1" };
+  });
   it("parent: next live class, today's canteen order and the van on a trip", async () => {
     routeFetch({
+      "GET /billing/entitlements": ENT(true),
       "GET /live-classes": ok([{ id: "l1", title: "Maths revision", status: "LIVE", startAt: "2026-12-23T09:00:00Z", endAt: "2026-12-23T10:00:00Z" }]),
       "GET /canteen/orders": ok([{ id: "o1", orderNumber: "CO-1", status: "PREPARING", student: { name: "Ali" } }]),
       "GET /transport/my": ok([{ studentId: "s9", studentName: "Ali", activeTrip: { status: "ACTIVE", type: "PICKUP", riderStatus: "WAITING", eta: { etaSeconds: 420 } } }]),
@@ -220,6 +227,7 @@ describe("dashboard today cards", () => {
 
   it("renders nothing when the plan has no online classes and there is no order or trip", async () => {
     const { calls } = routeFetch({
+      "GET /billing/entitlements": ENT(false),
       "GET /live-classes": fail(402, "FEATURE_NOT_IN_PLAN", "Upgrade"),
       "GET /canteen/orders": ok([]),
       "GET /transport/my": ok([{ studentId: "s9", studentName: "Ali", activeTrip: null }]),
@@ -229,6 +237,8 @@ describe("dashboard today cards", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.getByTestId("dash-today")).toBeEmptyDOMElement();
     expect(screen.queryByTestId("dash-next-live")).toBeNull();
+    // A free plan never asks for online classes (no 402 in the browser console).
+    expect(calls.some((c) => c.path === "/live-classes")).toBe(false);
   });
 });
 

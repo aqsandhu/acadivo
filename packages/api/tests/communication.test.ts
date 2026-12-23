@@ -37,11 +37,21 @@ describe("Messaging — contacts", () => {
     expect(list).not.toContain(sc.parent3.id);
   });
 
+  it("teacher finds a parent by the child's name and sees only own students as their children", async () => {
+    const res = await request(app).get("/api/v1/communication/contacts?role=PARENT&search=sara").set(auth(sc.classTeacher));
+    expect(ids(res)).toEqual([sc.parent1.id]);
+    const kids = (res.body.data[0].children as Array<{ id: string }>).map((c) => c.id);
+    expect(kids).toEqual([sc.s1.id]); // parent1's other child (another class) is not revealed
+  });
+
   it("parent sees the teachers of their children; role and search filters work", async () => {
     const res = await request(app).get("/api/v1/communication/contacts?role=TEACHER").set(auth(sc.parent1));
     expect(ids(res).sort()).toEqual([sc.classTeacher.id, sc.mathTeacher.id].sort());
     const search = await request(app).get("/api/v1/communication/contacts?search=maryam").set(auth(sc.parent1));
     expect(ids(search)).toEqual([sc.mathTeacher.id]);
+    // A full name ("first last") matches too — every word must match some name part.
+    const full = await request(app).get("/api/v1/communication/contacts?search=maryam%20khan").set(auth(sc.parent1));
+    expect(ids(full)).toEqual([sc.mathTeacher.id]);
   });
 });
 

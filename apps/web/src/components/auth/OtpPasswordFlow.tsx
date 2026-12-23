@@ -132,14 +132,16 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
 
   const steps: { key: Step; label: string }[] = [
     { key: "id", label: t("auth.stepId") },
-    { key: "code", label: t("auth.stepCode") },
-    { key: "done", label: t("auth.stepPassword") },
+    // Step 2 asks for the code and the new password together; with a temporary-password token
+    // there is no code, only the new password. Step 3 is the success screen.
+    { key: "code", label: setupToken ? t("auth.stepPassword") : t("auth.stepCode") },
+    { key: "done", label: t("auth.stepDone") },
   ];
   const idx = steps.findIndex((s) => s.key === step);
 
   return (
     <AuthLayout title={mode === "setup" ? t("auth.setPasswordTitle") : t("auth.forgotTitle")} subtitle={mode === "setup" ? t("auth.setPasswordSubtitle") : t("auth.forgotSubtitle")}>
-      <ol className="mb-8 flex items-center gap-2" aria-label="Steps">
+      <ol className="mb-8 flex items-center gap-2" aria-label={t("auth.stepsLabel")}>
         {steps.map((s, i) => (
           <li key={s.key} className="flex flex-1 items-center gap-2">
             <span

@@ -111,7 +111,7 @@ describe("proxy routing (role cookie is only a routing hint)", () => {
   });
   it("sends people to their own area", () => {
     expect(routeFor("/", "PARENT")).toBe("/parent");
-    expect(routeFor("/super-admin/schools", "TEACHER")).toBe("/teacher");
+    expect(routeFor("/super-admin/schools", "TEACHER")).toBe("/teacher?denied=1");
     expect(routeFor("/teacher/marks", "TEACHER")).toBeNull();
     expect(routeFor("/messages", "STUDENT")).toBeNull();
   });
@@ -120,8 +120,8 @@ describe("proxy routing (role cookie is only a routing hint)", () => {
     expect(routeFor("/profile", "ALUMNI")).toBeNull();
     expect(routeFor("/", "DRIVER")).toBe("/driver");
     expect(routeFor("/", "ALUMNI")).toBe("/alumni");
-    expect(routeFor("/driver", "STUDENT")).toBe("/student");
-    expect(routeFor("/teacher", "ALUMNI")).toBe("/alumni");
+    expect(routeFor("/driver", "STUDENT")).toBe("/student?denied=1");
+    expect(routeFor("/teacher", "ALUMNI")).toBe("/alumni?denied=1");
   });
   it("treats an unknown role value as signed out", () => {
     expect(routeFor("/admin", "HACKER")).toBe("/login?next=%2Fadmin");

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
+import { DocumentTitle } from "@/components/ui/document-title";
 
 /** Friendly dashboard header: greeting, today's date and quick actions. */
 export function Hero({ subtitle, actions, children }: { subtitle?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
@@ -14,6 +15,7 @@ export function Hero({ subtitle, actions, children }: { subtitle?: ReactNode; ac
   const key = h < 12 ? "shell.greetingMorning" : h < 17 ? "shell.greetingAfternoon" : "shell.greetingEvening";
   return (
     <section className="relative mb-6 overflow-hidden rounded-2xl border bg-card p-5 shadow-soft sm:p-7">
+      <DocumentTitle title={t("nav.dashboard")} />
       <div className="absolute inset-0 bg-hero" aria-hidden />
       <div className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>

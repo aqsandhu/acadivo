@@ -13,6 +13,7 @@ import { useFormat } from "@/lib/i18n/format";
 import { compact, currentAcademicYear, dateInputToISO, isoToDateInput, todayISODate } from "@/lib/utils";
 import { AreaChart, BarChart, DonutChart, ProgressBar } from "@/components/charts/charts";
 import { FeeDefaulters } from "@/components/feature/SchoolReports";
+import { ExportMenu } from "@/components/feature/admin/PeopleImportExport";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
@@ -112,12 +113,13 @@ function Records() {
   const { classOptions } = useClasses();
   const [status, setStatus] = useState("");
   const [classId, setClassId] = useState("");
+  const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pay, setPay] = useState<Rec | null>(null);
   const [plan, setPlan] = useState<Rec | null>(null);
   const [waive, setWaive] = useState<Rec | null>(null);
   const [generate, setGenerate] = useState(false);
-  const q = useApi<unknown>(E.fee.records, { page, limit: 25, status: status || undefined, classId: classId || undefined });
+  const q = useApi<unknown>(E.fee.records, { page, limit: 25, status: status || undefined, classId: classId || undefined, search: search.trim() || undefined });
   const raw = q.data as Rec | undefined;
   const remind = async (r: Rec) => {
     try {
@@ -130,15 +132,19 @@ function Records() {
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-end gap-3">
+        <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("school.fees.searchStudent")} className="w-full sm:w-64" />
         <div className="w-44">
           <Select aria-label={t("common.status")} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} options={["UNPAID", "PARTIAL", "OVERDUE", "PAID", "WAIVED"].map((s) => ({ value: s, label: tx(`enums.feeStatus.${s}`) }))} placeholder={t("platform.schools.allStatuses")} className="h-10" />
         </div>
         <div className="w-44">
           <Select aria-label={t("common.class")} value={classId} onChange={(e) => { setClassId(e.target.value); setPage(1); }} options={classOptions} placeholder={t("school.people.allClasses")} className="h-10" />
         </div>
-        <Button className="ms-auto" onClick={() => setGenerate(true)}>
-          <FilePlus2 /> {t("school.fees.generate")}
-        </Button>
+        <div className="ms-auto flex gap-2">
+          <ExportMenu path={E.export.fee} name="fees" query={{ classId: classId || undefined, status: status || undefined }} />
+          <Button onClick={() => setGenerate(true)}>
+            <FilePlus2 /> {t("school.fees.generate")}
+          </Button>
+        </div>
       </div>
       {raw?.totals && (
         <div className="mb-4 grid grid-cols-3 gap-3 text-center">
@@ -771,7 +777,22 @@ function Payments() {
       rowKey={(r) => String(r.id)}
       columns={[
         { key: "receipt", header: t("school.fees.receipt"), primary: true, cell: (r) => <span className="font-mono ltr-nums">{String(r.receiptNumber ?? "—")}</span> },
-        { key: "student", header: t("common.student"), cell: (r) => fullName((r.student?.user ?? r.student) as Rec) || "—" },
+        {
+          key: "student",
+          header: t("common.student"),
+          // The API nests the student under the fee record: payment.feeRecord.student.user.
+          cell: (r) => {
+            const st = (r.student ?? r.feeRecord?.student) as Rec | undefined;
+            const name = fullName((st?.user ?? st) as Rec);
+            if (!name) return "—";
+            return (
+              <div className="min-w-0">
+                <p className="truncate font-medium">{name}</p>
+                <p className="truncate text-xs text-muted-foreground ltr-nums">{[pickStr(st, "user.uniqueId"), pickStr(r, "feeRecord.feeStructure.name")].filter(Boolean).join(" · ")}</p>
+              </div>
+            );
+          },
+        },
         { key: "amount", header: t("common.amount"), cell: (r) => <span className="font-semibold">{f.money(r.amount)}</span>, align: "end" },
         { key: "method", header: t("school.fees.method"), cell: (r) => tx(`enums.payment.${r.method}`) },
         { key: "date", header: t("school.fees.paidAt"), cell: (r) => f.date(r.paidAt ?? r.createdAt) },

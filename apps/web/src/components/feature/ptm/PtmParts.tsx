@@ -61,7 +61,7 @@ export function BookingRow({ b, view, actions }: { b: Rec; view: "TEACHER" | "PA
         <span className="text-[11px] font-semibold uppercase leading-none">{f.dayMonth(b.startAt)}</span>
         <span className="text-xs font-bold leading-tight ltr-nums">{f.time(b.startAt)}</span>
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-56">
         <p className="font-semibold leading-snug" dir="auto">
           {view === "PARENT" ? t("ptm.booking.with", { name: String(b.teacherName ?? "") }) : t("ptm.booking.about", { name: String(b.studentName ?? "") })}
           {b.studentClass && view !== "PARENT" ? <span className="font-normal text-muted-foreground"> · {String(b.studentClass)}</span> : null}
@@ -101,7 +101,8 @@ export function BookingRow({ b, view, actions }: { b: Rec; view: "TEACHER" | "PA
           <p className={cn("mt-1 text-xs", b.canChange ? "text-muted-foreground" : "text-warning")}>{b.canChange ? t("ptm.booking.deadline", { time: f.dateTime(b.changeDeadline) }) : t("ptm.booking.locked")}</p>
         )}
       </div>
-      <div className="flex flex-col items-end gap-2">
+      {/* Phones: status + actions drop under the details instead of squeezing them into a narrow column. */}
+      <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto sm:flex-col sm:items-end">
         <Badge tone={bookingTone(String(b.status))}>{tx(`ptm.status.${b.status}`)}</Badge>
         {actions && <div className="flex flex-wrap justify-end gap-2">{actions}</div>}
       </div>
@@ -128,7 +129,7 @@ function CancelBookingButton({ b }: { b: Rec }) {
         className="text-destructive"
         loading={m.pending}
         onClick={async () => {
-          if (await confirm({ title: t("ptm.booking.cancel"), body: t("ptm.booking.cancelConfirm"), danger: true, confirmLabel: t("ptm.booking.cancel") })) void m.run();
+          if (await confirm({ title: t("ptm.booking.cancel"), body: t("ptm.booking.cancelConfirm"), danger: true, confirmLabel: t("ptm.booking.cancel"), cancelLabel: t("ptm.booking.keep") })) void m.run();
         }}
       >
         <XCircle /> {t("ptm.booking.cancel")}
@@ -748,7 +749,7 @@ function EventReport({ ev, onClose }: { ev: Rec; onClose: () => void }) {
       ) : (
         <div className="space-y-5">
           <StatGrid cols={4}>
-            <StatCard icon={<CalendarClock />} label={t("ptm.status.OPEN")} value={f.number(totals.slots)} />
+            <StatCard icon={<CalendarClock />} label={t("ptm.event.totalSlots")} value={f.number(totals.slots)} />
             <StatCard tone="blue" icon={<Users />} label={t("ptm.status.BOOKED")} value={f.number(num(totals.booked) + num(totals.completed) + num(totals.noShow))} />
             <StatCard tone="violet" icon={<NotebookPen />} label={t("ptm.status.COMPLETED")} value={f.number(totals.completed)} />
             <StatCard tone="amber" icon={<CalendarPlus />} label={t("ptm.event.utilisation")} value={f.percent(totals.utilisationPercent)} />
@@ -758,7 +759,7 @@ function EventReport({ ev, onClose }: { ev: Rec; onClose: () => void }) {
               <thead className="bg-muted/50 text-xs text-muted-foreground">
                 <tr>
                   <th className="p-3 text-start font-medium">{t("live.overview.teacher")}</th>
-                  <th className="p-3 text-end font-medium">{t("ptm.status.OPEN")}</th>
+                  <th className="p-3 text-end font-medium">{t("ptm.event.totalSlots")}</th>
                   <th className="p-3 text-end font-medium">{t("ptm.status.BOOKED")}</th>
                   <th className="p-3 text-end font-medium">{t("ptm.status.COMPLETED")}</th>
                   <th className="p-3 text-end font-medium">{t("ptm.status.NO_SHOW")}</th>

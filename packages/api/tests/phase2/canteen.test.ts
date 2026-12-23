@@ -86,6 +86,12 @@ describe("canteen", () => {
       expect(orderingOpenFor(s, addDays(todayDateOnly(), 30)).open).toBe(false);
       expect(orderingOpenFor({ ...s, openDays: [] }, addDays(todayDateOnly(), 1)).open).toBe(false);
       expect(orderingOpenFor({ ...s, isOpen: false }, addDays(todayDateOnly(), 1)).open).toBe(false);
+      // Each closed state carries a stable code the apps translate (Urdu screens must not show the English reason).
+      expect(orderingOpenFor(s, addDays(todayDateOnly(), -1)).code).toBe("DAY_PASSED");
+      expect(orderingOpenFor(s, addDays(todayDateOnly(), 30)).code).toBe("TOO_FAR_AHEAD");
+      expect(orderingOpenFor({ ...s, openDays: [] }, addDays(todayDateOnly(), 1)).code).toBe("CLOSED_DAY");
+      expect(orderingOpenFor({ ...s, isOpen: false }, addDays(todayDateOnly(), 1)).code).toBe("NOT_TAKING_ORDERS");
+      expect(orderingOpenFor(s, addDays(todayDateOnly(), 1)).code).toBeUndefined();
     });
   });
 

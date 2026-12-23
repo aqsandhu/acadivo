@@ -124,7 +124,7 @@ export function StudentAiCheck({
   questionId: string;
   className?: string;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const f = useFormat();
   const ent = useEntitlements();
   const [busy, setBusy] = useState(false);
@@ -144,7 +144,7 @@ export function StudentAiCheck({
     }
     setBusy(true);
     try {
-      const r = await aiApi.verify(questionId);
+      const r = await aiApi.verify(questionId, locale === "ur" ? "ur" : "auto");
       setResult(r);
       setHistory(null);
       invalidate(E.billing.entitlements, E.billing.studentAi);

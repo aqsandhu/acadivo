@@ -1,10 +1,12 @@
 "use client";
+
 /** Report panels used by the principal (and administration where the API shape matches). */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { AlertTriangle, BellRing, CheckCircle2, MessageCircle, Trophy } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
+import { ExportMenu } from "@/components/feature/admin/PeopleImportExport";
 import { useApi, useMutation } from "@/lib/api/hooks";
 import { asList, fullName, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
@@ -34,7 +36,7 @@ function defaultRange() {
   return { from: isoToDateInput(from.toISOString()), to: isoToDateInput(to.toISOString()) };
 }
 
-function RangeBar({ from, to, onChange, classId, onClass }: { from: string; to: string; onChange: (r: { from: string; to: string }) => void; classId?: string; onClass?: (c: string) => void }) {
+function RangeBar({ from, to, onChange, classId, onClass, extra }: { from: string; to: string; onChange: (r: { from: string; to: string }) => void; classId?: string; onClass?: (c: string) => void; extra?: ReactNode }) {
   const { t } = useI18n();
   const { classOptions } = useClasses();
   return (
@@ -50,6 +52,7 @@ function RangeBar({ from, to, onChange, classId, onClass }: { from: string; to: 
           <Select value={classId ?? ""} onChange={(e) => onClass(e.target.value)} options={classOptions} placeholder={t("school.people.allClasses")} className="h-10 w-48" />
         </Field>
       )}
+      {extra && <div className="ms-auto">{extra}</div>}
     </div>
   );
 }
@@ -66,7 +69,7 @@ export function AttendanceReport({ path = E.principal.reportAttendance }: { path
   const byStatus = Object.entries((d?.overall?.byStatus ?? {}) as Record<string, number>).map(([k, v], i) => ({ label: tx(`enums.attendance.${k}`), value: v, color: CHART_COLORS[i % 5] }));
   return (
     <div>
-      <RangeBar {...range} onChange={setRange} classId={classId} onClass={setClassId} />
+      <RangeBar {...range} onChange={setRange} classId={classId} onClass={setClassId} extra={<ExportMenu path={E.export.attendance} name="attendance" query={{ from: range.from, to: range.to, classId: classId || undefined }} />} />
       {q.initialLoading ? (
         <Spinner />
       ) : q.error && !d ? (

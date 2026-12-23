@@ -3,6 +3,7 @@
  * Messaging: conversation list + thread, realtime delivery, read receipts
  * (seen/unseen), typing indicator and presence.
  */
+import { DocumentTitle } from "@/components/ui/document-title";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Check, CheckCheck, Loader2, MessageCirclePlus, Paperclip, SendHorizontal, Trash2, X } from "lucide-react";
@@ -24,6 +25,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
 import { toAttachments, type Attachment } from "@/components/ui/file-picker";
+import { mergeLatest, replaceOptimistic } from "./mergeLatest";
 
 interface Msg extends Rec {
   id: string;
@@ -84,12 +86,13 @@ export function ChatApp() {
 
   return (
     <div className="page-container !pb-4 lg:!pb-6">
-      <div className="surface flex h-[calc(100dvh-9.5rem)] overflow-hidden lg:h-[calc(100dvh-7.5rem)]">
+      <div className="surface flex h-[calc(100vh-9.5rem)] overflow-hidden supports-[height:100dvh]:h-[calc(100dvh-9.5rem)] lg:h-[calc(100vh-7.5rem)] lg:supports-[height:100dvh]:h-[calc(100dvh-7.5rem)]">
         {/* Conversation list */}
         <aside className={cn("flex w-full flex-col border-e md:w-[340px] md:shrink-0", activeId && "hidden md:flex")}>
           <div className="space-y-3 border-b p-4">
             <div className="flex items-center justify-between gap-2">
               <h1 className="text-xl font-bold">{t("comms.chat.title")}</h1>
+              <DocumentTitle title={t("comms.chat.title")} />
               <Button size="sm" onClick={() => setContactsOpen(true)}>
                 <MessageCirclePlus /> {t("comms.chat.newChat")}
               </Button>
@@ -205,7 +208,7 @@ function Thread({ conversationId, conversation, onBack }: { conversationId: stri
       try {
         const { data, meta: m } = await api.get<unknown>(E.communication.conversationMessages(conversationId), { limit: 30, before });
         const items = asList<Msg>(data, "messages").slice().reverse();
-        setMsgs((prev) => (before ? [...items, ...prev] : items));
+        setMsgs((prev) => (before ? [...items, ...prev] : mergeLatest(items, prev)));
         setHasMore(m ? m.page < m.totalPages : items.length >= 30);
         setError(null);
       } catch (e) {
@@ -321,10 +324,7 @@ function Thread({ conversationId, conversation, onBack }: { conversationId: stri
         ...(attachments.length ? { attachments: attachments.map((a) => ({ url: a.url, name: a.name })) } : {}),
       });
       const saved = ((data?.message as Rec) ?? data) as Msg;
-      setMsgs((prev) => {
-        const without = prev.filter((m) => m.id !== saved.id);
-        return without.map((m) => (m.id === tmp.id ? saved : m));
-      });
+      setMsgs((prev) => replaceOptimistic(prev, tmp.id, saved));
       invalidate(E.communication.conversations);
     } catch (err) {
       setMsgs((prev) => prev.map((m) => (m.id === tmp.id ? { ...m, _status: "failed" } : m)));
@@ -543,7 +543,11 @@ function ContactsModal({ open, onOpenChange, onPick }: { open: boolean; onOpenCh
   const [role, setRole] = useState<string>("");
   const q = useApi<unknown>(open ? E.communication.contacts : null, { search: search || undefined, role: role || undefined, limit: 50 });
   const people = asList<Rec>(q.data, "contacts", "users");
-  const roles = ["", "TEACHER", "PARENT", "STUDENT", "PRINCIPAL", "ADMIN"];
+  const { user } = useAuth();
+  // Students and parents can only message school staff (API contact policy), so they get no
+  // empty "Parent" / "Student" filters.
+  const family = user?.role === "STUDENT" || user?.role === "PARENT";
+  const roles = family ? ["", "TEACHER", "PRINCIPAL", "ADMIN"] : ["", "TEACHER", "PARENT", "STUDENT", "PRINCIPAL", "ADMIN"];
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={t("comms.chat.contactsTitle")} size="md">
       <div className="space-y-3">
@@ -577,6 +581,7 @@ function ContactsModal({ open, onOpenChange, onPick }: { open: boolean; onOpenCh
                     <p className="truncate font-medium">{fullName(p)}</p>
                     <p className="truncate text-xs text-muted-foreground">
                       {tx(`enums.role.${p.role}`)} · <span className="ltr-nums">{String(p.uniqueId ?? "")}</span>
+                      {asList<Rec>(p.children).length > 0 && ` · ${t("comms.compose.parentOf", { names: asList<Rec>(p.children).map((c) => fullName(c)).join(", ") })}`}
                     </p>
                   </div>
                 </button>

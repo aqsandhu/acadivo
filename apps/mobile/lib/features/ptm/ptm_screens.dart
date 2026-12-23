@@ -68,7 +68,7 @@ class BookingCard extends ConsumerWidget {
             '${fmtDate(start, context.lang)} · ${fmtTime(start)} · ${_modeLabel(context, jStr(b, ['mode']))}${location.isEmpty ? '' : ' · $location'}',
             style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.primary),
           ),
-          if (viewer != 'PARENT' && jStr(b, ['parentPhone']).isNotEmpty) Text(jStr(b, ['parentPhone']), style: t.textTheme.bodySmall),
+          if (viewer != 'PARENT' && jStr(b, ['parentPhone']).isNotEmpty) Text(jStr(b, ['parentPhone']), textDirection: TextDirection.ltr, style: t.textTheme.bodySmall),
           if (jStr(b, ['agenda']).isNotEmpty) ...[
             const SizedBox(height: 4),
             Text('${context.tr('Topic')}: ${jStr(b, ['agenda'])}'),
@@ -239,7 +239,7 @@ class PublishSlotsScreen extends ConsumerWidget {
             Choice('IN_PERSON', 'At school'),
             Choice('ONLINE', 'Online (video)'),
           ]),
-          const FieldSpec('location', 'Place (optional)', required: false),
+          const FieldSpec('location', 'Place', required: false),
         ],
         onSubmit: (v, picked) async {
           final date = v['date'] is DateTime ? fmtApiDate(v['date'] as DateTime) : '${v['date']}';
@@ -565,7 +565,7 @@ class _StaffPtmScreenState extends ConsumerState<StaffPtmScreen> {
               onTap: () => push(context, PtmReportScreen(eventId: jId(ev), title: jStr(ev, ['title']))),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Expanded(child: Text(jStr(ev, ['title']), style: t.textTheme.titleSmall)),
+                  Expanded(child: Text(jStr(ev, ['title']), textDirection: textDirectionOf(jStr(ev, ['title'])), style: t.textTheme.titleSmall)),
                   StatusChip(cancelled ? 'CANCELLED' : 'ACTIVE'),
                 ]),
                 Text(start == null ? jStr(ev, ['date']) : '${fmtDate(start, context.lang)} · ${fmtTime(start)} – ${fmtTime(jDate(ev, ['endsAt']))}',
@@ -614,7 +614,7 @@ class CreatePtmDayScreen extends ConsumerWidget {
             Choice('IN_PERSON', 'At school'),
             Choice('ONLINE', 'Online (video)'),
           ]),
-          FieldSpec('location', 'Place (optional)', required: false),
+          FieldSpec('location', 'Place', required: false),
           FieldSpec('description', 'Note for parents', type: FieldType.multiline, required: false),
         ],
         onSubmit: (v, _) async {

@@ -248,7 +248,7 @@ describe("transport — a morning pickup, start to end", () => {
     expect(res.status).toBe(200);
     const hits = eventsFor(S.parents[ali].user.id, "child_boarded");
     expect(hits).toHaveLength(1);
-    expect(hits[0].body).toMatch(/Ali boarded van/);
+    expect(hits[0].body).toMatch(/Ali boarded Van 1 \(LEA \d+\) at /); // never "van Van 1"
     // repeating the same mark does not notify twice
     await request(app).post(`${T}/driver/trips/${tripId}/riders/${S.students[ali].user.id}`).set(S.driver.auth).send({ status: "BOARDED" });
     expect(eventsFor(S.parents[ali].user.id, "child_boarded")).toHaveLength(1);

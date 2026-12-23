@@ -120,7 +120,7 @@ export function ChildSwitcher({ className }: { className?: string }) {
               on ? "border-primary bg-primary text-primary-foreground shadow-soft" : "bg-card hover:bg-muted"
             )}
           >
-            <Avatar name={k.name} src={k.avatar} size={30} />
+            <Avatar name={k.name} src={k.avatar} size={30} className={on ? "bg-card ring-2 ring-primary-foreground/60" : undefined} />
             <span className="text-start leading-tight">
               <span className="block font-semibold">{k.firstName}</span>
               {k.className && <span className={cn("block text-[11px]", on ? "opacity-80" : "text-muted-foreground")}>{k.className}{k.sectionName ? ` – ${k.sectionName}` : ""}</span>}

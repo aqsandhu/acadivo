@@ -91,7 +91,7 @@ function DetailsForm() {
           </Field>
         </FormGrid>
         <div>
-          <p className="mb-1.5 text-sm font-medium">{t("common.upload")}</p>
+          <p className="mb-1.5 text-sm font-medium">{t("comms.profile.photo")}</p>
           <FilePicker value={avatar} onChange={setAvatar} max={1} accept="image/*" kind="image" />
           {fe.avatar && <p role="alert" className="mt-1.5 text-xs font-medium text-destructive">{fe.avatar}</p>}
         </div>
@@ -324,6 +324,8 @@ function TwoFactorPanel() {
         </div>
         {backup && (
           <div className="rounded-lg border border-warning/40 bg-warning/10 p-3">
+            <p className="text-sm font-semibold">{t("comms.profile.backupTitle")}</p>
+            <p className="mb-2 mt-0.5 text-xs text-muted-foreground">{t("comms.profile.backupBody")}</p>
             <ul className="grid grid-cols-2 gap-1 font-mono text-sm ltr-nums sm:grid-cols-4">
               {backup.map((c) => (
                 <li key={c}>{c}</li>
@@ -340,7 +342,7 @@ function TwoFactorPanel() {
           <div className="flex flex-col gap-5 rounded-xl bg-muted/40 p-4 sm:flex-row">
             {setup.qrCodeDataUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={String(setup.qrCodeDataUrl)} alt="QR" width={168} height={168} className="h-[168px] w-[168px] shrink-0 rounded-lg bg-white p-2" />
+              <img src={String(setup.qrCodeDataUrl)} alt={t("comms.profile.qrAlt")} width={168} height={168} className="h-[168px] w-[168px] shrink-0 rounded-lg bg-white p-2" />
             ) : null}
             <div className="flex-1 space-y-3">
               <p className="text-sm">{t("comms.profile.scanQr")}</p>
@@ -366,8 +368,8 @@ function TwoFactorPanel() {
               <Field label={t("auth.password")}>
                 <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
               </Field>
-              <Field label={t("auth.code")}>
-                <Input inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} className="ltr-nums" />
+              <Field label={t("auth.code")} hint={t("comms.profile.codeOrBackup")}>
+                <Input value={code} onChange={(e) => setCode(e.target.value.trim())} autoComplete="one-time-code" className="ltr-nums" />
               </Field>
             </FormGrid>
             <Button variant="destructive" loading={disable.pending} disabled={!password || code.length < 6} onClick={() => void disable.run()}>

@@ -14,13 +14,23 @@ export interface Datum {
   color?: string;
 }
 
-function niceMax(v: number) {
-  if (v <= 0) return 1;
-  const p = Math.pow(10, Math.floor(Math.log10(v)));
-  const n = v / p;
-  const step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
-  return step * p;
+/**
+ * Top of the axis so that each of `divisions` grid steps is a round number (1, 1.5, 2, 2.5, 3,
+ * 4, 5, 6, 8 × 10ⁿ). Whole-number data gets whole-number steps, so tick labels never repeat
+ * (a max of 1 used to label its grid 0 · 0 · 1 · 1 · 1).
+ */
+export function niceMax(v: number, divisions = 4, integer = true) {
+  if (!(v > 0)) return integer ? divisions : 1;
+  const raw = v / divisions;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const n = raw / p;
+  const s = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((x) => n <= x + 1e-9) ?? 10;
+  let step = s * p;
+  if (integer) step = Math.max(1, Math.ceil(step));
+  return step * divisions;
 }
+
+const allWhole = (data: Datum[]) => data.every((d) => Number.isInteger(d.value));
 
 function SrTable({ data, format }: { data: Datum[]; format: (n: number) => string }) {
   return (
@@ -50,7 +60,8 @@ export function BarChart({
   max?: number;
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const max = maxProp ?? niceMax(Math.max(0, ...data.map((d) => d.value)));
+  const whole = allWhole(data);
+  const max = maxProp ?? niceMax(Math.max(0, ...data.map((d) => d.value)), 4, whole);
   const W = 600;
   const H = height;
   const padB = 28;
@@ -59,6 +70,8 @@ export function BarChart({
   const innerH = H - padB - padT;
   const bw = data.length ? (W - padL) / data.length : 0;
   const ticks = [0, 0.25, 0.5, 0.75, 1];
+  // Fit labels to the bar slot (~6.5 viewBox units per character at 11px).
+  const maxChars = Math.max(4, Math.floor(bw / 6.5));
   return (
     <figure className={cn("w-full", className)} aria-label={label} dir="ltr">
       <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full overflow-visible" role="img" aria-label={label}>
@@ -68,22 +81,22 @@ export function BarChart({
             <g key={tk}>
               <line x1={padL} x2={W} y1={y} y2={y} stroke="hsl(var(--border))" strokeDasharray={tk === 0 ? undefined : "3 4"} />
               <text x={padL - 6} y={y + 4} textAnchor="end" fontSize="11" fill="hsl(var(--muted-foreground))">
-                {format(Math.round(max * tk))}
+                {format(whole ? Math.round(max * tk) : max * tk)}
               </text>
             </g>
           );
         })}
         {data.map((d, i) => {
           const h = max ? (d.value / max) * innerH : 0;
-          const x = padL + i * bw + bw * 0.18;
-          const w = bw * 0.64;
+          const w = Math.min(bw * 0.64, 72); // one or two bars should not fill the whole chart
+          const x = padL + i * bw + (bw - w) / 2;
           const y = padT + innerH - h;
           return (
             <g key={`${d.label}-${i}`} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
               <rect x={padL + i * bw} y={padT} width={bw} height={innerH} fill="transparent" />
               <rect x={x} y={y} width={w} height={Math.max(h, d.value > 0 ? 2 : 0)} rx={Math.min(6, w / 3)} fill={d.color ?? CHART_COLORS[0]} opacity={hover === null || hover === i ? 1 : 0.55} />
               <text x={x + w / 2} y={H - 8} textAnchor="middle" fontSize="11" fill="hsl(var(--muted-foreground))">
-                {d.label.length > 8 ? `${d.label.slice(0, 7)}…` : d.label}
+                {d.label.length > maxChars ? `${d.label.slice(0, maxChars - 1)}…` : d.label}
               </text>
               {hover === i && (
                 <g>
@@ -127,9 +140,10 @@ export function AreaChart({
   const padT = 14;
   const padL = 36;
   const innerH = H - padB - padT;
-  const max = maxProp ?? niceMax(Math.max(0, ...data.map((d) => d.value)));
+  const whole = allWhole(data);
+  const max = maxProp ?? niceMax(Math.max(0, ...data.map((d) => d.value)), 2, whole);
   const step = data.length > 1 ? (W - padL - 8) / (data.length - 1) : 0;
-  const pts = data.map((d, i) => [padL + i * step, padT + innerH - (max ? (d.value / max) * innerH : 0)] as const);
+  const pts = data.map((d, i) => [padL + (data.length > 1 ? i * step : (W - padL - 8) / 2), padT + innerH - (max ? (d.value / max) * innerH : 0)] as const);
   const line = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
   const area = pts.length ? `${line} L${pts[pts.length - 1]![0]},${padT + innerH} L${pts[0]![0]},${padT + innerH} Z` : "";
   const labelEvery = Math.max(1, Math.ceil(data.length / 8));
@@ -148,13 +162,14 @@ export function AreaChart({
             <g key={tk}>
               <line x1={padL} x2={W} y1={y} y2={y} stroke="hsl(var(--border))" strokeDasharray={tk === 0 ? undefined : "3 4"} />
               <text x={padL - 6} y={y + 4} textAnchor="end" fontSize="11" fill="hsl(var(--muted-foreground))">
-                {format(Math.round(max * tk))}
+                {format(whole ? Math.round(max * tk) : max * tk)}
               </text>
             </g>
           );
         })}
         {area && <path d={area} fill={`url(#g${gid})`} />}
         {line && <path d={line} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />}
+        {pts.length === 1 && <circle cx={pts[0]![0]} cy={pts[0]![1]} r="4.5" fill={color} stroke="hsl(var(--card))" strokeWidth="2" />}
         {pts.map((p, i) => (
           <g key={i}>
             <rect x={p[0] - step / 2} y={padT} width={Math.max(step, 10)} height={innerH} fill="transparent" onMouseEnter={() => setHover(i)} />

@@ -48,7 +48,7 @@ class QuestionCard extends StatelessWidget {
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(Icons.help_outline_rounded, size: 18, color: t.colorScheme.onSurfaceVariant),
           const SizedBox(width: 8),
-          Expanded(child: Text(jStr(q, ['content', 'question', 'title']), style: t.textTheme.bodyLarge)),
+          Expanded(child: Text(jStr(q, ['content', 'question', 'title']), textDirection: textDirectionOf(jStr(q, ['content', 'question', 'title'])), style: t.textTheme.bodyLarge)),
         ]),
         if (answer.isNotEmpty) ...[
           const SizedBox(height: 8),
@@ -62,7 +62,7 @@ class QuestionCard extends StatelessWidget {
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Icon(Icons.check_circle_outline_rounded, size: 18, color: AppTheme.success),
               const SizedBox(width: 8),
-              Expanded(child: Text(answer)),
+              Expanded(child: Text(answer, textDirection: textDirectionOf(answer))),
             ]),
           ),
           if (isAiAssisted(q)) ...[
@@ -322,7 +322,7 @@ class _TeacherQaScreenState extends ConsumerState<TeacherQaScreen> {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text('${jName(q['student'])} · ${jStr(q, ['subject.name'])}', style: Theme.of(c).textTheme.labelLarge),
               const SizedBox(height: 6),
-              Text(jStr(q, ['content', 'question']), style: Theme.of(c).textTheme.titleMedium),
+              Text(jStr(q, ['content', 'question']), textDirection: textDirectionOf(jStr(q, ['content', 'question'])), style: Theme.of(c).textTheme.titleMedium),
               const SizedBox(height: 14),
               TextField(
                 key: const Key('qa-answer'),

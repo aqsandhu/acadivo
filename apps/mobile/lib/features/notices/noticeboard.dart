@@ -34,11 +34,11 @@ class NoticeCard extends StatelessWidget {
             Icon(Icons.push_pin_rounded, size: 16, color: t.colorScheme.primary),
             const SizedBox(width: 6),
           ],
-          Expanded(child: Text(jStr(n, ['title']), maxLines: compact ? 1 : 3, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall)),
+          Expanded(child: Text(jStr(n, ['title']), textDirection: textDirectionOf(jStr(n, ['title'])), maxLines: compact ? 1 : 3, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall)),
           if (priority == 'URGENT' || priority == 'HIGH') StatusChip(priority, tone: _priorityTone(priority)),
         ]),
         const SizedBox(height: 4),
-        Text(jStr(n, ['content', 'body']),
+        Text(jStr(n, ['content', 'body']), textDirection: textDirectionOf(jStr(n, ['content', 'body'])),
             maxLines: compact ? 2 : 4,
             overflow: TextOverflow.ellipsis,
             style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
@@ -87,7 +87,7 @@ class _NoticeboardScreenState extends ConsumerState<NoticeboardScreen> {
         initialChildSize: 0.6,
         maxChildSize: 0.92,
         builder: (c, scroll) => ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [
-          Text(jStr(n, ['title']), style: Theme.of(c).textTheme.titleLarge),
+          Text(jStr(n, ['title']), textDirection: textDirectionOf(jStr(n, ['title'])), style: Theme.of(c).textTheme.titleLarge),
           const SizedBox(height: 4),
           Text(
               [jName(n['postedByUser'] ?? n['postedBy']), fmtDateTime(jDate(n, ['createdAt']), c.lang)]
@@ -95,7 +95,7 @@ class _NoticeboardScreenState extends ConsumerState<NoticeboardScreen> {
                   .join(' · '),
               style: Theme.of(c).textTheme.bodySmall),
           const SizedBox(height: 14),
-          SelectableText(jStr(n, ['content', 'body']), style: Theme.of(c).textTheme.bodyLarge),
+          SelectableText(jStr(n, ['content', 'body']), textDirection: textDirectionOf(jStr(n, ['content', 'body'])), style: Theme.of(c).textTheme.bodyLarge),
           const SizedBox(height: 10),
           AttachmentChips(attachments: attachmentsOf(n['attachments'])),
           if (canManage) ...[

@@ -219,14 +219,25 @@ export async function getMarksSheet(actor: Actor, id: string, q: { sectionId: st
     prisma.mark.findMany({ where: { tenantId: actor.tenantId, examId: id, subjectId, sectionId: q.sectionId, isDeleted: false } }),
   ]);
   const byStudent = new Map(marks.map((m) => [m.studentId, m]));
+  // Marks of students whose term result is already published cannot be changed (see mark.service
+  // assertNotPublished) — tell the sheet up front so the teacher is not surprised on save.
+  const published = exam.term
+    ? await prisma.result.findMany({
+        where: { tenantId: actor.tenantId, studentId: { in: students.map((s) => s.userId) }, academicYear: exam.academicYear, term: exam.term, isPublished: true, isDeleted: false },
+        select: { studentId: true },
+      })
+    : [];
+  const locked = new Set(published.map((p) => p.studentId));
   return {
     exam: { id: exam.id, name: exam.name, type: exam.type, term: exam.term, maxMarks: exam.maxMarks, passingMarks: exam.passingMarks, academicYear: exam.academicYear, status: exam.status },
     subject,
     sectionId: q.sectionId,
     entered: marks.length,
+    lockedCount: locked.size,
     students: students.map((s) => {
       const m = byStudent.get(s.userId);
       return {
+        locked: locked.has(s.userId),
         studentId: s.userId,
         rollNumber: s.rollNumber,
         name: fullName(s.user),

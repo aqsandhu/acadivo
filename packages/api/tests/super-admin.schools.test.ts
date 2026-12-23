@@ -189,6 +189,9 @@ describe("super-admin: schools, plans and subscriptions", () => {
       expect(listed.body.data).toHaveLength(0);
       const withDeleted = await request(app).get(`${SA}/schools`).query({ search: s.code, includeDeleted: "true" }).set(auth(owner)).expect(200);
       expect(withDeleted.body.data).toHaveLength(1);
+      // Its subscription leaves the subscriptions list too (renewing it would be a 404).
+      const subs = await request(app).get(`${SA}/subscriptions`).query({ tenantId: s.tenantId }).set(auth(owner)).expect(200);
+      expect(subs.body.data).toHaveLength(0);
       await request(app).patch(`${SA}/schools/${s.tenantId}/status`).set(auth(owner)).send({ status: "ACTIVE" }).expect(400);
       await request(app).post(`${SA}/schools/${s.tenantId}/restore`).set(auth(owner)).expect(200);
       expect(await isTenantActive(s.tenantId)).toBe(true);
@@ -221,6 +224,19 @@ describe("super-admin: schools, plans and subscriptions", () => {
       const all = await request(app).get(`${SA}/plans`).query({ includeInactive: "true" }).set(auth(subs)).expect(200);
       expect(all.body.data.find((p: any) => p.id === c.body.data.id)?.isActive).toBe(false);
       await request(app).post(`${SA}/plans`).set(auth(subs)).send({ ...body, name: "x", priceMonthly: -1 }).expect(400);
+    });
+
+    it("counts the schools on each plan by their current subscription, not past ones", async () => {
+      const plansBefore = (await request(app).get(`${SA}/plans`).set(auth(owner)).expect(200)).body.data;
+      const count = (list: any[], tier: string) => list.filter((p: any) => p.tier === tier).reduce((n: number, p: any) => n + p._count.subscriptions, 0);
+      const s = await createSchool();
+      await request(app).post(`${SA}/schools/${s.tenantId}/subscription`).set(auth(owner)).send({ plan: "PREMIUM", billingCycle: "MONTHLY" }).expect(201);
+      await request(app).post(`${SA}/schools/${s.tenantId}/subscription`).set(auth(owner)).send({ plan: "STANDARD", billingCycle: "MONTHLY" }).expect(201);
+      const plansAfter = (await request(app).get(`${SA}/plans`).set(auth(owner)).expect(200)).body.data;
+      // the cancelled Premium row is history: only the current Standard subscription counts
+      expect(count(plansAfter, "STANDARD") - count(plansBefore, "STANDARD")).toBe(1);
+      expect(count(plansAfter, "PREMIUM") - count(plansBefore, "PREMIUM")).toBe(0);
+      for (const p of plansAfter) expect(p.schoolCount).toBe(p._count.subscriptions);
     });
 
     it("upgrades and downgrades a school; blocks a downgrade below usage unless forced", async () => {

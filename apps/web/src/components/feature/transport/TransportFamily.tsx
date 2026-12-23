@@ -3,7 +3,7 @@
  * The school van for a parent or a student: route and stop, the live map with an ETA while a
  * trip is running, and the last 30 days of trips. Outside trips there is no location to show.
  */
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Bus, Clock, MapPin, Phone, Radio } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { E } from "@/lib/api/endpoints";
@@ -55,6 +55,15 @@ export function TransportFamily() {
     const h = setInterval(() => void reload(), 20000);
     return () => clearInterval(h);
   }, [anyActive, reload]);
+  // New GPS points: refresh the ETA with them (at most every 10 s) so the minutes shrink as the van
+  // moves, and the first point of a trip shows an ETA right away instead of after up to 20 s.
+  const lastEtaFetch = useRef(0);
+  useEffect(() => {
+    const moving = rows.some((r) => r.activeTrip && r.vehicle && positions[r.vehicle.id]);
+    if (!moving || Date.now() - lastEtaFetch.current < 10000) return;
+    lastEtaFetch.current = Date.now();
+    void reload();
+  }, [positions, rows, reload]);
 
   return (
     <div className="page-container">

@@ -93,7 +93,7 @@ export function TimetableBuilder() {
                 entries={entries}
                 onAdd={(dayOfWeek, periodNumber) => {
                   const prev = entries.filter((e) => Number(e.periodNumber) === periodNumber)[0];
-                  setEdit({ entry: { dayOfWeek, periodNumber, startTime: prev?.startTime ?? "", endTime: prev?.endTime ?? "" }, classId, sectionId });
+                  setEdit({ entry: { dayOfWeek, periodNumber, ...slotTimes(periodNumber, prev) }, classId, sectionId });
                 }}
                 onEdit={(entry) => setEdit({ entry, classId, sectionId })}
               />
@@ -106,6 +106,17 @@ export function TimetableBuilder() {
       {edit && <EntryForm entry={edit.entry} classId={edit.classId} sectionId={edit.sectionId} onClose={() => setEdit(null)} />}
     </div>
   );
+}
+
+/**
+ * Times for a new period: the same period's times elsewhere in the timetable, otherwise a
+ * sensible default (school starts 08:00, 40-minute periods) so the form never opens with empty times.
+ */
+export function slotTimes(periodNumber: number, prev?: Rec): { startTime: string; endTime: string } {
+  if (prev?.startTime && prev?.endTime) return { startTime: String(prev.startTime), endTime: String(prev.endTime) };
+  const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const start = 8 * 60 + Math.max(0, periodNumber - 1) * 40;
+  return { startTime: hhmm(start), endTime: hhmm(start + 40) };
 }
 
 /** One day, every class-section: rows are sections, columns are periods. */
@@ -169,7 +180,7 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
                         ) : (
                           <button
                             type="button"
-                            onClick={() => onEdit({ dayOfWeek: day, periodNumber: p, startTime: entries.find((x) => Number(x.periodNumber) === p)?.startTime ?? "", endTime: entries.find((x) => Number(x.periodNumber) === p)?.endTime ?? "" }, r.classId, r.sectionId)}
+                            onClick={() => onEdit({ dayOfWeek: day, periodNumber: p, ...slotTimes(p, entries.find((x) => Number(x.periodNumber) === p)) }, r.classId, r.sectionId)}
                             className="flex min-h-[56px] w-full items-center justify-center rounded-lg border border-dashed text-muted-foreground transition hover:border-primary hover:bg-primary/5 hover:text-primary no-print"
                             aria-label={`${t("classroom.timetable.addPeriod")} — ${r.label} · ${tx(`enums.day.${day}`)} ${p}`}
                           >
@@ -190,7 +201,7 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
 }
 
 function EntryForm({ entry, classId, sectionId, onClose }: { entry: Rec; classId: string; sectionId: string; onClose: () => void }) {
-  const { t, tx } = useI18n();
+  const { t, tx, locale } = useI18n();
   const toast = useToast();
   const { subjectOptions } = useSubjects();
   const { teacherOptions } = useTeachersList();
@@ -232,7 +243,7 @@ function EntryForm({ entry, classId, sectionId, onClose }: { entry: Rec; classId
   const del = useMutation(() => api.delete(E.timetable.entry(String(entry.id))), { onSuccess: () => done(t("common.deletedOk")) });
   const { confirm, dialog } = useConfirm();
   const fe = save.fieldErrors;
-  const clashes = clashMessages(save.error?.details);
+  const clashes = clashMessages(save.error?.details).map((c) => (c.type ? tx(`classroom.timetable.clashType.${c.type}`) + (locale === "en" && c.text ? ` ${c.text}` : "") : c.text));
   return (
     <Modal
       open
@@ -255,7 +266,8 @@ function EntryForm({ entry, classId, sectionId, onClose }: { entry: Rec; classId
       }
     >
       <div className="space-y-4">
-        <FormError message={save.error?.message ?? del.error?.message} />
+        {/* A clash has its own explained list below; don't repeat it as a second red box. */}
+        <FormError message={clashes.length ? del.error?.message : (save.error?.message ?? del.error?.message)} />
         {dialog}
         {clashes.length > 0 && (
           <ul className="space-y-1.5 rounded-lg bg-destructive/10 p-3 text-sm text-destructive" role="alert">
@@ -297,15 +309,19 @@ function EntryForm({ entry, classId, sectionId, onClose }: { entry: Rec; classId
 }
 
 /**
- * Clash details from the API: { clashes: [{ message }] } or { "entries.0": ["TEACHER_BUSY: …", …] }.
- * Returns readable lines without the internal code prefix.
+ * Clash details from the API: { clashes: [{ type, message }] } or { "entries.0": ["TEACHER_BUSY: …", …] }.
+ * Only real clashes — field validation errors (e.g. a bad time) are shown under their fields instead.
  */
-function clashMessages(details: unknown): string[] {
+export function clashMessages(details: unknown): Array<{ type: string | null; text: string }> {
   if (!details || typeof details !== "object") return [];
   const d = details as Rec;
-  const raw: unknown[] = Array.isArray(d.clashes) ? (d.clashes as unknown[]) : Object.values(d).flatMap((v) => (Array.isArray(v) ? v : []));
-  return raw
-    .map((c) => (typeof c === "string" ? c : String((c as Rec)?.message ?? (c as Rec)?.type ?? "")))
-    .map((m) => m.replace(/^[A-Z_]+:\s*/, ""))
-    .filter(Boolean);
+  const TYPES = ["SECTION_SLOT", "TEACHER_BUSY", "ROOM_BUSY"];
+  if (Array.isArray(d.clashes))
+    return (d.clashes as Rec[]).map((c) => ({ type: TYPES.includes(String(c?.type)) ? String(c.type) : null, text: String(c?.message ?? "") })).filter((c) => c.type || c.text);
+  return Object.values(d)
+    .flatMap((v) => (Array.isArray(v) ? v : []))
+    .filter((c): c is string => typeof c === "string")
+    .map((c) => /^([A-Z_]+):\s*(.*)$/.exec(c))
+    .filter((m): m is RegExpExecArray => !!m && TYPES.includes(m[1]))
+    .map((m) => ({ type: m[1], text: m[2] }));
 }

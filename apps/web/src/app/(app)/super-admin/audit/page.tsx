@@ -17,7 +17,7 @@ const ACTIONS = ["CREATE", "UPDATE", "DELETE", "LOGIN", "LOGOUT", "EXPORT", "IMP
 const SEV: Record<string, Tone> = { LOW: "neutral", MEDIUM: "info", HIGH: "warning", CRITICAL: "danger" };
 
 export default function AuditPage() {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const f = useFormat();
   const [action, setAction] = useState("");
   const [page, setPage] = useState(1);
@@ -26,7 +26,7 @@ export default function AuditPage() {
     <div className="page-container">
       <PageHeader icon={<ScrollText />} title={t("platform.audit.title")} description={t("platform.audit.subtitle")} />
       <div className="mb-4 w-56">
-        <Select aria-label={t("platform.audit.action")} value={action} onChange={(e) => { setAction(e.target.value); setPage(1); }} placeholder={t("platform.audit.allActions")} options={ACTIONS.map((a) => ({ value: a, label: a }))} className="h-10" />
+        <Select aria-label={t("platform.audit.action")} value={action} onChange={(e) => { setAction(e.target.value); setPage(1); }} placeholder={t("platform.audit.allActions")} options={ACTIONS.map((a) => ({ value: a, label: tx(`platform.audit.actions.${a}`, a) }))} className="h-10" />
       </div>
       <DataTable
         rows={q.data ? asList<Rec>(q.data, "logs") : undefined}
@@ -38,11 +38,11 @@ export default function AuditPage() {
         rowKey={(r) => String(r.id)}
         columns={[
           { key: "when", header: t("common.date"), cell: (r) => f.dateTime(r.createdAt), primary: true },
-          { key: "action", header: t("platform.audit.action"), cell: (r) => <Badge tone="outline">{String(r.action)}</Badge> },
-          { key: "entity", header: t("platform.audit.entity"), cell: (r) => `${String(r.entityType ?? "")}${r.entityId ? ` · ${String(r.entityId).slice(0, 8)}` : ""}` },
+          { key: "action", header: t("platform.audit.action"), cell: (r) => <Badge tone="outline">{tx(`platform.audit.actions.${String(r.action)}`, String(r.action))}</Badge> },
+          { key: "entity", header: t("platform.audit.entity"), cell: (r) => `${String(r.entityType ?? "")}${r.entityId && r.entityId !== "-" ? ` · ${String(r.entityId).slice(0, 8)}` : ""}` },
           { key: "user", header: t("platform.audit.user"), cell: (r) => (r.user ? fullName(r.user as Rec) : pickStr(r, "userId").slice(0, 8) || "—") },
           { key: "school", header: t("platform.schools.institute"), cell: (r) => pickStr(r, "tenant.name", "tenant.code") || "—", mobileHidden: true },
-          { key: "sev", header: t("platform.audit.severity"), cell: (r) => <Badge tone={SEV[String(r.severity)] ?? "neutral"}>{String(r.severity ?? "")}</Badge> },
+          { key: "sev", header: t("platform.audit.severity"), cell: (r) => <Badge tone={SEV[String(r.severity)] ?? "neutral"}>{r.severity ? tx(`platform.audit.severities.${String(r.severity)}`, String(r.severity)) : ""}</Badge> },
         ]}
       />
     </div>

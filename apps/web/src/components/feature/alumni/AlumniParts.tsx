@@ -83,7 +83,7 @@ export function PostCard({ post, actions, canDiscuss }: { post: Rec; actions?: R
             <Badge tone="outline">{tx(`alumni.post.${kind}`, kind)}</Badge>
             {post.status !== "APPROVED" && <Badge tone={postTone(str(post.status))}>{tx(`alumni.post.${post.status}`, str(post.status))}</Badge>}
           </div>
-          <h3 className="mt-1 text-base font-semibold leading-snug">{str(post.title)}</h3>
+          <h3 dir="auto" className="mt-1 text-base font-semibold leading-snug">{str(post.title)}</h3>
           <p className="text-xs text-muted-foreground">
             {author ? t("alumni.post.by", { name: str(author.name) }) : ""} · {fmt.relative(post.createdAt)}
           </p>
@@ -112,8 +112,8 @@ export function PostCard({ post, actions, canDiscuss }: { post: Rec; actions?: R
           ) : null}
         </p>
       )}
-      <p className="whitespace-pre-line text-sm leading-relaxed">{str(post.content)}</p>
-      {post.moderationNote ? <p className="rounded-lg bg-muted p-3 text-sm">{str(post.moderationNote)}</p> : null}
+      <p dir="auto" className="whitespace-pre-line text-sm leading-relaxed">{str(post.content)}</p>
+      {post.moderationNote ? <p dir="auto" className="rounded-lg bg-muted p-3 text-sm">{str(post.moderationNote)}</p> : null}
       <footer className="flex flex-wrap items-center gap-2">
         {link && (
           <Button asChild size="sm" variant="outline">
@@ -191,7 +191,7 @@ function Comments({ postId }: { postId: string }) {
                   <p className="text-xs text-muted-foreground">
                     <span className="font-medium text-foreground">{str(a?.name)}</span> · {fmt.relative(c.createdAt)}
                   </p>
-                  <p className="whitespace-pre-line">{str(c.content)}</p>
+                  <p dir="auto" className="whitespace-pre-line">{str(c.content)}</p>
                 </div>
                 {(c.isMine || staff) && (
                   <Button size="icon-sm" variant="ghost" aria-label={t("common.delete")} onClick={() => void remove(str(c.id))}>
@@ -400,7 +400,34 @@ export function AlumniDirectory() {
         <SearchInput value={city} onChange={reset(setCity)} placeholder={t("alumni.directory.city")} />
         <SearchInput value={profession} onChange={reset(setProfession)} placeholder={t("alumni.directory.profession")} />
       </div>
-      <ListState q={people} empty={<EmptyState icon={<Users className="h-7 w-7" aria-hidden />} title={t("alumni.directory.none")} description={t("alumni.directory.noneHint")} />}>
+      <ListState
+        q={people}
+        empty={
+          q || city || profession || batch ? (
+            <EmptyState
+              icon={<Users className="h-7 w-7" aria-hidden />}
+              title={t("alumni.directory.noMatch")}
+              description={t("alumni.directory.noMatchHint")}
+              action={
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setQ("");
+                    setCity("");
+                    setProfession("");
+                    setBatch("");
+                    setPage(1);
+                  }}
+                >
+                  {t("alumni.directory.clear")}
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState icon={<Users className="h-7 w-7" aria-hidden />} title={t("alumni.directory.none")} description={t("alumni.directory.noneHint")} />
+          )
+        }
+      >
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {(people.data ?? []).map((p) => (
             <li key={str(p.id)}>
@@ -419,6 +446,9 @@ export function MentorList() {
   const { t } = useI18n();
   const [q, setQ] = useState("");
   const mentors = useList(E.alumni.mentors, { q: q || undefined, limit: 48 });
+  // A student may have one open request per mentor: show it instead of a button that would fail.
+  const mine = useList(E.alumni.requests, { limit: 100 });
+  const openWith = new Set(((mine.data ?? []) as Rec[]).filter((r) => r.status === "PENDING_ADMIN" || r.status === "PENDING_MENTOR").map((r) => str((r.mentor as Rec | null)?.id)));
   const [ask, setAsk] = useState<Rec | null>(null);
   return (
     <div className="space-y-5">
@@ -430,9 +460,13 @@ export function MentorList() {
               <AlumnusCard
                 person={p}
                 action={
-                  <Button size="sm" onClick={() => setAsk(p)}>
-                    <HeartHandshake /> {t("alumni.mentor.ask")}
-                  </Button>
+                  openWith.has(str(p.id)) ? (
+                    <Badge tone="info">{t("alumni.mentor.requestOpen")}</Badge>
+                  ) : (
+                    <Button size="sm" onClick={() => setAsk(p)}>
+                      <HeartHandshake /> {t("alumni.mentor.ask")}
+                    </Button>
+                  )
                 }
               />
             </li>
@@ -525,7 +559,7 @@ export function RequestList({ status }: { status?: string }) {
             <li key={str(r.id)} className="surface space-y-2 p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-semibold">{str(r.topic)}</p>
+                  <p dir="auto" className="font-semibold">{str(r.topic)}</p>
                   <p className="text-xs text-muted-foreground">
                     {role !== "STUDENT" ? `${t("alumni.mentor.from", { name: str(student?.name) })}${student?.className ? ` (${str(student.className)})` : ""}` : ""}
                     {staff ? " · " : ""}
@@ -534,7 +568,7 @@ export function RequestList({ status }: { status?: string }) {
                 </div>
                 <Badge tone={requestTone(s)}>{tx(`alumni.mentor.${s}`, s)}</Badge>
               </div>
-              <p className="whitespace-pre-line text-sm">{str(r.message)}</p>
+              <p dir="auto" className="whitespace-pre-line text-sm">{str(r.message)}</p>
               {r.adminNote ? (
                 <p className="rounded-lg bg-muted p-3 text-sm">
                   <span className="font-medium">{t("alumni.mentor.adminNote")}: </span>
@@ -544,7 +578,7 @@ export function RequestList({ status }: { status?: string }) {
               {r.mentorReply ? (
                 <p className="rounded-lg bg-primary/5 p-3 text-sm">
                   <span className="font-medium">{t("alumni.mentor.mentorReply")}: </span>
-                  <span className="whitespace-pre-line">{str(r.mentorReply)}</span>
+                  <span dir="auto" className="whitespace-pre-line">{str(r.mentorReply)}</span>
                 </p>
               ) : null}
               <div className="flex flex-wrap gap-2">

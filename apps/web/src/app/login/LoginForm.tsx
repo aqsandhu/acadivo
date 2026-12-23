@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { rememberPasswordSetup } from "@/lib/auth/passwordSetup";
+import { cn } from "@/lib/utils";
 
 export function LoginForm() {
   const { t } = useI18n();
@@ -31,6 +32,9 @@ export function LoginForm() {
   /** 401 INVALID_CREDENTIALS: the ID may simply have no password yet — point to "First login". */
   const [firstLoginHint, setFirstLoginHint] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
+  /** A 6-digit app code, or a backup code such as "A648A-53858" (shown when two-step was turned on). */
+  const isBackup = /[A-Za-z-]/.test(code) || code.length > 6;
+  const codeReady = isBackup ? code.replace(/-/g, "").length === 10 : code.length === 6;
 
   const go = (role: string) => {
     const owner = next ? roleForPath(next) : null;
@@ -90,7 +94,7 @@ export function LoginForm() {
 
   const onVerify = async (e: FormEvent) => {
     e.preventDefault();
-    if (!tempToken || code.length !== 6) return;
+    if (!tempToken || !codeReady) return;
     setBusy(true);
     setError(null);
     try {
@@ -108,19 +112,22 @@ export function LoginForm() {
       <AuthLayout title={t("auth.twoFactorTitle")} subtitle={t("auth.twoFactorBody")}>
         <form onSubmit={onVerify} className="space-y-5" noValidate>
           <FormError message={error} />
-          <Field label={t("auth.code")}>
+          <Field label={t("auth.code")} hint={t("auth.backupCodeHint")}>
             <Input
               ref={codeRef}
-              inputMode="numeric"
+              autoCapitalize="characters"
               autoComplete="one-time-code"
-              maxLength={6}
+              maxLength={11}
               value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              className="h-14 text-center text-2xl tracking-[0.5em] ltr-nums"
+              onChange={(e) => {
+                const v = e.target.value.toUpperCase().replace(/[^0-9A-F-]/g, "");
+                setCode(v.slice(0, 11));
+              }}
+              className={cn("h-14 text-center text-2xl ltr-nums", isBackup ? "tracking-[0.2em]" : "tracking-[0.5em]")}
               placeholder="••••••"
             />
           </Field>
-          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={code.length !== 6}>
+          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!codeReady}>
             {t("auth.verify")}
           </Button>
           <Button type="button" variant="ghost" className="w-full" onClick={() => setTempToken(null)}>

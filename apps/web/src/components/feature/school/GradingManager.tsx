@@ -121,7 +121,7 @@ export function GradingManager() {
                       </div>
                     ))}
                   </div>
-                  {s.passPercentage != null && <p className="mt-2 text-xs text-muted-foreground">{t("school.grading.passPercentage")}: {String(s.passPercentage)}%</p>}
+                  {s.passPercentage != null && <p className="mt-2 text-xs text-muted-foreground">{t("school.grading.passMarkValue", { n: String(s.passPercentage) })}</p>}
                 </article>
               ))}
             </div>

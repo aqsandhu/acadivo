@@ -300,7 +300,7 @@ Future<bool?> _editLimit(BuildContext context, WidgetRef ref, String studentId, 
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(d, false), child: Text(d.tr('Cancel'))),
-        FilledButton(
+        FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(88, 44)), 
           onPressed: () async {
             final v = num.tryParse(c.text.trim());
             final ok = await guard(d, () => ref.read(actionsProvider).setCanteenLimit(studentId, v));
@@ -535,7 +535,7 @@ class _CounterWalletsViewState extends ConsumerState<_CounterWalletsView> {
         content: TextField(controller: c, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: d.tr('Amount (Rs)'))),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: Text(d.tr('Cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(d.tr('Save'))),
+          FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(88, 44)), onPressed: () => Navigator.pop(d, true), child: Text(d.tr('Save'))),
         ],
       ),
     );

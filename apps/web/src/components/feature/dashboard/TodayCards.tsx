@@ -14,6 +14,7 @@ import { Bus, ChevronRight, UtensilsCrossed, Video } from "lucide-react";
 import type { ReactNode } from "react";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
+import { useEntitlements } from "@/lib/hooks/billing";
 import { asList, pickNum } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
@@ -37,7 +38,9 @@ function TodayCard({ icon, title, href, linkLabel, children, testId }: { icon: R
 export function NextLiveClassCard({ base }: { base: string }) {
   const { t } = useI18n();
   const f = useFormat();
-  const q = useApi<Rec>(E.liveClasses.list, { when: "upcoming", limit: 1 });
+  // Ask only once the plan is known to include online classes (no 402 request on free plans).
+  const ent = useEntitlements();
+  const q = useApi<Rec>(ent.has("ONLINE_CLASSES") ? E.liveClasses.list : null, { when: "upcoming", limit: 1 });
   const lc = asList<Rec>(q.data)[0];
   if (q.error || !lc) return null;
   const live = String(lc.status) === "LIVE";

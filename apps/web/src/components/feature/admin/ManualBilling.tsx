@@ -422,7 +422,7 @@ export function PaymentsLedger() {
   return (
     <div className="page-container">
       <PageHeader icon={<Receipt />} title={t("platform.payments.title")} description={t("platform.payments.subtitle")} />
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.5fr)_repeat(4,minmax(0,1fr))]">
         <SearchInput value={qText} onChange={reset(setQ)} placeholder={t("platform.payments.search")} className="sm:max-w-none" />
         <Select
           aria-label={t("platform.payments.for")}
@@ -440,8 +440,15 @@ export function PaymentsLedger() {
           options={PAYMENT_METHODS.map((m) => ({ value: m, label: tx(`enums.payment.${m}`) }))}
           className="h-10"
         />
-        <Input type="date" aria-label={t("platform.payments.from")} value={from} onChange={(e) => reset(setFrom)(e.target.value)} className="h-10" />
-        <Input type="date" aria-label={t("platform.payments.to")} value={to} onChange={(e) => reset(setTo)(e.target.value)} className="h-10" />
+        {/* A date box shows only "mm/dd/yyyy" until filled: keep From / To visible beside it. */}
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <span className="shrink-0">{t("platform.payments.from")}</span>
+          <Input type="date" value={from} max={to || undefined} onChange={(e) => reset(setFrom)(e.target.value)} className="h-10 min-w-0 flex-1" />
+        </label>
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <span className="shrink-0">{t("platform.payments.to")}</span>
+          <Input type="date" value={to} min={from || undefined} onChange={(e) => reset(setTo)(e.target.value)} className="h-10 min-w-0 flex-1" />
+        </label>
       </div>
       <DataTable
         rows={q.data ? asList<Rec>(q.data) : undefined}

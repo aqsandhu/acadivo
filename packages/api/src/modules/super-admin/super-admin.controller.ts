@@ -95,7 +95,7 @@ export const getSchoolUsage = asyncHandler(async (req: Request, res: Response) =
 // ── Plans & subscriptions ──
 
 export const listPlans = asyncHandler(async (req: Request, res: Response) => {
-  ApiResponse.success(res, await svc.listPlans(Boolean(req.query.includeInactive)), "Plans");
+  ApiResponse.success(res, await svc.listPlans(Boolean(req.query.includeInactive), true), "Plans");
 });
 
 export const createPlan = asyncHandler(async (req: Request, res: Response) => {

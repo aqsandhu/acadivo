@@ -10,7 +10,7 @@ export default function AdminAttendance() {
   const { t } = useI18n();
   return (
     <div className="page-container">
-      <PageHeader icon={<CalendarCheck />} title={t("school.reports.attendance")} description={t("school.reports.subtitle")} />
+      <PageHeader icon={<CalendarCheck />} title={t("school.reports.attendance")} description={t("school.reports.attendanceSubtitle")} />
       <AttendanceReport path={E.schoolAdmin.reportAttendance} />
     </div>
   );

@@ -74,7 +74,8 @@ export const ROLE_ID_PREFIX = {
   PARENT: "PRT",
 } as const;
 
-export const SCHOOL_ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"] as const;
+// Every role that belongs to an institute (drivers and alumni too): a broadcast with no role filter reaches all of them.
+export const SCHOOL_ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"] as const;
 export type SchoolRole = (typeof SCHOOL_ROLES)[number];
 
 const envInt = (name: string, def: number) => {

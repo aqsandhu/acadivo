@@ -3,15 +3,17 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Ban, CheckCircle2, Mail, MapPin, Phone, Plus, RotateCcw, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowLeft, Ban, CheckCircle2, Mail, MapPin, Pencil, Phone, Plus, RotateCcw, Trash2, UserPlus, Users } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, fullName, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { useAuth } from "@/lib/auth/AuthProvider";
+import { hasPermission } from "@/lib/auth/roles";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { provinceKey } from "@/lib/pakistan";
+import { PK_PROVINCES, provinceKey } from "@/lib/pakistan";
 import { compact, dateInputToISO } from "@/lib/utils";
 import { ProgressBar } from "@/components/charts/charts";
 import { CredentialsCard } from "@/components/feature/CredentialsCard";
@@ -40,7 +42,12 @@ export default function SchoolDetailPage() {
   const [statusAction, setStatusAction] = useState<"ACTIVE" | "INACTIVE" | "SUSPENDED" | "DELETE" | null>(null);
   const [addAccount, setAddAccount] = useState(false);
   const [changePlan, setChangePlan] = useState(false);
+  const [editing, setEditing] = useState(false);
   const toast = useToast();
+  // A team member may see a school (users' data, subscriptions) without the right to change it.
+  const { user } = useAuth();
+  const canManage = hasPermission(user?.permissions, "SCHOOLS_MANAGE");
+  const canBill = hasPermission(user?.permissions, "SUBSCRIPTIONS_MANAGE");
 
   if (q.initialLoading)
     return (
@@ -90,12 +97,12 @@ export default function SchoolDetailPage() {
               <span className="font-mono ltr-nums">{String(s.code)}</span>
               <Badge tone="outline">{tx(`enums.tenantType.${s.type}`)}</Badge>
               <Badge tone="outline">{tx(`enums.plan.${s.subscriptionPlan}`)}</Badge>
-              {s.isDeleted ? <Badge tone="danger">{t("common.delete")}</Badge> : <Badge tone={toneFor(String(s.status))}>{s.status === "INACTIVE" ? t("common.inactive") : tx(`enums.tenantStatus.${s.status}`)}</Badge>}
+              {s.isDeleted ? <Badge tone="danger">{t("platform.schools.deletedBadge")}</Badge> : <Badge tone={toneFor(String(s.status))}>{s.status === "INACTIVE" ? t("common.inactive") : tx(`enums.tenantStatus.${s.status}`)}</Badge>}
             </div>
             {s.statusReason && <p className="mt-1 text-sm text-warning">{String(s.statusReason)}</p>}
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className={canManage ? "flex flex-wrap gap-2" : "hidden"}>
           {s.isDeleted ? (
             <Button variant="outline" onClick={() => void restore()}>
               <RotateCcw /> {t("platform.schools.restore")}
@@ -125,13 +132,13 @@ export default function SchoolDetailPage() {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <Panel
             title={t("platform.schools.accounts")}
             action={
               !s.isDeleted && (
-                <Button size="sm" variant="outline" onClick={() => setAddAccount(true)}>
+                <Button size="sm" variant="outline" onClick={() => setAddAccount(true)} className={canManage ? undefined : "hidden"}>
                   <UserPlus /> {t("platform.schools.addAccount")}
                 </Button>
               )
@@ -179,7 +186,7 @@ export default function SchoolDetailPage() {
             title={t("platform.schools.subscription")}
             action={
               !s.isDeleted && (
-                <Button size="sm" variant="outline" onClick={() => setChangePlan(true)}>
+                <Button size="sm" variant="outline" onClick={() => setChangePlan(true)} className={canBill && !s.isDeleted ? undefined : "hidden"}>
                   {t("platform.schools.changePlan")}
                 </Button>
               )
@@ -201,8 +208,11 @@ export default function SchoolDetailPage() {
             {subs.length > 1 && (
               <ul className="mt-4 space-y-1.5 border-t pt-3 text-xs text-muted-foreground">
                 {subs.slice(1, 6).map((x) => (
-                  <li key={String(x.id)} className="flex justify-between gap-2">
-                    <span>{planLabel(x)}</span>
+                  <li key={String(x.id)} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5">
+                      {planLabel(x)}
+                      {x.status ? <Badge tone={toneFor(String(x.status))}>{tx(`platform.plans.subStatus.${x.status}`)}</Badge> : null}
+                    </span>
                     <span>
                       {f.date(x.startDate)} – {f.date(x.endDate)}
                     </span>
@@ -211,7 +221,17 @@ export default function SchoolDetailPage() {
               </ul>
             )}
           </Panel>
-          <Panel title={t("common.details")}>
+          <Panel
+            title={t("common.details")}
+            action={
+              !s.isDeleted &&
+              canManage && (
+                <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+                  <Pencil /> {t("common.edit")}
+                </Button>
+              )
+            }
+          >
             <dl className="space-y-3 text-sm">
               <div className="flex gap-2">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -258,6 +278,7 @@ export default function SchoolDetailPage() {
       {statusAction && <StatusModal schoolId={id} action={statusAction} onClose={() => setStatusAction(null)} />}
       {addAccount && <AccountModal schoolId={id} onClose={() => setAddAccount(false)} />}
       {changePlan && <PlanModal schoolId={id} onClose={() => setChangePlan(false)} />}
+      {editing && <EditSchoolModal school={s} onClose={() => setEditing(false)} />}
     </div>
   );
 }
@@ -505,6 +526,97 @@ function PlanModal({ schoolId, onClose }: { schoolId: string; onClose: () => voi
           <Textarea rows={2} maxLength={500} value={form.note} onChange={(e) => setForm((p) => ({ ...p, note: e.target.value }))} />
         </Field>
       </div>
+    </Modal>
+  );
+}
+
+/** Correct an institute's name, type, address and contact details (PUT /super-admin/schools/:id). */
+function EditSchoolModal({ school, onClose }: { school: Rec; onClose: () => void }) {
+  const { t, tx } = useI18n();
+  const toast = useToast();
+  const id = String(school.id);
+  const str = (k: string) => (school[k] == null ? "" : String(school[k]));
+  const [form, setForm] = useState({
+    name: str("name"),
+    type: str("type") || "SCHOOL",
+    city: str("city"),
+    province: str("province") || PK_PROVINCES[0],
+    address: str("address"),
+    phone: str("phone"),
+    email: str("email"),
+    contactPerson: str("contactPerson"),
+  });
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+  const m = useMutation(
+    () =>
+      api.put<Rec>(E.superAdmin.school(id), {
+        ...compact({ name: form.name, type: form.type, city: form.city, province: form.province, address: form.address, phone: form.phone, email: form.email }),
+        contactPerson: form.contactPerson.trim() || null,
+      }),
+    {
+      onSuccess: () => {
+        toast.success(t("platform.schools.detailsSaved"));
+        invalidate(E.superAdmin.school(id), E.superAdmin.schools, E.superAdmin.dashboard);
+        onClose();
+      },
+    }
+  );
+  const fe = m.fieldErrors;
+  return (
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("platform.schools.editDetails")}
+      description={`${str("name")} · ${str("code")}`}
+      size="lg"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" form="edit-school-form" loading={m.pending}>
+            {t("common.save")}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="edit-school-form"
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          void m.run();
+        }}
+        className="space-y-4"
+        noValidate
+      >
+        <FormError message={m.error?.message} />
+        <FormGrid>
+          <Field label={t("platform.schools.schoolName")} error={fe.name} className="sm:col-span-2">
+            <Input value={form.name} onChange={set("name")} required />
+          </Field>
+          <Field label={t("platform.schools.type")} error={fe.type}>
+            <Select value={form.type} onChange={set("type")} options={["SCHOOL", "COLLEGE", "UNIVERSITY"].map((v) => ({ value: v, label: tx(`enums.tenantType.${v}`) }))} />
+          </Field>
+          <Field label={t("common.province")} error={fe.province}>
+            <Select value={form.province} onChange={set("province")} options={PK_PROVINCES.map((p: string) => ({ value: p, label: tx(provinceKey(p)) }))} />
+          </Field>
+          <Field label={t("common.city")} error={fe.city}>
+            <Input value={form.city} onChange={set("city")} required />
+          </Field>
+          <Field label={t("platform.schools.contactPerson")} optional error={fe.contactPerson}>
+            <Input value={form.contactPerson} onChange={set("contactPerson")} />
+          </Field>
+          <Field label={t("common.address")} error={fe.address} className="sm:col-span-2">
+            <Input value={form.address} onChange={set("address")} required />
+          </Field>
+          <Field label={t("common.phone")} error={fe.phone}>
+            <Input type="tel" value={form.phone} onChange={set("phone")} required />
+          </Field>
+          <Field label={t("common.email")} error={fe.email}>
+            <Input type="email" value={form.email} onChange={set("email")} required />
+          </Field>
+        </FormGrid>
+      </form>
     </Modal>
   );
 }

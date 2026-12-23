@@ -18,7 +18,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
 import { ErrorState, Spinner } from "@/components/ui/states";
 
-const ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "SUPER_ADMIN"];
+const ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI", "SUPER_ADMIN"];
 
 export default function AllUsersPage() {
   const { t, tx } = useI18n();

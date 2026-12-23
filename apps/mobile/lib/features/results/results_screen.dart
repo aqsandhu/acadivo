@@ -36,7 +36,7 @@ class ResultsScreen extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     Expanded(
-                      child: Text('${context.tr(statusLabel(jStr(r, ['term'])))} · ${jStr(r, ['academicYear'])}',
+                      child: Text('${context.tr(statusLabel(jStr(r, ['term'])))} · ${ltr(jStr(r, ['academicYear']))}',
                           style: t.textTheme.titleSmall),
                     ),
                     StatusChip(jStr(r, ['status'])),
@@ -53,7 +53,7 @@ class ResultsScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   PercentBar(percent: pct),
                   const SizedBox(height: 6),
-                  Text('${jStr(r, ['obtainedMarks'])} / ${jStr(r, ['totalMarks'])}', style: t.textTheme.bodySmall),
+                  Text(ltr('${jStr(r, ['obtainedMarks'])} / ${jStr(r, ['totalMarks'])}'), style: t.textTheme.bodySmall),
                 ]),
               );
             },
@@ -101,7 +101,7 @@ class ResultDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-          title: Text('${context.tr(statusLabel(jStr(summary, ['term'])))} · ${jStr(summary, ['academicYear'])}')),
+          title: Text('${context.tr(statusLabel(jStr(summary, ['term'])))} · ${ltr(jStr(summary, ['academicYear']))}')),
       body: ResourceView(
         path: path,
         builder: (context, d, _) {
@@ -111,7 +111,7 @@ class ResultDetailScreen extends StatelessWidget {
           return ListView(padding: kPagePadding, children: [
             AppCard(
               child: Column(children: [
-                InfoRow(context.tr('Total'), '${jStr(r, ['obtainedMarks'])} / ${jStr(r, ['totalMarks'])}', bold: true),
+                InfoRow(context.tr('Total'), ltr('${jStr(r, ['obtainedMarks'])} / ${jStr(r, ['totalMarks'])}'), bold: true),
                 InfoRow(context.tr('Percentage'), fmtPercent(jNum(r, ['percentage']))),
                 InfoRow(context.tr('Grade'), jStr(r, ['grade'])),
                 if (jNum(r, ['rank']) != null) InfoRow(context.tr('Position in class'), jStr(r, ['rank'])),
