@@ -25,6 +25,8 @@ import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { fieldErrorUnder } from "@/lib/utils";
+import { AiAssistedBadge, isAiAssisted } from "@/components/feature/ai/AiNotice";
+import { StudentAiCheck } from "@/components/feature/ai/StudentAiCheck";
 
 type Tab = "mine" | "feed";
 
@@ -75,7 +77,10 @@ function QuestionCard({ q, children }: { q: Rec; children?: React.ReactNode }) {
       <AttachmentList value={q.attachments} className="mt-2 flex flex-wrap gap-2" />
       {q.answer && (
         <div className="mt-3 rounded-xl border border-primary/30 bg-primary/5 p-3">
-          <p className="mb-1 text-xs font-semibold text-primary">{t("classroom.qa.answeredBy", { name: fullName(q.teacher as Rec) })}</p>
+          <p className="mb-1 flex flex-wrap items-center gap-2 text-xs font-semibold text-primary">
+            {t("classroom.qa.answeredBy", { name: fullName(q.teacher as Rec) })}
+            {isAiAssisted(q) && <AiAssistedBadge />}
+          </p>
           <p className="whitespace-pre-wrap text-[15px]">{String(q.answer)}</p>
           <AttachmentList value={q.answerAttachments} className="mt-2 flex flex-wrap gap-2" />
         </div>
@@ -114,6 +119,7 @@ function MyQuestions({ onAsk }: { onAsk: () => void }) {
       <ul className="space-y-3">
         {items.map((it) => (
           <QuestionCard key={String(it.id)} q={it}>
+            {it.answer && <StudentAiCheck questionId={String(it.id)} />}
             <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
               <span>{fullName(it.teacher as Rec)}</span>
               {it.status === "OPEN" && (

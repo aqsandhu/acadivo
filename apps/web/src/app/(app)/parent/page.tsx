@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BookOpenCheck, CalendarCheck, Download, FileText, MessageCircle, Trophy, UsersRound, Wallet } from "lucide-react";
+import { BookOpenCheck, CalendarCheck, ChevronRight, Download, FileText, MessageCircle, Sparkles, Trophy, UsersRound, Wallet } from "lucide-react";
 import { downloadFile } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
@@ -20,6 +20,7 @@ import { Panel } from "@/components/ui/card";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
+import { useEntitlements } from "@/lib/hooks/billing";
 
 export default function ParentDashboard() {
   const { t, tx } = useI18n();
@@ -28,6 +29,8 @@ export default function ParentDashboard() {
   const router = useRouter();
   const { setChildId } = useChild();
   const q = useApi<Rec>(E.parent.dashboard);
+  // Optional student AI helper: offered only when the school's plan allows it.
+  const studentAiOn = useEntitlements().has("AI_STUDENT_VERIFY") === true;
   const d = q.data;
   const loading = q.initialLoading;
   const kids = asList<Rec>(d?.children);
@@ -138,6 +141,13 @@ export default function ParentDashboard() {
                         {pickNum(s, "fees.overdueCount") > 0 && <p className="text-xs text-destructive">{t("family.fees.overdue", { n: f.number(pickNum(s, "fees.overdueCount")) })}</p>}
                       </button>
                     </div>
+                    {studentAiOn && (
+                      <button type="button" onClick={() => go(c.id, "/parent/ai")} className="mt-3 flex w-full items-center gap-2 rounded-xl border border-dashed border-primary/30 p-3 text-start text-sm hover:bg-primary/5" data-testid="child-ai-helper">
+                        <Sparkles className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+                        <span className="min-w-0 flex-1 font-medium">{t("ai.plan.title")}</span>
+                        <ChevronRight className="h-4 w-4 text-muted-foreground rtl:rotate-180" aria-hidden />
+                      </button>
+                    )}
                   </section>
                 );
               })}

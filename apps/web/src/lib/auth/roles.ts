@@ -7,6 +7,8 @@ export const ROLE_HOME: Record<Role, string> = {
   TEACHER: "/teacher",
   STUDENT: "/student",
   PARENT: "/parent",
+  DRIVER: "/driver",
+  ALUMNI: "/alumni",
 };
 
 /** First path segment owned by each role. Shared pages (/messages, …) are open to all. */
@@ -17,9 +19,28 @@ export const ROLE_PREFIX: Record<string, Role> = {
   teacher: "TEACHER",
   student: "STUDENT",
   parent: "PARENT",
+  driver: "DRIVER",
+  alumni: "ALUMNI",
 };
 
 export const SHARED_PREFIXES = ["notifications", "messages", "notices", "offers", "profile", "payments"];
+
+/**
+ * Narrow roles: a van driver and an alumnus only have their own area plus notifications and
+ * profile. The other shared pages (messages, notices, offers, payments) are not theirs — the API
+ * refuses them too.
+ */
+export const NARROW_ROLES: readonly Role[] = ["DRIVER", "ALUMNI"];
+export const NARROW_SHARED_PREFIXES = ["notifications", "profile"];
+
+/** True when a signed-in role may not open this pathname (it belongs to another area). */
+export function isForeignPath(role: Role, pathname: string): boolean {
+  const seg = pathname.split("/").filter(Boolean)[0] ?? "";
+  const owner = ROLE_PREFIX[seg] ?? null;
+  if (owner) return owner !== role;
+  if (NARROW_ROLES.includes(role)) return SHARED_PREFIXES.includes(seg) && !NARROW_SHARED_PREFIXES.includes(seg);
+  return false;
+}
 
 /** Which role owns a pathname; null for shared pages. */
 export function roleForPath(pathname: string): Role | null {

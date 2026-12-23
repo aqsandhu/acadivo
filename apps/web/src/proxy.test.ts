@@ -42,10 +42,16 @@ describe("proxy security headers", () => {
     expect(d["font-src"]).toContain("'self'");
     expect(d["img-src"]).toEqual(expect.arrayContaining(["'self'", "data:", "blob:", "http://localhost:5000"]));
     expect(d["connect-src"]).toEqual(expect.arrayContaining(["'self'", "http://localhost:5000", "ws://localhost:5000"]));
+    // transport tracking: OpenStreetMap tiles are plain images (img-src only, never script/connect)
+    expect(d["img-src"]).toContain("https://tile.openstreetmap.org");
+    expect(d["connect-src"]).not.toContain("https://tile.openstreetmap.org");
+    // embedded live classes: the Jitsi room is the only frame allowed
+    expect(d["frame-src"]).toEqual(["https://meet.jit.si"]);
 
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
-    expect(res.headers.get("permissions-policy")).toContain("camera=()");
+    // camera / microphone only for the embedded Jitsi room (online classes), nowhere else
+    expect(res.headers.get("permissions-policy")).toContain('camera=("https://meet.jit.si")');
     expect(res.headers.get("x-frame-options")).toBe("DENY");
 
     // The nonce is handed to Next.js (request CSP header) and to the layout (x-nonce).
@@ -76,6 +82,15 @@ describe("proxy security headers", () => {
     expect(d["img-src"]).toContain("https://cdn.acadivo.pk");
     expect(d["script-src"]).not.toContain("'unsafe-eval'");
     expect(d["upgrade-insecure-requests"]).toEqual([]);
+  });
+
+  it("follows a self-hosted map tile server from NEXT_PUBLIC_MAP_TILE_URL (subdomain shards included)", () => {
+    vi.stubEnv("NEXT_PUBLIC_MAP_TILE_URL", "https://{s}.tiles.acadivo.pk/{z}/{x}/{y}.png");
+    const d = directives(proxy(req("/login")).headers.get("content-security-policy")!);
+    expect(d["img-src"]).toContain("https://*.tiles.acadivo.pk");
+    expect(d["img-src"]).not.toContain("https://tile.openstreetmap.org");
+    vi.stubEnv("NEXT_PUBLIC_MAP_TILE_URL", "https://maps.acadivo.pk/tiles/{z}/{x}/{y}.png");
+    expect(directives(proxy(req("/login")).headers.get("content-security-policy")!)["img-src"]).toContain("https://maps.acadivo.pk");
   });
 
   it("adds only what React Fast Refresh needs in development", () => {

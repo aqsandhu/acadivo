@@ -218,7 +218,7 @@ async function loadUserInTenant(tenantId: string, id: string, role?: UserRole | 
 // Generic account actions (any user in the school)
 // ────────────────────────────────────────────────
 
-const MANAGEABLE_ROLES: UserRole[] = ["TEACHER", "STUDENT", "PARENT", "ADMIN"];
+const MANAGEABLE_ROLES: UserRole[] = ["TEACHER", "STUDENT", "PARENT", "ADMIN", "DRIVER", "ALUMNI"];
 
 function assertCanManage(actor: Actor, target: { role: UserRole; id: string }) {
   if (target.id === actor.id) throw ApiError.badRequest("You cannot change your own account status here", "SELF_ACTION");
@@ -698,7 +698,8 @@ export async function listStudents(actor: Actor, q: ListQuery) {
     tenantId: actor.tenantId,
     ...(q.classId ? { classId: q.classId } : {}),
     ...(q.sectionId ? { sectionId: q.sectionId } : {}),
-    user: { ...statusWhere(q.status), ...searchWhere(q.search) },
+    // Former students who were moved to the alumni network (role ALUMNI) are listed under Alumni.
+    user: { role: "STUDENT", ...statusWhere(q.status), ...searchWhere(q.search) },
   };
   const orderBy: Prisma.StudentOrderByWithRelationInput =
     q.sortBy === "rollNumber" ? { rollNumber: q.sortOrder } : { user: userOrder(q)[0] };

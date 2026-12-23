@@ -19,6 +19,7 @@ import '../qa/qa_screens.dart';
 import '../reports/report_screens.dart';
 import '../timetable/timetable_screen.dart';
 import 'child_provider.dart';
+import '../transport/transport_screens.dart';
 import 'features.dart';
 
 /// Sub-permissions of the signed-in super admin (`null` = owner, everything).
@@ -49,9 +50,23 @@ class DashboardTab extends ConsumerWidget {
       UserRole.principal => _PrincipalDashboard(user: user),
       UserRole.admin => _AdminDashboard(user: user),
       UserRole.superAdmin => _SuperDashboard(user: user),
+      // A driver's home is the trip itself; an alumnus lands on events and news.
+      UserRole.driver => const DriverTripView(),
+      UserRole.alumni => _AlumniDashboard(user: user),
       UserRole.unknown => const SizedBox.shrink(),
     };
   }
+}
+
+class _AlumniDashboard extends StatelessWidget {
+  const _AlumniDashboard({required this.user});
+  final AppUser user;
+  @override
+  Widget build(BuildContext context) => ListView(padding: kPagePadding, children: [
+        _Greeting(user: user),
+        const SizedBox(height: 16),
+        _FeatureGrid(features: featuresFor(user)),
+      ]);
 }
 
 class _Greeting extends StatelessWidget {

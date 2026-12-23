@@ -1,5 +1,11 @@
 import {
   BarChart3,
+  Briefcase,
+  Bus,
+  HeartHandshake,
+  UserRound,
+  Bot,
+  Sparkles,
   Bell,
   BookOpen,
   BookOpenCheck,
@@ -10,12 +16,15 @@ import {
   CreditCard,
   FileText,
   GraduationCap,
+  Library,
   Activity,
   LayoutDashboard,
   Megaphone,
   MessageCircle,
   MessagesSquare,
   Gift,
+  Handshake,
+  Video,
   PenSquare,
   School,
   Send,
@@ -25,6 +34,7 @@ import {
   Sigma,
   Trophy,
   UserCog,
+  UtensilsCrossed,
   Users,
   UsersRound,
   Wallet,
@@ -61,6 +71,25 @@ const common = (base: string, opts: { offers?: boolean } = {}): NavGroup => ({
   ).map((i) => ({ ...i, href: i.href.startsWith("/") ? i.href : `${base}/${i.href}` })),
 });
 
+/** Phase 2 (P2-B): library + canteen (free for every school). */
+const campus = (base: string): NavGroup => ({
+  label: "library.groupCampus",
+  items: [
+    { href: `${base}/library`, label: "library.nav", icon: Library },
+    { href: `${base}/canteen`, label: "canteen.nav", icon: UtensilsCrossed },
+  ],
+});
+
+/** Phase 2 (P2-C): school van tracking + alumni network (free for every school). */
+const community = (base: string, role: "STAFF" | "STUDENT" | "PARENT"): NavGroup => ({
+  label: "transport.group",
+  items: [
+    { href: `${base}/transport`, label: role === "STAFF" ? "transport.nav" : "transport.navFamily", icon: Bus },
+    ...(role === "STAFF" ? [{ href: `${base}/alumni`, label: "alumni.nav" as const, icon: GraduationCap }] : []),
+    ...(role === "STUDENT" ? [{ href: `${base}/alumni`, label: "alumni.navStudent" as const, icon: HeartHandshake }] : []),
+  ],
+});
+
 export const NAV: Record<Role, NavGroup[]> = {
   SUPER_ADMIN: [
     {
@@ -69,6 +98,7 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/super-admin", label: "nav.dashboard", icon: LayoutDashboard, mobile: true },
         { href: "/super-admin/schools", label: "nav.schools", icon: Building2, mobile: true, permission: "SCHOOLS_MANAGE" },
         { href: "/super-admin/subscriptions", label: "nav.subscriptions", icon: CreditCard, permission: "SUBSCRIPTIONS_MANAGE" },
+        { href: "/super-admin/ai", label: "ai.nav.aiPricing", icon: Bot, permission: "SUBSCRIPTIONS_MANAGE" },
         { href: "/super-admin/analytics", label: "nav.analytics", icon: BarChart3, mobile: true, permission: "ANALYTICS_VIEW" },
       ],
     },
@@ -107,12 +137,19 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/principal/timetable", label: "nav.timetable", icon: CalendarDays },
         { href: "/principal/exams", label: "nav.exams", icon: Trophy },
         { href: "/principal/grading", label: "nav.grading", icon: Sigma },
+        { href: "/principal/live-classes", label: "live.nav", icon: Video },
+        { href: "/principal/meetings", label: "ptm.nav", icon: Handshake },
       ],
     },
     {
       label: "nav.groupFinance",
-      items: [{ href: "/principal/fees", label: "nav.fees", icon: Wallet, mobile: true }],
+      items: [
+        { href: "/principal/fees", label: "nav.fees", icon: Wallet, mobile: true },
+        { href: "/principal/billing", label: "ai.nav.billing", icon: Sparkles },
+      ],
     },
+    campus("/principal"),
+    community("/principal", "STAFF"),
     common("/principal"),
   ],
   ADMIN: [
@@ -142,12 +179,19 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/admin/attendance", label: "nav.attendance", icon: CalendarCheck },
         { href: "/admin/exams", label: "nav.exams", icon: Trophy },
         { href: "/admin/grading", label: "nav.grading", icon: Sigma },
+        { href: "/admin/live-classes", label: "live.nav", icon: Video },
+        { href: "/admin/meetings", label: "ptm.nav", icon: Handshake },
       ],
     },
     {
       label: "nav.groupFinance",
-      items: [{ href: "/admin/fees", label: "nav.fees", icon: Wallet, mobile: true }],
+      items: [
+        { href: "/admin/fees", label: "nav.fees", icon: Wallet, mobile: true },
+        { href: "/admin/billing", label: "ai.nav.billing", icon: Sparkles },
+      ],
     },
+    campus("/admin"),
+    community("/admin", "STAFF"),
     common("/admin"),
     { label: "nav.groupAccount", items: [{ href: "/admin/settings", label: "nav.settings", icon: Settings }] },
   ],
@@ -162,9 +206,12 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/teacher/questions", label: "nav.qa", icon: MessagesSquare },
         { href: "/teacher/reports", label: "nav.reports", icon: FileText },
         { href: "/teacher/timetable", label: "nav.timetable", icon: CalendarDays },
+        { href: "/teacher/live-classes", label: "live.nav", icon: Video },
+        { href: "/teacher/meetings", label: "ptm.nav", icon: Handshake },
         { href: "/teacher/send", label: "nav.sendNotification", icon: Send },
       ],
     },
+    campus("/teacher"),
     common("/teacher"),
   ],
   STUDENT: [
@@ -177,9 +224,12 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/student/attendance", label: "nav.attendance", icon: CalendarCheck },
         { href: "/student/results", label: "nav.results", icon: Trophy },
         { href: "/student/timetable", label: "nav.timetable", icon: CalendarDays },
+        { href: "/student/live-classes", label: "live.nav", icon: Video },
         { href: "/student/fees", label: "nav.fees", icon: Wallet },
       ],
     },
+    campus("/student"),
+    community("/student", "STUDENT"),
     common("/student"),
   ],
   PARENT: [
@@ -192,11 +242,39 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/parent/results", label: "nav.results", icon: Trophy },
         { href: "/parent/timetable", label: "nav.timetable", icon: CalendarDays },
         { href: "/parent/teachers", label: "nav.teachers", icon: UserCog },
+        { href: "/parent/meetings", label: "ptm.nav", icon: Handshake },
+        { href: "/parent/live-classes", label: "live.nav", icon: Video },
         { href: "/parent/fees", label: "nav.fees", icon: Wallet, mobile: true },
         { href: "/parent/reports", label: "nav.reports", icon: FileText, mobile: true },
+        { href: "/parent/ai", label: "ai.nav.aiHelper", icon: Sparkles },
       ],
     },
+    campus("/parent"),
+    community("/parent", "PARENT"),
     common("/parent"),
+  ],
+  // Narrow roles: their own area + notifications. No messages / notices / offers.
+  DRIVER: [
+    {
+      label: "transport.group",
+      items: [
+        { href: "/driver", label: "transport.driverHome.title", icon: Bus, mobile: true },
+        { href: "/notifications", label: "nav.notifications", icon: Bell, badge: "notifications", mobile: true },
+      ],
+    },
+  ],
+  ALUMNI: [
+    {
+      label: "alumni.group",
+      items: [
+        { href: "/alumni", label: "alumni.navHome", icon: CalendarDays, mobile: true },
+        { href: "/alumni/directory", label: "alumni.navDirectory", icon: UsersRound, mobile: true },
+        { href: "/alumni/jobs", label: "alumni.navJobs", icon: Briefcase, mobile: true },
+        { href: "/alumni/mentorship", label: "alumni.navMentorship", icon: HeartHandshake },
+        { href: "/alumni/profile", label: "alumni.navProfile", icon: UserRound, mobile: true },
+        { href: "/notifications", label: "nav.notifications", icon: Bell, badge: "notifications" },
+      ],
+    },
   ],
 };
 

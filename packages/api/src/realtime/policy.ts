@@ -11,6 +11,7 @@ import { logger } from "../utils/logger";
 import { DirectoryUser, InteractionPolicy, RealtimeUser } from "./types";
 
 const STAFF = new Set(["PRINCIPAL", "ADMIN"]);
+const NARROW = new Set(["DRIVER", "ALUMNI"]);
 
 /** Pure role/tenant check. Symmetric. */
 export function rolesMayInteract(a: { role: string; tenantId: string; userId?: string; id?: string }, b: { role: string; tenantId: string; id?: string }): boolean {
@@ -18,6 +19,8 @@ export function rolesMayInteract(a: { role: string; tenantId: string; userId?: s
   if ((a.userId ?? a.id) === b.id) return false;
   if (a.role === "SUPER_ADMIN" || b.role === "SUPER_ADMIN") return false;
   if (STAFF.has(a.role) || STAFF.has(b.role)) return true;
+  // Narrow roles (van driver, alumni) are not part of class chat: only school staff may see them.
+  if (NARROW.has(a.role) || NARROW.has(b.role)) return false;
   const pair = new Set([a.role, b.role]);
   if (pair.size === 1) return a.role === "TEACHER"; // teacher↔teacher only
   return pair.has("TEACHER"); // teacher↔student, teacher↔parent

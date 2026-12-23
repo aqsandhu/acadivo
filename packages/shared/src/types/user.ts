@@ -9,6 +9,8 @@ export enum UserRole {
   TEACHER = "TEACHER",
   STUDENT = "STUDENT",
   PARENT = "PARENT",
+  DRIVER = "DRIVER",
+  ALUMNI = "ALUMNI",
 }
 
 export interface User {

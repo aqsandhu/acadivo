@@ -74,6 +74,9 @@ export async function sendNotification(input: NotifyInput): Promise<{ delivered:
 }
 
 async function smsFallback(tenantId: string, userIds: string[], text: string) {
+  // SMS alerts are a premium feature (billing/entitlements); skipped silently without it.
+  const { hasFeature } = await import("../billing/entitlements");
+  if (!(await hasFeature(tenantId, "SMS").catch(() => true))) return;
   const users = await prisma.user.findMany({ where: { tenantId, id: { in: userIds } }, select: { phone: true } });
   const phones = Array.from(new Set(users.map((u) => normalizePkPhone(u.phone)).filter((p): p is string => !!p)));
   for (const p of phones) await sendSms(p, text.slice(0, 600));

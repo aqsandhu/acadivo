@@ -13,6 +13,11 @@
  *   every 15 min     ads-dispatch         → send the notification of scheduled ads whose start time came
  *   hourly (:05)     ads-expire           → mark ads past their end date EXPIRED
  *   hourly (:10)     notices-archive      → archive notices (announcements) past their expiry
+ *   every 10 min     transport-stale-trips    → close van trips with no GPS update (driver forgot to end)
+ *   03:40 daily      transport-track-retention → delete GPS points older than TRANSPORT_TRACK_RETENTION_DAYS
+ *   every minute     live-class-reminders → students/parents/teacher LIVE_CLASS_REMINDER_MINUTES before a live class
+ *   every 5 min      ptm-reminders        → parent + teacher a day and an hour before a booked PTM meeting
+ *   07:30 daily      library-reminders    → books due tomorrow / overdue (every 3 days) + expire uncollected reservations
  *
  * Domain rules live with their modules: fee reminders, the 3-day absence check and the monthly
  * summary call the attendance / fee services (the same code the on-demand endpoints use), once
@@ -40,6 +45,10 @@ import { dateFromKey, schoolDateKey } from "../modules/academic-common/dates";
 import { expireDueSubscriptions } from "../modules/super-admin/subscriptions.service";
 import { dispatchScheduledAdNotifications, expireEndedAds } from "../modules/advertisement/advertisement.service";
 import { archiveExpiredAnnouncements } from "../modules/school-admin/noticeboard.service";
+import { closeStaleTrips, purgeOldTracks } from "../modules/transport/transport.trips";
+import { sendLiveClassReminders } from "../modules/live-class/live-class.service";
+import { sendPtmReminders } from "../modules/ptm/ptm.service";
+import { sendLibraryReminders } from "../modules/library/library.service";
 
 // ── Date helpers (Pakistan calendar days, stored as UTC midnight) ──
 
@@ -240,6 +249,14 @@ export async function runNoticeArchive(tenantId?: string): Promise<{ tenants: nu
   return { tenants: results.length, archived: sum(results), failed };
 }
 
+// ── Job: library due / overdue reminders (P2-B) ──
+
+/** Books due soon / overdue (borrower + parents of students) and uncollected reservations, per school. */
+export async function runLibraryReminders(tenantId?: string): Promise<{ tenants: number; dueSoon: number; overdue: number; holdsExpired: number; failed: number }> {
+  const { results, failed } = await forEachTenant("library-reminders", (id) => sendLibraryReminders(id), tenantId);
+  return { tenants: results.length, dueSoon: sum(results.map((r) => r.dueSoon)), overdue: sum(results.map((r) => r.overdue)), holdsExpired: sum(results.map((r) => r.holdsExpired)), failed };
+}
+
 // ── Job: database backup ─────────────────────────
 
 /** pg_dump does not understand Prisma's `?schema=` parameter — strip the query string. */
@@ -342,6 +359,11 @@ export const JOBS: JobDefinition[] = [
   { name: "ads-dispatch", schedule: "*/15 * * * *", run: () => runAdDispatch() },
   { name: "ads-expire", schedule: "5 * * * *", run: () => runAdExpiry() },
   { name: "notices-archive", schedule: "10 * * * *", run: () => runNoticeArchive() },
+  { name: "live-class-reminders", schedule: "* * * * *", run: () => sendLiveClassReminders() }, // P2-A: 10 min before + close ended classes
+  { name: "ptm-reminders", schedule: "*/5 * * * *", run: () => sendPtmReminders() }, // P2-A: day before + 1 hour before
+  { name: "library-reminders", schedule: "30 7 * * *", run: () => runLibraryReminders() },
+  { name: "transport-stale-trips", schedule: "*/10 * * * *", run: async () => ({ closed: await closeStaleTrips() }) }, // P2-C: a van never stays "live" after the driver forgot to end the trip
+  { name: "transport-track-retention", schedule: "40 3 * * *", run: async () => ({ pointsRemoved: await purgeOldTracks() }) }, // P2-C: GPS track kept TRANSPORT_TRACK_RETENTION_DAYS (30)
 ];
 
 /** Start all cron jobs. Returns the number started (0 under test / when disabled). */

@@ -199,4 +199,94 @@ class ApiConstants {
   static const String superAdmins = '/super-admin/admins';
   static String superAdminPermissions(String id) => '/super-admin/admins/$id/permissions';
   static String superAdminStatus(String id) => '/super-admin/admins/$id/status';
+
+  // ── AI + billing (wave 4: docs/AI_AND_BILLING_CONTRACT.md) ─────────────
+  static const String billingPlans = '/billing/plans';
+  static const String billingEntitlements = '/billing/entitlements';
+  static const String billingSubscription = '/billing/subscription';
+  static const String billingCheckout = '/billing/subscription/checkout';
+  static const String billingCancel = '/billing/subscription/cancel';
+  static String billingConfirm(String paymentId) => '/billing/payments/$paymentId/confirm';
+  static const String studentAi = '/billing/student-ai';
+  static const String studentAiCheckout = '/billing/student-ai/checkout';
+  static String aiTeacherDraft(String questionId) => '/ai/teacher/questions/$questionId/draft';
+  static String aiStudentVerify(String questionId) => '/ai/student/questions/$questionId/verify';
+  static String aiStudentVerifications(String questionId) => '/ai/student/questions/$questionId/verifications';
+  static const String superAiSettings = '/super-admin/ai/settings';
+  static const String superAiUsage = '/super-admin/ai/usage';
+
+  // ── Phase 2 (P2-B): library + canteen (free) ───────────────────────────
+  static const String libraryAccess = '/library/access';
+  static const String libraryBooks = '/library/books';
+  static String libraryBook(String id) => '/library/books/$id';
+  static const String libraryLoans = '/library/loans';
+  static String libraryLoanReturn(String id) => '/library/loans/$id/return';
+  static String libraryLoanRenew(String id) => '/library/loans/$id/renew';
+  static const String libraryHolds = '/library/holds';
+  static String libraryHold(String id) => '/library/holds/$id';
+  static const String libraryMe = '/library/me';
+  static String libraryStudent(String studentId) => '/library/students/$studentId';
+  static const String libraryReportSummary = '/library/reports/summary';
+  static const String canteenAccess = '/canteen/access';
+  static const String canteenSettings = '/canteen/settings';
+  static const String canteenMenu = '/canteen/menu';
+  static String canteenWallet(String studentId) => '/canteen/wallets/$studentId';
+  static const String canteenWallets = '/canteen/wallets';
+  static String canteenWalletLimit(String studentId) => '/canteen/wallets/$studentId/limit';
+  static String canteenTopUp(String studentId) => '/canteen/wallets/$studentId/topup';
+  static String canteenTopUpOnline(String studentId) => '/canteen/wallets/$studentId/topup-online';
+  static String canteenConfirmTopUp(String txnId) => '/canteen/topups/$txnId/confirm';
+  static const String canteenOrders = '/canteen/orders';
+  static String canteenOrderCancel(String id) => '/canteen/orders/$id/cancel';
+  static String canteenOrderStatus(String id) => '/canteen/orders/$id/status';
+  static const String canteenPrep = '/canteen/prep';
+
+  // ── Phase 2 (P2-A): online classes (premium ONLINE_CLASSES → 402) + parent-teacher meetings (free) ──
+  static const String liveClasses = '/live-classes';
+  static const String liveClassesOverview = '/live-classes/overview';
+  static String liveClass(String id) => '/live-classes/$id';
+  static String liveClassCancel(String id) => '/live-classes/$id/cancel';
+  static String liveClassEnd(String id) => '/live-classes/$id/end';
+  static String liveClassJoin(String id) => '/live-classes/$id/join';
+  static String liveClassAttendance(String id) => '/live-classes/$id/attendance';
+  static const String ptmEvents = '/ptm/events';
+  static String ptmEvent(String id) => '/ptm/events/$id';
+  static String ptmEventCancel(String id) => '/ptm/events/$id/cancel';
+  static String ptmEventReport(String id) => '/ptm/events/$id/report';
+  static const String ptmSlots = '/ptm/slots';
+  static String ptmSlotCancel(String id) => '/ptm/slots/$id/cancel';
+  static const String ptmTeachers = '/ptm/teachers';
+  static const String ptmBookings = '/ptm/bookings';
+  static String ptmBooking(String id) => '/ptm/bookings/$id';
+  static String ptmBookingCancel(String id) => '/ptm/bookings/$id/cancel';
+  static String ptmBookingReschedule(String id) => '/ptm/bookings/$id/reschedule';
+  static String ptmBookingJoin(String id) => '/ptm/bookings/$id/join';
+
+  // ── Phase 2 (P2-C): transport tracking (school van GPS) + alumni network (both free) ──
+  static const String transportMy = '/transport/my';
+  static const String transportMyHistory = '/transport/my/history';
+  static const String transportDriverHome = '/transport/driver/me';
+  static const String transportDriverTrips = '/transport/driver/trips';
+  static String transportTripLocation(String tripId) => '/transport/driver/trips/$tripId/location';
+  static String transportTripRider(String tripId, String studentId) => '/transport/driver/trips/$tripId/riders/$studentId';
+  static String transportTripDelay(String tripId) => '/transport/driver/trips/$tripId/delay';
+  static String transportDriverTripEnd(String tripId) => '/transport/driver/trips/$tripId/end';
+  static const String transportFleetLive = '/transport/fleet/live';
+  static const String transportTrips = '/transport/trips';
+  static String transportTrip(String id) => '/transport/trips/$id';
+  static String transportTripEnd(String id) => '/transport/trips/$id/end';
+  static const String alumniMe = '/alumni/me';
+  static const String alumniDirectory = '/alumni/directory';
+  static const String alumniBatches = '/alumni/batches';
+  static const String alumniMentors = '/alumni/mentors';
+  static const String alumniPosts = '/alumni/posts';
+  static String alumniPost(String id) => '/alumni/posts/$id';
+  static String alumniPostModerate(String id) => '/alumni/posts/$id/moderate';
+  static String alumniPostComments(String id) => '/alumni/posts/$id/comments';
+  static String alumniPostRsvp(String id) => '/alumni/posts/$id/rsvp';
+  static String alumniComment(String id) => '/alumni/comments/$id';
+  static const String alumniRequests = '/alumni/mentorship/requests';
+  static String alumniRequestDecide(String id) => '/alumni/mentorship/requests/$id/decide';
+  static String alumniRequestRespond(String id) => '/alumni/mentorship/requests/$id/respond';
+  static String alumniRequestCancel(String id) => '/alumni/mentorship/requests/$id/cancel';
 }

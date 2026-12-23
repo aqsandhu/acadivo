@@ -26,7 +26,7 @@ const bool = z.preprocess((v) => (v === "true" ? true : v === "false" ? false : 
 const page = z.coerce.number().int().min(1).default(1);
 const limit = z.coerce.number().int().min(1).max(100).default(20);
 
-export const tenantType = z.enum(["SCHOOL", "COLLEGE", "UNIVERSITY"]);
+export const tenantType = z.enum(["SCHOOL", "COLLEGE", "UNIVERSITY", "INSTITUTE", "ACADEMY"]);
 export const province = z.enum(PK_PROVINCES);
 export const tier = z.enum(["FREE", "BASIC", "STANDARD", "PREMIUM"]);
 export const schoolRole = z.enum(["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"]);

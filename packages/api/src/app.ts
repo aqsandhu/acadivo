@@ -38,6 +38,14 @@ import importRoutes from "./modules/import/import.routes";
 import notificationRoutes from "./modules/notification/notification.routes";
 import userRoutes from "./modules/user/user.routes";
 import metricsRoutes from "./modules/metrics/metrics.routes";
+import billingRoutes from "./modules/billing/billing.routes";
+import aiRoutes from "./modules/ai/ai.routes";
+import liveClassRoutes from "./modules/live-class/live-class.routes";
+import ptmRoutes from "./modules/ptm/ptm.routes";
+import libraryRoutes from "./modules/library/library.routes";
+import canteenRoutes from "./modules/canteen/canteen.routes";
+import transportRoutes from "./modules/transport/transport.routes";
+import alumniRoutes from "./modules/alumni/alumni.routes";
 import { metricsMiddleware } from "./modules/metrics/metrics.middleware";
 import { getPreferences, updatePreferences } from "./modules/user/user.preferences.controller";
 
@@ -143,6 +151,8 @@ export function createApp() {
   const secured = [authMiddleware, tenantGuard()];
   // School data: a sub super admin needs USERS_DATA_VIEW (read) / SCHOOLS_MANAGE (write) to touch it.
   const schoolData = [...secured, superAdminTenantDataGuard];
+  // DRIVER (van driver) and ALUMNI are narrow roles: transport / alumni + their own account only.
+  const CORE_ROLES = ["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"];
 
   app.use(`${API_V1}/health`, healthRoutes);
   app.use(`${API_V1}/auth`, authRoutes); // strict limits on credential routes only (see auth.routes)
@@ -159,7 +169,7 @@ export function createApp() {
   app.use(`${API_V1}/report`, ...schoolData, reportRoutes);
   app.use(`${API_V1}/communication`, ...schoolData, communicationRoutes);
   app.use(`${API_V1}/advertisement`, ...secured, advertisementRoutes);
-  app.use(`${API_V1}/upload`, ...secured, uploadLimiter, uploadRoutes);
+  app.use(`${API_V1}/upload`, ...secured, authorize(...CORE_ROLES), uploadLimiter, uploadRoutes);
   app.use(`${API_V1}/qa`, ...schoolData, qaRoutes);
   app.use(`${API_V1}/exams`, ...schoolData, examRoutes);
   app.use(`${API_V1}/homework`, ...schoolData, homeworkRoutes);
@@ -169,6 +179,15 @@ export function createApp() {
   app.use(`${API_V1}/export`, ...schoolData, authorize("ADMIN", "PRINCIPAL", "SUPER_ADMIN"), exportRoutes);
   app.use(`${API_V1}/import`, ...schoolData, authorize("ADMIN", "PRINCIPAL", "SUPER_ADMIN"), writeLimiter, importRoutes);
 
+  app.use(`${API_V1}/live-classes`, ...schoolData, liveClassRoutes); // Phase 2: online classes (premium ONLINE_CLASSES)
+  app.use(`${API_V1}/ptm`, ...schoolData, ptmRoutes); // Phase 2: parent-teacher meetings
+
+  app.use(`${API_V1}/library`, ...schoolData, libraryRoutes); // Phase 2: library (P2-B)
+  app.use(`${API_V1}/canteen`, ...schoolData, canteenRoutes); // Phase 2: canteen / lunch orders (P2-B)
+  app.use(`${API_V1}/transport`, ...schoolData, transportRoutes); // Phase 2: school van GPS tracking (P2-C)
+  app.use(`${API_V1}/alumni`, ...schoolData, alumniRoutes); // Phase 2: alumni network (P2-C)
+  app.use(`${API_V1}/billing`, ...secured, authorize(...CORE_ROLES), billingRoutes); // wave 4: plans, entitlements, checkout (AI-CORE)
+  app.use(`${API_V1}/ai`, ...secured, aiRoutes); // wave 4: teacher AI draft, student AI verify (AI-CORE)
   app.use(`${API_V1}/notifications`, authMiddleware, notificationRoutes);
   app.use(`${API_V1}/users`, authMiddleware, userRoutes);
 

@@ -19,6 +19,8 @@ enum TenantType {
   SCHOOL
   COLLEGE
   UNIVERSITY
+  INSTITUTE
+  ACADEMY
 }
 
 enum TenantStatus {
@@ -42,6 +44,8 @@ enum UserRole {
   TEACHER
   STUDENT
   PARENT
+  DRIVER
+  ALUMNI
 }
 
 enum UserGender {
@@ -167,6 +171,7 @@ enum NotificationType {
   RESULT
   TIMETABLE_CHANGE
   ADVERTISEMENT
+  TRANSPORT
 }
 
 enum NotificationPriority {
@@ -355,8 +360,8 @@ model Tenant {
   status             TenantStatus     @default(PENDING)
   subscriptionPlan   SubscriptionPlan @default(FREE)
   subscriptionExpiry DateTime?
-  maxTeachers        Int              @default(10)
-  maxStudents        Int              @default(100)
+  maxTeachers        Int              @default(10000) // abuse ceiling only: normal use is free and unlimited
+  maxStudents        Int              @default(100000)
   // ── Platform (PLATFORM agent): location, contact, plan limits & usage ──
   province           String?
   contactPerson      String?
@@ -1436,6 +1441,7 @@ model Question {
   answer            String?        @db.Text
   answerAttachments Json?
   answeredAt        DateTime?
+  aiAssisted        Boolean        @default(false) // teacher used the AI draft/refine helper for the stored answer
   isSharedWithClass Boolean        @default(false)
   sharedAt          DateTime?
   createdAt         DateTime       @default(now())
@@ -2051,23 +2057,24 @@ model PlatformPlan {
 // ═══════════════════════════════════════════════════
 
 model SchoolSubscription {
-  id            String                   @id @default(uuid())
-  tenantId      String
-  planId        String
-  status        SchoolSubscriptionStatus @default(TRIAL)
-  startDate     DateTime
-  endDate       DateTime
-  amountPaid    Decimal?                 @db.Decimal(10, 2)
-  paymentMethod String?
-  autoRenew     Boolean                  @default(false)
-  createdAt     DateTime                 @default(now())
-  updatedAt     DateTime                 @updatedAt
-  isDeleted     Boolean                  @default(false)
-  deletedAt     DateTime?
-  createdBy     String?
-  updatedBy     String?
-  createdByUser User?                    @relation("SchoolSubscriptionCreatedBy", fields: [createdBy], references: [id])
-  updatedByUser User?                    @relation("SchoolSubscriptionUpdatedBy", fields: [updatedBy], references: [id])
+  id                String                   @id @default(uuid())
+  tenantId          String
+  planId            String
+  status            SchoolSubscriptionStatus @default(TRIAL)
+  startDate         DateTime
+  endDate           DateTime
+  amountPaid        Decimal?                 @db.Decimal(10, 2)
+  paymentMethod     String?
+  autoRenew         Boolean                  @default(false)
+  cancelAtPeriodEnd Boolean                  @default(false) // self-service downgrade to FREE at endDate
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+  isDeleted         Boolean                  @default(false)
+  deletedAt         DateTime?
+  createdBy         String?
+  updatedBy         String?
+  createdByUser     User?                    @relation("SchoolSubscriptionCreatedBy", fields: [createdBy], references: [id])
+  updatedByUser     User?                    @relation("SchoolSubscriptionUpdatedBy", fields: [updatedBy], references: [id])
 
   tenant Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   plan   PlatformPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
@@ -2395,4 +2402,966 @@ model DeviceToken {
 
   @@index([userId])
   @@index([tenantId])
+}
+
+// ═══════════════════════════════════════════════════
+// PHASE 2 (P2-A): ONLINE CLASSES (live sessions) + PARENT-TEACHER MEETINGS
+// Ids are plain columns (tenantId / teacherId / studentId = User.id, classId, sectionId,
+// subjectId); every query filters by tenantId. Room names are random and never guessable.
+// ═══════════════════════════════════════════════════
+
+enum LiveClassProvider {
+  JITSI
+  EXTERNAL
+}
+
+enum LiveClassStatus {
+  SCHEDULED
+  LIVE
+  ENDED
+  CANCELLED
+}
+
+enum LiveAttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+  EXCUSED
+}
+
+model LiveClass {
+  id             String            @id @default(uuid())
+  tenantId       String
+  teacherId      String
+  classId        String
+  sectionId      String
+  subjectId      String
+  title          String
+  description    String?           @db.Text
+  startAt        DateTime
+  endAt          DateTime
+  provider       LiveClassProvider @default(JITSI)
+  roomName       String?           @unique
+  externalUrl    String?
+  recordingUrl   String?
+  status         LiveClassStatus   @default(SCHEDULED)
+  seriesId       String?
+  startedAt      DateTime?
+  endedAt        DateTime?
+  cancelReason   String?
+  reminderSentAt DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  attendance LiveClassAttendance[]
+
+  @@index([tenantId, startAt])
+  @@index([tenantId, sectionId, startAt])
+  @@index([tenantId, teacherId, startAt])
+  @@index([seriesId])
+  @@index([status, startAt])
+}
+
+model LiveClassAttendance {
+  id            String               @id @default(uuid())
+  tenantId      String
+  liveClassId   String
+  studentId     String
+  status        LiveAttendanceStatus @default(PRESENT)
+  source        String               @default("AUTO") // AUTO (joined) | MANUAL (teacher)
+  firstJoinedAt DateTime?
+  lastJoinedAt  DateTime?
+  joinCount     Int                  @default(0)
+  joinedVia     String? // STUDENT | PARENT
+  markedBy      String?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  liveClass LiveClass @relation(fields: [liveClassId], references: [id], onDelete: Cascade)
+
+  @@unique([liveClassId, studentId])
+  @@index([tenantId])
+  @@index([studentId])
+}
+
+enum PtmMode {
+  IN_PERSON
+  ONLINE
+}
+
+enum PtmEventStatus {
+  ACTIVE
+  CANCELLED
+}
+
+enum PtmSlotStatus {
+  OPEN
+  CANCELLED
+}
+
+enum PtmBookingStatus {
+  BOOKED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+/// A parent-teacher meeting day: school-wide (admin/principal, slots for many teachers) or a teacher's own.
+model PtmEvent {
+  id                String         @id @default(uuid())
+  tenantId          String
+  title             String
+  description       String?        @db.Text
+  date              DateTime // school calendar day (UTC midnight)
+  scope             String         @default("SCHOOL") // SCHOOL | TEACHER
+  createdBy         String
+  cancelCutoffHours Int            @default(6)
+  status            PtmEventStatus @default(ACTIVE)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  slots    PtmSlot[]
+  bookings PtmBooking[]
+
+  @@index([tenantId, date])
+}
+
+model PtmSlot {
+  id          String        @id @default(uuid())
+  tenantId    String
+  eventId     String?
+  teacherId   String
+  startAt     DateTime
+  endAt       DateTime
+  mode        PtmMode       @default(IN_PERSON)
+  location    String?
+  roomName    String?       @unique
+  externalUrl String?
+  status      PtmSlotStatus @default(OPEN)
+  createdBy   String
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  event    PtmEvent?    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  bookings PtmBooking[]
+
+  @@index([tenantId, teacherId, startAt])
+  @@index([tenantId, startAt])
+  @@index([eventId])
+}
+
+model PtmBooking {
+  id                   String           @id @default(uuid())
+  tenantId             String
+  slotId               String
+  eventId              String?
+  teacherId            String
+  parentId             String
+  studentId            String
+  status               PtmBookingStatus @default(BOOKED)
+  agenda               String?          @db.Text
+  teacherNotes         String?          @db.Text
+  notesVisibleToParent Boolean          @default(false)
+  /// Set only while BOOKED: one active booking per slot (race-safe).
+  activeSlotKey        String?          @unique
+  /// Set only while BOOKED: one active booking per child + teacher + PTM event.
+  activeChildKey       String?          @unique
+  cancelledAt          DateTime?
+  cancelledBy          String?
+  cancelReason         String?
+  dayReminderSentAt    DateTime?
+  hourReminderSentAt   DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  slot  PtmSlot   @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  event PtmEvent? @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, teacherId])
+  @@index([tenantId, parentId])
+  @@index([tenantId, studentId])
+  @@index([slotId])
+}
+
+// ═══════════════════════════════════════════════════
+// AI + BILLING (wave 4, AI-CORE). No secrets are stored here: provider API keys live in env only.
+// ═══════════════════════════════════════════════════
+
+/// Platform-wide non-secret settings (key "ai" = AI/billing configuration JSON).
+model PlatformSetting {
+  key       String   @id
+  value     Json
+  updatedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Monthly AI usage counters. scope "TEACHER" = institution quota (one row per tenant+month),
+/// scope "STUDENT" = all student verifications of the tenant in that month (reporting only).
+model AiUsage {
+  id           String   @id @default(uuid())
+  tenantId     String
+  month        String // YYYY-MM (UTC)
+  scope        String // TEACHER | STUDENT
+  requests     Int      @default(0)
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  costMicroUsd BigInt   @default(0) // estimated provider cost, millionths of a US dollar
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([tenantId, month, scope])
+  @@index([month])
+}
+
+/// Audit trail of every AI call (prompt text is stored AFTER PII redaction).
+model AiInteraction {
+  id           String   @id @default(uuid())
+  tenantId     String
+  userId       String
+  questionId   String?
+  kind         String // TEACHER_GENERATE | TEACHER_REFINE | STUDENT_VERIFY
+  status       String // OK | BLOCKED | ERROR
+  tier         String? // institution tier or "STUDENT"
+  provider     String?
+  model        String?
+  input        String?  @db.Text
+  output       String?  @db.Text
+  verdict      String? // student verify: CORRECT | PARTIALLY_CORRECT | NEEDS_REVIEW
+  result       Json? // student verify: { explanation, keyPoints, disclaimer }
+  blockReason  String?
+  errorCode    String?
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  costMicroUsd BigInt   @default(0)
+  latencyMs    Int?
+  createdAt    DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([questionId, kind])
+  @@index([userId])
+}
+
+/// A student's own AI subscription (verify the teacher's answer). studentId = the student's User id.
+model StudentAiSubscription {
+  id          String   @id @default(uuid())
+  tenantId    String
+  studentId   String   @unique
+  status      String   @default("ACTIVE") // ACTIVE | EXPIRED | CANCELLED
+  periodStart DateTime
+  periodEnd   DateTime
+  quota       Int
+  used        Int      @default(0)
+  purchasedBy String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([tenantId])
+  @@index([periodEnd])
+}
+
+/// Payments for Acadivo itself (institution tier or student AI plan) through the payment gateway interface.
+model BillingPayment {
+  id            String    @id @default(uuid())
+  tenantId      String
+  payerId       String
+  kind          String // INSTITUTION | STUDENT_AI
+  tier          String? // INSTITUTION: BASIC | STANDARD | PREMIUM
+  studentId     String? // STUDENT_AI: the student's User id
+  amount        Decimal   @db.Decimal(10, 2)
+  currency      String    @default("PKR")
+  status        String    @default("PENDING") // PENDING | COMPLETED | FAILED
+  gateway       String?
+  gatewayRef    String?   @unique
+  transactionId String?
+  paidAt        DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([tenantId])
+  @@index([payerId])
+  @@index([status])
+}
+
+// ═══════════════════════════════════════════════════
+// PHASE 2 (P2-B): LIBRARY MANAGEMENT + CANTEEN / LUNCH ORDERS
+// tenantId / userId columns are plain ids (no back-relation on Tenant/User);
+// every query filters by tenantId in the service layer.
+// ═══════════════════════════════════════════════════
+
+/// Extra duties a school can give to a staff account (e.g. a teacher who runs the library).
+enum StaffModulePermission {
+  LIBRARIAN
+  CANTEEN_MANAGER
+}
+
+model StaffModuleGrant {
+  id         String                @id @default(uuid())
+  tenantId   String
+  userId     String
+  permission StaffModulePermission
+  grantedBy  String?
+  createdAt  DateTime              @default(now())
+
+  @@unique([tenantId, userId, permission])
+  @@index([tenantId, permission])
+}
+
+enum LibraryCopyStatus {
+  AVAILABLE
+  ON_LOAN
+  ON_HOLD
+  LOST
+  DAMAGED
+  WITHDRAWN
+}
+
+enum LibraryLoanStatus {
+  ACTIVE
+  RETURNED
+  LOST
+}
+
+enum LibraryFineStatus {
+  NONE
+  UNPAID
+  PAID
+  WAIVED
+  CHARGED_TO_FEE
+}
+
+enum LibraryHoldStatus {
+  WAITING
+  READY
+  FULFILLED
+  CANCELLED
+  EXPIRED
+}
+
+/// Per-school library rules (one row per tenant; defaults apply until saved).
+model LibrarySettings {
+  tenantId           String   @id
+  loanDaysStudent    Int      @default(14)
+  loanDaysTeacher    Int      @default(30)
+  loanDaysStaff      Int      @default(30)
+  maxLoansStudent    Int      @default(3)
+  maxLoansTeacher    Int      @default(10)
+  maxLoansStaff      Int      @default(10)
+  maxRenewals        Int      @default(2)
+  finePerDay         Decimal  @default(10) @db.Decimal(10, 2)
+  maxFinePerLoan     Decimal? @db.Decimal(10, 2)
+  graceDays          Int      @default(0)
+  lostBookCharge     Decimal  @default(1000) @db.Decimal(10, 2)
+  holdPickupDays     Int      @default(3)
+  chargeFinesToFee   Boolean  @default(false)
+  reminderDaysBefore Int      @default(1)
+  updatedBy          String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model LibraryBook {
+  id            String    @id @default(uuid())
+  tenantId      String
+  title         String
+  author        String?
+  isbn          String?
+  category      String?
+  language      String    @default("English")
+  publisher     String?
+  publishYear   Int?
+  edition       String?
+  description   String?   @db.Text
+  coverImageUrl String?
+  shelfLocation String?
+  createdBy     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  isDeleted     Boolean   @default(false)
+  deletedAt     DateTime?
+
+  copies LibraryCopy[]
+  loans  LibraryLoan[]
+  holds  LibraryHold[]
+
+  @@index([tenantId, isDeleted])
+  @@index([tenantId, isbn])
+  @@index([tenantId, title])
+  @@index([tenantId, category])
+}
+
+model LibraryCopy {
+  id              String            @id @default(uuid())
+  tenantId        String
+  bookId          String
+  accessionNumber String
+  barcode         String?
+  status          LibraryCopyStatus @default(AVAILABLE)
+  condition       String?
+  shelfLocation   String?
+  price           Decimal?          @db.Decimal(10, 2)
+  acquiredAt      DateTime?
+  notes           String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  isDeleted       Boolean           @default(false)
+
+  book  LibraryBook   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  loans LibraryLoan[]
+
+  @@unique([tenantId, accessionNumber])
+  @@unique([tenantId, barcode])
+  @@index([tenantId, bookId])
+  @@index([tenantId, status])
+}
+
+model LibraryLoan {
+  id              String            @id @default(uuid())
+  tenantId        String
+  copyId          String
+  bookId          String
+  borrowerId      String
+  borrowerRole    UserRole
+  issuedAt        DateTime          @default(now())
+  dueDate         DateTime
+  returnedAt      DateTime?
+  renewCount      Int               @default(0)
+  status          LibraryLoanStatus @default(ACTIVE)
+  issuedBy        String?
+  returnedTo      String?
+  returnCondition String?
+  fineAmount      Decimal           @default(0) @db.Decimal(10, 2)
+  fineStatus      LibraryFineStatus @default(NONE)
+  fineSettledAt   DateTime?
+  fineSettledBy   String?
+  feeRecordId     String?
+  lastReminderAt  DateTime?
+  remarks         String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  copy LibraryCopy @relation(fields: [copyId], references: [id], onDelete: Cascade)
+  book LibraryBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@index([tenantId, borrowerId, status])
+  @@index([tenantId, bookId])
+  @@index([tenantId, dueDate])
+  @@index([copyId])
+}
+
+model LibraryHold {
+  id          String            @id @default(uuid())
+  tenantId    String
+  bookId      String
+  userId      String
+  userRole    UserRole
+  status      LibraryHoldStatus @default(WAITING)
+  copyId      String?
+  readyAt     DateTime?
+  expiresAt   DateTime?
+  fulfilledAt DateTime?
+  cancelledAt DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  book LibraryBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, bookId, status])
+  @@index([tenantId, userId, status])
+}
+
+enum CanteenOrderStatus {
+  PLACED
+  PREPARING
+  READY
+  COLLECTED
+  CANCELLED
+}
+
+enum CanteenTxnType {
+  TOPUP
+  ORDER
+  REFUND
+  ADJUSTMENT
+}
+
+/// Per-school canteen rules (one row per tenant; defaults apply until saved).
+model CanteenSettings {
+  tenantId            String   @id
+  isOpen              Boolean  @default(true)
+  orderCutoff         String   @default("09:30") // HH:mm school time, same-day orders close here
+  maxAdvanceDays      Int      @default(7)
+  allowStudentOrders  Boolean  @default(true)
+  lowBalanceThreshold Decimal  @default(200) @db.Decimal(10, 2)
+  openDays            Int[]    @default([1, 2, 3, 4, 5, 6]) // 0 = Sunday
+  updatedBy           String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model CanteenItem {
+  id            String    @id @default(uuid())
+  tenantId      String
+  nameEn        String
+  nameUr        String?
+  description   String?
+  price         Decimal   @db.Decimal(10, 2)
+  category      String    @default("MEAL")
+  imageUrl      String?
+  availableDays Int[]     @default([1, 2, 3, 4, 5, 6])
+  dailyStock    Int?
+  dietaryTags   String[]  @default([])
+  isAvailable   Boolean   @default(true)
+  createdBy     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  isDeleted     Boolean   @default(false)
+  deletedAt     DateTime?
+
+  @@index([tenantId, isDeleted])
+}
+
+/// Optional per-date menu: when present it replaces the weekday availability for that date.
+model CanteenMenuDay {
+  id        String   @id @default(uuid())
+  tenantId  String
+  date      DateTime @db.Date
+  itemIds   String[]
+  note      String?
+  updatedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, date])
+}
+
+model CanteenWallet {
+  id                   String    @id @default(uuid())
+  tenantId             String
+  studentId            String
+  balance              Decimal   @default(0) @db.Decimal(10, 2)
+  dailyLimit           Decimal?  @db.Decimal(10, 2)
+  lowBalanceNotifiedAt DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  transactions CanteenWalletTxn[]
+
+  @@unique([tenantId, studentId])
+  @@index([tenantId])
+}
+
+model CanteenWalletTxn {
+  id            String         @id @default(uuid())
+  tenantId      String
+  walletId      String
+  studentId     String
+  type          CanteenTxnType
+  amount        Decimal        @db.Decimal(10, 2) // + credit, - debit
+  balanceAfter  Decimal?       @db.Decimal(10, 2)
+  status        String         @default("COMPLETED") // PENDING | COMPLETED | FAILED
+  method        PaymentMethod?
+  orderId       String?
+  gateway       String?
+  gatewayRef    String?        @unique
+  transactionId String?
+  initiatedBy   String?
+  recordedBy    String?
+  remarks       String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  wallet CanteenWallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, studentId])
+  @@index([tenantId, type, createdAt])
+  @@index([walletId])
+}
+
+model CanteenOrder {
+  id             String             @id @default(uuid())
+  tenantId       String
+  orderNumber    String
+  studentId      String
+  classId        String?
+  sectionId      String?
+  placedBy       String
+  placedByRole   UserRole
+  forDate        DateTime           @db.Date
+  status         CanteenOrderStatus @default(PLACED)
+  total          Decimal            @db.Decimal(10, 2)
+  notes          String?
+  preparingAt    DateTime?
+  readyAt        DateTime?
+  collectedAt    DateTime?
+  handledBy      String?
+  cancelledAt    DateTime?
+  cancelledBy    String?
+  cancelReason   String?
+  refundedAmount Decimal            @default(0) @db.Decimal(10, 2)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  items CanteenOrderItem[]
+
+  @@unique([tenantId, orderNumber])
+  @@index([tenantId, forDate, status])
+  @@index([tenantId, studentId, forDate])
+}
+
+model CanteenOrderItem {
+  id        String  @id @default(uuid())
+  tenantId  String
+  orderId   String
+  itemId    String
+  nameEn    String
+  nameUr    String?
+  unitPrice Decimal @db.Decimal(10, 2)
+  quantity  Int
+  lineTotal Decimal @db.Decimal(10, 2)
+
+  order CanteenOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, itemId])
+  @@index([orderId])
+}
+
+// ═══════════════════════════════════════════════
+// Phase 2 — Transport tracking (school van GPS). Free feature.
+// Users are referenced by id (no relation fields on User/Tenant) to keep this block self-contained.
+// ═══════════════════════════════════════════════
+
+enum TransportTripType {
+  PICKUP
+  DROP
+}
+
+enum TransportTripStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum TransportRiderStatus {
+  WAITING
+  BOARDED
+  DROPPED
+  ABSENT
+}
+
+/// Profile row of a user with role DRIVER (ID prefix DRV-).
+model Driver {
+  userId        String    @id
+  tenantId      String
+  licenseNumber String?
+  licenseExpiry DateTime?
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  createdBy     String?
+
+  @@index([tenantId])
+}
+
+model TransportVehicle {
+  id          String   @id @default(uuid())
+  tenantId    String
+  plateNumber String
+  name        String?
+  capacity    Int      @default(0)
+  driverId    String?
+  helperName  String?
+  helperPhone String?
+  isActive    Boolean  @default(true)
+  isDeleted   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdBy   String?
+
+  routes TransportRoute[]
+  trips  TransportTrip[]
+
+  @@unique([tenantId, plateNumber])
+  @@index([tenantId, isDeleted])
+  @@index([driverId])
+}
+
+model TransportRoute {
+  id             String   @id @default(uuid())
+  tenantId       String
+  name           String
+  description    String?
+  vehicleId      String?
+  /// Optional link to a fee structure (feeType TRANSPORT) of the fee module.
+  feeStructureId String?
+  isActive       Boolean  @default(true)
+  isDeleted      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  createdBy      String?
+
+  vehicle     TransportVehicle?     @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  stops       TransportStop[]
+  assignments TransportAssignment[]
+  trips       TransportTrip[]
+
+  @@index([tenantId, isDeleted])
+  @@index([vehicleId])
+}
+
+model TransportStop {
+  id         String   @id @default(uuid())
+  tenantId   String
+  routeId    String
+  name       String
+  lat        Float
+  lng        Float
+  sequence   Int
+  /// "HH:mm" school time
+  pickupTime String?
+  dropTime   String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  route       TransportRoute        @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  assignments TransportAssignment[]
+  riders      TransportTripRider[]
+
+  @@index([tenantId, routeId, sequence])
+}
+
+/// One active route/stop per student.
+model TransportAssignment {
+  id        String   @id @default(uuid())
+  tenantId  String
+  studentId String   @unique
+  routeId   String
+  stopId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
+  route TransportRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  stop  TransportStop  @relation(fields: [stopId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, routeId])
+  @@index([stopId])
+}
+
+model TransportTrip {
+  id             String              @id @default(uuid())
+  tenantId       String
+  vehicleId      String
+  routeId        String
+  driverId       String
+  type           TransportTripType
+  status         TransportTripStatus @default(ACTIVE)
+  startedAt      DateTime            @default(now())
+  endedAt        DateTime?
+  endedReason    String?
+  delayMinutes   Int                 @default(0)
+  delayNote      String?
+  lastLat        Float?
+  lastLng        Float?
+  lastSpeed      Float?
+  lastHeading    Float?
+  lastPositionAt DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  vehicle   TransportVehicle     @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  route     TransportRoute       @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  riders    TransportTripRider[]
+  positions TransportPosition[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, startedAt])
+  @@index([vehicleId, status])
+  @@index([driverId, status])
+}
+
+model TransportTripRider {
+  id                 String               @id @default(uuid())
+  tenantId           String
+  tripId             String
+  studentId          String
+  stopId             String?
+  status             TransportRiderStatus @default(WAITING)
+  boardedAt          DateTime?
+  droppedAt          DateTime?
+  approachNotifiedAt DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  trip TransportTrip  @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  stop TransportStop? @relation(fields: [stopId], references: [id], onDelete: SetNull)
+
+  @@unique([tripId, studentId])
+  @@index([tenantId, studentId])
+}
+
+/// Trip track. Rows older than TRANSPORT_TRACK_RETENTION_DAYS (default 30) are purged by a cron job.
+model TransportPosition {
+  id         String   @id @default(uuid())
+  tenantId   String
+  tripId     String
+  lat        Float
+  lng        Float
+  speed      Float?
+  heading    Float?
+  accuracy   Float?
+  recordedAt DateTime @default(now())
+
+  trip TransportTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId, recordedAt])
+  @@index([tenantId, recordedAt])
+  @@index([recordedAt])
+}
+
+// ═══════════════════════════════════════════════
+// Phase 2 — Alumni network. Free feature. Role ALUMNI (ID prefix ALM-).
+// ═══════════════════════════════════════════════
+
+enum AlumniLeaveReason {
+  GRADUATED
+  LEFT
+}
+
+enum AlumniPostKind {
+  EVENT
+  NEWS
+  JOB
+  INTERNSHIP
+}
+
+enum AlumniPostStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum AlumniRsvpStatus {
+  GOING
+  MAYBE
+  NOT_GOING
+}
+
+enum MentorshipRequestStatus {
+  PENDING_ADMIN
+  PENDING_MENTOR
+  ACCEPTED
+  DECLINED
+  REJECTED
+  CANCELLED
+}
+
+model AlumniProfile {
+  userId           String            @id
+  tenantId         String
+  batchYear        Int
+  reason           AlumniLeaveReason @default(GRADUATED)
+  /// Student ID before the switch (STD-…); the login ID becomes ALM-… with the same number.
+  formerStudentId  String
+  lastClassName    String?
+  previousStatus   StudentStatus?
+  currentCity      String?
+  occupation       String?
+  organization     String?
+  university       String?
+  linkedinUrl      String?
+  bio              String?           @db.Text
+  /// Opt-in privacy: nothing is listed until the alumnus switches the directory on.
+  showInDirectory  Boolean           @default(false)
+  showCity         Boolean           @default(false)
+  showOccupation   Boolean           @default(false)
+  showOrganization Boolean           @default(false)
+  showUniversity   Boolean           @default(false)
+  showLinkedin     Boolean           @default(false)
+  mentorshipOptIn  Boolean           @default(false)
+  mentorshipTopics String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  createdBy        String?
+
+  @@index([tenantId, batchYear])
+  @@index([tenantId, showInDirectory])
+  @@index([tenantId, mentorshipOptIn])
+}
+
+model AlumniPost {
+  id             String           @id @default(uuid())
+  tenantId       String
+  authorId       String
+  kind           AlumniPostKind
+  title          String
+  body           String           @db.Text
+  eventAt        DateTime?
+  location       String?
+  company        String?
+  applyUrl       String?
+  status         AlumniPostStatus @default(APPROVED)
+  moderatedBy    String?
+  moderatedAt    DateTime?
+  moderationNote String?
+  isDeleted      Boolean          @default(false)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  comments AlumniComment[]
+  rsvps    AlumniRsvp[]
+
+  @@index([tenantId, kind, status, isDeleted])
+  @@index([tenantId, authorId])
+}
+
+model AlumniComment {
+  id        String   @id @default(uuid())
+  tenantId  String
+  postId    String
+  authorId  String
+  body      String   @db.Text
+  isDeleted Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  post AlumniPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, postId])
+}
+
+model AlumniRsvp {
+  id        String           @id @default(uuid())
+  tenantId  String
+  postId    String
+  userId    String
+  status    AlumniRsvpStatus
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  post AlumniPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([tenantId, postId])
+}
+
+model MentorshipRequest {
+  id          String                  @id @default(uuid())
+  tenantId    String
+  studentId   String
+  mentorId    String
+  topic       String
+  message     String                  @db.Text
+  status      MentorshipRequestStatus @default(PENDING_ADMIN)
+  decidedBy   String?
+  decidedAt   DateTime?
+  adminNote   String?
+  mentorReply String?                 @db.Text
+  respondedAt DateTime?
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+
+  @@index([tenantId, status])
+  @@index([tenantId, studentId])
+  @@index([tenantId, mentorId])
 }

@@ -15,6 +15,7 @@ import { resolve } from "./resolve";
 import { seedSchool, snapshot, SeededSchool, prisma, FUser } from "./fixtures";
 
 type Ids = Record<string, string>;
+import { signToken } from "../../src/utils/jwt";
 const API = "/api/v1";
 
 /** Not tenant resources: platform admin (super admin only), ads (global), own sessions, template name. */
@@ -66,6 +67,19 @@ function bodyFor(key: string, b: Ids, a: Ids): Record<string, unknown> | undefin
     "PUT /timetable/:id": { roomNumber: "H4X" },
     "PUT /attendance/:id": { status: "ABSENT", remarks: "hacked" },
     "PUT /marks/:id": { obtainedMarks: 1 },
+    // Phase 2 (P2-C): transport + alumni
+    "PUT /transport/drivers/:id": { firstName: "Hacked" },
+    "PUT /transport/vehicles/:id": { capacity: 1 },
+    "PUT /transport/routes/:id": { name: "Hacked route" },
+    "POST /transport/driver/trips/:id/location": { lat: 31.5, lng: 74.3 },
+    "POST /transport/driver/trips/:id/riders/:studentId": { status: "BOARDED" },
+    "POST /transport/driver/trips/:id/delay": { minutes: 30, note: "hacked" },
+    "PUT /alumni/posts/:id": { title: "Hacked post" },
+    "POST /alumni/posts/:id/moderate": { decision: "REJECTED", note: "hacked" },
+    "POST /alumni/posts/:id/comments": { content: "hacked comment" },
+    "POST /alumni/posts/:id/rsvp": { status: "GOING" },
+    "POST /alumni/mentorship/requests/:id/decide": { decision: "APPROVE" },
+    "POST /alumni/mentorship/requests/:id/respond": { accept: true, reply: "hacked" },
   };
   return bodies[k];
 }
@@ -83,6 +97,12 @@ describe("cross-tenant isolation — school A can never read or change school B"
     A = await seedSchool();
     B = await seedSchool();
     actors = [["PRINCIPAL", A.principal], ["ADMIN", A.admin], ["TEACHER", A.classTeacher], ["STUDENT", A.s1], ["PARENT", A.parent1]];
+    // Narrow roles (P2-C): school A's van driver and an alumnus probe school B too.
+    for (const id of [A.ids.driver, A.ids.alumnus]) {
+      const u = await prisma.user.findUniqueOrThrow({ where: { id } });
+      const token = signToken({ userId: u.id, role: u.role, tenantId: u.tenantId, uniqueId: u.uniqueId, type: "access" });
+      actors.push([u.role, { id: u.id, uniqueId: u.uniqueId, role: u.role as never, firstName: u.firstName, token }]);
+    }
     routes = listRoutes(getApp()).filter((r) => r.path.startsWith(API));
     const bUsers = await prisma.user.findMany({ where: { tenantId: B.tenantId }, select: { id: true, uniqueId: true } });
     // The caller may send B's ids in the URL (they come back in error messages at worst); what must never
@@ -121,7 +141,8 @@ describe("cross-tenant isolation — school A can never read or change school B"
         const text = res.text ?? JSON.stringify(res.body ?? "");
         if (res.status < 300) problems.push(`${routeKey(r)} as ${role} → ${res.status} (foreign id accepted)`);
         else if (res.status >= 500) problems.push(`${routeKey(r)} as ${role} → ${res.status}`);
-        else if (![400, 403, 404, 409, 422].includes(res.status)) problems.push(`${routeKey(r)} as ${role} → unexpected ${res.status}`);
+        // 402 = a premium feature (e.g. online classes) the attacker's school has not bought: also a refusal
+        else if (![400, 402, 403, 404, 409, 422].includes(res.status)) problems.push(`${routeKey(r)} as ${role} → unexpected ${res.status}`);
         const hit = leaked(text);
         if (hit) problems.push(`${routeKey(r)} as ${role} leaked "${hit}"`);
       }

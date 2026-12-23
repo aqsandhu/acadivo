@@ -53,6 +53,40 @@ export function resolve(path: string, ids: Ids): Record<string, string> | null {
     [/^\/marks\/student\//, { studentId: ids.student }],
     [/^\/marks\/:id/, one(ids.mark)],
     [/^\/notifications\/:id/, one(ids.notification)],
+    // wave 4 (AI-CORE): another school's fee-payment id is simply "not found" for billing
+    [/^\/billing\/payments\//, { paymentId: ids.payment }],
+    [/^\/ai\/(teacher|student)\/questions\//, { questionId: ids.question }],
+    // Phase 2 (P2-A) — ids exist when the seeded school has them; a missing one still proves "foreign id refused".
+    [/^\/live-classes\//, one(ids.liveClass ?? "00000000-0000-4000-8000-00000000a001")],
+    [/^\/ptm\/events\//, one(ids.ptmEvent ?? "00000000-0000-4000-8000-00000000a002")],
+    [/^\/ptm\/slots\//, one(ids.ptmSlot ?? "00000000-0000-4000-8000-00000000a003")],
+    [/^\/ptm\/bookings\//, one(ids.ptmBooking ?? "00000000-0000-4000-8000-00000000a004")],
+    // Phase 2 (P2-B): library + canteen (ids seeded by fixtures.p2b.ts)
+    [/^\/library\/librarians\//, { userId: ids.teacher }],
+    [/^\/library\/books\//, one(ids.libraryBook ?? "00000000-0000-4000-8000-00000000b001")],
+    [/^\/library\/copies\//, one(ids.libraryCopy ?? "00000000-0000-4000-8000-00000000b002")],
+    [/^\/library\/loans\//, one(ids.libraryLoan ?? "00000000-0000-4000-8000-00000000b003")],
+    [/^\/library\/holds\//, one(ids.libraryHold ?? "00000000-0000-4000-8000-00000000b004")],
+    [/^\/library\/students\//, { studentId: ids.student }],
+    [/^\/canteen\/managers\//, { userId: ids.teacher }],
+    [/^\/canteen\/items\//, one(ids.canteenItem ?? "00000000-0000-4000-8000-00000000b005")],
+    [/^\/canteen\/menu\//, { date: "2030-01-07" }],
+    [/^\/canteen\/wallets\//, { studentId: ids.student }],
+    [/^\/canteen\/topups\//, { txnId: ids.canteenTopup ?? "00000000-0000-4000-8000-00000000b006" }],
+    [/^\/canteen\/orders\//, one(ids.canteenOrder ?? "00000000-0000-4000-8000-00000000b007")],
+    // Phase 2 (P2-C): transport + alumni (ids seeded by fixtures.p2c.ts)
+    [/^\/transport\/driver\/trips\/:id\/riders\//, { id: ids.transportTrip, studentId: ids.student }],
+    [/^\/transport\/driver\/trips\//, one(ids.transportTrip)],
+    [/^\/transport\/trips\//, one(ids.transportTrip)],
+    [/^\/transport\/drivers\//, one(ids.driver)],
+    [/^\/transport\/vehicles\//, one(ids.vehicle)],
+    [/^\/transport\/routes\//, one(ids.transportRoute)],
+    [/^\/transport\/assignments\//, one(ids.transportAssignment)],
+    [/^\/alumni\/members\//, one(ids.alumnus)],
+    [/^\/alumni\/posts\//, one(ids.alumniPost)],
+    [/^\/alumni\/comments\//, one(ids.alumniComment)],
+    [/^\/alumni\/mentorship\/requests\/:id\/respond/, one(ids.mentorship)],
+    [/^\/alumni\/mentorship\/requests\//, one(ids.mentorshipPending)],
   ];
   for (const [re, params] of table) if (re.test(p)) return params;
   return null;

@@ -14,7 +14,7 @@ installRouteTags();
 const { app } = require("../../src/app");
 
 const METHODS = ["get", "post", "put", "patch", "delete"];
-const ALL_ROLES = ["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"];
+const ALL_ROLES = ["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"];
 
 describe("OpenAPI spec (docs/openapi.yaml)", () => {
   const spec = YAML.parse(fs.readFileSync(SPEC_PATH, "utf8"));

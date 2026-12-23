@@ -16,8 +16,8 @@ import { SOCKET_EVENTS, useSocketEvent } from "./RealtimeProvider";
 
 /** Sections that exist for staff roles; anything else falls back to their home. */
 const STAFF_SECTIONS: Partial<Record<Role, string[]>> = {
-  PRINCIPAL: ["parents", "reports", "send", "students", "teachers"],
-  ADMIN: ["analytics", "attendance", "classes", "exams", "fees", "grading", "parents", "send", "settings", "students", "subjects", "teacher-activity", "teachers", "timetable"],
+  PRINCIPAL: ["parents", "reports", "send", "students", "teachers", "transport", "alumni"],
+  ADMIN: ["analytics", "attendance", "classes", "exams", "fees", "grading", "parents", "send", "settings", "students", "subjects", "teacher-activity", "teachers", "timetable", "transport", "alumni"],
   SUPER_ADMIN: ["ads", "analytics", "audit", "broadcast", "schools", "subscriptions", "team", "users"],
 };
 
@@ -42,6 +42,16 @@ function rawHref(n: Rec, role: Role | undefined): string {
   const child = role === "PARENT" && data.studentId ? `?child=${encodeURIComponent(String(data.studentId))}` : "";
   const withChild = (p: string) => `${p}${child}`;
   switch (kind) {
+    case "transport":
+      // Van updates: families open the live map, staff the fleet, the driver their own page.
+      if (role === "PARENT" || role === "STUDENT") return withChild(`${base}/transport`);
+      return role === "PRINCIPAL" || role === "ADMIN" ? `${base}/transport` : role === "DRIVER" ? base : "/notifications";
+    case "alumni": {
+      const event = String(data.event ?? "");
+      if (role === "ALUMNI") return event.startsWith("mentorship") ? "/alumni/mentorship" : event === "post_moderated" ? "/alumni/jobs" : "/alumni";
+      if (role === "PRINCIPAL" || role === "ADMIN") return `${base}/alumni`;
+      return role === "STUDENT" ? "/student/alumni" : "/notifications";
+    }
     case "REPORT_REQUESTED":
       return role === "TEACHER" ? `${base}/reports` : withChild(`${base}/reports`);
     case "REPORT_REJECTED":

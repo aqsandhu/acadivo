@@ -5,6 +5,8 @@
  *   ROLE-SCHOOLCODE-NNNN   e.g. STD-LHR001-0123, TCH-LHR001-0045, PRN-LHR001-0001, ADM-LHR001-0002
  *   Parent of a student:   same number, PRT prefix  (STD-LHR001-0123 → PRT-LHR001-0123)
  *   Super admin:           SA-NNNN                  e.g. SA-0001
+ *   Van driver:            DRV-LHR001-0003 (own counter)
+ *   Alumnus:               the former student ID with ALM (STD-LHR001-0123 → ALM-LHR001-0123)
  *
  * Numbers come from a per-tenant per-role counter row (IdCounter) incremented atomically with
  * INSERT … ON CONFLICT DO UPDATE … RETURNING, which takes a row lock — never from count().
@@ -22,6 +24,8 @@ export const ROLE_PREFIX: Record<UserRole, string> = {
   TEACHER: "TCH",
   STUDENT: "STD",
   PARENT: "PRT",
+  DRIVER: "DRV",
+  ALUMNI: "ALM",
 };
 
 export const PREFIX_ROLE: Record<string, UserRole> = Object.fromEntries(
@@ -59,7 +63,7 @@ export function parseUniqueId(raw: string): ParsedUniqueId | null {
   const id = normalizeUniqueId(raw);
   let m = /^SA-(\d{4,})$/.exec(id);
   if (m) return { prefix: "SA", role: "SUPER_ADMIN", schoolCode: null, number: Number(m[1]) };
-  m = /^(STD|TCH|PRN|ADM|PRT)-([A-Z0-9]+)-(\d{4,})$/.exec(id);
+  m = /^(STD|TCH|PRN|ADM|PRT|DRV|ALM)-([A-Z0-9]+)-(\d{4,})$/.exec(id);
   if (!m) return null;
   return { prefix: m[1], role: PREFIX_ROLE[m[1]], schoolCode: m[2], number: Number(m[3]) };
 }
@@ -75,6 +79,19 @@ export function parentIdFromStudentId(studentId: string): string {
     throw new Error(`Not a student ID: ${studentId}`);
   }
   return `PRT-${parsed.schoolCode}-${normalizeUniqueId(studentId).split("-")[2]}`;
+}
+
+/** STD-LHR001-0123 → ALM-LHR001-0123 (and back with `alumniToStudentId`). Throws if the input is not a student ID. */
+export function alumniIdFromStudentId(studentId: string): string {
+  const parsed = parseUniqueId(studentId);
+  if (!parsed || parsed.role !== "STUDENT") throw new Error(`Not a student ID: ${studentId}`);
+  return `ALM-${parsed.schoolCode}-${normalizeUniqueId(studentId).split("-")[2]}`;
+}
+
+export function studentIdFromAlumniId(alumniId: string): string {
+  const parsed = parseUniqueId(alumniId);
+  if (!parsed || parsed.role !== "ALUMNI") throw new Error(`Not an alumni ID: ${alumniId}`);
+  return `STD-${parsed.schoolCode}-${normalizeUniqueId(alumniId).split("-")[2]}`;
 }
 
 /** PRT-LHR001-0123 → STD-LHR001-0123. */

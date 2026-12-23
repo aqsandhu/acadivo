@@ -21,6 +21,11 @@ export const SOCKET_EVENTS = {
   PRESENCE_SUBSCRIBE: "presence:subscribe",
   PRESENCE_UNSUBSCRIBE: "presence:unsubscribe",
   PRESENCE_QUERY: "presence:query",
+  TRANSPORT_SUBSCRIBE: "transport:subscribe",
+  TRANSPORT_UNSUBSCRIBE: "transport:unsubscribe",
+  TRANSPORT_LOCATION: "transport:location",
+  TRANSPORT_TRIP: "transport:trip",
+  TRANSPORT_RIDER: "transport:rider",
 } as const;
 
 export type SocketEventName = (typeof SOCKET_EVENTS)[keyof typeof SOCKET_EVENTS];
@@ -47,4 +52,5 @@ export const rooms = {
   tenant: (tenantId: string) => `tenant:${tenantId}`,
   role: (tenantId: string, role: string) => `tenant:${tenantId}:role:${role}`,
   presence: (userId: string) => `presence:${userId}`,
+  transportVehicle: (vehicleId: string) => `transport:vehicle:${vehicleId}`,
 } as const;

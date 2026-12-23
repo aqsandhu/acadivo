@@ -1,5 +1,6 @@
 import { auth, buildApp, createSchool, getPlatform, makeSuperAdmin, prisma, rnd } from "./platform.fixtures";
 import request from "supertest";
+import { ABUSE_MAX_STUDENTS } from "../src/modules/super-admin/platform.constants";
 import { assertWithinPlanLimits, getTenantLimits, isTenantActive, recordUsage, suggestSchoolCode, cityPrefix } from "../src/modules/super-admin/platform.helpers";
 import { expireDueSubscriptions } from "../src/modules/super-admin/subscriptions.service";
 
@@ -65,7 +66,8 @@ describe("super-admin: schools, plans and subscriptions", () => {
       expect(await isTenantActive(school.id)).toBe(true);
       // limits copied from the plan
       const limits = await getTenantLimits(school.id);
-      expect(limits.limits.students).toBe(300);
+      // students / teachers are free on every tier: the plan only carries a high abuse ceiling
+      expect(limits.limits.students).toBe(ABUSE_MAX_STUDENTS);
       expect(limits.plan).toBe("BASIC");
     });
 
@@ -277,7 +279,9 @@ describe("super-admin: schools, plans and subscriptions", () => {
       expect((await prisma.schoolSubscription.findUniqueOrThrow({ where: { id: subId } })).status).toBe("EXPIRED");
       const limits = await getTenantLimits(s.tenantId);
       expect(limits.expired).toBe(true);
-      expect(limits.limits.students).toBe(50);
+      // an expired plan loses what it paid for (SMS) but never the free student capacity
+      expect(limits.limits.students).toBeGreaterThanOrEqual(ABUSE_MAX_STUDENTS);
+      expect(limits.limits.smsPerMonth).toBe(0);
       await request(app).post(`${SA}/subscriptions/expire-due`).set(auth(owner)).expect(200);
     });
   });

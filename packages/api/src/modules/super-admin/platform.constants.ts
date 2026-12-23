@@ -77,31 +77,49 @@ export const ROLE_ID_PREFIX = {
 export const SCHOOL_ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"] as const;
 export type SchoolRole = (typeof SCHOOL_ROLES)[number];
 
-/** Built-in plans (PKR). Created on first use if the database has none for a tier. */
+const envInt = (name: string, def: number) => {
+  const v = Number(process.env[name]);
+  return Number.isInteger(v) && v > 0 ? v : def;
+};
+
+/**
+ * Abuse ceilings, NOT plan limits: normal use of Acadivo is free with no practical student /
+ * teacher limit on any tier. A super admin can still set a custom ceiling per plan or per school.
+ */
+export const ABUSE_MAX_STUDENTS = envInt("PLAN_ABUSE_MAX_STUDENTS", 100000);
+export const ABUSE_MAX_TEACHERS = envInt("PLAN_ABUSE_MAX_TEACHERS", 10000);
+
+const CORE_FEATURES = ["dashboards", "attendance", "homework", "noticeboard", "messaging", "fees", "results", "report_pdf", "qa", "timetable", "exams"];
+
+/**
+ * Built-in plans (PKR / month, approved by the owner). Created on first use if the database has
+ * none for a tier. Every tier has every normal feature; paid tiers add the premium features
+ * (teacher AI, SMS, online classes — see modules/billing/settings.ts) and differ by AI model quality.
+ */
 export const DEFAULT_PLANS = [
   {
     tier: "FREE" as const, name: "Free", sortOrder: 0, priceMonthly: 0, priceYearly: 0,
-    maxStudents: 50, maxTeachers: 5, maxStorageMb: 512, smsQuotaMonthly: 0,
-    description: "For trying Acadivo with one small school.",
-    features: ["dashboards", "attendance", "homework", "noticeboard", "messaging"],
+    maxStudents: ABUSE_MAX_STUDENTS, maxTeachers: ABUSE_MAX_TEACHERS, maxStorageMb: 5120, smsQuotaMonthly: 0,
+    description: "Everything a school, college or university needs for daily work — free.",
+    features: [...CORE_FEATURES],
   },
   {
     tier: "BASIC" as const, name: "Basic", sortOrder: 1, priceMonthly: 2999, priceYearly: 29990,
-    maxStudents: 300, maxTeachers: 25, maxStorageMb: 5120, smsQuotaMonthly: 500,
-    description: "Small schools: all core features with SMS alerts.",
-    features: ["dashboards", "attendance", "homework", "noticeboard", "messaging", "fees", "results", "sms_alerts"],
+    maxStudents: ABUSE_MAX_STUDENTS, maxTeachers: ABUSE_MAX_TEACHERS, maxStorageMb: 20480, smsQuotaMonthly: 500,
+    description: "Adds the AI teaching assistant (basic AI), SMS alerts and online classes.",
+    features: [...CORE_FEATURES, "ai_teacher_basic", "sms_alerts", "online_classes"],
   },
   {
     tier: "STANDARD" as const, name: "Standard", sortOrder: 2, priceMonthly: 6999, priceYearly: 69990,
-    maxStudents: 1000, maxTeachers: 75, maxStorageMb: 20480, smsQuotaMonthly: 2000,
-    description: "Growing schools and colleges.",
-    features: ["dashboards", "attendance", "homework", "noticeboard", "messaging", "fees", "results", "sms_alerts", "report_pdf", "analytics"],
+    maxStudents: ABUSE_MAX_STUDENTS, maxTeachers: ABUSE_MAX_TEACHERS, maxStorageMb: 51200, smsQuotaMonthly: 2000,
+    description: "A better AI model for the teaching assistant, plus more SMS and storage.",
+    features: [...CORE_FEATURES, "ai_teacher_standard", "sms_alerts", "online_classes", "analytics"],
   },
   {
     tier: "PREMIUM" as const, name: "Premium", sortOrder: 3, priceMonthly: 14999, priceYearly: 149990,
-    maxStudents: 5000, maxTeachers: 300, maxStorageMb: 102400, smsQuotaMonthly: 10000,
-    description: "Large colleges and universities with priority support.",
-    features: ["dashboards", "attendance", "homework", "noticeboard", "messaging", "fees", "results", "sms_alerts", "report_pdf", "analytics", "priority_support", "custom_branding"],
+    maxStudents: ABUSE_MAX_STUDENTS, maxTeachers: ABUSE_MAX_TEACHERS, maxStorageMb: 204800, smsQuotaMonthly: 10000,
+    description: "The best AI model for the teaching assistant, most SMS and storage, priority support.",
+    features: [...CORE_FEATURES, "ai_teacher_premium", "sms_alerts", "online_classes", "analytics", "priority_support", "custom_branding"],
   },
 ];
 

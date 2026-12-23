@@ -6,6 +6,10 @@ import { platform } from "./platform";
 import { school } from "./school";
 import { classroom } from "./classroom";
 import { family } from "./family";
+import { ai } from "./ai";
+import { library, canteen } from "./p2b";
+import { live, ptm } from "./p2a";
+import { transport, alumni } from "./p2c";
 
-export const messages = { app, common, enums, nav, shell, auth, comms, dash, platform, school, classroom, family } as const;
+export const messages = { app, common, enums, nav, shell, auth, comms, dash, platform, school, classroom, family, ai, library, canteen, live, ptm, transport, alumni } as const;
 export type Messages = typeof messages;

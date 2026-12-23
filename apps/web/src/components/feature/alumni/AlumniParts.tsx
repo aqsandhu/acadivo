@@ -1,0 +1,784 @@
+"use client";
+/**
+ * Alumni network building blocks shared by the alumni area, the student "Alumni & careers"
+ * page and the staff console: post cards (events / news / jobs) with comments and RSVP, the
+ * opt-in directory, mentorship requests and the alumni profile form.
+ */
+import { useState, type FormEvent, type ReactNode } from "react";
+import { Briefcase, CalendarDays, ExternalLink, GraduationCap, HeartHandshake, Linkedin, MapPin, MessageSquare, Newspaper, Send, Trash2, Users } from "lucide-react";
+import { api } from "@/lib/api/client";
+import { E } from "@/lib/api/endpoints";
+import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
+import type { Rec } from "@/lib/api/types";
+import { useAuth } from "@/lib/auth/AuthProvider";
+import { useFormat } from "@/lib/i18n/format";
+import { useI18n } from "@/lib/i18n/I18nProvider";
+import { initials } from "@/lib/utils";
+import { Badge, type Tone } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Panel } from "@/components/ui/card";
+import { Modal } from "@/components/ui/dialog";
+import { Field, FormError, FormGrid } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Pagination } from "@/components/ui/pagination";
+import { SearchInput } from "@/components/ui/search-input";
+import { Select } from "@/components/ui/select";
+import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/components/ui/toaster";
+
+export const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+export const postTone = (s: string): Tone => (s === "APPROVED" ? "success" : s === "REJECTED" ? "danger" : "warning");
+export const requestTone = (s: string): Tone => (s === "ACCEPTED" ? "success" : s === "DECLINED" || s === "REJECTED" ? "danger" : s === "CANCELLED" ? "neutral" : "warning");
+
+/** Only https links are ever rendered as links (the API validates too). */
+export function safeHttps(url: unknown): string | null {
+  if (typeof url !== "string") return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && !u.username && !u.password ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+const KIND_ICON: Record<string, ReactNode> = { EVENT: <CalendarDays />, NEWS: <Newspaper />, JOB: <Briefcase />, INTERNSHIP: <GraduationCap /> };
+
+function useList<T = Rec>(path: string, query: Record<string, unknown>) {
+  const q = useApi<T[]>(path, query);
+  return q;
+}
+
+function ListState({ q, empty, children }: { q: { data?: unknown[]; error?: Error; initialLoading: boolean; reload: () => Promise<void> }; empty: ReactNode; children: ReactNode }) {
+  if (q.initialLoading) return <ListSkeleton />;
+  if (q.error && !q.data) return <ErrorState error={q.error} onRetry={() => void q.reload()} />;
+  if (!q.data || q.data.length === 0) return <>{empty}</>;
+  return <>{children}</>;
+}
+
+// ── Posts ────────────────────────────────────────
+
+export function PostCard({ post, actions, canDiscuss }: { post: Rec; actions?: ReactNode; canDiscuss: boolean }) {
+  const { t, tx } = useI18n();
+  const fmt = useFormat();
+  const { user } = useAuth();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const kind = str(post.kind);
+  const link = safeHttps(post.applyUrl);
+  const author = post.author as Rec | null;
+  const rsvp = useMutation((status: string) => api.post(E.alumni.rsvp(str(post.id)), { status }), {
+    onSuccess: () => invalidate(E.alumni.posts),
+    onError: (e) => toast.error(e.message),
+  });
+  return (
+    <article className="surface space-y-3 p-5">
+      <header className="flex items-start gap-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary [&_svg]:h-5 [&_svg]:w-5" aria-hidden>
+          {KIND_ICON[kind] ?? <Newspaper />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="outline">{tx(`alumni.post.${kind}`, kind)}</Badge>
+            {post.status !== "APPROVED" && <Badge tone={postTone(str(post.status))}>{tx(`alumni.post.${post.status}`, str(post.status))}</Badge>}
+          </div>
+          <h3 className="mt-1 text-base font-semibold leading-snug">{str(post.title)}</h3>
+          <p className="text-xs text-muted-foreground">
+            {author ? t("alumni.post.by", { name: str(author.name) }) : ""} · {fmt.relative(post.createdAt)}
+          </p>
+        </div>
+        {actions && <div className="flex shrink-0 gap-1">{actions}</div>}
+      </header>
+      {(post.eventAt || post.location || post.company) && (
+        <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          {post.eventAt ? (
+            <span>
+              <CalendarDays className="me-1 inline h-4 w-4" aria-hidden />
+              {fmt.dateTime(post.eventAt)}
+            </span>
+          ) : null}
+          {post.location ? (
+            <span>
+              <MapPin className="me-1 inline h-4 w-4" aria-hidden />
+              {str(post.location)}
+            </span>
+          ) : null}
+          {post.company ? (
+            <span>
+              <Briefcase className="me-1 inline h-4 w-4" aria-hidden />
+              {str(post.company)}
+            </span>
+          ) : null}
+        </p>
+      )}
+      <p className="whitespace-pre-line text-sm leading-relaxed">{str(post.content)}</p>
+      {post.moderationNote ? <p className="rounded-lg bg-muted p-3 text-sm">{str(post.moderationNote)}</p> : null}
+      <footer className="flex flex-wrap items-center gap-2">
+        {link && (
+          <Button asChild size="sm" variant="outline">
+            <a href={link} target="_blank" rel="noopener noreferrer nofollow">
+              <ExternalLink /> {t("alumni.post.apply")}
+            </a>
+          </Button>
+        )}
+        {kind === "EVENT" && post.status === "APPROVED" && (
+          <>
+            {user?.role === "ALUMNI" &&
+              (["GOING", "MAYBE", "NOT_GOING"] as const).map((s) => (
+                <Button key={s} size="sm" variant={post.myRsvp === s ? "default" : "soft"} aria-pressed={post.myRsvp === s} disabled={rsvp.pending} onClick={() => void rsvp.run(s)}>
+                  {t(`alumni.post.${s}`)}
+                </Button>
+              ))}
+            <span className="text-xs text-muted-foreground">
+              <Users className="me-1 inline h-3.5 w-3.5" aria-hidden />
+              {t("alumni.post.going", { n: Number(post.goingCount ?? 0) })}
+            </span>
+          </>
+        )}
+        {canDiscuss && post.status === "APPROVED" && (
+          <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            <MessageSquare /> {t("alumni.post.comments", { n: Number(post.commentCount ?? 0) })}
+          </Button>
+        )}
+      </footer>
+      {open && <Comments postId={str(post.id)} />}
+    </article>
+  );
+}
+
+function Comments({ postId }: { postId: string }) {
+  const { t } = useI18n();
+  const fmt = useFormat();
+  const { user } = useAuth();
+  const toast = useToast();
+  const detail = useApi<Rec>(E.alumni.post(postId));
+  const [text, setText] = useState("");
+  const refresh = () => invalidate(E.alumni.post(postId), E.alumni.posts);
+  const add = useMutation(() => api.post(E.alumni.comments(postId), { content: text.trim() }), {
+    onSuccess: () => {
+      setText("");
+      refresh();
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const remove = async (id: string) => {
+    try {
+      await api.delete(E.alumni.comment(id));
+      refresh();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  const comments = ((detail.data?.comments as Rec[] | undefined) ?? []) as Rec[];
+  const staff = user?.role === "PRINCIPAL" || user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
+  return (
+    <div className="space-y-3 border-t pt-3">
+      {detail.initialLoading ? (
+        <ListSkeleton rows={2} />
+      ) : comments.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("alumni.post.noComments")}</p>
+      ) : (
+        <ul className="space-y-3">
+          {comments.map((c) => {
+            const a = c.author as Rec | null;
+            return (
+              <li key={str(c.id)} className="flex items-start gap-3 text-sm">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold" aria-hidden>
+                  {initials(str(a?.name))}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-muted-foreground">
+                    <span className="font-medium text-foreground">{str(a?.name)}</span> · {fmt.relative(c.createdAt)}
+                  </p>
+                  <p className="whitespace-pre-line">{str(c.content)}</p>
+                </div>
+                {(c.isMine || staff) && (
+                  <Button size="icon-sm" variant="ghost" aria-label={t("common.delete")} onClick={() => void remove(str(c.id))}>
+                    <Trash2 />
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text.trim()) void add.run();
+        }}
+      >
+        <Input aria-label={t("alumni.post.addComment")} placeholder={t("alumni.post.addComment")} value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} />
+        <Button type="submit" size="icon" aria-label={t("common.send")} loading={add.pending} disabled={!text.trim()}>
+          <Send />
+        </Button>
+      </form>
+    </div>
+  );
+}
+
+export function PostFeed({ query, empty, canDiscuss, actionsFor }: { query: Record<string, unknown>; empty: ReactNode; canDiscuss: boolean; actionsFor?: (post: Rec) => ReactNode }) {
+  const [page, setPage] = useState(1);
+  const posts = useList(E.alumni.posts, { ...query, page, limit: 10 });
+  return (
+    <ListState q={posts} empty={empty}>
+      <div className="space-y-4">
+        {(posts.data ?? []).map((p) => (
+          <PostCard key={str(p.id)} post={p} canDiscuss={canDiscuss} actions={actionsFor?.(p)} />
+        ))}
+        {posts.meta && posts.meta.totalPages > 1 && <Pagination page={posts.meta.page} totalPages={posts.meta.totalPages} total={posts.meta.total} onPage={setPage} />}
+      </div>
+    </ListState>
+  );
+}
+
+export function PostForm({ post, kinds, onClose }: { post?: Rec | null; kinds: string[]; onClose: () => void }) {
+  const { t, tx } = useI18n();
+  const toast = useToast();
+  const [form, setForm] = useState({
+    kind: str(post?.kind) || kinds[0]!,
+    title: str(post?.title),
+    content: str(post?.content),
+    eventAt: post?.eventAt ? new Date(str(post.eventAt)).toISOString().slice(0, 16) : "",
+    location: str(post?.location),
+    company: str(post?.company),
+    applyUrl: str(post?.applyUrl),
+  });
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+  const isEvent = form.kind === "EVENT";
+  const isJob = form.kind === "JOB" || form.kind === "INTERNSHIP";
+  const m = useMutation(
+    () => {
+      const body = {
+        title: form.title,
+        content: form.content,
+        eventAt: isEvent && form.eventAt ? new Date(form.eventAt).toISOString() : null,
+        location: form.location || null,
+        company: isJob ? form.company || null : null,
+        applyUrl: form.applyUrl || null,
+      };
+      return post ? api.put<Rec>(E.alumni.post(str(post.id)), body) : api.post<Rec>(E.alumni.posts, { ...body, kind: form.kind });
+    },
+    {
+      onSuccess: (res) => {
+        const saved = ((res as { data?: Rec } | undefined)?.data ?? res) as Rec | undefined;
+        toast.success(saved?.status === "PENDING" ? t("alumni.post.sentForReview") : t("common.savedOk"));
+        invalidate(E.alumni.posts);
+        onClose();
+      },
+    }
+  );
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void m.run();
+  };
+  return (
+    <Modal
+      open
+      size="lg"
+      onOpenChange={(o) => !o && onClose()}
+      title={post ? t("common.edit") : kinds.includes("EVENT") ? t("alumni.post.add") : t("alumni.post.shareJob")}
+      description={kinds.includes("EVENT") ? undefined : t("alumni.post.shareJobHint")}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" form="alumni-post-form" loading={m.pending}>
+            {t("common.save")}
+          </Button>
+        </>
+      }
+    >
+      <form id="alumni-post-form" onSubmit={submit} className="space-y-4">
+        <FormError message={m.error?.message} />
+        <FormGrid>
+          {!post && (
+            <Field label={t("alumni.post.kind")}>
+              <Select value={form.kind} onChange={set("kind")} options={kinds.map((k) => ({ value: k, label: tx(`alumni.post.${k}`, k) }))} />
+            </Field>
+          )}
+          <Field label={t("common.title")} error={m.fieldErrors.title}>
+            <Input required minLength={3} maxLength={160} value={form.title} onChange={set("title")} />
+          </Field>
+          {isEvent && (
+            <Field label={t("alumni.post.eventAt")} error={m.fieldErrors.eventAt}>
+              <Input required type="datetime-local" value={form.eventAt} onChange={set("eventAt")} />
+            </Field>
+          )}
+          {(isEvent || isJob) && (
+            <Field label={t("alumni.post.location")} optional error={m.fieldErrors.location}>
+              <Input maxLength={200} value={form.location} onChange={set("location")} />
+            </Field>
+          )}
+          {isJob && (
+            <Field label={t("alumni.post.company")} optional error={m.fieldErrors.company}>
+              <Input maxLength={160} value={form.company} onChange={set("company")} />
+            </Field>
+          )}
+          <Field label={t("alumni.post.applyUrl")} optional hint={t("common.httpUrlOnly")} error={m.fieldErrors.applyUrl}>
+            <Input type="url" dir="ltr" pattern="https://.*" maxLength={500} value={form.applyUrl} onChange={set("applyUrl")} placeholder="https://" />
+          </Field>
+        </FormGrid>
+        <Field label={t("alumni.post.content")} error={m.fieldErrors.content}>
+          <Textarea required rows={6} maxLength={5000} value={form.content} onChange={set("content")} />
+        </Field>
+      </form>
+    </Modal>
+  );
+}
+
+// ── Directory + mentors ──────────────────────────
+
+export function AlumnusCard({ person, action }: { person: Rec; action?: ReactNode }) {
+  const { t } = useI18n();
+  const linkedin = safeHttps(person.linkedinUrl);
+  const line = [person.occupation, person.organization].filter(Boolean).map(str).join(" · ");
+  return (
+    <div className="surface flex h-full flex-col gap-3 p-4">
+      <div className="flex items-start gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary" aria-hidden>
+          {initials(str(person.name))}
+        </span>
+        <div className="min-w-0">
+          <p className="truncate font-semibold">{str(person.name)}</p>
+          <p className="text-xs text-muted-foreground">{t("alumni.batchOf", { year: str(person.batchYear) })}</p>
+        </div>
+      </div>
+      <div className="flex-1 space-y-1 text-sm">
+        {line && <p>{line}</p>}
+        {person.university ? <p className="text-muted-foreground">{str(person.university)}</p> : null}
+        {person.currentCity ? (
+          <p className="text-muted-foreground">
+            <MapPin className="me-1 inline h-3.5 w-3.5" aria-hidden />
+            {str(person.currentCity)}
+          </p>
+        ) : null}
+        {person.mentorshipOptIn ? (
+          <p>
+            <Badge tone="info">
+              <HeartHandshake className="h-3 w-3" aria-hidden /> {t("alumni.directory.mentor")}
+            </Badge>
+            {person.mentorshipTopics ? <span className="mt-1 block text-xs text-muted-foreground">{str(person.mentorshipTopics)}</span> : null}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {linkedin && (
+          <Button asChild size="sm" variant="outline">
+            <a href={linkedin} target="_blank" rel="noopener noreferrer nofollow">
+              <Linkedin /> {t("alumni.directory.openLinkedin")}
+            </a>
+          </Button>
+        )}
+        {action}
+      </div>
+    </div>
+  );
+}
+
+export function AlumniDirectory() {
+  const { t } = useI18n();
+  const [q, setQ] = useState("");
+  const [city, setCity] = useState("");
+  const [profession, setProfession] = useState("");
+  const [batch, setBatch] = useState("");
+  const [page, setPage] = useState(1);
+  const batches = useApi<Rec[]>(E.alumni.batches);
+  const people = useList(E.alumni.directory, { q: q || undefined, city: city || undefined, profession: profession || undefined, batch: batch || undefined, page, limit: 24 });
+  const reset = (fn: (v: string) => void) => (v: string) => {
+    fn(v);
+    setPage(1);
+  };
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <SearchInput value={q} onChange={reset(setQ)} placeholder={t("alumni.directory.search")} />
+        <Select aria-label={t("alumni.batch")} value={batch} onChange={(e) => reset(setBatch)(e.target.value)} options={(batches.data ?? []).map((b) => ({ value: str(b.batchYear), label: `${str(b.batchYear)} (${str(b.count)})` }))} placeholder={t("alumni.allBatches")} />
+        <SearchInput value={city} onChange={reset(setCity)} placeholder={t("alumni.directory.city")} />
+        <SearchInput value={profession} onChange={reset(setProfession)} placeholder={t("alumni.directory.profession")} />
+      </div>
+      <ListState q={people} empty={<EmptyState icon={<Users className="h-7 w-7" aria-hidden />} title={t("alumni.directory.none")} description={t("alumni.directory.noneHint")} />}>
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {(people.data ?? []).map((p) => (
+            <li key={str(p.id)}>
+              <AlumnusCard person={p} />
+            </li>
+          ))}
+        </ul>
+        {people.meta && people.meta.totalPages > 1 && <Pagination page={people.meta.page} totalPages={people.meta.totalPages} total={people.meta.total} onPage={setPage} />}
+      </ListState>
+    </div>
+  );
+}
+
+/** Mentors list for current students, with "Ask for guidance". */
+export function MentorList() {
+  const { t } = useI18n();
+  const [q, setQ] = useState("");
+  const mentors = useList(E.alumni.mentors, { q: q || undefined, limit: 48 });
+  const [ask, setAsk] = useState<Rec | null>(null);
+  return (
+    <div className="space-y-5">
+      <SearchInput value={q} onChange={setQ} placeholder={t("common.search")} className="w-full sm:w-72" />
+      <ListState q={mentors} empty={<EmptyState icon={<HeartHandshake className="h-7 w-7" aria-hidden />} title={t("alumni.mentor.none")} description={t("alumni.mentor.noneHint")} />}>
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {(mentors.data ?? []).map((p) => (
+            <li key={str(p.id)}>
+              <AlumnusCard
+                person={p}
+                action={
+                  <Button size="sm" onClick={() => setAsk(p)}>
+                    <HeartHandshake /> {t("alumni.mentor.ask")}
+                  </Button>
+                }
+              />
+            </li>
+          ))}
+        </ul>
+      </ListState>
+      {ask && <AskMentor mentor={ask} onClose={() => setAsk(null)} />}
+    </div>
+  );
+}
+
+function AskMentor({ mentor, onClose }: { mentor: Rec; onClose: () => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [topic, setTopic] = useState("");
+  const [message, setMessage] = useState("");
+  const m = useMutation(() => api.post(E.alumni.requests, { mentorId: str(mentor.id), topic: topic.trim(), message: message.trim() }), {
+    onSuccess: () => {
+      toast.success(t("alumni.mentor.sent"));
+      invalidate(E.alumni.requests);
+      onClose();
+    },
+  });
+  return (
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("alumni.mentor.askTitle", { name: str(mentor.name) })}
+      description={t("alumni.mentor.askHint")}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" form="ask-mentor-form" loading={m.pending}>
+            {t("common.send")}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="ask-mentor-form"
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void m.run();
+        }}
+      >
+        <FormError message={m.error?.message} />
+        <Field label={t("alumni.mentor.topic")} error={m.fieldErrors.topic}>
+          <Input required minLength={3} maxLength={160} value={topic} onChange={(e) => setTopic(e.target.value)} />
+        </Field>
+        <Field label={t("alumni.mentor.message")} hint={t("alumni.mentor.messageHint")} error={m.fieldErrors.message}>
+          <Textarea required minLength={10} maxLength={1500} rows={5} value={message} onChange={(e) => setMessage(e.target.value)} />
+        </Field>
+      </form>
+    </Modal>
+  );
+}
+
+// ── Mentorship requests (student / mentor / staff views) ──
+
+export function RequestList({ status }: { status?: string }) {
+  const { t, tx } = useI18n();
+  const fmt = useFormat();
+  const { user } = useAuth();
+  const toast = useToast();
+  const [page, setPage] = useState(1);
+  const list = useList(E.alumni.requests, { status, page, limit: 15 });
+  const [answer, setAnswer] = useState<{ req: Rec; accept: boolean } | null>(null);
+  const [decide, setDecide] = useState<{ req: Rec; decision: "APPROVE" | "REJECT" } | null>(null);
+  const role = user?.role;
+  const staff = role === "PRINCIPAL" || role === "ADMIN" || role === "SUPER_ADMIN";
+  const cancel = async (id: string) => {
+    try {
+      await api.post(E.alumni.requestCancel(id), {});
+      invalidate(E.alumni.requests);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  return (
+    <ListState q={list} empty={<EmptyState icon={<HeartHandshake className="h-7 w-7" aria-hidden />} title={t("alumni.mentor.noRequests")} />}>
+      <ul className="space-y-4">
+        {(list.data ?? []).map((r) => {
+          const student = r.student as Rec;
+          const mentor = r.mentor as Rec;
+          const s = str(r.status);
+          return (
+            <li key={str(r.id)} className="surface space-y-2 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-semibold">{str(r.topic)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {role !== "STUDENT" ? `${t("alumni.mentor.from", { name: str(student?.name) })}${student?.className ? ` (${str(student.className)})` : ""}` : ""}
+                    {staff ? " · " : ""}
+                    {role !== "ALUMNI" ? t("alumni.mentor.to", { name: str(mentor?.name) }) : ""} · {fmt.relative(r.createdAt)}
+                  </p>
+                </div>
+                <Badge tone={requestTone(s)}>{tx(`alumni.mentor.${s}`, s)}</Badge>
+              </div>
+              <p className="whitespace-pre-line text-sm">{str(r.message)}</p>
+              {r.adminNote ? (
+                <p className="rounded-lg bg-muted p-3 text-sm">
+                  <span className="font-medium">{t("alumni.mentor.adminNote")}: </span>
+                  {str(r.adminNote)}
+                </p>
+              ) : null}
+              {r.mentorReply ? (
+                <p className="rounded-lg bg-primary/5 p-3 text-sm">
+                  <span className="font-medium">{t("alumni.mentor.mentorReply")}: </span>
+                  <span className="whitespace-pre-line">{str(r.mentorReply)}</span>
+                </p>
+              ) : null}
+              <div className="flex flex-wrap gap-2">
+                {staff && s === "PENDING_ADMIN" && (
+                  <>
+                    <Button size="sm" onClick={() => setDecide({ req: r, decision: "APPROVE" })}>
+                      {t("alumni.mentor.approve")}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => setDecide({ req: r, decision: "REJECT" })}>
+                      {t("alumni.mentor.reject")}
+                    </Button>
+                  </>
+                )}
+                {role === "ALUMNI" && s === "PENDING_MENTOR" && (
+                  <>
+                    <Button size="sm" onClick={() => setAnswer({ req: r, accept: true })}>
+                      {t("alumni.mentor.accept")}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => setAnswer({ req: r, accept: false })}>
+                      {t("alumni.mentor.decline")}
+                    </Button>
+                  </>
+                )}
+                {role === "STUDENT" && (s === "PENDING_ADMIN" || s === "PENDING_MENTOR") && (
+                  <Button size="sm" variant="outline" onClick={() => void cancel(str(r.id))}>
+                    {t("alumni.mentor.cancel")}
+                  </Button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {list.meta && list.meta.totalPages > 1 && <Pagination page={list.meta.page} totalPages={list.meta.totalPages} total={list.meta.total} onPage={setPage} />}
+      {answer && (
+        <NoteDialog
+          title={answer.accept ? t("alumni.mentor.accept") : t("alumni.mentor.decline")}
+          label={t("alumni.mentor.reply")}
+          hint={answer.accept ? t("alumni.mentor.replyHint") : undefined}
+          confirmLabel={answer.accept ? t("alumni.mentor.accept") : t("alumni.mentor.decline")}
+          onClose={() => setAnswer(null)}
+          onSubmit={(note) => api.post(E.alumni.requestRespond(str(answer.req.id)), { accept: answer.accept, reply: note || null })}
+          refresh={[E.alumni.requests]}
+        />
+      )}
+      {decide && (
+        <NoteDialog
+          title={decide.decision === "APPROVE" ? t("alumni.mentor.approve") : t("alumni.mentor.reject")}
+          label={t("alumni.mentor.adminNote")}
+          confirmLabel={decide.decision === "APPROVE" ? t("alumni.mentor.approve") : t("alumni.mentor.reject")}
+          onClose={() => setDecide(null)}
+          onSubmit={(note) => api.post(E.alumni.requestDecide(str(decide.req.id)), { decision: decide.decision, note: note || null })}
+          refresh={[E.alumni.requests]}
+        />
+      )}
+    </ListState>
+  );
+}
+
+/** Small "confirm with an optional note" dialog (moderation, mentorship answers). */
+export function NoteDialog({ title, label, hint, confirmLabel, onClose, onSubmit, refresh }: { title: string; label: string; hint?: string; confirmLabel: string; onClose: () => void; onSubmit: (note: string) => Promise<unknown>; refresh: string[] }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [note, setNote] = useState("");
+  const m = useMutation(() => onSubmit(note.trim()), {
+    onSuccess: () => {
+      toast.success(t("common.savedOk"));
+      invalidate(...refresh);
+      onClose();
+    },
+  });
+  return (
+    <Modal
+      open
+      size="sm"
+      onOpenChange={(o) => !o && onClose()}
+      title={title}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button loading={m.pending} onClick={() => void m.run()}>
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <FormError message={m.error?.message} />
+        <Field label={label} optional hint={hint}>
+          <Textarea rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+// ── Own profile ──────────────────────────────────
+
+const PRIVACY = ["showInDirectory", "showCity", "showOccupation", "showOrganization", "showUniversity", "showLinkedin"] as const;
+type PrivacyKey = (typeof PRIVACY)[number];
+
+export function AlumniProfileForm() {
+  const me = useApi<Rec>(E.alumni.me);
+  if (me.initialLoading) return <ListSkeleton />;
+  if (!me.data) return <ErrorState error={me.error} onRetry={() => void me.reload()} />;
+  return <ProfileEditor key={str(me.data.id)} profile={me.data} />;
+}
+
+function ProfileEditor({ profile }: { profile: Rec }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const privacy = (profile.privacy ?? {}) as Record<PrivacyKey, boolean>;
+  const [form, setForm] = useState({
+    currentCity: str(profile.currentCity),
+    occupation: str(profile.occupation),
+    organization: str(profile.organization),
+    university: str(profile.university),
+    linkedinUrl: str(profile.linkedinUrl),
+    bio: str(profile.bio),
+    mentorshipTopics: str(profile.mentorshipTopics),
+  });
+  const [flags, setFlags] = useState<Record<PrivacyKey | "mentorshipOptIn", boolean>>({
+    showInDirectory: !!privacy.showInDirectory,
+    showCity: !!privacy.showCity,
+    showOccupation: !!privacy.showOccupation,
+    showOrganization: !!privacy.showOrganization,
+    showUniversity: !!privacy.showUniversity,
+    showLinkedin: !!privacy.showLinkedin,
+    mentorshipOptIn: !!profile.mentorshipOptIn,
+  });
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+  const m = useMutation(
+    () =>
+      api.put(E.alumni.me, {
+        currentCity: form.currentCity || null,
+        occupation: form.occupation || null,
+        organization: form.organization || null,
+        university: form.university || null,
+        linkedinUrl: form.linkedinUrl || null,
+        bio: form.bio || null,
+        mentorshipTopics: form.mentorshipTopics || null,
+        ...flags,
+      }),
+    {
+      onSuccess: () => {
+        toast.success(t("common.savedOk"));
+        invalidate(E.alumni.me, E.alumni.directory, E.alumni.mentors, E.alumni.batches);
+      },
+    }
+  );
+  const preview = {
+    id: profile.id,
+    name: profile.name,
+    batchYear: profile.batchYear,
+    currentCity: flags.showCity ? form.currentCity : null,
+    occupation: flags.showOccupation ? form.occupation : null,
+    organization: flags.showOrganization ? form.organization : null,
+    university: flags.showUniversity ? form.university : null,
+    linkedinUrl: flags.showLinkedin ? form.linkedinUrl : null,
+    mentorshipOptIn: flags.mentorshipOptIn,
+    mentorshipTopics: flags.mentorshipOptIn ? form.mentorshipTopics : null,
+  };
+  return (
+    <form
+      className="grid gap-6 lg:grid-cols-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void m.run();
+      }}
+    >
+      <div className="space-y-6 lg:col-span-2">
+        <p className="rounded-xl border bg-muted/40 p-3 text-sm ltr-nums">{t("alumni.profile.yourId", { id: str(profile.uniqueId), old: str(profile.formerStudentId) })}</p>
+        <Panel title={t("alumni.navProfile")}>
+          <div className="space-y-4">
+            <FormError message={m.error?.message} />
+            <FormGrid>
+              <Field label={t("alumni.profile.city")} optional error={m.fieldErrors.currentCity}>
+                <Input maxLength={80} value={form.currentCity} onChange={set("currentCity")} />
+              </Field>
+              <Field label={t("alumni.profile.occupation")} optional error={m.fieldErrors.occupation}>
+                <Input maxLength={120} value={form.occupation} onChange={set("occupation")} />
+              </Field>
+              <Field label={t("alumni.profile.organization")} optional error={m.fieldErrors.organization}>
+                <Input maxLength={160} value={form.organization} onChange={set("organization")} />
+              </Field>
+              <Field label={t("alumni.profile.university")} optional error={m.fieldErrors.university}>
+                <Input maxLength={160} value={form.university} onChange={set("university")} />
+              </Field>
+            </FormGrid>
+            <Field label={t("alumni.profile.linkedin")} optional hint={t("alumni.profile.linkedinHint")} error={m.fieldErrors.linkedinUrl}>
+              <Input type="url" dir="ltr" pattern="https://.*" maxLength={300} value={form.linkedinUrl} onChange={set("linkedinUrl")} placeholder="https://www.linkedin.com/in/…" />
+            </Field>
+            <Field label={t("alumni.profile.bio")} optional error={m.fieldErrors.bio}>
+              <Textarea rows={4} maxLength={1000} value={form.bio} onChange={set("bio")} />
+            </Field>
+          </div>
+        </Panel>
+        <Panel title={t("alumni.profile.privacy")} description={t("alumni.profile.privacyHint")}>
+          <ul className="space-y-3">
+            {PRIVACY.map((k) => (
+              <li key={k} className="flex items-center justify-between gap-4">
+                <span id={`privacy-${k}`} className="text-sm">
+                  {t(`alumni.profile.${k}`)}
+                </span>
+                <Switch aria-labelledby={`privacy-${k}`} checked={flags[k]} disabled={k !== "showInDirectory" && !flags.showInDirectory && !flags.mentorshipOptIn} onCheckedChange={(v) => setFlags((p) => ({ ...p, [k]: v }))} />
+              </li>
+            ))}
+          </ul>
+        </Panel>
+        <Panel title={t("alumni.profile.mentorship")} description={t("alumni.profile.mentorHint")}>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <span id="mentor-optin" className="text-sm">
+                {t("alumni.profile.mentorOptIn")}
+              </span>
+              <Switch aria-labelledby="mentor-optin" checked={flags.mentorshipOptIn} onCheckedChange={(v) => setFlags((p) => ({ ...p, mentorshipOptIn: v }))} />
+            </div>
+            {flags.mentorshipOptIn && (
+              <Field label={t("alumni.profile.topics")} hint={t("alumni.profile.topicsHint")} error={m.fieldErrors.mentorshipTopics}>
+                <Input maxLength={300} value={form.mentorshipTopics} onChange={set("mentorshipTopics")} />
+              </Field>
+            )}
+          </div>
+        </Panel>
+        <Button type="submit" loading={m.pending}>
+          {t("common.saveChanges")}
+        </Button>
+      </div>
+      <aside className="space-y-3">
+        <h2 className="text-sm font-semibold">{t("alumni.profile.preview")}</h2>
+        {flags.showInDirectory || flags.mentorshipOptIn ? <AlumnusCard person={preview} /> : <EmptyState compact title={t("alumni.profile.hidden")} />}
+      </aside>
+    </form>
+  );
+}

@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { CheckCircle2, FlaskConical, XCircle } from "lucide-react";
-import { api } from "@/lib/api/client";
+import { ApiError, api } from "@/lib/api/client";
+import { billingApi, clearPendingCheckout, pendingCheckout, type PendingCheckout } from "@/lib/api/billing";
+import { billingPathFor } from "@/lib/hooks/billing";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useMutation } from "@/lib/api/hooks";
 import { useAuth } from "@/lib/auth/AuthProvider";
@@ -14,27 +16,66 @@ import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
 import { ReceiptButton } from "@/components/learner/ReceiptButton";
 
-/** The built-in test payment gateway's checkout screen (no real money moves). */
+/**
+ * The built-in test payment gateway's checkout screen (no real money moves).
+ * Serves fee payments and (wave 4) plan / student-AI payments: a billing checkout started in this
+ * browser is remembered in sessionStorage; otherwise a fee confirm that the fee API does not know
+ * (404) is retried on the billing API.
+ */
 export default function MockCheckout() {
   const { t } = useI18n();
   const { user } = useAuth();
   const params = useParams<{ ref: string }>();
-  const paymentId = useSearchParams().get("ref") ?? "";
+  const sp = useSearchParams();
+  const paymentId = sp.get("ref") ?? "";
   const [done, setDone] = useState<"ok" | "failed" | null>(null);
   const [receiptNo, setReceiptNo] = useState<string | null>(null);
-  const m = useMutation((success: boolean) => api.post<{ payment?: { receiptNumber?: string | null } }>(E.fee.confirmOnline(paymentId), { success }), {
-    onSuccess: (_r) => {
-      invalidate("/student", "/parent", "/fee");
+  // Set when this checkout pays for a plan or the student AI helper (not a fee).
+  const [billing, setBilling] = useState<PendingCheckout | null>(null);
+  useEffect(() => {
+    const p = pendingCheckout(paymentId);
+    if (p) setBilling(p);
+    // Principals and administration never pay fees online: their checkouts are plan payments.
+    else if (sp.get("kind") === "billing" || user?.role === "PRINCIPAL" || user?.role === "ADMIN") setBilling({ paymentId, kind: "institution", returnTo: "" });
+  }, [paymentId, sp, user?.role]);
+
+  const m = useMutation(async (success: boolean): Promise<{ billing: boolean; receiptNumber?: string | null }> => {
+    // The API says what the payment was for (INSTITUTION plan or STUDENT_AI); keep the return page.
+    const confirmBilling = async (base: PendingCheckout) => {
+      const r = await billingApi.confirmPayment(paymentId, success);
+      const kind = r?.kind === "STUDENT_AI" ? "studentAi" : r?.kind === "INSTITUTION" ? "institution" : base.kind;
+      setBilling({ ...base, kind });
+      return { billing: true };
+    };
+    if (billing) return confirmBilling(billing);
+    try {
+      const r = await api.post<{ payment?: { receiptNumber?: string | null } }>(E.fee.confirmOnline(paymentId), { success });
+      return { billing: false, receiptNumber: r.data?.payment?.receiptNumber ?? null };
+    } catch (e) {
+      // Not a fee payment (unknown to the fee API, or a role that cannot pay fees): it is a plan payment.
+      if (!(e instanceof ApiError) || (e.status !== 404 && e.status !== 403)) throw e;
+      return confirmBilling({ paymentId, kind: "institution", returnTo: "" });
+    }
+  }, {
+    onSuccess: (r) => {
+      if (r.billing) {
+        clearPendingCheckout();
+        invalidate("/billing");
+      } else invalidate("/student", "/parent", "/fee");
     },
   });
   const confirm = async (success: boolean) => {
     const r = await m.run(success);
     if (r) {
-      setReceiptNo(r.data?.payment?.receiptNumber ?? null);
+      setReceiptNo(r.receiptNumber ?? null);
       setDone(success ? "ok" : "failed");
     }
   };
-  const back = user ? `${homeFor(user.role)}/fees` : "/";
+  const back = billing
+    ? billing.returnTo || billingPathFor(user?.role) || (user ? homeFor(user.role) : "/")
+    : user
+      ? `${homeFor(user.role)}/fees`
+      : "/";
 
   return (
     <div className="page-container flex justify-center">
@@ -45,13 +86,21 @@ export default function MockCheckout() {
               {done === "ok" ? <CheckCircle2 className="h-8 w-8" /> : <XCircle className="h-8 w-8" />}
             </div>
             <p className="text-lg font-semibold" role="status">
-              {done === "ok" ? t("family.fees.paidOk") : t("family.fees.failedOk")}
+              {done === "ok"
+                ? billing
+                  ? billing.kind === "studentAi"
+                    ? t("ai.checkout.studentActive")
+                    : t("ai.checkout.planActive")
+                  : t("family.fees.paidOk")
+                : billing
+                  ? t("ai.checkout.failed")
+                  : t("family.fees.failedOk")}
             </p>
-            {done === "ok" && receiptNo && <p className="mt-1 text-sm text-muted-foreground ltr-nums">{t("family.fees.receiptNo", { no: receiptNo })}</p>}
+            {done === "ok" && !billing && receiptNo && <p className="mt-1 text-sm text-muted-foreground ltr-nums">{t("family.fees.receiptNo", { no: receiptNo })}</p>}
             <div className="mt-6 flex flex-col items-stretch gap-2 sm:flex-row sm:justify-center">
-              {done === "ok" && <ReceiptButton paymentId={paymentId} receiptNumber={receiptNo ?? paymentId} />}
-              <Button asChild variant={done === "ok" ? "outline" : "default"}>
-                <Link href={back}>{t("family.fees.backToFees")}</Link>
+              {done === "ok" && !billing && <ReceiptButton paymentId={paymentId} receiptNumber={receiptNo ?? paymentId} />}
+              <Button asChild variant={done === "ok" && !billing ? "outline" : "default"}>
+                <Link href={back}>{billing ? t("ai.checkout.back") : t("family.fees.backToFees")}</Link>
               </Button>
             </div>
           </>

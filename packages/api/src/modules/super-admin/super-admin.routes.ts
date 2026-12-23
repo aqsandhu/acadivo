@@ -14,6 +14,7 @@ import {
   requireSuperAdminPermission as need,
 } from "../../middleware/superAdminPermissions";
 import { adsAdminRouter } from "../advertisement/advertisement.routes";
+import aiSettingsRouter from "./ai-settings.routes";
 import * as c from "./super-admin.controller";
 import * as v from "./super-admin.validator";
 
@@ -57,6 +58,9 @@ router.get("/subscriptions", need("SUBSCRIPTIONS_MANAGE"), validate(v.listSubscr
 router.post("/subscriptions/expire-due", need("SUBSCRIPTIONS_MANAGE"), c.expireDue);
 router.patch("/subscriptions/:id", need("SUBSCRIPTIONS_MANAGE"), id, validate(v.updateSubscriptionSchema), c.updateSubscription);
 router.put("/subscriptions/:id", need("SUBSCRIPTIONS_MANAGE"), id, validate(v.updateSubscriptionSchema), c.updateSubscription);
+
+// ── AI + billing settings and usage (SUBSCRIPTIONS_MANAGE enforced inside) ──
+router.use("/ai", aiSettingsRouter);
 
 // ── All users' data ──
 router.get("/users", need("USERS_DATA_VIEW"), validate(v.searchUsersQuery, "query"), c.searchUsers);

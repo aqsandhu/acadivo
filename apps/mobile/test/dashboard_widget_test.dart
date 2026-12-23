@@ -79,7 +79,8 @@ final _studentDashboard = {
 
 void main() {
   testWidgets('student dashboard: greeting, numbers, features and notices', (tester) async {
-    tester.view.physicalSize = const Size(1080, 4200);
+    // Tall enough for the whole dashboard (phase 2 added library, canteen, online classes, van, alumni tiles).
+    tester.view.physicalSize = const Size(1080, 6000);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     final adapter = FakeAdapter((r) => _api(r, 'STUDENT', extra: {ApiConstants.studentDashboard: _studentDashboard}));

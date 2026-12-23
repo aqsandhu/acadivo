@@ -27,6 +27,18 @@ class SocketEvents {
   static const String presenceSubscribe = 'presence:subscribe';
   static const String presenceUnsubscribe = 'presence:unsubscribe';
   static const String presenceQuery = 'presence:query';
+
+  // Transport tracking (Phase 2). The server lets a socket into a vehicle's room only when the
+  // user may see that van, and sends positions only while a trip is running.
+  /// C→S {vehicleId} (ack {ok, data: trip snapshot or null}).
+  static const String transportSubscribe = 'transport:subscribe';
+  static const String transportUnsubscribe = 'transport:unsubscribe';
+  /// S→C {vehicleId, tripId, lat, lng, speed, heading, recordedAt}.
+  static const String transportLocation = 'transport:location';
+  /// S→C {event: started|ended|delayed, tripId, vehicleId, status, delayMinutes, last}.
+  static const String transportTrip = 'transport:trip';
+  /// S→C {tripId, vehicleId, studentId, status, at} — to that student's family and school staff.
+  static const String transportRider = 'transport:rider';
 }
 
 /// Socket.io connection settings: connect to the API origin (no /api/v1) at this path,
@@ -61,6 +73,9 @@ class IdPrefixes {
   static const String admin = 'ADM';
   static const String parent = 'PRT';
   static const String superAdmin = 'SA';
+  static const String driver = 'DRV';
+  /// A former student: the student ID with STD replaced by ALM (the old ID still signs in).
+  static const String alumni = 'ALM';
 
   static const Map<String, String> roleByPrefix = {
     student: RoleNames.student,
@@ -69,6 +84,8 @@ class IdPrefixes {
     admin: RoleNames.admin,
     parent: RoleNames.parent,
     superAdmin: RoleNames.superAdmin,
+    driver: RoleNames.driver,
+    alumni: RoleNames.alumni,
   };
 
   /// Role implied by a login ID, or null.
@@ -89,7 +106,11 @@ class RoleNames {
   static const String teacher = 'TEACHER';
   static const String student = 'STUDENT';
   static const String parent = 'PARENT';
-  static const List<String> all = [superAdmin, principal, admin, teacher, student, parent];
+  /// School van driver: transport screens and own account only.
+  static const String driver = 'DRIVER';
+  /// Former student: alumni network only.
+  static const String alumni = 'ALUMNI';
+  static const List<String> all = [superAdmin, principal, admin, teacher, student, parent, driver, alumni];
 }
 
 /// Notification types (Prisma enum NotificationType).
@@ -104,8 +125,9 @@ class NotificationTypes {
   static const String result = 'RESULT';
   static const String timetableChange = 'TIMETABLE_CHANGE';
   static const String advertisement = 'ADVERTISEMENT';
+  static const String transport = 'TRANSPORT';
   static const List<String> all = [
-    announcement, message, reportReady, feeDue, attendanceAlert, homework, result, timetableChange, advertisement,
+    announcement, message, reportReady, feeDue, attendanceAlert, homework, result, timetableChange, advertisement, transport,
   ];
 }
 

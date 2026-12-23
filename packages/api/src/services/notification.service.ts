@@ -22,6 +22,7 @@ import { logger } from "../utils/logger";
 import { emitToUser } from "../realtime";
 import { sendPushToUsers } from "./push.service";
 import { sendSmsMessage } from "./sms.service";
+import { hasFeature } from "../modules/billing/entitlements";
 import { trySendEmail, escapeHtml } from "../utils/email";
 
 export const NOTIFICATION_EVENT = "notification:new";
@@ -301,6 +302,9 @@ export async function notify(input: NotifyInput, db: PrismaClient = defaultPrism
   }
 
   // 6. SMS (explicit channel; a preference row can opt the user out)
+  // SMS alerts are a premium feature: without it the SMS channel is skipped silently (in-app and
+  // push above still went out). Login / password OTP texts never pass through here — they always send.
+  if (channels.has("sms") && !input.skipTenantCheck && !(await hasFeature(input.tenantId, "SMS").catch(() => true))) channels.delete("sms");
   if (channels.has("sms")) {
     for (const u of users) {
       const p = prefByUser.get(u.id);

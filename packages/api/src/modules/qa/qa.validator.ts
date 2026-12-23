@@ -17,6 +17,8 @@ export const answerQuestion = z.object({
   answer: z.string().trim().min(1, "Answer cannot be empty").max(10000),
   attachments: attachmentsSchema.optional(),
   shareWithClass: z.boolean().optional(),
+  /** True when the teacher used the AI draft / refine helper for this answer (shown as a small badge). */
+  aiAssisted: z.boolean().optional(),
 });
 
 export const shareQuestion = z.object({ shared: z.boolean() });

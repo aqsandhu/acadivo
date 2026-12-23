@@ -8,6 +8,9 @@ const path = require('path');
  */
 
 /** Long cache for files in /public (they keep their names, so not "immutable"). */
+// Jitsi server for embedded online classes (NEXT_PUBLIC_JITSI_DOMAIN, default meet.jit.si).
+const JITSI_HOST = (process.env.NEXT_PUBLIC_JITSI_DOMAIN || 'meet.jit.si').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+const JITSI_ORIGIN = /^[a-z0-9.-]+(:\d{2,5})?$/i.test(JITSI_HOST) ? `https://${JITSI_HOST.toLowerCase()}` : 'https://meet.jit.si';
 const PUBLIC_ASSET_CACHE = 'public, max-age=86400, stale-while-revalidate=604800';
 
 /** @type {import('next').NextConfig} */
@@ -37,7 +40,8 @@ const nextConfig = {
       { key: 'X-Frame-Options', value: 'DENY' },
       { key: 'X-Content-Type-Options', value: 'nosniff' },
       { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-      { key: 'Permissions-Policy', value: 'geolocation=(), microphone=(), camera=(), payment=(), usb=(), interest-cohort=()' },
+      // Same value as src/lib/security/csp.ts permissionsPolicy(): camera/mic/screen only for the embedded Jitsi room.
+      { key: 'Permissions-Policy', value: `geolocation=(), microphone=("${JITSI_ORIGIN}"), camera=("${JITSI_ORIGIN}"), display-capture=("${JITSI_ORIGIN}"), payment=(), usb=(), interest-cohort=()` },
       { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
     ];
     return [

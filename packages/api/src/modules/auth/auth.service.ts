@@ -170,7 +170,11 @@ async function findCandidates(identifier: string): Promise<UserWithTenant[]> {
   }
   const asId = normalizeUniqueId(raw);
   if (parseUniqueId(asId) || /^[A-Z]{2,3}-/.test(asId)) {
-    const u = await prisma.user.findFirst({ where: { ...notDeleted, uniqueId: asId }, include: { tenant: tenantSelect } });
+    let u = await prisma.user.findFirst({ where: { ...notDeleted, uniqueId: asId }, include: { tenant: tenantSelect } });
+    // A former student keeps their login: STD-… still signs in after the account became ALM-… (alumni).
+    if (!u && asId.startsWith("STD-")) {
+      u = await prisma.user.findFirst({ where: { ...notDeleted, uniqueId: `ALM-${asId.slice(4)}`, role: "ALUMNI" }, include: { tenant: tenantSelect } });
+    }
     return u ? [u as UserWithTenant] : [];
   }
   const phone = normalizePkPhone(raw);

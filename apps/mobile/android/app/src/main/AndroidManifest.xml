@@ -4,6 +4,15 @@
     <!-- Android 13+: asked at runtime after sign-in. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
+    <!-- Transport tracking: ONLY a van driver's phone shares its location, and only while a trip
+         the driver started is running (a visible "trip in progress" notification is shown the
+         whole time). Asked at runtime when the driver starts the first trip. No background
+         location permission: the foreground service keeps GPS alive while the trip runs. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- No CAMERA or storage permission on purpose: photos and files are picked through the
          system camera / photo picker / file chooser, which need none. -->
     <application

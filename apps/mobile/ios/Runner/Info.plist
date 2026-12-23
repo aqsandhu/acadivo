@@ -27,9 +27,14 @@
 	<string>Acadivo does not record audio. The camera screen asks for this only if you switch it to video.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Van drivers only: while a school trip you started is running, Acadivo shares the van's location with the parents of the students on it and with the school.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Van drivers only: Acadivo keeps sharing the van's location during a running trip when the phone is locked. Sharing stops when you end the trip.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
+		<string>location</string>
 	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>

@@ -25,6 +25,7 @@ import { EmptyState, ErrorState } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { usePlans } from "@/lib/hooks/billing";
 
 const TIER_STYLE: Record<string, string> = {
   FREE: "from-slate-500/10",
@@ -58,6 +59,8 @@ function Plans() {
   const f = useFormat();
   const q = useApi<unknown>(E.superAdmin.plans, { includeInactive: true });
   const plans = asList<Rec>(q.data, "plans");
+  // AI model label + monthly AI requests per tier (wave 4, set on the "AI & pricing" page).
+  const aiPlans = usePlans().plans;
   const [edit, setEdit] = useState<Rec | null | undefined>(undefined);
   if (q.initialLoading)
     return (
@@ -99,6 +102,14 @@ function Plans() {
               <p className="text-sm text-muted-foreground">
                 {f.money(p.priceYearly)} {t("platform.plans.perYear")}
               </p>
+              {(() => {
+                const ai = aiPlans?.institution.find((x) => x.tier === p.tier)?.ai;
+                return ai?.modelLabel ? (
+                  <p className="mt-2 inline-flex rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary" data-testid={`plan-ai-${p.tier}`}>
+                    {t("ai.admin.planAi", { label: ai.modelLabel, n: f.number(ai.monthlyRequests) })}
+                  </p>
+                ) : null;
+              })()}
               {p.description && <p className="mt-3 text-sm text-muted-foreground">{String(p.description)}</p>}
               <ul className="mt-4 flex-1 space-y-1.5 text-sm">
                 <li className="flex gap-2">

@@ -116,7 +116,8 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
     final user = ref.watch(currentUserProvider);
     if (user == null) return const SizedBox.shrink();
     final unread = ref.watch(notificationCenterProvider);
-    final messaging = user.role != UserRole.superAdmin;
+    // Chat is for class life: not for the platform owner, a van driver or an alumnus.
+    final messaging = !const [UserRole.superAdmin, UserRole.driver, UserRole.alumni].contains(user.role);
 
     // Back online: send anything that was saved while offline.
     ref.listen(onlineProvider, (prev, now) async {

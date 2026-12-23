@@ -8,7 +8,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-export const ROLES = ["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"] as const;
+export const ROLES = ["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"] as const;
 
 const id = { type: "string", description: "Database id (cuid/uuid)" };
 const dt = { type: "string", format: "date-time" };
@@ -817,4 +817,12 @@ export const tagInfo: Record<string, { name: string; description: string }> = {
   import: { name: "Import", description: "CSV/XLSX bulk import of students, teachers and parents." },
   notifications: { name: "Notifications", description: "Notification history, read state, device tokens (FCM) and preferences." },
   metrics: { name: "Metrics", description: "Prometheus metrics (open outside production; bearer METRICS_TOKEN in production)." },
+  "live-classes": { name: "Online Classes", description: "Live classes on Jitsi Meet (or an external https link): scheduling, weekly series, join window, auto + manual attendance, recordings. Premium feature ONLINE_CLASSES (402 otherwise)." },
+  ptm: { name: "Parent-Teacher Meetings", description: "PTM days, teacher availability slots, parent booking per child, cancel/reschedule cutoff, reminders, meeting notes, bookings report." },
+  library: { name: "Library", description: "Free. Catalogue with numbered copies (accession no. / barcode), CSV/XLSX import, search, issue / return / renew with per-role loan limits and due dates, late fines (PKR; optionally added to the student's fee record), reservations queue, overdue reminders, reports. Teachers run the desk only with the LIBRARIAN duty." },
+  canteen: { name: "Canteen", description: "Free. Menu items (English/Urdu, PKR, stock, dietary tags), daily menu, lunch pre-orders by parents/students before a cutoff, per-student wallet (cash top-ups by staff, online through the payment gateway; 501 without one), daily spend limit, placed → preparing → ready → collected / cancelled with refund, kitchen view and reports. Teachers run the counter only with the CANTEEN_MANAGER duty." },
+  transport: { name: "Transport", description: "Free. School van GPS tracking: vehicles, drivers (role DRIVER, ID prefix DRV-, transport endpoints + own account only), routes with ordered stops, student ↔ stop assignment, optional link to a TRANSPORT fee structure. The driver app starts / ends a trip (morning PICKUP / afternoon DROP), posts GPS every 10–15 s and marks students boarded / dropped. Positions are stored per trip (track kept TRANSPORT_TRACK_RETENTION_DAYS, default 30) and pushed over Socket.io (`transport:subscribe` → `transport:location`, `transport:trip`, `transport:rider`) only to that vehicle's families and school staff, and only while a trip is ACTIVE. Parents get the ETA to their stop (distance / speed estimate) and notifications: trip started, van approaching, boarded, dropped, delays." },
+  alumni: { name: "Alumni", description: "Free. The office moves a student who graduated / left to role ALUMNI (ID STD-… becomes ALM-… with the same number; the old ID still signs in). Opt-in directory (name, batch, and per-field switches for city, occupation, organisation, university, https LinkedIn link — never phone / e-mail), institution events and news with comments and RSVP, job / internship posts by alumni moderated by the school, mentorship (alumni opt in; a student's request is approved by the school, then accepted or declined by the mentor)." },
+  billing: { name: "Billing & Plans", description: "Normal use is free. Institution tiers (FREE/BASIC/STANDARD/PREMIUM, PKR/month) unlock premium features; the separate Student AI plan. Checkout runs through the payment gateway interface (mock in development)." },
+  ai: { name: "AI", description: "Teacher AI (draft or refine an answer to a student's question; needs AI_TEACHER) and Student AI (verify and explain the teacher's answer; the student's own plan). Errors: 402 FEATURE_NOT_IN_PLAN / STUDENT_AI_NOT_SUBSCRIBED, 422 AI_CONTENT_BLOCKED, 429 AI_QUOTA_EXCEEDED, 503 AI_PROVIDER_UNAVAILABLE." },
 };

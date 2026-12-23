@@ -119,8 +119,13 @@ class AppActions {
         'question',
       );
 
-  Future<void> answerQuestion(String questionId, String answer, {bool shareWithClass = false}) =>
-      api.post(ApiConstants.qaAnswer(questionId), body: {'answer': answer.trim(), 'shareWithClass': shareWithClass});
+  /// [aiAssisted]: the teacher used the AI helper for this answer (shown as a small badge).
+  Future<void> answerQuestion(String questionId, String answer, {bool shareWithClass = false, bool aiAssisted = false}) =>
+      api.post(ApiConstants.qaAnswer(questionId), body: {
+        'answer': answer.trim(),
+        'shareWithClass': shareWithClass,
+        if (aiAssisted) 'aiAssisted': true,
+      });
 
   Future<void> shareQuestion(String questionId, bool shared) =>
       api.put(ApiConstants.qaShare(questionId), body: {'shared': shared});
@@ -413,7 +418,193 @@ class AppActions {
 
   Future<void> setSuperAdminActive(String id, bool active) =>
       api.patch(ApiConstants.superAdminStatus(id), body: {'isActive': active});
+
+  // ── AI + billing ───────────────────────────────────────────────────────
+  /// Teacher AI helper: [mode] `generate` (whole answer) or `refine` ([draft] required).
+  /// Returns `{text, mode, tier, modelLabel, usage: {requestsUsed, limit}}`. Sends nothing to the student.
+  Future<Json> aiDraft(String questionId, {required String mode, String? draft, String language = 'auto'}) async =>
+      (await api.post(ApiConstants.aiTeacherDraft(questionId), body: {
+        'mode': mode,
+        if (mode == 'refine') 'draft': (draft ?? '').trim(),
+        'language': language,
+      }))
+          .map;
+
+  /// Student: AI checks and explains the teacher's answer.
+  /// Returns `{verdict, explanation, keyPoints, disclaimer, remaining}`.
+  Future<Json> aiVerify(String questionId) async =>
+      (await api.post(ApiConstants.aiStudentVerify(questionId), body: const <String, dynamic>{})).map;
+
+  /// Principal / administration: pay for a plan. Returns `{paymentId, checkoutUrl}`.
+  Future<Json> startPlanCheckout(String tier) async =>
+      (await api.post(ApiConstants.billingCheckout, body: {'tier': tier})).map;
+
+  /// Moves the school back to Free at the end of the paid period.
+  Future<Json> cancelPlan() async => (await api.post(ApiConstants.billingCancel, body: const <String, dynamic>{})).map;
+
+  /// Student (self) or parent ([studentId] = child): buy the student AI plan. Returns `{paymentId, checkoutUrl}`.
+  Future<Json> startStudentAiCheckout({String? studentId}) async => (await api.post(ApiConstants.studentAiCheckout,
+          body: {if (studentId != null && studentId.isNotEmpty) 'studentId': studentId}))
+      .map;
+
+  /// Test gateway only: the payer confirms (or fails) a billing payment.
+  Future<Json> confirmBillingPayment(String paymentId, {bool success = true}) async =>
+      (await api.post(ApiConstants.billingConfirm(paymentId), body: {'success': success})).map;
+
+  /// Super admin: deep-partial update of the AI settings (see SuperAiSettingsScreen).
+  Future<Json> saveAiSettings(Json patch) async => (await api.put(ApiConstants.superAiSettings, body: patch)).map;
+
+  // ── Library (P2-B) ─────────────────────────────────────────────────────
+  /// Librarian desk: issue a copy (barcode / accession no.) to a reader ID (STD-…, TCH-…).
+  Future<Json> issueBook({required String copyCode, required String readerId, String? dueDate}) async =>
+      (await api.post(ApiConstants.libraryLoans, body: {
+        'copyCode': copyCode.trim(),
+        'borrowerCode': readerId.trim().toUpperCase(),
+        if (dueDate != null && dueDate.isNotEmpty) 'dueDate': dueDate,
+      }))
+          .map;
+  Future<Json> returnBook(String loanId, {bool damaged = false}) async =>
+      (await api.post(ApiConstants.libraryLoanReturn(loanId), body: {'condition': damaged ? 'DAMAGED' : 'GOOD'})).map;
+  Future<Json> renewBook(String loanId) async => (await api.post(ApiConstants.libraryLoanRenew(loanId), body: const <String, dynamic>{})).map;
+
+  /// Reserve a book for yourself, or (parent) for [studentId].
+  Future<Json> reserveBook(String bookId, {String? studentId}) async => (await api.post(ApiConstants.libraryHolds,
+          body: {'bookId': bookId, if (studentId != null && studentId.isNotEmpty) 'studentId': studentId}))
+      .map;
+  Future<void> cancelReservation(String holdId) => api.delete(ApiConstants.libraryHold(holdId));
+
+  // ── Canteen (P2-B) ─────────────────────────────────────────────────────
+  /// Parent ([studentId] = child) or student (self): order lunch for [forDate] (yyyy-MM-dd).
+  Future<Json> placeLunchOrder({String? studentId, required String forDate, required Map<String, int> items, String notes = ''}) async =>
+      (await api.post(ApiConstants.canteenOrders, body: {
+        if (studentId != null && studentId.isNotEmpty) 'studentId': studentId,
+        'forDate': forDate,
+        'items': [
+          for (final e in items.entries)
+            if (e.value > 0) {'itemId': e.key, 'quantity': e.value},
+        ],
+        if (notes.trim().isNotEmpty) 'notes': notes.trim(),
+      }))
+          .map;
+  Future<Json> cancelLunchOrder(String orderId) async =>
+      (await api.post(ApiConstants.canteenOrderCancel(orderId), body: const <String, dynamic>{})).map;
+
+  /// Canteen counter: PREPARING → READY → COLLECTED.
+  Future<Json> setLunchOrderStatus(String orderId, String status) async =>
+      (await api.patch(ApiConstants.canteenOrderStatus(orderId), body: {'status': status})).map;
+
+  /// Parent: daily spend limit (null = no limit).
+  Future<Json> setCanteenLimit(String studentId, num? dailyLimit) async =>
+      (await api.put(ApiConstants.canteenWalletLimit(studentId), body: {'dailyLimit': dailyLimit})).map;
+
+  /// Canteen counter: record a cash top-up.
+  Future<Json> topUpCanteenCash(String studentId, num amount, {String method = 'CASH'}) async =>
+      (await api.post(ApiConstants.canteenTopUp(studentId), body: {'amount': amount, 'method': method})).map;
+
+  /// Parent / student: start an online top-up. Returns `{transactionId, isTestMode, checkoutUrl, ...}`.
+  Future<Json> startCanteenTopUp(String studentId, num amount, String method) async =>
+      (await api.post(ApiConstants.canteenTopUpOnline(studentId), body: {'amount': amount, 'method': method})).map;
+
+  /// Test gateway only: confirm (or cancel) the simulated top-up.
+  Future<Json> confirmCanteenTopUp(String txnId, {bool success = true}) async =>
+      (await api.post(ApiConstants.canteenConfirmTopUp(txnId), body: {'success': success})).map;
+
+  // ── Phase 2 (P2-A): online classes ─────────────────────────────────────
+  /// [values]: classId, sectionId, subjectId, title, description?, startAt, endAt (ISO),
+  /// provider (JITSI | EXTERNAL), externalUrl?, repeatWeeks?.
+  Future<Json> scheduleLiveClass(Json values) async => (await api.post(ApiConstants.liveClasses, body: values)).map;
+  Future<Json> updateLiveClass(String id, Json values) async => (await api.patch(ApiConstants.liveClass(id), body: values)).map;
+  Future<void> cancelLiveClass(String id, {String? reason, bool series = false}) =>
+      api.post(ApiConstants.liveClassCancel(id), body: {'reason': (reason ?? '').trim().isEmpty ? null : reason!.trim(), 'applyToSeries': series});
+  Future<void> endLiveClass(String id) => api.post(ApiConstants.liveClassEnd(id), body: const <String, dynamic>{});
+
+  /// Join link (only inside the join window). A parent passes the child joining.
+  Future<Json> joinLiveClass(String id, {String? studentId}) async =>
+      (await api.post(ApiConstants.liveClassJoin(id), body: {if (studentId != null && studentId.isNotEmpty) 'studentId': studentId})).map;
+  Future<Json> markLiveAttendance(String id, Map<String, String> statusByStudent) async => (await api.put(ApiConstants.liveClassAttendance(id), body: {
+        'entries': [for (final e in statusByStudent.entries) {'studentId': e.key, 'status': e.value}],
+      }))
+          .map;
+
+  // ── Phase 2 (P2-A): parent-teacher meetings ────────────────────────────
+  Future<Json> createPtmEvent(Json values) async => (await api.post(ApiConstants.ptmEvents, body: values)).map;
+  Future<void> cancelPtmEvent(String id) => api.post(ApiConstants.ptmEventCancel(id), body: const <String, dynamic>{});
+
+  /// [values]: date (yyyy-MM-dd), startTime (HH:mm), durationMinutes, count?, gapMinutes?, mode, location?, eventId?.
+  Future<List<Json>> publishPtmSlots(Json values) async => (await api.post(ApiConstants.ptmSlots, body: values)).list();
+  Future<void> cancelPtmSlot(String id) => api.post(ApiConstants.ptmSlotCancel(id), body: const <String, dynamic>{});
+  Future<Json> bookPtm({required String slotId, required String studentId, String? agenda}) async => (await api.post(ApiConstants.ptmBookings,
+          body: {'slotId': slotId, 'studentId': studentId, 'agenda': (agenda ?? '').trim().isEmpty ? null : agenda!.trim()}))
+      .map;
+  Future<Json> reschedulePtm(String bookingId, String slotId) async =>
+      (await api.post(ApiConstants.ptmBookingReschedule(bookingId), body: {'slotId': slotId})).map;
+  Future<void> cancelPtmBooking(String bookingId) => api.post(ApiConstants.ptmBookingCancel(bookingId), body: const <String, dynamic>{});
+
+  /// Teacher: outcome (COMPLETED | NO_SHOW) and notes, optionally shared with the parent.
+  Future<Json> recordPtmOutcome(String bookingId, {required String status, String notes = '', bool share = false}) async =>
+      (await api.patch(ApiConstants.ptmBooking(bookingId),
+              body: {'status': status, 'teacherNotes': notes.trim().isEmpty ? null : notes.trim(), 'notesVisibleToParent': share}))
+          .map;
+  Future<Json> joinPtm(String bookingId) async => (await api.post(ApiConstants.ptmBookingJoin(bookingId), body: const <String, dynamic>{})).map;
+
+  // ── Phase 2 (P2-C): transport — the van driver's trip ──────────────────
+  /// [type]: PICKUP (morning) or DROP (afternoon). [routeId] only when the van has several routes.
+  Future<Json> startTrip(String type, {String? routeId}) async =>
+      (await api.post(ApiConstants.transportDriverTrips, body: {'type': type, if (routeId != null && routeId.isNotEmpty) 'routeId': routeId})).map;
+  Future<void> endTrip(String tripId) => api.post(ApiConstants.transportDriverTripEnd(tripId), body: const <String, dynamic>{});
+
+  /// GPS points `{lat, lng, speed?, heading?, accuracy?, recordedAt}` — one, or a batch saved while offline (max 60).
+  Future<void> sendTripLocations(String tripId, List<Json> points) =>
+      api.post(ApiConstants.transportTripLocation(tripId), body: points.length == 1 ? points.first : {'points': points});
+
+  /// [status]: BOARDED | DROPPED | ABSENT | WAITING (undo).
+  Future<void> markRider(String tripId, String studentId, String status) =>
+      api.post(ApiConstants.transportTripRider(tripId, studentId), body: {'status': status});
+  Future<Json> reportTripDelay(String tripId, int minutes, {String note = ''}) async =>
+      (await api.post(ApiConstants.transportTripDelay(tripId), body: {'minutes': minutes, 'note': note.trim().isEmpty ? null : note.trim()})).map;
+
+  /// Principal / administration: close a trip the driver forgot to end.
+  Future<void> staffEndTrip(String tripId) => api.post(ApiConstants.transportTripEnd(tripId), body: const <String, dynamic>{});
+
+  // ── Phase 2 (P2-C): alumni network ─────────────────────────────────────
+  /// [values]: currentCity, occupation, organization, university, linkedinUrl (https), bio, show* switches,
+  /// mentorshipOptIn, mentorshipTopics. Empty text is sent as null (= cleared).
+  Future<Json> saveAlumniProfile(Json values) async => (await api.put(ApiConstants.alumniMe, body: {
+        for (final e in values.entries) e.key: e.value is String && (e.value as String).trim().isEmpty ? null : e.value,
+      }))
+          .map;
+
+  /// Alumni share a JOB or INTERNSHIP (reviewed by the school before it shows).
+  Future<Json> createAlumniPost({required String kind, required String title, required String content, String company = '', String location = '', String applyUrl = ''}) async =>
+      (await api.post(ApiConstants.alumniPosts, body: {
+        'kind': kind,
+        'title': title.trim(),
+        'content': content.trim(),
+        'company': company.trim().isEmpty ? null : company.trim(),
+        'location': location.trim().isEmpty ? null : location.trim(),
+        'applyUrl': applyUrl.trim().isEmpty ? null : applyUrl.trim(),
+      }))
+          .map;
+  Future<void> deleteAlumniPost(String id) => api.delete(ApiConstants.alumniPost(id));
+  Future<void> moderateAlumniPost(String id, bool approve, {String note = ''}) =>
+      api.post(ApiConstants.alumniPostModerate(id), body: {'decision': approve ? 'APPROVED' : 'REJECTED', 'note': note.trim().isEmpty ? null : note.trim()});
+  Future<void> commentOnAlumniPost(String id, String text) => api.post(ApiConstants.alumniPostComments(id), body: {'content': text.trim()});
+
+  /// [status]: GOING | MAYBE | NOT_GOING.
+  Future<Json> rsvpAlumniEvent(String id, String status) async => (await api.post(ApiConstants.alumniPostRsvp(id), body: {'status': status})).map;
+  Future<Json> requestMentorship({required String mentorId, required String topic, required String message}) async =>
+      (await api.post(ApiConstants.alumniRequests, body: {'mentorId': mentorId, 'topic': topic.trim(), 'message': message.trim()})).map;
+  Future<void> cancelMentorshipRequest(String id) => api.post(ApiConstants.alumniRequestCancel(id), body: const <String, dynamic>{});
+
+  /// Mentor's answer; [reply] is shown to that student only.
+  Future<void> respondMentorship(String id, bool accept, {String reply = ''}) =>
+      api.post(ApiConstants.alumniRequestRespond(id), body: {'accept': accept, 'reply': reply.trim().isEmpty ? null : reply.trim()});
+
+  /// Principal / administration: let a student's request through to the mentor, or stop it.
+  Future<void> decideMentorship(String id, bool approve, {String note = ''}) =>
+      api.post(ApiConstants.alumniRequestDecide(id), body: {'decision': approve ? 'APPROVE' : 'REJECT', 'note': note.trim().isEmpty ? null : note.trim()});
 }
+
 
 final actionsProvider = Provider<AppActions>(
     (ref) => AppActions(api: ref.watch(apiProvider), repo: ref.watch(repoProvider)));

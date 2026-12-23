@@ -11,6 +11,10 @@ export const ROLES = {
   TEACHER: "TEACHER",
   STUDENT: "STUDENT",
   PARENT: "PARENT",
+  /** School van driver: transport endpoints and own profile only. */
+  DRIVER: "DRIVER",
+  /** Former student (graduated / left): alumni network only. */
+  ALUMNI: "ALUMNI",
 } as const;
 
 export type Role = (typeof ROLES)[keyof typeof ROLES];
@@ -22,6 +26,8 @@ export const ALL_ROLES: readonly Role[] = [
   ROLES.TEACHER,
   ROLES.STUDENT,
   ROLES.PARENT,
+  ROLES.DRIVER,
+  ROLES.ALUMNI,
 ];
 
 /** Roles that manage a school (can message/notify anyone in their school). */
@@ -44,6 +50,8 @@ export const ID_PREFIXES = {
   ADMIN: "ADM",
   PARENT: "PRT",
   SUPER_ADMIN: "SA",
+  DRIVER: "DRV",
+  ALUMNI: "ALM",
 } as const satisfies Record<Role, string>;
 
 export type IdPrefix = (typeof ID_PREFIXES)[keyof typeof ID_PREFIXES];
@@ -53,7 +61,7 @@ const PREFIX_TO_ROLE: Record<string, Role> = Object.fromEntries(
 ) as Record<string, Role>;
 
 /** School user ID, e.g. STD-LHR001-0123. School code: letters/digits, 2–20 chars. */
-export const SCHOOL_USER_ID_REGEX = /^(STD|TCH|PRN|ADM|PRT)-([A-Z0-9]{2,20})-(\d{4,})$/;
+export const SCHOOL_USER_ID_REGEX = /^(STD|TCH|PRN|ADM|PRT|DRV|ALM)-([A-Z0-9]{2,20})-(\d{4,})$/;
 /** Super admin ID, e.g. SA-0001. */
 export const SUPER_ADMIN_ID_REGEX = /^SA-(\d{4,})$/;
 
@@ -93,4 +101,11 @@ export function parentIdFromStudentId(studentId: string): string | null {
   const parsed = parseAcadivoId(studentId);
   if (!parsed || parsed.role !== ROLES.STUDENT) return null;
   return `${ID_PREFIXES.PARENT}-${parsed.schoolCode}-${parsed.serial}`;
+}
+
+/** Alumni ID of a former student: STD-LHR001-0123 → ALM-LHR001-0123. Returns null if not a student ID. */
+export function alumniIdFromStudentId(studentId: string): string | null {
+  const parsed = parseAcadivoId(studentId);
+  if (!parsed || parsed.role !== ROLES.STUDENT) return null;
+  return `${ID_PREFIXES.ALUMNI}-${parsed.schoolCode}-${parsed.serial}`;
 }

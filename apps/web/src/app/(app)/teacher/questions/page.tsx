@@ -25,6 +25,8 @@ import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { fieldErrorUnder } from "@/lib/utils";
+import { AiAssistedBadge, isAiAssisted } from "@/components/feature/ai/AiNotice";
+import { TeacherAiAssist } from "@/components/feature/ai/TeacherAiAssist";
 
 type Tab = "OPEN" | "ANSWERED" | "CLOSED" | "ALL";
 
@@ -97,6 +99,7 @@ export default function TeacherQuestions() {
                       <Share2 className="h-3 w-3" /> {t("classroom.qa.shared")}
                     </Badge>
                   )}
+                  {isAiAssisted(it) && <AiAssistedBadge />}
                   <span className="text-xs text-muted-foreground">{f.relative(it.createdAt)}</span>
                 </div>
               </button>
@@ -119,11 +122,13 @@ function QuestionModal({ id, onClose }: { id: string; onClose: () => void }) {
   const [answer, setAnswer] = useState("");
   const [files, setFiles] = useState<Attachment[]>([]);
   const [share, setShare] = useState(false);
+  // True while the text in the box came from the AI helper (sent as aiAssisted, shown as a badge).
+  const [aiUsed, setAiUsed] = useState(false);
   const refresh = () => {
     invalidate(E.qa.questions, E.teacher.dashboard);
     void q.reload();
   };
-  const send = useMutation(() => api.post(E.qa.answer(id), { answer: answer.trim(), attachments: files, shareWithClass: share }), {
+  const send = useMutation(() => api.post(E.qa.answer(id), { answer: answer.trim(), attachments: files, shareWithClass: share, ...(aiUsed ? { aiAssisted: true } : {}) }), {
     onSuccess: () => {
       toast.success(t("common.sentOk"));
       refresh();
@@ -184,8 +189,9 @@ function QuestionModal({ id, onClose }: { id: string; onClose: () => void }) {
           </div>
           {it.answer ? (
             <div className="rounded-xl border border-primary/30 bg-primary/5 p-4">
-              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-primary">
+              <p className="mb-1 flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary">
                 {t("classroom.qa.answer")} · {f.relative(it.answeredAt)}
+                {isAiAssisted(it) && <AiAssistedBadge className="normal-case tracking-normal" />}
               </p>
               <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{String(it.answer)}</p>
               <AttachmentList value={it.answerAttachments} className="mt-3 flex flex-wrap gap-2" />
@@ -193,8 +199,9 @@ function QuestionModal({ id, onClose }: { id: string; onClose: () => void }) {
           ) : open ? (
             <>
               <Field label={t("classroom.qa.yourAnswer")} error={send.fieldErrors.answer}>
-                <Textarea rows={5} maxLength={5000} value={answer} onChange={(e) => setAnswer(e.target.value)} autoFocus />
+                <Textarea rows={7} maxLength={10000} value={answer} onChange={(e) => setAnswer(e.target.value)} autoFocus />
               </Field>
+              <TeacherAiAssist questionId={id} value={answer} onChange={setAnswer} onAiUsed={setAiUsed} />
               <FilePicker value={files} onChange={setFiles} max={3} />
               {fieldErrorUnder(send.fieldErrors, "attachments") && <p role="alert" className="text-xs font-medium text-destructive">{fieldErrorUnder(send.fieldErrors, "attachments")}</p>}
               <label className="flex items-start gap-3 rounded-xl border p-3">

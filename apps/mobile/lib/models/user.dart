@@ -9,6 +9,8 @@ enum UserRole {
   teacher(RoleNames.teacher),
   student(RoleNames.student),
   parent(RoleNames.parent),
+  driver(RoleNames.driver),
+  alumni(RoleNames.alumni),
   unknown('UNKNOWN');
 
   const UserRole(this.apiName);
@@ -25,6 +27,8 @@ enum UserRole {
       RoleNames.teacher => UserRole.teacher,
       RoleNames.student => UserRole.student,
       RoleNames.parent => UserRole.parent,
+      RoleNames.driver => UserRole.driver,
+      RoleNames.alumni => UserRole.alumni,
       _ => UserRole.unknown,
     };
   }
@@ -37,6 +41,8 @@ enum UserRole {
         UserRole.teacher => 'Teacher',
         UserRole.student => 'Student',
         UserRole.parent => 'Parent',
+        UserRole.driver => 'Van driver',
+        UserRole.alumni => 'Alumni',
         UserRole.unknown => 'User',
       };
 }

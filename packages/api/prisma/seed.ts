@@ -215,10 +215,12 @@ async function main() {
   // ── Platform plans ──────────────────────────────
   const plans = await Promise.all(
     [
-      { name: "Free", tier: "FREE" as const, sortOrder: 0, maxStudents: 100, maxTeachers: 10, maxStorageMb: 1024, smsQuotaMonthly: 0, priceMonthly: 0, priceYearly: 0, maxUsersPerSchool: 100, features: ["Attendance", "Homework", "Notices"] },
-      { name: "Basic", tier: "BASIC" as const, sortOrder: 1, maxStudents: 500, maxTeachers: 40, maxStorageMb: 5120, smsQuotaMonthly: 500, priceMonthly: 5000, priceYearly: 50000, maxUsersPerSchool: 500, features: ["Everything in Free", "Fee management", "Results", "Parent app"] },
-      { name: "Standard", tier: "STANDARD" as const, sortOrder: 2, maxStudents: 1500, maxTeachers: 100, maxStorageMb: 20480, smsQuotaMonthly: 2000, priceMonthly: 12000, priceYearly: 120000, maxUsersPerSchool: 1500, features: ["Everything in Basic", "Chat & Q&A", "Reports (PDF)", "SMS alerts"] },
-      { name: "Premium", tier: "PREMIUM" as const, sortOrder: 3, maxStudents: 5000, maxTeachers: 300, maxStorageMb: 102400, smsQuotaMonthly: 10000, priceMonthly: 25000, priceYearly: 250000, maxUsersPerSchool: 5000, features: ["Everything in Standard", "Priority support", "Custom branding", "Unlimited storage"] },
+      // Normal use is free on every tier (no practical student/teacher limit: the numbers are abuse ceilings).
+      // Paid tiers add premium features (teacher AI, SMS, online classes) and differ by AI model quality.
+      { name: "Free", tier: "FREE" as const, sortOrder: 0, maxStudents: 100000, maxTeachers: 10000, maxStorageMb: 5120, smsQuotaMonthly: 0, priceMonthly: 0, priceYearly: 0, maxUsersPerSchool: 110000, description: "Everything a school, college or university needs for daily work — free.", features: ["All daily-work features", "Unlimited students and teachers"] },
+      { name: "Basic", tier: "BASIC" as const, sortOrder: 1, maxStudents: 100000, maxTeachers: 10000, maxStorageMb: 20480, smsQuotaMonthly: 500, priceMonthly: 2999, priceYearly: 29990, maxUsersPerSchool: 110000, description: "Adds the AI teaching assistant (basic AI), SMS alerts and online classes.", features: ["Everything in Free", "AI teaching assistant (Basic AI)", "SMS alerts", "Online classes"] },
+      { name: "Standard", tier: "STANDARD" as const, sortOrder: 2, maxStudents: 100000, maxTeachers: 10000, maxStorageMb: 51200, smsQuotaMonthly: 2000, priceMonthly: 6999, priceYearly: 69990, maxUsersPerSchool: 110000, description: "A better AI model for the teaching assistant, plus more SMS and storage.", features: ["Everything in Basic", "AI teaching assistant (Standard AI)", "More SMS and storage"] },
+      { name: "Premium", tier: "PREMIUM" as const, sortOrder: 3, maxStudents: 100000, maxTeachers: 10000, maxStorageMb: 204800, smsQuotaMonthly: 10000, priceMonthly: 14999, priceYearly: 149990, maxUsersPerSchool: 110000, description: "The best AI model for the teaching assistant, most SMS and storage, priority support.", features: ["Everything in Standard", "AI teaching assistant (Premium AI)", "Priority support"] },
     ].map((p) => prisma.platformPlan.create({ data: p }))
   );
   const planByName = Object.fromEntries(plans.map((p) => [p.name.toUpperCase(), p]));

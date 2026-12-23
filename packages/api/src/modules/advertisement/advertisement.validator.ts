@@ -10,7 +10,7 @@ import { PK_PROVINCES } from "../super-admin/platform.constants";
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
 const url = z.string().trim().url().max(1000).refine(isHttpUrl, HTTP_URL_MESSAGE);
 const role = z.enum(["STUDENT", "PARENT", "TEACHER", "PRINCIPAL", "ADMIN"]);
-const tenantType = z.enum(["SCHOOL", "COLLEGE", "UNIVERSITY"]);
+const tenantType = z.enum(["SCHOOL", "COLLEGE", "UNIVERSITY", "INSTITUTE", "ACADEMY"]);
 
 export const idParam = z.object({ id: z.string().uuid() });
 

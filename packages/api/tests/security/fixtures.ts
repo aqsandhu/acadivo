@@ -6,6 +6,8 @@
 import "../setup/env";
 import { randomUUID } from "crypto";
 import { makeSchool, seedAcademics, School, FUser, prisma, auth } from "../communication.fixtures";
+import { seedLibraryCanteen, P2B_TABLES } from "./fixtures.p2b";
+import { seedTransportAlumni, P2C_TABLES } from "./fixtures.p2c";
 
 export { prisma, auth };
 export type { FUser, School };
@@ -58,11 +60,21 @@ export async function seedSchool(): Promise<SeededSchool> {
   const deviceToken = await prisma.deviceToken.create({ data: { tenantId, userId: sc.s1.id, token: `tok-${marker}`, platform: "android" } });
   const alert = await prisma.attendanceAlert.create({ data: { tenantId, studentId: sc.s1.id, consecutiveDays: 3, startDate: new Date(Date.now() - 3 * 86400000) } });
   const teacherSubject = await prisma.teacherSubject.findFirstOrThrow({ where: { tenantId, teacherId: sc.mathTeacher.id } });
+  const p2b = await seedLibraryCanteen(sc, marker); // library + canteen (P2-B)
+  const p2c = await seedTransportAlumni(sc, marker); // transport + alumni (P2-C)
+  // Phase 2 (P2-A): a live class (with attendance) and a PTM day with one booked slot
+  const liveClass = await prisma.liveClass.create({ data: { tenantId, teacherId: sc.mathTeacher.id, classId: sc.class1.id, sectionId: sc.sectionA.id, subjectId: sc.math.id, title: `${marker} live`, description: `${marker} live class`, startAt: new Date(Date.now() + 3600000), endAt: new Date(Date.now() + 7200000), roomName: `Room${marker}` } });
+  await prisma.liveClassAttendance.create({ data: { tenantId, liveClassId: liveClass.id, studentId: sc.s1.id, status: "PRESENT" } });
+  const ptmEvent = await prisma.ptmEvent.create({ data: { tenantId, title: `${marker} PTM`, date: new Date(Date.UTC(2030, 0, 15)), createdBy: sc.principal.id } });
+  const ptmSlot = await prisma.ptmSlot.create({ data: { tenantId, eventId: ptmEvent.id, teacherId: sc.classTeacher.id, startAt: new Date(Date.now() + 3 * 86400000), endAt: new Date(Date.now() + 3 * 86400000 + 900000), createdBy: sc.principal.id } });
+  const ptmBooking = await prisma.ptmBooking.create({ data: { tenantId, slotId: ptmSlot.id, eventId: ptmEvent.id, teacherId: sc.classTeacher.id, parentId: sc.parent1.id, studentId: sc.s1.id, agenda: `${marker} agenda`, teacherNotes: `${marker} notes`, activeSlotKey: ptmSlot.id, activeChildKey: `${ptmEvent.id}:${sc.s1.id}:${sc.classTeacher.id}` } });
 
   return {
     ...sc,
     marker,
     ids: {
+      ...p2b,
+      ...p2c,
       tenant: tenantId,
       principal: sc.principal.id, admin: sc.admin.id, teacher: sc.classTeacher.id, mathTeacher: sc.mathTeacher.id,
       student: sc.s1.id, student2: sc.s2.id, parent: sc.parent1.id, parent2: sc.parent2.id,
@@ -74,6 +86,7 @@ export async function seedSchool(): Promise<SeededSchool> {
       payment: payment.id, pendingPayment: pendingPayment.id, installment: installment.id, discount: discount.id,
       scheme: scheme.id, conversation: conversation.id, message: message.id, question: question.id,
       reportRequest: reportRequest.id, pendingReport: pendingReport.id, notification: notification.id, deviceToken: deviceToken.id,
+      liveClass: liveClass.id, ptmEvent: ptmEvent.id, ptmSlot: ptmSlot.id, ptmBooking: ptmBooking.id,
     },
   };
 }
@@ -82,7 +95,7 @@ export async function seedSchool(): Promise<SeededSchool> {
  * Stable picture of everything a school owns (soft-deleted rows included) — used to prove a
  * foreign user changed nothing. Table names are a fixed list (no user input).
  */
-const TENANT_TABLES = ["User", "Teacher", "Student", "Parent", "StudentParent", "Class", "Section", "Subject", "TeacherSubject", "ClassSchedule", "Attendance", "AttendanceAlert", "Homework", "HomeworkSubmission", "Exam", "Mark", "Result", "ResultDetail", "ReportRequest", "Question", "Conversation", "ConversationMember", "Message", "Notification", "Announcement", "FeeStructure", "FeeRecord", "Installment", "FeeDiscount", "FeePayment", "GradingScheme", "DeviceToken"];
+const TENANT_TABLES = ["User", "Teacher", "Student", "Parent", "StudentParent", "Class", "Section", "Subject", "TeacherSubject", "ClassSchedule", "Attendance", "AttendanceAlert", "Homework", "HomeworkSubmission", "Exam", "Mark", "Result", "ResultDetail", "ReportRequest", "Question", "Conversation", "ConversationMember", "Message", "Notification", "Announcement", "FeeStructure", "FeeRecord", "Installment", "FeeDiscount", "FeePayment", "GradingScheme", "DeviceToken", "LiveClass", "LiveClassAttendance", "PtmEvent", "PtmSlot", "PtmBooking", ...P2B_TABLES, ...P2C_TABLES];
 
 export async function snapshot(tenantId: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};

@@ -15,7 +15,7 @@ import jwt from "jsonwebtoken";
 import { listRoutes, concretePath, routeKey, RouteInfo } from "./routes";
 import { PUBLIC_ROUTES, ROLE_MATRIX } from "./route-matrix.data";
 
-const SHORT: Record<string, string> = { SA: "SUPER_ADMIN", PR: "PRINCIPAL", AD: "ADMIN", TE: "TEACHER", ST: "STUDENT", PA: "PARENT" };
+const SHORT: Record<string, string> = { SA: "SUPER_ADMIN", PR: "PRINCIPAL", AD: "ADMIN", TE: "TEACHER", ST: "STUDENT", PA: "PARENT", DR: "DRIVER", AL: "ALUMNI" };
 const ROLES = Object.values(SHORT);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

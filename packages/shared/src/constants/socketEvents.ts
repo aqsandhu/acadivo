@@ -51,6 +51,18 @@ export const SOCKET_EVENTS = {
   PRESENCE_UNSUBSCRIBE: "presence:unsubscribe",
   /** C→S `{ userIds: string[] }`, ack `{ ok, presence: PresencePayload[] }` (one-off snapshot, no subscription). */
   PRESENCE_QUERY: "presence:query",
+
+  // ── Transport tracking (school van GPS) ──────────────────────
+  /** C→S `{ vehicleId }`, ack `{ ok, data?: TransportTripPayload | null }`. Only staff of the school, the vehicle's driver and parents/students assigned to that vehicle's route may subscribe. */
+  TRANSPORT_SUBSCRIBE: "transport:subscribe",
+  /** C→S `{ vehicleId }`, ack `{ ok }`. */
+  TRANSPORT_UNSUBSCRIBE: "transport:unsubscribe",
+  /** S→C `TransportLocationPayload` to the vehicle room, only while a trip is active. */
+  TRANSPORT_LOCATION: "transport:location",
+  /** S→C `TransportTripPayload` to the vehicle room: trip started / ended / delayed. */
+  TRANSPORT_TRIP: "transport:trip",
+  /** S→C `TransportRiderPayload` to that student's parents, the student and school staff: boarded / dropped / absent. */
+  TRANSPORT_RIDER: "transport:rider",
 } as const;
 
 export type SocketEventName = (typeof SOCKET_EVENTS)[keyof typeof SOCKET_EVENTS];
@@ -71,6 +83,11 @@ export const PRESENCE = SOCKET_EVENTS.PRESENCE;
 export const PRESENCE_SUBSCRIBE = SOCKET_EVENTS.PRESENCE_SUBSCRIBE;
 export const PRESENCE_UNSUBSCRIBE = SOCKET_EVENTS.PRESENCE_UNSUBSCRIBE;
 export const PRESENCE_QUERY = SOCKET_EVENTS.PRESENCE_QUERY;
+export const TRANSPORT_SUBSCRIBE = SOCKET_EVENTS.TRANSPORT_SUBSCRIBE;
+export const TRANSPORT_UNSUBSCRIBE = SOCKET_EVENTS.TRANSPORT_UNSUBSCRIBE;
+export const TRANSPORT_LOCATION = SOCKET_EVENTS.TRANSPORT_LOCATION;
+export const TRANSPORT_TRIP = SOCKET_EVENTS.TRANSPORT_TRIP;
+export const TRANSPORT_RIDER = SOCKET_EVENTS.TRANSPORT_RIDER;
 
 /** Error codes carried in `connect_error` (`err.data.code`) and in event acks (`{ ok: false, error }`). */
 export const SOCKET_ERROR_CODES = {
@@ -97,6 +114,7 @@ export const SOCKET_ROOMS = {
   tenant: (tenantId: string) => `tenant:${tenantId}`,
   role: (tenantId: string, role: string) => `tenant:${tenantId}:role:${role}`,
   presence: (userId: string) => `presence:${userId}`,
+  transportVehicle: (vehicleId: string) => `transport:vehicle:${vehicleId}`,
 } as const;
 
 // ── Payload contracts ───────────────────────────────────────────
@@ -146,4 +164,37 @@ export interface SocketAck<T = unknown> {
   ok: boolean;
   error?: SocketErrorCode | string;
   data?: T;
+}
+
+export interface TransportLocationPayload {
+  vehicleId: string;
+  tripId: string;
+  lat: number;
+  lng: number;
+  /** metres per second, when the device reports it. */
+  speed: number | null;
+  heading: number | null;
+  recordedAt: string;
+}
+
+export interface TransportTripPayload {
+  event: "started" | "ended" | "delayed" | "snapshot";
+  tripId: string;
+  vehicleId: string;
+  routeId: string;
+  type: "PICKUP" | "DROP";
+  status: "ACTIVE" | "COMPLETED" | "CANCELLED";
+  startedAt: string;
+  endedAt: string | null;
+  delayMinutes: number;
+  delayNote: string | null;
+  last: TransportLocationPayload | null;
+}
+
+export interface TransportRiderPayload {
+  tripId: string;
+  vehicleId: string;
+  studentId: string;
+  status: "WAITING" | "BOARDED" | "DROPPED" | "ABSENT";
+  at: string;
 }

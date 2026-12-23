@@ -35,7 +35,7 @@ import { credentialLimiters, otpLimiters } from "../../middleware/rateLimiter";
 // also live in otp.service: 60 s cooldown, 5 per hour). /me, /refresh, /sessions and the rest use
 // the app-wide general limiter only.
 
-const ALL_ROLES = ["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"] as const;
+const ALL_ROLES = ["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"] as const;
 const authed = [authMiddleware, authorize(...ALL_ROLES)];
 
 const router = Router();

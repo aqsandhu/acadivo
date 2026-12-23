@@ -183,7 +183,7 @@ async function notifyClassOfShare(actor: Actor, q: QuestionRow) {
   });
 }
 
-export async function answer(actor: Actor, id: string, input: { answer: string; attachments?: Attachment[]; shareWithClass?: boolean }) {
+export async function answer(actor: Actor, id: string, input: { answer: string; attachments?: Attachment[]; shareWithClass?: boolean; aiAssisted?: boolean }) {
   const q = await load(actor, id);
   if (q.teacherId !== actor.userId) throw ApiError.forbidden("This question was not asked to you", "NOT_YOUR_QUESTION");
   if (q.status === "CLOSED") throw ApiError.badRequest("This question is closed", "QUESTION_CLOSED");
@@ -197,6 +197,7 @@ export async function answer(actor: Actor, id: string, input: { answer: string; 
       answer: input.answer,
       answerAttachments: input.attachments?.length ? (input.attachments as unknown as Prisma.InputJsonValue) : undefined,
       answeredAt: now,
+      aiAssisted: input.aiAssisted ?? false,
       status: "ANSWERED",
       isSharedWithClass: share,
       sharedAt: share ? q.sharedAt ?? now : null,

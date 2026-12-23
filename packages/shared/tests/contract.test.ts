@@ -54,7 +54,7 @@ describe("socket events", () => {
 
 describe("roles and IDs", () => {
   it("roles match the Prisma enum strings and the UserRole enum", () => {
-    expect([...ALL_ROLES].sort()).toEqual(["ADMIN", "PARENT", "PRINCIPAL", "STUDENT", "SUPER_ADMIN", "TEACHER"]);
+    expect([...ALL_ROLES].sort()).toEqual(["ADMIN", "ALUMNI", "DRIVER", "PARENT", "PRINCIPAL", "STUDENT", "SUPER_ADMIN", "TEACHER"]);
     for (const r of ALL_ROLES) expect((UserRole as Record<string, string>)[r]).toBe(r);
     expect(isRole("TEACHER")).toBe(true);
     expect(isRole("teacher")).toBe(false);
@@ -62,7 +62,7 @@ describe("roles and IDs", () => {
   });
 
   it("has the agreed ID prefixes", () => {
-    expect(ID_PREFIXES).toEqual({ STUDENT: "STD", TEACHER: "TCH", PRINCIPAL: "PRN", ADMIN: "ADM", PARENT: "PRT", SUPER_ADMIN: "SA" });
+    expect(ID_PREFIXES).toEqual({ STUDENT: "STD", TEACHER: "TCH", PRINCIPAL: "PRN", ADMIN: "ADM", PARENT: "PRT", SUPER_ADMIN: "SA", DRIVER: "DRV", ALUMNI: "ALM" });
   });
 
   it("parses and builds IDs", () => {

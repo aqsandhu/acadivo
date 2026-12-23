@@ -13,7 +13,7 @@ import { verifyToken, TokenPayload } from "../utils/jwt";
 import { SOCKET_ERROR_CODES, SocketErrorCode } from "./events";
 import { RealtimeDirectory, RealtimeRole, RealtimeUser } from "./types";
 
-const ROLES = new Set<RealtimeRole>(["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT"]);
+const ROLES = new Set<RealtimeRole>(["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"]);
 
 export class RealtimeAuthError extends Error {
   data: { code: SocketErrorCode };

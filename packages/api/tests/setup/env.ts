@@ -18,3 +18,4 @@ process.env.LOG_LEVEL = process.env.LOG_LEVEL || "error";
 for (const k of ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET", "FIREBASE_PROJECT_ID", "FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY", "TWILIO_SID", "TWILIO_AUTH_TOKEN", "BACKUP_DIR"]) {
   delete process.env[k];
 }
+process.env.AI_PROVIDER_MODE = "mock"; // AI: deterministic mock only (never a real provider from a developer shell)

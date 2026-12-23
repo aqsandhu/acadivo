@@ -146,6 +146,8 @@ export const enums = {
     TEACHER: ["Teacher", "استاد"],
     STUDENT: ["Student", "طالب علم"],
     PARENT: ["Parent", "والدین"],
+    DRIVER: ["Van driver", "وین ڈرائیور"],
+    ALUMNI: ["Alumni", "سابق طالب علم"],
   },
   gender: {
     MALE: ["Male", "مرد"],

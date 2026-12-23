@@ -37,6 +37,14 @@ export const API_MOUNTS = {
   HEALTH: `${API_PREFIX}/health`,
   EXPORT: `${API_PREFIX}/export`,
   IMPORT: `${API_PREFIX}/import`,
+  LIVE_CLASSES: `${API_PREFIX}/live-classes`, // Phase 2 (P2-A)
+  PTM: `${API_PREFIX}/ptm`, // Phase 2 (P2-A)
+  TRANSPORT: `${API_PREFIX}/transport`,
+  ALUMNI: `${API_PREFIX}/alumni`,
+  LIBRARY: `${API_PREFIX}/library`, // Phase 2 (P2-B)
+  CANTEEN: `${API_PREFIX}/canteen`, // Phase 2 (P2-B)
+  BILLING: `${API_PREFIX}/billing`, // wave 4: plans, entitlements, checkout
+  AI: `${API_PREFIX}/ai`, // wave 4: teacher AI draft, student AI verify
 } as const;
 
 export type ApiMount = (typeof API_MOUNTS)[keyof typeof API_MOUNTS];

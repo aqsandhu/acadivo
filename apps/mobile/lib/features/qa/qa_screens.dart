@@ -7,15 +7,20 @@ import '../../core/repo.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
+import '../ai/ai_models.dart';
+import '../ai/ai_widgets.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
 
 /// One question with its answer (used in every Q&A list).
 class QuestionCard extends StatelessWidget {
-  const QuestionCard({super.key, required this.q, this.onTap, this.showStudent = false});
+  const QuestionCard({super.key, required this.q, this.onTap, this.showStudent = false, this.studentAi = false});
   final Json q;
   final VoidCallback? onTap;
   final bool showStudent;
+
+  /// The asking student's own list: offer "Check & explain with AI" on answered questions.
+  final bool studentAi;
 
   @override
   Widget build(BuildContext context) {
@@ -60,6 +65,14 @@ class QuestionCard extends StatelessWidget {
               Expanded(child: Text(answer)),
             ]),
           ),
+          if (isAiAssisted(q)) ...[
+            const SizedBox(height: 6),
+            const Align(alignment: AlignmentDirectional.centerStart, child: AiAssistedBadge()),
+          ],
+          if (studentAi && jId(q).isNotEmpty) ...[
+            const SizedBox(height: 8),
+            StudentAiCheck(questionId: jId(q)),
+          ],
         ],
         const SizedBox(height: 4),
         Text(fmtAgo(jDate(q, ['createdAt']), context.lang), style: t.textTheme.labelSmall),
@@ -104,7 +117,7 @@ class _StudentQaScreenState extends State<StudentQaScreen> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
             emptyMessage: context.tr('Ask your teacher anything, any time'),
             emptyIcon: Icons.question_answer_outlined,
-            itemBuilder: (context, q, _) => QuestionCard(q: q),
+            itemBuilder: (context, q, _) => QuestionCard(q: q, studentAi: true),
           ),
           const ClassFeedList(),
         ]),
@@ -297,6 +310,8 @@ class _TeacherQaScreenState extends ConsumerState<TeacherQaScreen> {
   Future<void> _answer(Json q) async {
     final ctrl = TextEditingController(text: jStr(q, ['answer']));
     var share = jBool(q, ['isSharedWithClass']);
+    // True while the text came from the AI helper: sent as aiAssisted (a small badge for everyone).
+    var aiUsed = isAiAssisted(q);
     final done = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -318,6 +333,8 @@ class _TeacherQaScreenState extends ConsumerState<TeacherQaScreen> {
                 textCapitalization: TextCapitalization.sentences,
                 decoration: InputDecoration(labelText: c.tr('Your answer')),
               ),
+              const SizedBox(height: 10),
+              TeacherAiPanel(questionId: jId(q), controller: ctrl, onAiUsed: (v) => aiUsed = v),
               SwitchListTile(
                 key: const Key('qa-share'),
                 contentPadding: EdgeInsets.zero,
@@ -338,7 +355,7 @@ class _TeacherQaScreenState extends ConsumerState<TeacherQaScreen> {
                   }
                   final ok = await guard(
                     c,
-                    () => ref.read(actionsProvider).answerQuestion(jId(q), ctrl.text, shareWithClass: share),
+                    () => ref.read(actionsProvider).answerQuestion(jId(q), ctrl.text, shareWithClass: share, aiAssisted: aiUsed),
                   );
                   if (ok && c.mounted) Navigator.pop(c, true);
                 },

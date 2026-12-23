@@ -13,6 +13,8 @@ import { asList, fullName, pickNum } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useClasses } from "@/lib/hooks/school";
+import { billingPathFor, useEntitlements } from "@/lib/hooks/billing";
+import Link from "next/link";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
@@ -39,7 +41,10 @@ export function ComposeNotification({ initial }: { initial?: { userIds?: Rec[]; 
   const isTeacher = user?.role === "TEACHER";
   const isPrincipal = user?.role === "PRINCIPAL";
   const groupRoles = isTeacher ? ["STUDENT", "PARENT"] : ["TEACHER", "STUDENT", "PARENT", ...(isPrincipal ? ["ADMIN"] : ["PRINCIPAL"])];
-  const [sms, setSms] = useState(false);
+  const [smsChecked, setSms] = useState(false);
+  // SMS is a premium feature: while the plan is unknown keep it available (the API still checks).
+  const smsAllowed = useEntitlements().has("SMS") !== false;
+  const sms = smsChecked && smsAllowed;
   const [mode, setMode] = useState<Mode>(initial?.userIds?.length ? "individual" : "group");
   const [roles, setRoles] = useState<string[]>(isTeacher ? ["STUDENT"] : []);
   const [classId, setClassId] = useState("");
@@ -163,9 +168,22 @@ export function ComposeNotification({ initial }: { initial?: { userIds?: Rec[]; 
                 <Select value={priority} onChange={(e) => setPriority(e.target.value)} options={["LOW", "NORMAL", "HIGH", "URGENT"].map((p) => ({ value: p, label: tx(`enums.priority.${p}`) }))} />
               </Field>
               {!isTeacher && (
-                <label className="flex items-center gap-3 text-sm font-medium">
-                  <Checkbox checked={sms} onChange={(e) => setSms(e.target.checked)} /> {t("comms.compose.alsoSms")}
-                </label>
+                <div>
+                  <label className={cn("flex items-center gap-3 text-sm font-medium", !smsAllowed && "text-muted-foreground")}>
+                    <Checkbox checked={sms} disabled={!smsAllowed} onChange={(e) => setSms(e.target.checked)} /> {t("comms.compose.alsoSms")}
+                    {!smsAllowed && <Badge tone="warning">{t("ai.premium.needsPlan")}</Badge>}
+                  </label>
+                  {!smsAllowed && (
+                    <p className="mt-1 text-xs text-muted-foreground" data-testid="sms-needs-plan">
+                      {t("ai.premium.smsNeedsPlan")}{" "}
+                      {billingPathFor(user?.role) && (
+                        <Link href={billingPathFor(user?.role)!} className="font-medium text-primary hover:underline">
+                          {t("ai.errors.seePlans")}
+                        </Link>
+                      )}
+                    </p>
+                  )}
+                </div>
               )}
               <Button type="submit" size="lg" className="w-full" loading={send.pending} disabled={!title.trim() || !body.trim()}>
                 <Send className="rtl:rotate-180" /> {t("comms.compose.sendNow")}

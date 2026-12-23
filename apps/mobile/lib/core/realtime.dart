@@ -51,7 +51,13 @@ class RealtimeService {
     SocketEvents.presence,
     SocketEvents.notificationRead,
     SocketEvents.sessionRevoked,
+    SocketEvents.transportLocation,
+    SocketEvents.transportTrip,
+    SocketEvents.transportRider,
   ];
+
+  /// vehicleId → how many screens follow it (live van map).
+  final _vehicles = <String, int>{};
 
   /// Returns a valid access token (refreshing it through the API if needed).
   /// Set by the app shell; used when the server says the socket's token expired.
@@ -79,6 +85,9 @@ class RealtimeService {
         connected.value = true;
         // Presence rooms are per connection: ask again after every (re)connect.
         if (_watched.isNotEmpty) _subscribePresence(_watched.keys.toList());
+        for (final id in _vehicles.keys) {
+          _subscribeVehicle(id);
+        }
       });
       s.onDisconnect((_) => connected.value = false);
       // The access token may have been refreshed since the last attempt.
@@ -149,6 +158,35 @@ class RealtimeService {
     presence.value = Map.of(presence.value)..remove(userId);
   }
 
+  void _subscribeVehicle(String vehicleId) {
+    final s = _socket;
+    if (s == null || !connected.value) return;
+    // The server checks that this user may see the van; the ack carries the running trip (or null).
+    s.emitWithAck(SocketEvents.transportSubscribe, {'vehicleId': vehicleId}, ack: (dynamic res) {
+      final r = asJson(res);
+      final trip = asJson(r['data']);
+      if (jBool(r, ['ok']) && trip.isNotEmpty) emitLocal(SocketEvents.transportTrip, {...trip, 'event': 'snapshot'});
+    });
+  }
+
+  /// Follow a school van live ([SocketEvents.transportLocation] / [SocketEvents.transportTrip]).
+  void watchVehicle(String vehicleId) {
+    if (vehicleId.isEmpty) return;
+    _vehicles[vehicleId] = (_vehicles[vehicleId] ?? 0) + 1;
+    if (_vehicles[vehicleId] == 1) _subscribeVehicle(vehicleId);
+  }
+
+  void unwatchVehicle(String vehicleId) {
+    if (_disposed) return;
+    final n = (_vehicles[vehicleId] ?? 0) - 1;
+    if (n > 0) {
+      _vehicles[vehicleId] = n;
+      return;
+    }
+    if (_vehicles.remove(vehicleId) == null) return;
+    if (connected.value) _socket?.emit(SocketEvents.transportUnsubscribe, {'vehicleId': vehicleId});
+  }
+
   void sendTyping(String receiverId, bool isTyping, {String conversationId = ''}) {
     if (!connected.value) return;
     _socket?.emit(SocketEvents.typing, {
@@ -163,6 +201,7 @@ class RealtimeService {
     _socket = null;
     connected.value = false;
     presence.value = const {};
+    _vehicles.clear();
   }
 
   void dispose() {

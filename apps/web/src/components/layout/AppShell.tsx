@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Menu, MoreHorizontal, WifiOff, X } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthProvider";
-import { hasPermission, homeFor, roleForPath } from "@/lib/auth/roles";
+import { hasPermission, homeFor, isForeignPath } from "@/lib/auth/roles";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApi, invalidate } from "@/lib/api/hooks";
 import { E } from "@/lib/api/endpoints";
@@ -173,8 +173,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const online = useOnline();
   const [drawer, setDrawer] = useState(false);
 
-  const owner = roleForPath(pathname);
-  const wrongArea = !!user && !!owner && owner !== user.role;
+  const wrongArea = !!user && isForeignPath(user.role, pathname);
 
   useEffect(() => {
     if (status === "anonymous") router.replace(`/login?next=${encodeURIComponent(pathname)}`);

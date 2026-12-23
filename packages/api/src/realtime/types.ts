@@ -2,7 +2,7 @@
  * Types for the embedded realtime (Socket.io) server.
  */
 
-export type RealtimeRole = "SUPER_ADMIN" | "PRINCIPAL" | "ADMIN" | "TEACHER" | "STUDENT" | "PARENT";
+export type RealtimeRole = "SUPER_ADMIN" | "PRINCIPAL" | "ADMIN" | "TEACHER" | "STUDENT" | "PARENT" | "DRIVER" | "ALUMNI";
 
 /** Identity attached to every authenticated socket (`socket.data.user`). */
 export interface RealtimeUser {

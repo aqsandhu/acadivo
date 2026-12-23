@@ -14,6 +14,13 @@ import '../../core/json.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../models/user.dart';
+import '../ai/billing_screens.dart';
+import '../alumni/alumni_screens.dart';
+import '../transport/transport_screens.dart';
+import '../canteen/canteen_screens.dart';
+import '../library/library_screens.dart';
+import '../live/live_class_screens.dart';
+import '../ptm/ptm_screens.dart';
 import '../attendance/attendance_view.dart';
 import '../attendance/mark_attendance.dart';
 import '../chat/conversations.dart';
@@ -111,6 +118,24 @@ Feature _resultsFeature() => Feature(
           onPick: (c2, cs) => push(c2, ResultsPublishScreen(classSection: cs)),
         ));
 
+/// Phase 2 (P2-B): library + canteen tiles (free for every school).
+Feature _libraryFeature({bool reader = true}) =>
+    Feature('library', trKey('Library'), Icons.local_library_outlined, AppTheme.seed, (_) => LibraryScreen(reader: reader));
+Feature _canteenCounter() =>
+    Feature('canteen', trKey('Canteen'), Icons.restaurant_menu_outlined, _orange, (_) => const CanteenCounterScreen());
+
+/// Phase 2 (P2-A): online classes (premium) + parent-teacher meetings (free).
+Feature _liveClasses({bool manage = false}) => Feature('live-classes', trKey('Online classes'), Icons.videocam_outlined, AppTheme.danger,
+    (_) => LiveClassesScreen(manage: manage));
+Feature _staffPtm() =>
+    Feature('ptm', trKey('Parent meetings'), Icons.handshake_outlined, AppTheme.info, (_) => const StaffPtmScreen());
+
+/// Phase 2 (P2-C): school van tracking + alumni network (free for every school).
+Feature _fleetFeature() =>
+    Feature('transport', trKey('School vans'), Icons.directions_bus_outlined, _sky, (_) => const FleetScreen());
+Feature _alumniReview() =>
+    Feature('alumni', trKey('Alumni network'), Icons.diversity_3_outlined, _violet, (_) => const AlumniReviewScreen());
+
 List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions}) {
   switch (user.role) {
     case UserRole.student:
@@ -128,6 +153,12 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
         Feature('notices', trKey('Noticeboard'), Icons.campaign_outlined, _orange, (_) => const NoticeboardScreen()),
         Feature('fees', trKey('Fees'), Icons.payments_outlined, AppTheme.warning,
             (_) => const FeesScreen(path: ApiConstants.studentFees)),
+        _libraryFeature(),
+        Feature('canteen', trKey('Canteen'), Icons.restaurant_menu_outlined, _orange,
+            (_) => CanteenFamilyScreen(studentId: user.id, isStudent: true)),
+        _liveClasses(),
+        Feature('transport', trKey('School van'), Icons.directions_bus_outlined, _sky, (_) => const FamilyVanScreen()),
+        Feature('alumni', trKey('Alumni & careers'), Icons.diversity_3_outlined, _violet, (_) => const StudentAlumniScreen()),
       ];
 
     case UserRole.parent:
@@ -153,6 +184,18 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
             need(() => TimetableScreen(path: ApiConstants.parentChildTimetable(id)))),
         Feature('class-qa', trKey('Class Q&A'), Icons.question_answer_outlined, _sky,
             need(() => ChildClassQaScreen(studentId: id))),
+        Feature('ai-helper', trKey('AI study helper'), Icons.auto_awesome_outlined, _violet,
+            need(() => ParentAiScreen(studentId: id, childName: jStr(child, ['firstName'], name)))),
+        Feature('library', trKey('Library'), Icons.local_library_outlined, AppTheme.seed,
+            need(() => ChildLibraryScreen(studentId: id, childName: jStr(child, ['firstName'], name)))),
+        Feature('canteen', trKey('Canteen'), Icons.restaurant_menu_outlined, _orange,
+            need(() => CanteenFamilyScreen(studentId: id, childName: jStr(child, ['firstName'], name)))),
+        Feature('ptm', trKey('Parent meetings'), Icons.handshake_outlined, AppTheme.info,
+            need(() => ParentPtmScreen(studentId: id, childName: jStr(child, ['firstName'], name)))),
+        Feature('live-classes', trKey('Online classes'), Icons.videocam_outlined, AppTheme.danger,
+            need(() => LiveClassesScreen(studentId: id, childName: jStr(child, ['firstName'], name)))),
+        Feature('transport', trKey('School van'), Icons.directions_bus_outlined, _sky,
+            need(() => FamilyVanScreen(studentId: id, childName: jStr(child, ['firstName'], name)))),
       ];
 
     case UserRole.teacher:
@@ -192,6 +235,10 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
         Feature('timetable', trKey('Timetable'), Icons.calendar_month_outlined, _pink,
             (_) => const TimetableScreen(path: ApiConstants.teacherTimetable, showTeacher: false)),
         Feature('notices', trKey('Noticeboard'), Icons.campaign_outlined, AppTheme.danger, (_) => const NoticeboardScreen()),
+        _libraryFeature(),
+        _canteenCounter(),
+        _liveClasses(),
+        Feature('ptm', trKey('Parent meetings'), Icons.handshake_outlined, AppTheme.info, (_) => const TeacherPtmScreen()),
       ];
 
     case UserRole.principal:
@@ -226,6 +273,13 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
         _resultsFeature(),
         Feature('teacher-activity', trKey('Teacher activity'), Icons.co_present_outlined, _pink,
             (c) => ReportPage(title: c.tr('Teacher activity'), path: ApiConstants.principalTeacherActivity)),
+        Feature('billing', trKey('Plan & billing'), Icons.workspace_premium_outlined, _violet, (_) => const PlanBillingScreen()),
+        _libraryFeature(reader: false),
+        _canteenCounter(),
+        _liveClasses(manage: true),
+        _staffPtm(),
+        _fleetFeature(),
+        _alumniReview(),
       ];
 
     case UserRole.admin:
@@ -258,6 +312,13 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
             (c) => ReportPage(title: c.tr('Teacher activity'), path: ApiConstants.adminTeacherActivity)),
         Feature('result-scale', trKey('Grading scheme'), Icons.rule_rounded, AppTheme.seed, (_) => const GradingSchemesScreen()),
         _resultsFeature(),
+        Feature('billing', trKey('Plan & billing'), Icons.workspace_premium_outlined, _violet, (_) => const PlanBillingScreen()),
+        _libraryFeature(reader: false),
+        _canteenCounter(),
+        _liveClasses(manage: true),
+        _staffPtm(),
+        _fleetFeature(),
+        _alumniReview(),
       ];
 
     case UserRole.superAdmin:
@@ -274,12 +335,29 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
             permission: 'ANALYTICS_VIEW'),
         Feature('plans', trKey('Plans & subscriptions'), Icons.workspace_premium_outlined, _pink, (_) => const PlansScreen(),
             permission: 'SUBSCRIPTIONS_MANAGE'),
+        Feature('ai-pricing', trKey('AI & pricing'), Icons.smart_toy_outlined, AppTheme.info, (_) => const SuperAiSettingsScreen(),
+            permission: 'SUBSCRIPTIONS_MANAGE'),
         // Owner only (`permissions == null`): who else is a super admin and what they may do.
         Feature('team', trKey('Super admin team'), Icons.admin_panel_settings_outlined, AppTheme.info,
             (_) => const SuperAdminsScreen(),
             permission: ownerOnly),
       ];
       return permissions == null ? all : all.where((f) => permissions.contains(f.permission)).toList();
+
+    // Narrow roles: only their own area.
+    case UserRole.driver:
+      return [
+        Feature('my-van', trKey('My van'), Icons.directions_bus_outlined, _sky, (_) => const DriverTripScreen()),
+      ];
+
+    case UserRole.alumni:
+      return [
+        Feature('alumni-feed', trKey('Events & news'), Icons.event_outlined, _orange, (_) => const AlumniFeedScreen()),
+        Feature('alumni-directory', trKey('Alumni directory'), Icons.groups_2_outlined, _sky, (_) => const AlumniDirectoryScreen()),
+        Feature('alumni-jobs', trKey('Jobs & internships'), Icons.work_outline_rounded, _violet, (_) => const AlumniJobsScreen(canPost: true)),
+        Feature('alumni-mentorship', trKey('Mentorship'), Icons.volunteer_activism_outlined, AppTheme.info, (_) => const MentorInboxScreen()),
+        Feature('alumni-profile', trKey('My alumni profile'), Icons.badge_outlined, AppTheme.seed, (_) => const AlumniProfileScreen()),
+      ];
 
     case UserRole.unknown:
       return const [];

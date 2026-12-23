@@ -228,6 +228,38 @@ function safeEmit(target: string | string[], event: string, payload: unknown): v
   }
 }
 
+/** Send an event to a feature room (e.g. `transport:vehicle:{id}`); sockets join such rooms only through a checked handler. */
+export function emitToRoom(room: string, event: string, payload: unknown): void {
+  if (!room) return;
+  safeEmit(room, event, payload);
+}
+
+/** Remove every socket of the given users from a feature room (access was withdrawn). */
+export function removeUsersFromRoom(userIds: string[], room: string): void {
+  if (!io || userIds.length === 0) return;
+  try {
+    io.in(userIds.map(rooms.user)).socketsLeave(room);
+  } catch (err) {
+    logger.warn(`[realtime] socketsLeave failed: ${(err as Error)?.message}`);
+  }
+}
+
+/**
+ * Feature modules add their own client→server handlers here (e.g. transport:subscribe). Each
+ * handler gets the authenticated user and must do its own authorization before joining a room.
+ */
+export interface RealtimeExtensionContext {
+  socket: Socket;
+  user: RealtimeUser;
+  /** Register a rate-limited, ack-aware handler (same wrapper the built-in events use). */
+  on: (event: string, handler: (payload: unknown) => Promise<SocketAck>) => void;
+}
+export type RealtimeExtension = (ctx: RealtimeExtensionContext) => void;
+const extensions: RealtimeExtension[] = [];
+export function registerRealtimeExtension(ext: RealtimeExtension): void {
+  if (!extensions.includes(ext)) extensions.push(ext);
+}
+
 /** Send an event to every connected device of one user. */
 export function emitToUser(userId: string, event: string, payload: unknown): void {
   if (!userId) return;
@@ -504,6 +536,15 @@ function onConnection(instance: Server, runtime: RuntimeState, socket: Socket): 
       throw err;
     }
   });
+
+  // ── feature modules (transport tracking, …) ───
+  for (const ext of extensions) {
+    try {
+      ext({ socket, user, on });
+    } catch (err) {
+      logger.error(`[realtime] extension failed to register: ${(err as Error)?.message}`);
+    }
+  }
 
   socket.on("disconnect", () => {
     const timer = runtime.expiryTimers.get(socket.id);

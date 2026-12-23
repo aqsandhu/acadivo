@@ -161,6 +161,12 @@ export async function createUser(role: UserRole, options: CreateUserOptions = {}
       await prisma.parent.create({ data: { userId: user.id, tenantId: tenant.id } });
       if (childId) await linkParent(user.id, childId, tenant.id);
       break;
+    case "DRIVER":
+      await prisma.driver.create({ data: { userId: user.id, tenantId: tenant.id } });
+      break;
+    case "ALUMNI":
+      await prisma.alumniProfile.create({ data: { userId: user.id, tenantId: tenant.id, batchYear: 2024, formerStudentId: uniqueId.replace(/^ALM-/, "STD-") } });
+      break;
   }
   return { ...user, tenant };
 }

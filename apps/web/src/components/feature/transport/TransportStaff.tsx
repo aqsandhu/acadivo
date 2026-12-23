@@ -1,0 +1,991 @@
+"use client";
+/**
+ * Transport for the principal and the administration: live fleet map, vehicles, drivers,
+ * routes with ordered stops, student ↔ stop assignment, trip history and van attendance.
+ */
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { ArrowDown, ArrowUp, Bus, MapPin, Pencil, Plus, Power, Route as RouteIcon, StopCircle, Trash2, UserPlus, Users } from "lucide-react";
+import { api } from "@/lib/api/client";
+import { E } from "@/lib/api/endpoints";
+import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
+import { asList, fullName, uniqueIdOf, userIdOf } from "@/lib/api/normalize";
+import type { Rec } from "@/lib/api/types";
+import { useFormat } from "@/lib/i18n/format";
+import { useI18n } from "@/lib/i18n/I18nProvider";
+import { compact, todayISODate } from "@/lib/utils";
+import { Badge, type Tone } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Panel } from "@/components/ui/card";
+import { useConfirm } from "@/components/ui/confirm";
+import { DataTable } from "@/components/ui/data-table";
+import { Modal } from "@/components/ui/dialog";
+import { Field, FormError, FormGrid } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { PageHeader } from "@/components/ui/page-header";
+import { SearchInput } from "@/components/ui/search-input";
+import { Select } from "@/components/ui/select";
+import { StatCard, StatGrid } from "@/components/ui/stat-card";
+import { EmptyState } from "@/components/ui/states";
+import { Tabs } from "@/components/ui/tabs";
+import { useToast } from "@/components/ui/toaster";
+import { LiveMap, type MapStop } from "./LiveMap";
+import { useVanPositions, type TripState, type VanPosition } from "./live";
+import { riderTone } from "./TransportFamily";
+
+type Tab = "live" | "vehicles" | "drivers" | "routes" | "students" | "trips" | "report";
+const tripTone = (s: string): Tone => (s === "ACTIVE" ? "success" : s === "COMPLETED" ? "neutral" : "warning");
+const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+
+export function TransportStaff() {
+  const { t } = useI18n();
+  const [tab, setTab] = useState<Tab>("live");
+  return (
+    <div className="page-container">
+      <PageHeader icon={<Bus />} title={t("transport.title")} description={t("transport.subStaff")} />
+      <Tabs
+        className="mb-5"
+        label={t("transport.title")}
+        value={tab}
+        onChange={setTab}
+        items={(["live", "vehicles", "drivers", "routes", "students", "trips", "report"] as Tab[]).map((v) => ({ value: v, label: t(`transport.tabs.${v}`) }))}
+      />
+      {tab === "live" && <LiveTab />}
+      {tab === "vehicles" && <VehiclesTab />}
+      {tab === "drivers" && <DriversTab />}
+      {tab === "routes" && <RoutesTab />}
+      {tab === "students" && <StudentsTab />}
+      {tab === "trips" && <TripsTab />}
+      {tab === "report" && <ReportTab />}
+    </div>
+  );
+}
+
+// ── Live fleet ───────────────────────────────────
+
+interface StaffTrip extends TripState {
+  id: string;
+  vehicle: { id: string; plateNumber: string; name: string | null; capacity: number };
+  route: { id: string; name: string };
+  driver: { id: string; name: string; phone: string | null } | null;
+  counts: { total: number; waiting: number; boarded: number; dropped: number; absent: number };
+  endedReason?: string | null;
+}
+
+function LiveTab() {
+  const { t, tx } = useI18n();
+  const fmt = useFormat();
+  const toast = useToast();
+  const { confirm, dialog } = useConfirm();
+  const fleet = useApi<{ vehiclesTotal: number; onTrip: number; trips: StaffTrip[] }>(E.transport.fleetLive);
+  const trips = useMemo(() => fleet.data?.trips ?? [], [fleet.data]);
+  const reload = fleet.reload;
+  const positions = useVanPositions(
+    trips.map((x) => x.vehicleId),
+    () => void reload()
+  );
+  useEffect(() => {
+    const h = setInterval(() => void reload(), 30000);
+    return () => clearInterval(h);
+  }, [reload]);
+  const posOf = (trip: StaffTrip): VanPosition | null => {
+    const live = positions[trip.vehicleId];
+    return live && live.tripId === trip.tripId ? live : trip.last;
+  };
+  const vans = trips.flatMap((trip) => {
+    const p = posOf(trip);
+    return p ? [{ id: trip.vehicleId, label: trip.vehicle.name || trip.vehicle.plateNumber, lat: p.lat, lng: p.lng }] : [];
+  });
+  const end = async (trip: StaffTrip) => {
+    if (!(await confirm({ title: t("transport.live.endTrip"), body: t("transport.live.endTripConfirm"), danger: true, confirmLabel: t("transport.live.endTrip") }))) return;
+    try {
+      await api.post(E.transport.tripEnd(trip.id), {});
+      toast.success(t("common.savedOk"));
+      invalidate(E.transport.fleetLive, E.transport.trips);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <StatGrid cols={2}>
+        <StatCard icon={<Bus />} tone="amber" label={t("transport.live.onTrip")} value={fmt.number(fleet.data?.onTrip ?? 0)} loading={fleet.initialLoading} />
+        <StatCard icon={<Bus />} label={t("transport.live.vehiclesTotal")} value={fmt.number(fleet.data?.vehiclesTotal ?? 0)} loading={fleet.initialLoading} hint={t("transport.live.safety")} />
+      </StatGrid>
+      <div className="grid gap-5 lg:grid-cols-5">
+        <LiveMap className="h-[420px] lg:col-span-3" label={t("transport.live.mapLabel")} vehicles={vans} />
+        <Panel className="lg:col-span-2" title={t("transport.live.onTrip")} bodyClassName="p-0">
+          {trips.length === 0 ? (
+            <EmptyState compact icon={<Bus className="h-7 w-7" aria-hidden />} title={t("transport.live.noTrips")} description={t("transport.live.noTripsHint")} />
+          ) : (
+            <ul className="divide-y">
+              {trips.map((trip) => {
+                const p = posOf(trip);
+                return (
+                  <li key={trip.id} className="space-y-1.5 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold">{trip.vehicle.name || trip.vehicle.plateNumber}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {trip.route.name} · {tx(`transport.trip.${trip.type}`, trip.type)}
+                          {trip.driver ? ` · ${trip.driver.name}` : ""}
+                        </p>
+                      </div>
+                      <Button size="sm" variant="outline" onClick={() => void end(trip)}>
+                        <StopCircle /> {t("transport.live.endTrip")}
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">{t("transport.live.riders", { boarded: trip.counts.boarded, waiting: trip.counts.waiting, dropped: trip.counts.dropped, absent: trip.counts.absent })}</p>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {trip.delayMinutes > 0 && <Badge tone="warning">{t("transport.trip.delay", { n: trip.delayMinutes })}</Badge>}
+                      <span className="text-muted-foreground">{p ? t("transport.live.updated", { when: fmt.relative(p.recordedAt) }) : t("transport.live.waitingGps")}</span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Panel>
+      </div>
+      {dialog}
+    </div>
+  );
+}
+
+// ── Vehicles ─────────────────────────────────────
+
+function useRemove() {
+  const { t } = useI18n();
+  const toast = useToast();
+  const { confirm, dialog } = useConfirm();
+  const remove = async (path: string, body: string, ...refresh: string[]) => {
+    if (!(await confirm({ title: t("common.confirmDelete"), body, danger: true, confirmLabel: t("common.delete") }))) return;
+    try {
+      await api.delete(path);
+      toast.success(t("common.deletedOk"));
+      invalidate(...refresh);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  return { remove, dialog };
+}
+
+function VehiclesTab() {
+  const { t } = useI18n();
+  const vehicles = useApi<Rec[]>(E.transport.vehicles, { limit: 200 });
+  const [edit, setEdit] = useState<Rec | null | undefined>(undefined);
+  const { remove, dialog } = useRemove();
+  return (
+    <>
+      <div className="mb-4 flex justify-end">
+        <Button onClick={() => setEdit(null)}>
+          <Plus /> {t("transport.vehicle.add")}
+        </Button>
+      </div>
+      <DataTable
+        rows={vehicles.data}
+        loading={vehicles.loading}
+        error={vehicles.error}
+        onRetry={() => void vehicles.reload()}
+        rowKey={(r) => str(r.id)}
+        empty={<EmptyState icon={<Bus className="h-7 w-7" aria-hidden />} title={t("transport.vehicle.none")} description={t("transport.vehicle.noneHint")} />}
+        columns={[
+          {
+            key: "plate",
+            header: t("transport.vehicle.plate"),
+            primary: true,
+            cell: (r) => (
+              <div>
+                <span className="font-medium ltr-nums">{str(r.plateNumber)}</span>
+                {r.name ? <span className="block text-xs text-muted-foreground">{str(r.name)}</span> : null}
+              </div>
+            ),
+          },
+          { key: "driver", header: t("transport.vehicle.driver"), cell: (r) => str((r.driver as Rec | null)?.name) || <span className="text-muted-foreground">{t("transport.vehicle.noDriver")}</span> },
+          { key: "seats", header: t("transport.vehicle.capacity"), cell: (r) => t("transport.vehicle.seatsUsed", { used: Number(r.studentsAssigned ?? 0), total: Number(r.capacity ?? 0) }) },
+          { key: "routes", header: t("transport.tabs.routes"), mobileHidden: true, cell: (r) => asList<Rec>(r.routes).map((x) => str(x.name)).join(", ") || "—" },
+          { key: "status", header: t("common.status"), mobileHidden: true, cell: (r) => <Badge tone={r.isActive ? "success" : "neutral"}>{r.isActive ? t("common.active") : t("common.inactive")}</Badge> },
+          {
+            key: "actions",
+            header: "",
+            align: "end",
+            cell: (r) => (
+              <div className="flex justify-end">
+                <Button size="icon-sm" variant="ghost" aria-label={t("common.edit")} onClick={() => setEdit(r)}>
+                  <Pencil />
+                </Button>
+                <Button size="icon-sm" variant="ghost" aria-label={t("common.delete")} onClick={() => void remove(E.transport.vehicle(str(r.id)), t("transport.vehicle.removeConfirm"), E.transport.vehicles, E.transport.routes)}>
+                  <Trash2 />
+                </Button>
+              </div>
+            ),
+          },
+        ]}
+      />
+      {edit !== undefined && <VehicleForm vehicle={edit} onClose={() => setEdit(undefined)} />}
+      {dialog}
+    </>
+  );
+}
+
+function useDriverOptions() {
+  const drivers = useApi<Rec[]>(E.transport.drivers, { limit: 200 });
+  return (drivers.data ?? []).filter((d) => d.isActive).map((d) => ({ value: str(d.id), label: `${str(d.name)} (${str(d.uniqueId)})` }));
+}
+
+function VehicleForm({ vehicle, onClose }: { vehicle: Rec | null; onClose: () => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const driverOptions = useDriverOptions();
+  const [form, setForm] = useState({
+    plateNumber: str(vehicle?.plateNumber),
+    name: str(vehicle?.name),
+    capacity: str(vehicle?.capacity ?? "12"),
+    driverId: str(vehicle?.driverId),
+    helperName: str(vehicle?.helperName),
+    helperPhone: str(vehicle?.helperPhone),
+  });
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+  const m = useMutation(
+    () => {
+      const body = { plateNumber: form.plateNumber, name: form.name || null, capacity: Number(form.capacity), driverId: form.driverId || null, helperName: form.helperName || null, helperPhone: form.helperPhone || null };
+      return vehicle ? api.put(E.transport.vehicle(str(vehicle.id)), body) : api.post(E.transport.vehicles, body);
+    },
+    {
+      onSuccess: () => {
+        toast.success(t("common.savedOk"));
+        invalidate(E.transport.vehicles, E.transport.drivers);
+        onClose();
+      },
+    }
+  );
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void m.run();
+  };
+  return (
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={vehicle ? t("transport.vehicle.edit") : t("transport.vehicle.add")}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" form="vehicle-form" loading={m.pending}>
+            {t("common.save")}
+          </Button>
+        </>
+      }
+    >
+      <form id="vehicle-form" onSubmit={submit} className="space-y-4">
+        <FormError message={m.error?.message} />
+        <FormGrid>
+          <Field label={t("transport.vehicle.plate")} error={m.fieldErrors.plateNumber}>
+            <Input required value={form.plateNumber} onChange={set("plateNumber")} maxLength={20} dir="ltr" placeholder="LEA 1234" />
+          </Field>
+          <Field label={t("transport.vehicle.name")} optional hint={t("transport.vehicle.nameHint")} error={m.fieldErrors.name}>
+            <Input value={form.name} onChange={set("name")} maxLength={80} />
+          </Field>
+          <Field label={t("transport.vehicle.capacity")} error={m.fieldErrors.capacity}>
+            <Input required type="number" min={1} max={200} inputMode="numeric" value={form.capacity} onChange={set("capacity")} />
+          </Field>
+          <Field label={t("transport.vehicle.driver")} optional error={m.fieldErrors.driverId}>
+            <Select value={form.driverId} onChange={set("driverId")} options={driverOptions} placeholder={t("transport.vehicle.noDriver")} />
+          </Field>
+          <Field label={t("transport.vehicle.helper")} optional error={m.fieldErrors.helperName}>
+            <Input value={form.helperName} onChange={set("helperName")} maxLength={80} />
+          </Field>
+          <Field label={t("transport.vehicle.helperPhone")} optional error={m.fieldErrors.helperPhone}>
+            <Input type="tel" dir="ltr" value={form.helperPhone} onChange={set("helperPhone")} maxLength={20} />
+          </Field>
+        </FormGrid>
+      </form>
+    </Modal>
+  );
+}
+
+// ── Drivers ──────────────────────────────────────
+
+function DriversTab() {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [search, setSearch] = useState("");
+  const drivers = useApi<Rec[]>(E.transport.drivers, { limit: 200, search: search || undefined });
+  const [edit, setEdit] = useState<Rec | null | undefined>(undefined);
+  const { remove, dialog } = useRemove();
+  const toggle = async (r: Rec) => {
+    try {
+      await api.put(E.transport.driver(str(r.id)), { isActive: !r.isActive });
+      toast.success(t("common.savedOk"));
+      invalidate(E.transport.drivers, E.transport.vehicles, E.transport.fleetLive);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  return (
+    <>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <SearchInput value={search} onChange={setSearch} className="w-full sm:w-72" />
+        <Button onClick={() => setEdit(null)}>
+          <UserPlus /> {t("transport.driver.add")}
+        </Button>
+      </div>
+      <p className="mb-3 text-sm text-muted-foreground">{t("transport.driver.limited")}</p>
+      <DataTable
+        rows={drivers.data}
+        loading={drivers.loading}
+        error={drivers.error}
+        onRetry={() => void drivers.reload()}
+        rowKey={(r) => str(r.id)}
+        empty={<EmptyState icon={<Users className="h-7 w-7" aria-hidden />} title={t("transport.driver.none")} />}
+        columns={[
+          {
+            key: "name",
+            header: t("common.name"),
+            primary: true,
+            cell: (r) => (
+              <div>
+                <span className="font-medium">{str(r.name)}</span>
+                <span className="block text-xs text-muted-foreground ltr-nums">{str(r.uniqueId)}</span>
+              </div>
+            ),
+          },
+          { key: "phone", header: t("common.phone"), cell: (r) => <span className="ltr-nums">{str(r.phone)}</span> },
+          { key: "license", header: t("transport.driver.license"), mobileHidden: true, cell: (r) => str(r.licenseNumber) || "—" },
+          { key: "vehicles", header: t("transport.driver.vehicles"), mobileHidden: true, cell: (r) => asList<Rec>(r.vehicles).map((v) => str(v.plateNumber)).join(", ") || "—" },
+          {
+            key: "status",
+            header: t("common.status"),
+            cell: (r) => (
+              <div className="flex flex-wrap gap-1">
+                <Badge tone={r.isActive ? "success" : "neutral"}>{r.isActive ? t("common.active") : t("common.inactive")}</Badge>
+                {r.passwordSetupRequired ? <Badge tone="warning">{t("transport.driver.notSetUp")}</Badge> : null}
+              </div>
+            ),
+          },
+          {
+            key: "actions",
+            header: "",
+            align: "end",
+            cell: (r) => (
+              <div className="flex justify-end">
+                <Button size="icon-sm" variant="ghost" aria-label={r.isActive ? t("transport.driver.deactivate") : t("transport.driver.activate")} onClick={() => void toggle(r)}>
+                  <Power />
+                </Button>
+                <Button size="icon-sm" variant="ghost" aria-label={t("common.edit")} onClick={() => setEdit(r)}>
+                  <Pencil />
+                </Button>
+                <Button size="icon-sm" variant="ghost" aria-label={t("common.delete")} onClick={() => void remove(E.transport.driver(str(r.id)), t("transport.driver.removeConfirm"), E.transport.drivers, E.transport.vehicles)}>
+                  <Trash2 />
+                </Button>
+              </div>
+            ),
+          },
+        ]}
+      />
+      {edit !== undefined && <DriverForm driver={edit} onClose={() => setEdit(undefined)} />}
+      {dialog}
+    </>
+  );
+}
+
+function DriverForm({ driver, onClose }: { driver: Rec | null; onClose: () => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [form, setForm] = useState({
+    firstName: str(driver?.firstName),
+    lastName: str(driver?.lastName),
+    phone: str(driver?.phone),
+    cnic: "",
+    licenseNumber: str(driver?.licenseNumber),
+    licenseExpiry: str(driver?.licenseExpiry).slice(0, 10),
+    notes: str(driver?.notes),
+  });
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+  const m = useMutation(
+    () => {
+      const body = compact({ firstName: form.firstName, lastName: form.lastName, phone: form.phone, cnic: form.cnic || undefined, licenseNumber: form.licenseNumber || undefined, licenseExpiry: form.licenseExpiry || undefined, notes: form.notes || undefined });
+      return driver ? api.put<Rec>(E.transport.driver(str(driver.id)), body) : api.post<Rec>(E.transport.drivers, body);
+    },
+    {
+      onSuccess: (res) => {
+        const created = (res as { data?: Rec } | undefined)?.data ?? (res as Rec | undefined);
+        toast.success(driver ? t("common.savedOk") : t("transport.driver.created", { id: str(created?.uniqueId) }));
+        invalidate(E.transport.drivers);
+        onClose();
+      },
+    }
+  );
+  return (
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={driver ? t("transport.driver.edit") : t("transport.driver.add")}
+      description={driver ? undefined : t("transport.driver.idHint")}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" form="driver-form" loading={m.pending}>
+            {t("common.save")}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="driver-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void m.run();
+        }}
+        className="space-y-4"
+      >
+        <FormError message={m.error?.message} />
+        <FormGrid>
+          <Field label={t("common.firstName")} error={m.fieldErrors.firstName}>
+            <Input required value={form.firstName} onChange={set("firstName")} maxLength={60} />
+          </Field>
+          <Field label={t("common.lastName")} optional error={m.fieldErrors.lastName}>
+            <Input value={form.lastName} onChange={set("lastName")} maxLength={60} />
+          </Field>
+          <Field label={t("common.phone")} error={m.fieldErrors.phone}>
+            <Input required type="tel" dir="ltr" value={form.phone} onChange={set("phone")} placeholder="03001234567" maxLength={20} />
+          </Field>
+          <Field label={t("common.cnic")} optional hint={driver?.cnicMasked ? t("common.cnicKeepHint", { masked: str(driver.cnicMasked) }) : undefined} error={m.fieldErrors.cnic}>
+            <Input dir="ltr" value={form.cnic} onChange={set("cnic")} placeholder="35202-1234567-1" maxLength={20} />
+          </Field>
+          <Field label={t("transport.driver.license")} optional error={m.fieldErrors.licenseNumber}>
+            <Input dir="ltr" value={form.licenseNumber} onChange={set("licenseNumber")} maxLength={40} />
+          </Field>
+          <Field label={t("transport.driver.licenseExpiry")} optional error={m.fieldErrors.licenseExpiry}>
+            <Input type="date" value={form.licenseExpiry} onChange={set("licenseExpiry")} />
+          </Field>
+        </FormGrid>
+        <Field label={t("transport.driver.notes")} optional error={m.fieldErrors.notes}>
+          <Input value={form.notes} onChange={set("notes")} maxLength={500} />
+        </Field>
+      </form>
+    </Modal>
+  );
+}
+
+// ── Routes + stops ───────────────────────────────
+
+function RoutesTab() {
+  const { t } = useI18n();
+  const routes = useApi<Rec[]>(E.transport.routes, { limit: 200 });
+  const [edit, setEdit] = useState<Rec | null | undefined>(undefined);
+  const { remove, dialog } = useRemove();
+  return (
+    <>
+      <div className="mb-4 flex justify-end">
+        <Button onClick={() => setEdit(null)}>
+          <Plus /> {t("transport.route.add")}
+        </Button>
+      </div>
+      <DataTable
+        rows={routes.data}
+        loading={routes.loading}
+        error={routes.error}
+        onRetry={() => void routes.reload()}
+        rowKey={(r) => str(r.id)}
+        empty={<EmptyState icon={<RouteIcon className="h-7 w-7" aria-hidden />} title={t("transport.route.none")} />}
+        columns={[
+          { key: "name", header: t("transport.route.name"), primary: true, cell: (r) => <span className="font-medium">{str(r.name)}</span> },
+          { key: "vehicle", header: t("transport.route.vehicle"), cell: (r) => str((r.vehicle as Rec | null)?.plateNumber) || <span className="text-muted-foreground">{t("transport.route.noVehicle")}</span> },
+          { key: "stops", header: t("transport.route.stops"), cell: (r) => t("transport.route.stopCount", { n: asList(r.stops).length }) },
+          { key: "students", header: t("transport.tabs.students"), cell: (r) => t("transport.route.students", { n: Number(r.students ?? 0) }) },
+          { key: "fee", header: t("transport.route.fee"), mobileHidden: true, cell: (r) => str((r.fee as Rec | null)?.name) || "—" },
+          {
+            key: "actions",
+            header: "",
+            align: "end",
+            cell: (r) => (
+              <div className="flex justify-end">
+                <Button size="icon-sm" variant="ghost" aria-label={t("common.edit")} onClick={() => setEdit(r)}>
+                  <Pencil />
+                </Button>
+                <Button size="icon-sm" variant="ghost" aria-label={t("common.delete")} onClick={() => void remove(E.transport.route(str(r.id)), t("transport.route.removeConfirm"), E.transport.routes, E.transport.assignments, E.transport.vehicles)}>
+                  <Trash2 />
+                </Button>
+              </div>
+            ),
+          },
+        ]}
+      />
+      {edit !== undefined && <RouteForm route={edit} onClose={() => setEdit(undefined)} />}
+      {dialog}
+    </>
+  );
+}
+
+interface StopDraft {
+  key: string;
+  id?: string;
+  name: string;
+  lat: string;
+  lng: string;
+  pickupTime: string;
+  dropTime: string;
+}
+
+let stopSeq = 0;
+const newStop = (): StopDraft => ({ key: `new-${++stopSeq}`, name: "", lat: "", lng: "", pickupTime: "", dropTime: "" });
+
+/** Validate + shape the stop list for the API; null when a stop has no name or no place. */
+export function stopsPayload(stops: StopDraft[]): Array<Record<string, unknown>> | null {
+  const out: Array<Record<string, unknown>> = [];
+  for (const s of stops) {
+    const lat = Number(s.lat);
+    const lng = Number(s.lng);
+    if (!s.name.trim() || s.lat === "" || s.lng === "" || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    out.push({ ...(s.id ? { id: s.id } : {}), name: s.name.trim(), lat, lng, pickupTime: s.pickupTime || null, dropTime: s.dropTime || null });
+  }
+  return out;
+}
+
+function RouteForm({ route, onClose }: { route: Rec | null; onClose: () => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const vehicles = useApi<Rec[]>(E.transport.vehicles, { limit: 200 });
+  const fees = useApi<unknown>(E.fee.structures, { limit: 100 });
+  const feeOptions = asList<Rec>(fees.data, "structures").filter((f) => f.feeType === "TRANSPORT").map((f) => ({ value: str(f.id), label: str(f.name) }));
+  const [form, setForm] = useState({ name: str(route?.name), description: str(route?.description), vehicleId: str(route?.vehicleId), feeStructureId: str(route?.feeStructureId) });
+  const [stops, setStops] = useState<StopDraft[]>(() =>
+    asList<Rec>(route?.stops).map((s) => ({ key: str(s.id), id: str(s.id), name: str(s.name), lat: str(s.lat), lng: str(s.lng), pickupTime: str(s.pickupTime), dropTime: str(s.dropTime) }))
+  );
+  const [placing, setPlacing] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+  const setStop = (key: string, patch: Partial<StopDraft>) => setStops((list) => list.map((s) => (s.key === key ? { ...s, ...patch } : s)));
+  const move = (i: number, d: -1 | 1) =>
+    setStops((list) => {
+      const j = i + d;
+      if (j < 0 || j >= list.length) return list;
+      const next = [...list];
+      [next[i], next[j]] = [next[j]!, next[i]!];
+      return next;
+    });
+  const m = useMutation(
+    (payload: Array<Record<string, unknown>>) => {
+      const body = { name: form.name, description: form.description || null, vehicleId: form.vehicleId || null, feeStructureId: form.feeStructureId || null, stops: payload };
+      return route ? api.put(E.transport.route(str(route.id)), body) : api.post(E.transport.routes, body);
+    },
+    {
+      onSuccess: () => {
+        toast.success(t("common.savedOk"));
+        invalidate(E.transport.routes, E.transport.vehicles);
+        onClose();
+      },
+    }
+  );
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const payload = stopsPayload(stops);
+    if (!payload) return setLocalError(t("transport.route.needStop"));
+    setLocalError(null);
+    void m.run(payload);
+  };
+  const mapStops: MapStop[] = stops.flatMap((s, i) => (s.lat !== "" && s.lng !== "" && Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lng)) ? [{ id: s.key, name: s.name || `#${i + 1}`, lat: Number(s.lat), lng: Number(s.lng), sequence: i + 1, highlight: s.key === placing }] : []));
+  const placingStop = stops.find((s) => s.key === placing);
+
+  return (
+    <Modal
+      open
+      size="xl"
+      onOpenChange={(o) => !o && onClose()}
+      title={route ? t("transport.route.edit") : t("transport.route.add")}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" form="route-form" loading={m.pending}>
+            {t("common.save")}
+          </Button>
+        </>
+      }
+    >
+      <form id="route-form" onSubmit={submit} className="space-y-4">
+        <FormError message={localError ?? m.error?.message} />
+        <FormGrid cols={3}>
+          <Field label={t("transport.route.name")} error={m.fieldErrors.name}>
+            <Input required value={form.name} onChange={set("name")} maxLength={120} />
+          </Field>
+          <Field label={t("transport.route.vehicle")} optional error={m.fieldErrors.vehicleId}>
+            <Select value={form.vehicleId} onChange={set("vehicleId")} options={(vehicles.data ?? []).map((v) => ({ value: str(v.id), label: `${str(v.plateNumber)}${v.name ? ` — ${str(v.name)}` : ""}` }))} placeholder={t("transport.route.noVehicle")} />
+          </Field>
+          <Field label={t("transport.route.fee")} optional hint={t("transport.route.feeHint")} error={m.fieldErrors.feeStructureId}>
+            <Select value={form.feeStructureId} onChange={set("feeStructureId")} options={feeOptions} placeholder={t("transport.route.noFee")} />
+          </Field>
+        </FormGrid>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold">{t("transport.route.stops")}</h3>
+                <p className="text-xs text-muted-foreground">{t("transport.route.stopsHint")}</p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const s = newStop();
+                  setStops((list) => [...list, s]);
+                  setPlacing(s.key);
+                }}
+              >
+                <Plus /> {t("transport.route.addStop")}
+              </Button>
+            </div>
+            <ol className="space-y-3">
+              {stops.map((s, i) => (
+                <li key={s.key} className={`space-y-2 rounded-xl border p-3 ${placing === s.key ? "border-primary ring-1 ring-primary" : ""}`}>
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold ltr-nums">{i + 1}</span>
+                    <Input aria-label={t("transport.route.stopName")} placeholder={t("transport.route.stopName")} value={s.name} onChange={(e) => setStop(s.key, { name: e.target.value })} maxLength={120} />
+                    <Button type="button" size="icon-sm" variant="ghost" aria-label={t("transport.route.moveUp")} disabled={i === 0} onClick={() => move(i, -1)}>
+                      <ArrowUp />
+                    </Button>
+                    <Button type="button" size="icon-sm" variant="ghost" aria-label={t("transport.route.moveDown")} disabled={i === stops.length - 1} onClick={() => move(i, 1)}>
+                      <ArrowDown />
+                    </Button>
+                    <Button type="button" size="icon-sm" variant="ghost" aria-label={t("transport.route.removeStop")} onClick={() => setStops((list) => list.filter((x) => x.key !== s.key))}>
+                      <Trash2 />
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <Input aria-label={t("transport.route.lat")} placeholder={t("transport.route.lat")} dir="ltr" inputMode="decimal" value={s.lat} onChange={(e) => setStop(s.key, { lat: e.target.value })} />
+                    <Input aria-label={t("transport.route.lng")} placeholder={t("transport.route.lng")} dir="ltr" inputMode="decimal" value={s.lng} onChange={(e) => setStop(s.key, { lng: e.target.value })} />
+                    <Input aria-label={t("transport.route.pickup")} title={t("transport.route.pickup")} type="time" value={s.pickupTime} onChange={(e) => setStop(s.key, { pickupTime: e.target.value })} />
+                    <Input aria-label={t("transport.route.drop")} title={t("transport.route.drop")} type="time" value={s.dropTime} onChange={(e) => setStop(s.key, { dropTime: e.target.value })} />
+                  </div>
+                  <Button type="button" size="sm" variant={placing === s.key ? "default" : "soft"} onClick={() => setPlacing(placing === s.key ? null : s.key)}>
+                    <MapPin /> {t("transport.route.placeOnMap")}
+                  </Button>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="space-y-2">
+            <p className="min-h-5 text-xs font-medium text-primary" aria-live="polite">
+              {placingStop ? t("transport.route.placing", { name: placingStop.name || `#${stops.indexOf(placingStop) + 1}` }) : ""}
+            </p>
+            <LiveMap
+              className="h-[380px]"
+              label={t("transport.live.mapLabel")}
+              stops={mapStops}
+              onPick={placing ? (pos) => setStop(placing, { lat: String(pos.lat), lng: String(pos.lng) }) : undefined}
+            />
+          </div>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ── Students ↔ stops ─────────────────────────────
+
+function StudentsTab() {
+  const { t } = useI18n();
+  const routes = useApi<Rec[]>(E.transport.routes, { limit: 200 });
+  const [routeId, setRouteId] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const list = useApi<Rec[]>(E.transport.assignments, { routeId: routeId || undefined, search: search || undefined, page, limit: 25 });
+  const [add, setAdd] = useState(false);
+  const { remove, dialog } = useRemove();
+  const routeOptions = (routes.data ?? []).map((r) => ({ value: str(r.id), label: str(r.name) }));
+  return (
+    <>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-1 flex-wrap gap-3">
+          <SearchInput
+            value={search}
+            onChange={(v) => {
+              setSearch(v);
+              setPage(1);
+            }}
+            className="w-full sm:w-64"
+          />
+          <div className="w-full sm:w-56">
+            <Select
+              aria-label={t("transport.assign.route")}
+              value={routeId}
+              onChange={(e) => {
+                setRouteId(e.target.value);
+                setPage(1);
+              }}
+              options={routeOptions}
+              placeholder={t("transport.assign.allRoutes")}
+            />
+          </div>
+        </div>
+        <Button onClick={() => setAdd(true)}>
+          <UserPlus /> {t("transport.assign.add")}
+        </Button>
+      </div>
+      <DataTable
+        rows={list.data}
+        loading={list.loading}
+        error={list.error}
+        onRetry={() => void list.reload()}
+        meta={list.meta}
+        onPage={setPage}
+        rowKey={(r) => str(r.id)}
+        empty={<EmptyState icon={<Users className="h-7 w-7" aria-hidden />} title={t("transport.assign.none")} />}
+        columns={[
+          {
+            key: "student",
+            header: t("common.student"),
+            primary: true,
+            cell: (r) => {
+              const s = r.student as Rec;
+              return (
+                <div>
+                  <span className="font-medium">{str(s?.name)}</span>
+                  <span className="block text-xs text-muted-foreground ltr-nums">
+                    {str(s?.uniqueId)} {s?.className ? `· ${str(s.className)}${s.sectionName ? `-${str(s.sectionName)}` : ""}` : ""}
+                  </span>
+                </div>
+              );
+            },
+          },
+          { key: "route", header: t("transport.assign.route"), cell: (r) => str((r.route as Rec)?.name) },
+          { key: "stop", header: t("transport.assign.stop"), cell: (r) => str((r.stop as Rec)?.name) },
+          { key: "vehicle", header: t("transport.route.vehicle"), mobileHidden: true, cell: (r) => str((r.vehicle as Rec | null)?.plateNumber) || "—" },
+          {
+            key: "actions",
+            header: "",
+            align: "end",
+            cell: (r) => (
+              <Button size="icon-sm" variant="ghost" aria-label={t("common.delete")} onClick={() => void remove(E.transport.assignment(str(r.id)), t("transport.assign.removeConfirm"), E.transport.assignments, E.transport.routes, E.transport.vehicles)}>
+                <Trash2 />
+              </Button>
+            ),
+          },
+        ]}
+      />
+      {add && <AssignForm routes={routes.data ?? []} onClose={() => setAdd(false)} />}
+      {dialog}
+    </>
+  );
+}
+
+function AssignForm({ routes, onClose }: { routes: Rec[]; onClose: () => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [search, setSearch] = useState("");
+  const students = useApi<unknown>(search.trim().length >= 2 ? E.schoolAdmin.students : null, { search: search.trim(), limit: 20, status: "active" });
+  const [studentId, setStudentId] = useState("");
+  const [routeId, setRouteId] = useState("");
+  const [stopId, setStopId] = useState("");
+  const stops = asList<Rec>(routes.find((r) => str(r.id) === routeId)?.stops);
+  const m = useMutation(() => api.post(E.transport.assignments, { studentId, routeId, stopId }), {
+    onSuccess: () => {
+      toast.success(t("common.savedOk"));
+      invalidate(E.transport.assignments, E.transport.routes, E.transport.vehicles);
+      onClose();
+    },
+  });
+  const studentOptions = asList<Rec>(students.data, "students").map((s) => ({ value: userIdOf(s), label: `${fullName(s)} (${uniqueIdOf(s)})` }));
+  return (
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("transport.assign.title")}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" form="assign-form" loading={m.pending} disabled={!studentId || !routeId || !stopId}>
+            {t("common.save")}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="assign-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void m.run();
+        }}
+        className="space-y-4"
+      >
+        <FormError message={m.error?.message} />
+        <Field label={t("common.student")} hint={t("transport.assign.findStudent")} error={m.fieldErrors.studentId}>
+          <SearchInput value={search} onChange={setSearch} />
+        </Field>
+        {studentOptions.length > 0 && <Select aria-label={t("common.selectStudent")} value={studentId} onChange={(e) => setStudentId(e.target.value)} options={studentOptions} placeholder={t("common.selectStudent")} />}
+        <FormGrid>
+          <Field label={t("transport.assign.route")} error={m.fieldErrors.routeId}>
+            <Select
+              value={routeId}
+              onChange={(e) => {
+                setRouteId(e.target.value);
+                setStopId("");
+              }}
+              options={routes.map((r) => ({ value: str(r.id), label: str(r.name) }))}
+              placeholder={t("transport.assign.selectRoute")}
+            />
+          </Field>
+          <Field label={t("transport.assign.stop")} error={m.fieldErrors.stopId}>
+            <Select value={stopId} onChange={(e) => setStopId(e.target.value)} options={stops.map((s) => ({ value: str(s.id), label: `${str(s.sequence)}. ${str(s.name)}` }))} placeholder={t("transport.assign.selectStop")} disabled={!routeId} />
+          </Field>
+        </FormGrid>
+      </form>
+    </Modal>
+  );
+}
+
+// ── Trips ────────────────────────────────────────
+
+function TripsTab() {
+  const { t, tx } = useI18n();
+  const fmt = useFormat();
+  const [page, setPage] = useState(1);
+  const [status, setStatus] = useState("");
+  const trips = useApi<StaffTrip[]>(E.transport.trips, { page, limit: 20, status: status || undefined });
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <>
+      <div className="mb-4 w-full sm:w-56">
+        <Select
+          aria-label={t("common.status")}
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+          options={["ACTIVE", "COMPLETED", "CANCELLED"].map((s) => ({ value: s, label: tx(`transport.trip.${s}`, s) }))}
+          placeholder={t("common.all")}
+        />
+      </div>
+      <DataTable
+        rows={trips.data}
+        loading={trips.loading}
+        error={trips.error}
+        onRetry={() => void trips.reload()}
+        meta={trips.meta}
+        onPage={setPage}
+        rowKey={(r) => r.id}
+        onRowClick={(r) => setOpen(r.id)}
+        empty={<EmptyState icon={<RouteIcon className="h-7 w-7" aria-hidden />} title={t("transport.trip.none")} />}
+        columns={[
+          { key: "date", header: t("transport.trip.started"), primary: true, cell: (r) => fmt.dateTime(r.startedAt) },
+          { key: "type", header: t("common.type"), cell: (r) => tx(`transport.trip.${r.type}`, r.type) },
+          { key: "vehicle", header: t("transport.route.vehicle"), cell: (r) => r.vehicle.plateNumber },
+          { key: "route", header: t("transport.assign.route"), mobileHidden: true, cell: (r) => r.route.name },
+          { key: "driver", header: t("transport.vehicle.driver"), mobileHidden: true, cell: (r) => r.driver?.name ?? "—" },
+          { key: "riders", header: t("transport.tabs.students"), mobileHidden: true, cell: (r) => `${r.counts.boarded + r.counts.dropped}/${r.counts.total}` },
+          { key: "status", header: t("common.status"), cell: (r) => <Badge tone={tripTone(r.status)}>{tx(`transport.trip.${r.status}`, r.status)}</Badge> },
+        ]}
+      />
+      {open && <TripDetail id={open} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
+function TripDetail({ id, onClose }: { id: string; onClose: () => void }) {
+  const { t, tx } = useI18n();
+  const fmt = useFormat();
+  const trip = useApi<StaffTrip & { riders: Rec[]; stops: MapStop[]; track: Array<{ lat: number; lng: number }> }>(E.transport.trip(id));
+  const d = trip.data;
+  return (
+    <Modal open size="xl" onOpenChange={(o) => !o && onClose()} title={t("transport.trip.detail")} description={d ? `${d.vehicle.plateNumber} · ${d.route.name} · ${tx(`transport.trip.${d.type}`, d.type)}` : undefined}>
+      {!d ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">{trip.error ? trip.error.message : t("common.loading")}</p>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">
+              {t("transport.trip.started")}: {fmt.dateTime(d.startedAt)}
+              {d.endedAt ? ` · ${t("transport.trip.ended")}: ${fmt.dateTime(d.endedAt)}` : ""}
+              {d.endedReason ? ` · ${d.endedReason}` : ""}
+            </p>
+            <ul className="divide-y rounded-xl border">
+              {d.riders.map((r) => (
+                <li key={str(r.studentId)} className="flex items-center justify-between gap-2 p-3 text-sm">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{str(r.name)}</p>
+                    <p className="truncate text-xs text-muted-foreground">{str((r.stop as Rec | null)?.name)}</p>
+                  </div>
+                  <Badge tone={riderTone(str(r.status))}>{tx(`transport.rider.${r.status}`, str(r.status))}</Badge>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="space-y-2">
+            <LiveMap className="h-80" label={t("transport.trip.track")} stops={d.stops} track={d.track} vehicles={d.last ? [{ id: d.vehicleId, label: d.vehicle.plateNumber, lat: d.last.lat, lng: d.last.lng }] : []} />
+            {d.track.length === 0 && d.status !== "ACTIVE" && <p className="text-xs text-muted-foreground">{t("transport.trip.noTrack")}</p>}
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// ── Van attendance ───────────────────────────────
+
+function ReportTab() {
+  const { t } = useI18n();
+  const fmt = useFormat();
+  const routes = useApi<Rec[]>(E.transport.routes, { limit: 200 });
+  const today = todayISODate();
+  const [from, setFrom] = useState(() => new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10));
+  const [to, setTo] = useState(today);
+  const [routeId, setRouteId] = useState("");
+  const report = useApi<{ totals: Rec; students: Rec[] }>(E.transport.attendanceReport, { from, to, routeId: routeId || undefined });
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label={t("common.from")}>
+          <Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+        </Field>
+        <Field label={t("common.to")}>
+          <Input type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} />
+        </Field>
+        <Field label={t("transport.assign.route")}>
+          <Select value={routeId} onChange={(e) => setRouteId(e.target.value)} options={(routes.data ?? []).map((r) => ({ value: str(r.id), label: str(r.name) }))} placeholder={t("transport.assign.allRoutes")} />
+        </Field>
+      </div>
+      <StatGrid cols={4}>
+        <StatCard label={t("transport.report.trips")} value={fmt.number(report.data?.totals.trips)} loading={report.initialLoading} />
+        <StatCard label={t("transport.report.records")} value={fmt.number(report.data?.totals.records)} loading={report.initialLoading} />
+        <StatCard tone="blue" label={t("transport.report.rode")} value={fmt.number(report.data?.totals.rode)} loading={report.initialLoading} />
+        <StatCard tone="rose" label={t("transport.report.absent")} value={fmt.number(report.data?.totals.absent)} loading={report.initialLoading} />
+      </StatGrid>
+      <DataTable
+        rows={report.data?.students}
+        loading={report.loading}
+        error={report.error}
+        onRetry={() => void report.reload()}
+        rowKey={(r) => str(r.studentId)}
+        empty={<EmptyState title={t("transport.report.none")} />}
+        columns={[
+          {
+            key: "student",
+            header: t("common.student"),
+            primary: true,
+            cell: (r) => (
+              <div>
+                <span className="font-medium">{str(r.name)}</span>
+                <span className="block text-xs text-muted-foreground ltr-nums">{str(r.uniqueId)}</span>
+              </div>
+            ),
+          },
+          { key: "trips", header: t("transport.report.trips"), cell: (r) => fmt.number(r.trips) },
+          { key: "rode", header: t("transport.report.rode"), cell: (r) => fmt.number(r.rode) },
+          { key: "absent", header: t("transport.report.absent"), cell: (r) => fmt.number(r.absent) },
+          { key: "notMarked", header: t("transport.report.notMarked"), mobileHidden: true, cell: (r) => fmt.number(r.notMarked) },
+        ]}
+      />
+    </div>
+  );
+}

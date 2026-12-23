@@ -148,8 +148,10 @@ export async function getTenantLimits(tenantId: string): Promise<TenantLimits> {
     prisma.teacher.count({ where: { tenantId, isDeleted: false, user: { isActive: true, isDeleted: false } } }),
   ]);
 
+  // An expired paid plan falls back to FREE for what the plan pays for (SMS, storage). The
+  // student / teacher ceiling is not a plan benefit, so it stays as configured for the school.
   const limits = expired
-    ? FREE_FALLBACK_LIMITS
+    ? { ...FREE_FALLBACK_LIMITS, students: Math.max(tenant.maxStudents, FREE_FALLBACK_LIMITS.students), teachers: Math.max(tenant.maxTeachers, FREE_FALLBACK_LIMITS.teachers) }
     : {
         students: tenant.maxStudents,
         teachers: tenant.maxTeachers,
@@ -187,9 +189,18 @@ export async function assertWithinPlanLimits(tenantId: string, kind: LimitKind, 
   } as const;
   const [used, max, label] = map[kind];
   if (Number(used) + amount > Number(max)) {
-    const suffix = info.expired ? " Your subscription has expired; renew it to restore your plan limits." : " Please upgrade your plan.";
+    // Students / teachers are free on every tier: this limit is only a safety ceiling against abuse
+    // (or a custom limit a super admin set for the school). SMS and storage depend on the plan.
+    const people = kind === "STUDENT" || kind === "TEACHER";
+    const suffix = people
+      ? " Please contact Acadivo support to raise this limit."
+      : info.expired
+        ? " Your subscription has expired; renew it to restore your plan limits."
+        : " Please upgrade your plan.";
     const err = ApiError.forbidden(
-      `Plan limit reached: your ${info.plan} plan allows ${max} ${label} (currently ${used}).${suffix}`,
+      people
+        ? `Limit reached: this institution may have up to ${max} ${label} (currently ${used}).${suffix}`
+        : `Plan limit reached: your ${info.plan} plan allows ${max} ${label} (currently ${used}).${suffix}`,
       "PLAN_LIMIT_REACHED"
     );
     throw err;

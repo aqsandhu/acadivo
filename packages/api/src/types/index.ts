@@ -76,4 +76,6 @@ export const ID_PREFIXES: Record<Exclude<UserRole, 'SUPER_ADMIN'>, string> = {
   TEACHER: 'TCH',
   STUDENT: 'STD',
   PARENT: 'PRT',
+  DRIVER: 'DRV',
+  ALUMNI: 'ALM',
 };
