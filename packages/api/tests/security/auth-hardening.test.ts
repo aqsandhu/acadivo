@@ -172,6 +172,16 @@ describe("sessions", () => {
     expect(results.filter((r) => r.status === 200).length).toBeLessThanOrEqual(1);
   });
 
+  it("two sign-ins at the same moment get their own tokens: logging out on one device leaves the other signed in", async () => {
+    const u = await createUser("PARENT");
+    const [phone, laptop] = await Promise.all([loginViaApi(u.uniqueId), loginViaApi(u.uniqueId)]);
+    expect(phone.token).not.toBe(laptop.token);
+    const refreshToken = phone.res.body.data.tokens.refreshToken;
+    expect((await request(app).post(`${API}/auth/logout`).set(bearer(phone.token!)).send({ refreshToken })).status).toBe(200);
+    expect((await request(app).get(ME).set(bearer(phone.token!))).status).toBe(401);
+    expect((await request(app).get(ME).set(bearer(laptop.token!))).status).toBe(200);
+  });
+
   it("changing the password revokes every existing access and refresh token", async () => {
     const u = await createUser("PARENT");
     const a = await loginViaApi(u.uniqueId);

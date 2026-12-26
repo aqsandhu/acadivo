@@ -64,7 +64,8 @@ test("super admin onboards a school and gets the principal's PRN- login", async 
   await field(d, "Email").fill(`principal.${RUN}@iqra.edu.pk`);
   await field(d, "Phone").fill("0301-5556677");
   await d.getByRole("button", { name: "Onboard a school" }).click();
-  await expect(page.getByRole("dialog")).toContainText(`PRN-${code}-0001`);
+  // The form already previews this ID, so wait for the card that comes after saving.
+  await expect(page.getByRole("dialog", { name: "School onboarded" })).toContainText(`PRN-${code}-0001`);
   const list = await apiAs(SA, "GET", `/super-admin/schools?search=${code}`);
   expect((list.json.data as Array<{ code: string }>).map((s) => s.code)).toContain(code);
 });

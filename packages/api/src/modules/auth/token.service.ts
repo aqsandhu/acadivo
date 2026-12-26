@@ -59,7 +59,9 @@ function base(user: TokenUser) {
 }
 
 export function signAccessToken(user: TokenUser): string {
-  return signToken({ ...base(user), type: "access" });
+  // The random id keeps two sign-ins of one account in the same second apart: without it both devices
+  // hold the very same token, and logging out on one (which blacklists it) signs the other out too.
+  return signToken({ ...base(user), type: "access" }, { jwtid: crypto.randomUUID() });
 }
 
 async function createRefreshRow(user: TokenUser, familyId: string, client: ClientInfo) {
