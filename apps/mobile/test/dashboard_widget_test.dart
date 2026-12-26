@@ -2,6 +2,7 @@ import 'package:acadivo/app.dart';
 import 'package:acadivo/constants/api_constants.dart';
 import 'package:acadivo/constants/shared_contract.dart';
 import 'package:acadivo/core/realtime.dart';
+import 'package:acadivo/core/school_day.dart';
 import 'package:acadivo/core/storage.dart';
 import 'package:acadivo/features/ads/offers_screen.dart';
 import 'package:acadivo/features/attendance/mark_attendance.dart';
@@ -195,6 +196,36 @@ void main() {
     expect(body['records'], [
       {'studentId': 's1', 'status': 'PRESENT'},
       {'studentId': 's2', 'status': 'ABSENT'},
+    ]);
+  });
+
+  testWidgets('teacher on the school\'s rest day: a friendly holiday note, then "Mark anyway" brings the usual sheet', (tester) async {
+    final adapter = FakeAdapter((r) => _api(r, 'TEACHER', extra: {
+          ApiConstants.attendanceClassSheet: {
+            'isMarked': false,
+            'editable': true,
+            'schoolDay': {'date': pakistanToday(), 'isSchoolDay': false, 'nextSchoolDay': '2030-01-07'},
+            'students': [
+              {'studentId': 's1', 'name': 'Ali Raza', 'rollNumber': '1', 'status': null},
+            ],
+          },
+        }));
+    const cs = ClassSection(classId: 'c1', sectionId: 'sec1', className: 'Class 5', sectionName: 'A');
+    await tester.pumpWidget(testApp(const _SignedIn(child: MarkAttendanceScreen(classSection: cs)), adapter: adapter));
+    await tester.pumpAndSettle();
+    expect(find.text('Today is a holiday'), findsOneWidget);
+    expect(find.text('Ali Raza'), findsNothing);
+    expect(find.byKey(const Key('attendance-save')), findsNothing);
+
+    // Never blocked: some schools open on their rest day.
+    await tester.tap(find.text('Mark anyway'));
+    await tester.pumpAndSettle();
+    expect(find.text('Today is a holiday'), findsNothing);
+    expect(find.text('Ali Raza'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('attendance-save')));
+    await tester.pumpAndSettle();
+    expect((adapter.to(ApiConstants.attendanceMark).single.data as Map)['records'], [
+      {'studentId': 's1', 'status': 'PRESENT'},
     ]);
   });
 

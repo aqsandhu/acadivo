@@ -23,6 +23,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { Dots, pairLabel, SectionTitle, SplitBar } from "../_lib/parts";
+import { shown as names } from "@/lib/i18n/names";
 
 type Whose = "mine" | "others";
 const DONE_FIRST = 4;
@@ -91,7 +92,7 @@ export default function TeacherHomework() {
               <Dots
                 className="mt-0.5 text-[13px] text-muted-foreground"
                 parts={[
-                  pickStr(h, "subject.name"),
+                  names.subject(pickStr(h, "subject.name")),
                   <span key="d" className="inline-flex items-center gap-1">
                     <CalendarClock className="h-3.5 w-3.5" aria-hidden />
                     {h.isOverdue ? t("classroom.homework.wasDue", { date: f.dayMonth(h.dueDate) }) : t("classroom.homework.dueAt", { date: f.dateTime(h.dueDate) })}

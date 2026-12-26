@@ -8,6 +8,7 @@ import { asList, fullName, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
+import { restDayToday } from "@/lib/school-day";
 import { todayISODate } from "@/lib/utils";
 import { Hero } from "@/components/feature/Hero";
 import { NeedsYou, type NeedItem } from "@/components/feature/dashboard/NeedsYou";
@@ -20,6 +21,7 @@ import { DrawnTick } from "@/components/ui/drawn-tick";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { classOnNow, Dots, pairLabel, SectionTitle } from "./_lib/parts";
+import { shown } from "@/lib/i18n/names";
 
 const MAX_ROWS = 3;
 
@@ -58,7 +60,8 @@ export default function TeacherDashboard() {
     seen.add(key);
     toMark.push(c);
   }
-  for (const c of toMark) {
+  // On the school's rest day nobody is nagged to take attendance (the register still opens and can be marked).
+  for (const c of restDayToday(d) ? [] : toMark) {
     const label = pairLabel(c);
     const isOwn = c.sectionId === own?.sectionId;
     needs.push({
@@ -66,7 +69,7 @@ export default function TeacherDashboard() {
       area: "leaf",
       icon: <CalendarCheck />,
       title: t("classroom.tdash.needAttendance", { class: `\u2068${label}\u2069` }),
-      hint: isOwn || c.startTime ? <Dots parts={[isOwn ? t("classroom.tdash.yourOwnClass") : "", c.startTime ? String(c.startTime) : "", pickStr(c, "subject.name")]} /> : undefined,
+      hint: isOwn || c.startTime ? <Dots parts={[isOwn ? t("classroom.tdash.yourOwnClass") : "", c.startTime ? String(c.startTime) : "", shown.subject(pickStr(c, "subject.name"))]} /> : undefined,
       href: attendanceHref(c),
       action: t("classroom.tdash.markNow"),
     });
@@ -229,7 +232,7 @@ export default function TeacherDashboard() {
                         <span className={`min-w-0 flex-1 ${past && !isNow ? "opacity-70" : ""}`}>
                           <span className="flex flex-wrap items-center gap-x-2 font-medium leading-snug">
                             <span className="font-display font-semibold ltr-nums">{pairLabel(c)}</span>
-                            <span>{pickStr(c, "subject.name")}</span>
+                            <span>{shown.subject(pickStr(c, "subject.name"))}</span>
                             {isNow && <span className="rounded-full bg-area-indigo/[.14] px-2 py-0.5 text-xs font-semibold text-area-indigo">{t("classroom.timetable.now")}</span>}
                           </span>
                           {c.roomNumber && (
@@ -274,7 +277,7 @@ export default function TeacherDashboard() {
                   .map((c) => {
                     const pair = `classId=${c.classId}&sectionId=${c.sectionId}`;
                     const short = shortClassLabel(String(c.className ?? ""), c.sectionName ? String(c.sectionName) : undefined);
-                    const full = [c.className, c.sectionName].filter(Boolean).join(" – ");
+                    const full = shown.clsSec(c.className, c.sectionName);
                     const done = today.some((x) => x.sectionId === c.sectionId && x.attendanceMarked);
                     return (
                       <li key={`${c.classId}-${c.sectionId}`} className="surface overflow-hidden">

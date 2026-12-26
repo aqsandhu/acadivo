@@ -34,6 +34,8 @@ import { useToast } from "@/components/ui/toaster";
 import { LiveMap, type MapStop } from "./LiveMap";
 import { useVanPositions, type TripState, type VanPosition } from "./live";
 import { riderTone } from "./TransportFamily";
+import { shown } from "@/lib/i18n/names";
+import { DateField } from "@/components/ui/date-field";
 
 type Tab = "live" | "vehicles" | "drivers" | "routes" | "students" | "trips" | "report";
 const tripTone = (s: string): Tone => (s === "ACTIVE" ? "success" : s === "COMPLETED" ? "neutral" : "warning");
@@ -581,7 +583,7 @@ function DriverForm({ driver, onClose }: { driver: Rec | null; onClose: () => vo
             <Input dir="ltr" value={form.licenseNumber} onChange={set("licenseNumber")} maxLength={40} />
           </Field>
           <Field label={t("transport.driver.licenseExpiry")} optional error={m.fieldErrors.licenseExpiry}>
-            <Input type="date" value={form.licenseExpiry} onChange={set("licenseExpiry")} />
+            <DateField value={form.licenseExpiry} onChange={set("licenseExpiry")} />
           </Field>
         </FormGrid>
         <Field label={t("transport.driver.notes")} optional error={m.fieldErrors.notes}>
@@ -917,7 +919,7 @@ function StudentsTab() {
                 <div>
                   <span className="font-medium">{str(s?.name)}</span>
                   <span className="block text-xs text-muted-foreground ltr-nums">
-                    {str(s?.uniqueId)} {s?.className ? `· ${str(s.className)}${s.sectionName ? `-${str(s.sectionName)}` : ""}` : ""}
+                    {str(s?.uniqueId)} {s?.className ? `· ${shown.clsSec(str(s.className), s.sectionName ? str(s.sectionName) : "")}` : ""}
                   </span>
                 </div>
               );
@@ -1185,10 +1187,10 @@ function ReportTab() {
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t("common.from")}>
-          <Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+          <DateField value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
         </Field>
         <Field label={t("common.to")}>
-          <Input type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} />
+          <DateField value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} />
         </Field>
         <Field label={t("transport.assign.route")}>
           <Select value={routeId} onChange={(e) => setRouteId(e.target.value)} options={(routes.data ?? []).map((r) => ({ value: str(r.id), label: str(r.name) }))} placeholder={t("transport.assign.allRoutes")} />

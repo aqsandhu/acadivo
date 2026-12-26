@@ -257,6 +257,15 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
             hints: const ['schools', 'tenants'],
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
             filter: _status.isEmpty ? null : (s) => jStr(s, ['status'], 'PENDING') == _status,
+            headerBuilder: _search.isNotEmpty || _status.isNotEmpty
+                ? null
+                : (context, total) => ScreenBanner(
+                      key: const Key('schools-banner'),
+                      area: Area.pine,
+                      icon: Icons.account_balance_rounded,
+                      headline: total == 1 ? context.tr('1 school on Acadivo') : context.tr('{n} schools on Acadivo', {'n': fmtCount(total)}),
+                      detail: context.tr('Tap a school to change its plan or its status.'),
+                    ),
             emptyBuilder: (context) => Padding(
               padding: const EdgeInsets.only(top: 24),
               child: _search.isNotEmpty || _status.isNotEmpty
@@ -282,7 +291,7 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(jStr(s, ['name']), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
+                      Text(jStr(s, ['name']), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
                       Text(context.dot([ltrIsolate(jStr(s, ['code'])), jStr(s, ['city']), context.tr(statusLabel(jStr(s, ['type'])))]),
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
                       const SizedBox(height: 6),

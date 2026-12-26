@@ -24,6 +24,7 @@ import { DrawnTick } from "@/components/ui/drawn-tick";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { DUE_TEXT, daysFromToday, useDueWords } from "./due";
 import { ReceiptButton } from "./ReceiptButton";
+import { shown } from "@/lib/i18n/names";
 
 const METHODS = ["JAZZCASH", "EASYPAYSA", "CARD"] as const;
 
@@ -117,7 +118,7 @@ export function FeesView({ path }: { path: string }) {
                   {lateCount > 0 && firstDue ? t("family.fee.wasDue", { date: f.date(first.dueDate), words: firstDue.text }) : t("family.fee.payBy", { date: f.date(first.dueDate) })}
                 </p>
                 <p className="mt-0.5 text-sm text-muted-foreground">
-                  <bdi>{pickStr(first, "feeStructure.name")}</bdi>
+                  <bdi>{shown.fee(pickStr(first, "feeStructure.name"))}</bdi>
                   {openBills.length > 1 ? ` · ${t("family.fee.moreBills", { n: f.number(openBills.length - 1) })}` : ""}
                 </p>
               </div>
@@ -189,7 +190,7 @@ export function FeesView({ path }: { path: string }) {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                         <p className="text-balance font-semibold leading-snug" dir="auto">
-                          {String(r.remarks || pickStr(r, "feeStructure.name"))}
+                          {shown.fee(r.remarks || pickStr(r, "feeStructure.name"))}
                         </p>
                         <b className="font-display shrink-0 ltr-nums">{f.money(num(r.finalAmount ?? r.amount))}</b>
                       </div>
@@ -263,7 +264,7 @@ export function FeesView({ path }: { path: string }) {
                     <p className="text-[13px] font-medium text-muted-foreground">{f.date(p.paidDate)}</p>
                     <p className="font-display text-lg font-semibold leading-tight ltr-nums num-block">{f.money(num(p.paidAmount))}</p>
                     <p className="mt-0.5 text-sm" dir="auto">
-                      {String(p.name ?? "")}
+                      {shown.fee(p.name ?? "")}
                     </p>
                     <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
                       {p.paymentMethod ? <span>{tx(`enums.payment.${p.paymentMethod}`)}</span> : null}

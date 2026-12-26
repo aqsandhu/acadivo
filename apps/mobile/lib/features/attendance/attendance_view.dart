@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../core/json.dart';
+import '../../core/school_day.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../common/resource.dart';
@@ -45,6 +46,7 @@ class _AttendanceViewScreenState extends State<AttendanceViewScreen> {
           return ListView(padding: kPagePadding, children: [
             _Headline(
               today: isCurrent ? (byDay[now.day] ?? '') : null,
+              restDay: isCurrent ? restDayToday(d.data) : null,
               monthName: monthName,
               percent: pct,
               hasRecords: records.isNotEmpty,
@@ -102,7 +104,10 @@ class _MonthArrow extends StatelessWidget {
 
 /// What a parent wants first: "Today: Present", then the month as a ring.
 class _Headline extends StatelessWidget {
-  const _Headline({required this.today, required this.monthName, required this.percent, required this.counts, required this.hasRecords});
+  const _Headline({required this.today, required this.monthName, required this.percent, required this.counts, required this.hasRecords, this.restDay});
+
+  /// The school's rest day today (ignored once today has a mark).
+  final RestDay? restDay;
 
   /// Today's status ('' = not marked yet); null when another month is shown.
   final String? today;
@@ -117,6 +122,7 @@ class _Headline extends StatelessWidget {
     final s = t.colorScheme;
     final st = (today ?? '').toUpperCase();
     final marked = st.isNotEmpty;
+    final holiday = today != null && !marked ? restDay : null;
     final tone = today == null
         ? Tone.neutral
         : !marked
@@ -128,7 +134,7 @@ class _Headline extends StatelessWidget {
         ? monthName
         : marked
             ? context.tr(statusLabel(st))
-            : context.tr('Not marked yet');
+            : context.tr(holiday != null ? 'No school today' : 'Not marked yet');
     return AppCard(
       padding: const EdgeInsets.all(16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -138,10 +144,11 @@ class _Headline extends StatelessWidget {
               width: 52,
               height: 52,
               decoration: BoxDecoration(
-                color: marked ? attendanceColor(st) : s.surfaceContainerHighest,
+                color: marked ? attendanceColor(st) : holiday != null ? context.area(Area.marigold).soft : s.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: Icon(marked ? _icon(st) : Icons.hourglass_empty_rounded, color: marked ? Colors.white : s.onSurfaceVariant, size: 28),
+              child: Icon(marked ? _icon(st) : holiday != null ? Icons.wb_sunny_rounded : Icons.hourglass_empty_rounded,
+                  color: marked ? Colors.white : holiday != null ? context.area(Area.marigold).text : s.onSurfaceVariant, size: 28),
             ),
             const SizedBox(width: 12),
           ],
@@ -154,6 +161,9 @@ class _Headline extends StatelessWidget {
                 Text(word,
                     key: const Key('att-today'),
                     style: t.textTheme.headlineSmall?.copyWith(color: tone == Tone.neutral ? s.onSurface : tone.color(s), height: context.isUrdu ? 1.7 : 1.2)),
+                if (holiday?.nextSchoolDay != null)
+                  Text(context.tr('School is back on {day}', {'day': holiday!.nextLabel(context.lang)}),
+                      key: const Key('att-rest-day'), style: t.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant)),
               ]),
             ),
           ),

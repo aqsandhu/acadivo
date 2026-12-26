@@ -37,6 +37,8 @@ import { Select } from "@/components/ui/select";
 import { ErrorState, Spinner } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { shown } from "@/lib/i18n/names";
+import { DateField } from "@/components/ui/date-field";
 
 type Kind = "TEACHER" | "STUDENT" | "PARENT";
 /** Called after a person was created: the new login IDs and the phone the sign-in code goes to. */
@@ -50,7 +52,7 @@ function useText() {
   return (k: string) => t(k as TKey);
 }
 
-const classOf = (r: Rec) => [pickStr(r, "student.class.name", "class.name"), pickStr(r, "student.section.name", "section.name")].filter(Boolean).join(" – ");
+const classOf = (r: Rec) => shown.clsSec(pickStr(r, "student.class.name", "class.name"), pickStr(r, "student.section.name", "section.name"));
 const rollOf = (r: Rec) => pickStr(r, "student.rollNumber", "rollNumber");
 const nameOf = (r: Rec) => String(r.fullName ?? fullName(r));
 
@@ -128,10 +130,11 @@ export function AdminPeople({ kind }: { kind: Kind }) {
       primary: true,
       cell: (r) => (
         <div className="flex items-center gap-3">
-          <Avatar name={fullName(r)} src={r.avatar as string | undefined} size={36} />
+          {/* On phones the avatar stands before the whole row (DataTable `lead`). */}
+          <Avatar name={fullName(r)} src={r.avatar as string | undefined} size={40} className="hidden md:inline-flex" />
           <div className="min-w-0">
-            <p className="truncate font-medium">{nameOf(r)}</p>
-            <p className="text-xs font-normal tabular-nums text-muted-foreground ltr-nums">{String(r.uniqueId ?? "")}</p>
+            <p className="truncate">{nameOf(r)}</p>
+            <p className="text-[13px] font-normal tabular-nums text-muted-foreground ltr-nums">{String(r.uniqueId ?? "")}</p>
           </div>
         </div>
       ),
@@ -174,7 +177,7 @@ export function AdminPeople({ kind }: { kind: Kind }) {
           {asList<Rec>(r.children).map((c) => (
             <Badge key={String(c.id)} tone="neutral">
               {String(c.fullName ?? fullName(c))}
-              {c.className ? ` · ${c.className}` : ""}
+              {c.className ? ` · ${shown.cls(c.className)}` : ""}
             </Badge>
           ))}
         </div>
@@ -241,6 +244,11 @@ export function AdminPeople({ kind }: { kind: Kind }) {
         icon={meta.icon}
         title={meta.title}
         description={meta.sub}
+        facts={
+          pending || !q.meta
+            ? undefined
+            : [t(`school.people.fact${kind}`, { n: q.meta.total }), kind === "STUDENT" && !search && !classId && classOptions.length > 0 && t("school.people.factClasses", { n: classOptions.length })]
+        }
         actions={
           <div className="flex flex-wrap gap-2">
             <PeopleImport entity={ENTITY[kind]} />
@@ -278,6 +286,24 @@ export function AdminPeople({ kind }: { kind: Kind }) {
         rowKey={(r) => String(r.id)}
         columns={columns}
         caption={meta.title}
+        lead={(r) => <Avatar name={fullName(r)} src={r.avatar as string | undefined} size={44} />}
+        quick={(r) => {
+          // Like a contacts list: one tap to call (a child's parent first) or to write.
+          const phone = (kind === "STUDENT" ? asList<Rec>(r.parents).find((p) => p.phone)?.phone : undefined) ?? r.phone;
+          const round = "flex h-11 w-11 items-center justify-center rounded-full bg-primary/[.08] text-[hsl(var(--primary-ink))] transition active:scale-95 active:bg-primary/[.16] dark:bg-primary/[.14] [&_svg]:h-5 [&_svg]:w-5";
+          return (
+            <>
+              {phone ? (
+                <a href={telHref(phone)} className={round} aria-label={`${t("data.people.call")} ${nameOf(r)}`} data-testid="row-call">
+                  <Phone aria-hidden />
+                </a>
+              ) : null}
+              <Link href={`/messages?with=${encodeURIComponent(String(r.id))}`} className={round} aria-label={`${t("school.people.message")} · ${nameOf(r)}`} data-testid="row-message">
+                <MessageCircle aria-hidden />
+              </Link>
+            </>
+          );
+        }}
       />
       </>
       )}
@@ -612,7 +638,7 @@ export function PersonSheet({
                 <li key={String(c.id)}>
                   <Badge tone="neutral" className="px-3 py-1 text-[13px]">
                     {String(c.fullName ?? fullName(c))}
-                    {c.className ? ` · ${c.className}` : ""}
+                    {c.className ? ` · ${shown.cls(c.className)}` : ""}
                   </Badge>
                 </li>
               ))}
@@ -745,7 +771,7 @@ function PersonFields({ form, set, fe, withPassword, phoneOptional }: { form: Re
         <Input type="email" value={form.email} onChange={set("email")} />
       </Field>
       <Field label={t("common.dateOfBirth")} optional error={fe.dateOfBirth}>
-        <Input type="date" value={form.dateOfBirth} onChange={set("dateOfBirth")} />
+        <DateField value={form.dateOfBirth} onChange={set("dateOfBirth")} />
       </Field>
       <Field label={t("common.city")} optional>
         <Input value={form.city} onChange={set("city")} />
@@ -878,7 +904,7 @@ function TeacherForm({ person, onClose, onCreated }: { person: Rec | null; onClo
             <Input type="number" min={0} value={form.experience} onChange={set("experience")} />
           </Field>
           <Field label={t("school.people.joiningDate")} optional>
-            <Input type="date" value={form.joiningDate} onChange={set("joiningDate")} />
+            <DateField value={form.joiningDate} onChange={set("joiningDate")} />
           </Field>
           {person && (
             <Field label={t("common.status")}>
@@ -1173,7 +1199,7 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
                 <Input type="email" value={form.email} onChange={set("email")} />
               </Field>
               <Field label={t("common.dateOfBirth")} optional error={fe.dateOfBirth}>
-                <Input type="date" value={form.dateOfBirth} onChange={set("dateOfBirth")} />
+                <DateField value={form.dateOfBirth} onChange={set("dateOfBirth")} />
               </Field>
               <Field label={t("school.people.bForm")} optional error={fe.bForm} hint={cnicHint(t, person, form.bForm)}>
                 <Input value={form.bForm} onChange={set("bForm")} placeholder={String(person?.cnicMasked ?? "35202-1234567-1")} className="ltr-nums" />
@@ -1188,7 +1214,7 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
                 <Input value={form.admissionNumber} onChange={set("admissionNumber")} />
               </Field>
               <Field label={t("school.people.admissionDate")} optional>
-                <Input type="date" value={form.admissionDate} onChange={set("admissionDate")} />
+                <DateField value={form.admissionDate} onChange={set("admissionDate")} />
               </Field>
               <Field label={t("school.people.bloodGroup")} optional>
                 <Select value={form.bloodGroup} onChange={set("bloodGroup")} placeholder="—" options={BLOOD.map((b) => ({ value: b, label: b }))} />

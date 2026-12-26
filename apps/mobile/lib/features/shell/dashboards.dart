@@ -8,6 +8,7 @@ import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../models/class_section.dart';
 import '../../models/user.dart';
+import '../../core/school_day.dart';
 import '../attendance/mark_attendance.dart';
 import '../auth/auth_controller.dart';
 import '../common/resource.dart';
@@ -96,7 +97,7 @@ class HomeScroll extends ConsumerWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         SkyHeader(
-          greeting: context.tr('Assalam-o-Alaikum'),
+          greeting: context.tr(homeGreeting()),
           title: user.fullName,
           subtitle: line,
           trailing: Semantics(
@@ -313,7 +314,7 @@ class _DriverHome extends StatelessWidget {
           end: MediaQuery.sizeOf(context).width * (1 - kSkyTextWidth),
           bottom: 30,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text(context.tr('Assalam-o-Alaikum'), style: SkyText.greeting(context)),
+            Text(context.tr(homeGreeting()), style: SkyText.greeting(context)),
             FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(user.fullName, maxLines: 1, style: SkyText.title(context, 22))),
             if (line.isNotEmpty) SkySubtitle(line),
           ]),
@@ -355,7 +356,7 @@ Widget _todayClasses(BuildContext context, List<Json> classes, {required bool te
         final c = classes[i];
         final marked = jBool(c, ['attendanceMarked']);
         final who = teacher
-            ? [jStr(c, ['class.name']), jStr(c, ['section.name'])].where((e) => e.isNotEmpty).join(' - ')
+            ? context.cls([jStr(c, ['class.name']), jStr(c, ['section.name'])].where((e) => e.isNotEmpty).join(' - '))
             : jName(c['teacher']);
         return SizedBox(
           width: 176,
@@ -380,7 +381,7 @@ Widget _todayClasses(BuildContext context, List<Json> classes, {required bool te
                     textDirection: TextDirection.ltr,
                     style: t.textTheme.labelSmall?.copyWith(color: tone.text, height: 1.4)),
               ),
-              Text(jStr(c, ['subject.name']), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
+              Text(context.subj(jStr(c, ['subject.name'])), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
               Row(children: [
                 Expanded(child: Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall)),
                 if (teacher)
@@ -410,7 +411,7 @@ class _StudentDashboard extends StatelessWidget {
       builder: (context, data) {
         final classes = jList(jAt(data, 'today.classes'));
         final upcoming = jList(jAt(data, 'homework.upcoming')).take(3).toList();
-        final cls = [jStr(data, ['profile.class.name']), jStr(data, ['profile.section.name'])].where((e) => e.isNotEmpty).join(' - ');
+        final cls = context.cls([jStr(data, ['profile.class.name']), jStr(data, ['profile.section.name'])].where((e) => e.isNotEmpty).join(' - '));
         final todo = jInt(data, ['homework.pending']) + jInt(data, ['homework.overdue']);
         final subtitle =
             [cls, if (jStr(data, ['profile.rollNumber']).isNotEmpty) context.tr('Roll no. {n}', {'n': jStr(data, ['profile.rollNumber'])})]
@@ -434,7 +435,7 @@ class _StudentDashboard extends StatelessWidget {
                     area: Area.sky,
                     icon: Icons.menu_book_rounded,
                     title: jStr(hw, ['title']),
-                    subtitle: '${jStr(hw, ['subject.name'])} · ${fmtDate(jDate(hw, ['dueDate']), context.lang)}',
+                    subtitle: '${context.subj(jStr(hw, ['subject.name']))} · ${fmtDate(jDate(hw, ['dueDate']), context.lang)}',
                     onTap: () => push(context, HomeworkDetailScreen(homework: hw)),
                   ),
               ]),
@@ -535,7 +536,7 @@ class _ParentDashboard extends ConsumerWidget {
               ),
             if (child.isNotEmpty) ...[
               const SizedBox(height: 14),
-              ChildCard(child: child, features: features),
+              ChildCard(child: child, features: features, restDay: restDayToday(data) != null),
               _needsCard(context, needsFor(user.role, data, child: child, readyReports: ready.length), features),
             ],
             ..._tiles(context, sections, primary: true),
@@ -566,7 +567,10 @@ class _NoChild extends StatelessWidget {
 /// The parent's picture of one child today: attendance in words, homework,
 /// last result and fees. Each line opens its screen.
 class ChildCard extends StatelessWidget {
-  const ChildCard({super.key, required this.child, required this.features});
+  const ChildCard({super.key, required this.child, required this.features, this.restDay = false});
+
+  /// The school's weekly rest day: "No school today" instead of "Not marked yet today" (a mark still wins).
+  final bool restDay;
   final Json child;
   final List<Feature> features;
 
@@ -586,7 +590,7 @@ class ChildCard extends StatelessWidget {
       'LATE' => (context.tr('Came late today'), Tone.warn),
       'LEAVE' || 'EXCUSED' => (context.tr('On leave today'), Tone.warn),
       'HALF_DAY' => (context.tr('Half day today'), Tone.warn),
-      _ => (context.tr('Not marked yet today'), Tone.neutral),
+      _ => (context.tr(restDay ? 'No school today' : 'Not marked yet today'), Tone.neutral),
     };
 
     Widget cell(String feature, String label, String value, {Tone? tone, Key? key}) {
@@ -616,7 +620,7 @@ class ChildCard extends StatelessWidget {
       );
     }
 
-    final classLine = [jStr(child, ['class.name']), jStr(child, ['section.name'])].where((e) => e.isNotEmpty).join(' - ');
+    final classLine = context.cls([jStr(child, ['class.name']), jStr(child, ['section.name'])].where((e) => e.isNotEmpty).join(' - '));
     return AppCard(
       key: const Key('child-card'),
       padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),

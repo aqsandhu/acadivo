@@ -25,6 +25,7 @@ import { fieldErrorUnder } from "@/lib/utils";
 import { StudentAiCheck } from "@/components/feature/ai/StudentAiCheck";
 import { ClassFeed, QuestionCard } from "@/components/learner/QuestionCards";
 import { sortTeachers, TeacherPicker } from "@/components/learner/TeacherPicker";
+import { shown } from "@/lib/i18n/names";
 
 type Tab = "mine" | "feed";
 
@@ -174,7 +175,7 @@ function AskModal({ onClose }: { onClose: () => void }) {
           {subjects.length > 1 && (
             <fieldset>
               <legend className="mb-2 text-sm font-medium">{t("common.subject")}</legend>
-              <ChipGroup single label={t("common.subject")} options={subjects.map((s) => ({ value: String(s.id), label: String(s.name) }))} value={subjectId ? [subjectId] : []} onChange={(v) => setSubjectId(v[0] ?? "")} />
+              <ChipGroup single label={t("common.subject")} options={subjects.map((s) => ({ value: String(s.id), label: shown.subject(s.name) }))} value={subjectId ? [subjectId] : []} onChange={(v) => setSubjectId(v[0] ?? "")} />
             </fieldset>
           )}
           <Field label={t("classroom.qa.question")} error={tried && teacherId && short ? t("family.qa.needQuestion") : m.fieldErrors.content}>

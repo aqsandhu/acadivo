@@ -98,7 +98,7 @@ class HomeworkCard extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(teacher ? [subject, classLabelOf(hw)].where((e) => e.isNotEmpty).dots(context.isUrdu) : subject,
+            Text(teacher ? [context.subj(subject), context.cls(classLabelOf(hw))].where((e) => e.isNotEmpty).dots(context.isUrdu) : context.subj(subject),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: t.textTheme.labelMedium?.copyWith(color: context.area(subjectArea(subject)).text)),
@@ -373,7 +373,7 @@ class _HomeworkDetailScreenState extends ConsumerState<HomeworkDetailScreen> {
     final desc = jStr(hw, ['description']);
     final maxMarks = jNum(hw, ['maxMarks']);
     return Scaffold(
-      appBar: AppBar(title: Text(subject)),
+      appBar: AppBar(title: Text(context.subj(subject))),
       bottomNavigationBar: canAnswer
           ? Padding(
               // Stays above the keyboard.
@@ -398,7 +398,7 @@ class _HomeworkDetailScreenState extends ConsumerState<HomeworkDetailScreen> {
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(subject, style: t.textTheme.labelMedium?.copyWith(color: context.area(subjectArea(subject)).text)),
+                  Text(context.subj(subject), style: t.textTheme.labelMedium?.copyWith(color: context.area(subjectArea(subject)).text)),
                   if (teacher.isNotEmpty) Text(teacher, style: t.textTheme.bodySmall),
                 ]),
               ),
@@ -687,7 +687,7 @@ class _CreateHomeworkScreenState extends ConsumerState<CreateHomeworkScreen> {
     final again = await showSuccessSheet(
       context,
       title: context.tr('Homework sent to the class'),
-      message: [cs.label, subject, _dueLine()].where((e) => e.isNotEmpty).dots(context.isUrdu),
+      message: [context.cls(cs.label), context.subj(subject), _dueLine()].where((e) => e.isNotEmpty).dots(context.isUrdu),
       nextLabel: others.isEmpty ? null : context.tr('Give it to another class too'),
       nextIcon: Icons.copy_all_rounded,
       area: Area.sky,
@@ -708,7 +708,7 @@ class _CreateHomeworkScreenState extends ConsumerState<CreateHomeworkScreen> {
     final classes = _classes;
     final cs = _cs;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.classSection == null ? context.tr('Give homework') : '${context.tr('Give homework')} · ${cs?.label ?? ''}')),
+      appBar: AppBar(title: Text(widget.classSection == null ? context.tr('Give homework') : '${context.tr('Give homework')} · ${context.cls(cs?.label ?? '')}')),
       bottomNavigationBar: cs == null
           ? null
           : Padding(
@@ -730,7 +730,7 @@ class _CreateHomeworkScreenState extends ConsumerState<CreateHomeworkScreen> {
                         for (final c in classes)
                           PickChip(
                             key: Key('hw-class-${c.key}'),
-                            label: c.label,
+                            label: context.cls(c.label),
                             area: Area.sky,
                             done: _sent.contains(c.key),
                             selected: c.key == cs.key,
@@ -748,7 +748,7 @@ class _CreateHomeworkScreenState extends ConsumerState<CreateHomeworkScreen> {
                             for (final s in cs.subjects)
                               PickChip(
                                 key: Key('hw-subject-${s.id}'),
-                                label: s.name,
+                                label: context.subj(s.name),
                                 icon: subjectIcon(s.name),
                                 area: subjectArea(s.name),
                                 selected: s.id == _subjectId,
@@ -760,7 +760,7 @@ class _CreateHomeworkScreenState extends ConsumerState<CreateHomeworkScreen> {
                           Row(children: [
                             SubjectIcon(cs.subjects.first.name, size: 36),
                             const SizedBox(width: 10),
-                            Expanded(child: Text('${cs.subjects.first.name} · ${cs.label}', style: t.textTheme.titleSmall)),
+                            Expanded(child: Text('${context.subj(cs.subjects.first.name)} · ${context.cls(cs.label)}', style: t.textTheme.titleSmall)),
                           ]),
                           const SizedBox(height: 16),
                         ] else ...[
@@ -912,7 +912,7 @@ class _SubmissionsScreenState extends ConsumerState<SubmissionsScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text([jStr(hw, ['subject.name']), classLabelOf(hw)].where((e) => e.isNotEmpty).dots(context.isUrdu), style: t.textTheme.titleSmall),
+                      Text([context.subj(jStr(hw, ['subject.name'])), context.cls(classLabelOf(hw))].where((e) => e.isNotEmpty).dots(context.isUrdu), style: t.textTheme.titleSmall),
                       Text(_dueText(context, jDate(hw, ['dueDate'])), style: t.textTheme.bodySmall),
                     ]),
                   ),

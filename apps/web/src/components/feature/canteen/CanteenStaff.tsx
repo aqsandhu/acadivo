@@ -30,6 +30,8 @@ import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toaster";
 import { DutyHolders } from "@/components/feature/library/LibraryStaff";
 import { DishImage, OrderCard, pkDateKey, refreshCanteen, useDishName } from "./CanteenFamily";
+import { shown } from "@/lib/i18n/names";
+import { DateField } from "@/components/ui/date-field";
 
 const CATEGORIES = ["MEAL", "SNACK", "DRINK", "DESSERT", "FRUIT", "OTHER"] as const;
 const DAYS = ["0", "1", "2", "3", "4", "5", "6"] as const;
@@ -97,7 +99,7 @@ export function CanteenOrdersDesk() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end gap-3">
         <Field label={t("canteen.menu.date")} className="w-48">
-          <Input type="date" value={date} onChange={(e) => { setDate(e.target.value || pkDateKey()); setPage(1); }} />
+          <DateField value={date} onChange={(e) => { setDate(e.target.value || pkDateKey()); setPage(1); }} />
         </Field>
         {!isToday && (
           <Button variant="outline" className="mb-0.5" onClick={() => { setDate(pkDateKey()); setPage(1); }}>
@@ -238,7 +240,7 @@ export function CanteenOrdersDesk() {
               {asList<Rec>(p.byClass).map((c) => (
                 <li key={String(c.className)} className="px-5 py-3 text-sm">
                   <p className="font-semibold">
-                    <bdi>{String(c.className)}</bdi>
+                    <bdi>{shown.cls(c.className)}</bdi>
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {asList<Rec>(c.orders)
@@ -327,7 +329,7 @@ export function CanteenMenuManager() {
       <Panel title={t("canteen.menu.setCustom")} description={dayMenu.data?.customMenu ? t("canteen.menu.custom") : undefined}>
         <div className="space-y-4">
           <Field label={t("canteen.menu.date")} className="w-48">
-            <Input type="date" value={day} onChange={(e) => { setDay(e.target.value || pkDateKey(1)); setPicked(null); setNote(null); }} />
+            <DateField value={day} onChange={(e) => { setDay(e.target.value || pkDateKey(1)); setPicked(null); setNote(null); }} />
           </Field>
           <ChipGroup label={t("canteen.tabs.menu")} options={list.filter((i) => i.isAvailable).map((i) => ({ value: String(i.id), label: name(i) }))} value={dayIds} onChange={(v) => setPicked(v)} />
           <Field label={t("canteen.menu.note")} optional>
@@ -632,10 +634,10 @@ export function CanteenReports() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end gap-3">
         <Field label={t("canteen.reports.from")} className="w-44">
-          <Input type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+          <DateField value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
         </Field>
         <Field label={t("canteen.reports.to")} className="w-44">
-          <Input type="date" value={to} onChange={(e) => e.target.value && setTo(e.target.value)} />
+          <DateField value={to} onChange={(e) => e.target.value && setTo(e.target.value)} />
         </Field>
       </div>
       {sales.error && !sales.data && <ErrorState error={sales.error} onRetry={() => void sales.reload()} className="surface" />}

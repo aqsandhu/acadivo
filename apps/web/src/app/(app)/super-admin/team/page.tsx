@@ -69,6 +69,7 @@ export default function TeamPage() {
         icon={<ShieldCheck />}
         title={t("platform.team.title")}
         description={t("platform.team.subtitle")}
+        facts={q.data ? [admins.some((a) => a.isActive === false) && t("platform.team.factOff", { n: admins.filter((a) => a.isActive === false).length })] : undefined}
         actions={
           <Button onClick={() => setEdit(null)}>
             <Plus /> {t("platform.team.add")}

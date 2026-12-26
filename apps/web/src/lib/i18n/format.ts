@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { useI18n } from "./I18nProvider";
 import type { Locale } from "./core";
+import { makeNames, type Names } from "./names";
 
 /**
  * Keep a Latin run such as an academic year ("2026-2027") or a time range in left-to-right
@@ -80,4 +81,10 @@ export type Formatter = ReturnType<typeof makeFormatter>;
 export function useFormat(): Formatter {
   const { locale, t } = useI18n();
   return useMemo(() => makeFormatter(locale, t as never), [locale, t]);
+}
+
+/** Urdu display names for classes, subjects, fee titles and exams, in the page's language. Display only. */
+export function useNames(): Names {
+  const { locale } = useI18n();
+  return useMemo(() => makeNames(locale), [locale]);
 }

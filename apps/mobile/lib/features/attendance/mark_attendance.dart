@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constants/api_constants.dart';
 import '../../core/json.dart';
 import '../../core/repo.dart';
+import '../../core/school_day.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
@@ -72,10 +73,10 @@ class ClassPickerScreen extends StatelessWidget {
                 onTap: () => onPick(context, cs),
                 child: ListRow(
                   leading: ClassBadge(cs),
-                  title: cs.label,
+                  title: context.cls(cs.label),
                   subtitle: [
                     context.tr('{n} students', {'n': cs.studentCount}),
-                    if (cs.subjects.isNotEmpty) cs.subjects.map((s) => s.name).join(', '),
+                    if (cs.subjects.isNotEmpty) cs.subjects.map((s) => context.subj(s.name)).join(context.isUrdu ? '، ' : ', '),
                   ].dots(context.isUrdu),
                   trailing: done != null && done[cs.key] == true
                       ? StatusChip(context.tr('Marked'), tone: Tone.good, icon: Icons.check_rounded, key: Key('class-done-${cs.key}'))
@@ -315,6 +316,13 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
   bool _alreadyMarked = false;
   bool _dirty = false;
 
+  /// The school's rest day today: a friendly note first, never a block. One press on
+  /// "Mark anyway" (some schools open on their rest day) brings the usual sheet for this visit.
+  RestDay? _restDay;
+  bool _markAnyway = false;
+
+  bool get _holiday => _restDay != null && !_markAnyway && !_alreadyMarked && _editable;
+
   /// The teacher changed at least one student (an untouched new sheet may be left for another class without asking).
   bool _touched = false;
   Object? _error;
@@ -343,6 +351,7 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
       setState(() {
         _students = students;
         _alreadyMarked = jBool(d.data, ['isMarked']);
+        _restDay = restDayToday(d.data);
         _marked[cs.key] = _alreadyMarked;
         _editable = jBool(d.data, ['editable'], true) && !d.fromCache;
         _status.clear();
@@ -381,7 +390,7 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
 
   String _sid(Json s) => jStr(s, ['studentId', 'userId', 'id']);
 
-  bool get _unsaved => _editable && _dirty && !_loading && _error == null && _students.isNotEmpty;
+  bool get _unsaved => _editable && _dirty && !_loading && _error == null && _students.isNotEmpty && !_holiday;
 
   Future<bool> _confirmLeave() => confirm(context, context.tr('Leave without saving?'),
       message: context.tr('This attendance has not been saved yet.'), yes: context.tr('Discard changes'), danger: true);
@@ -440,8 +449,8 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
       title: context.tr('Attendance saved'),
       message: queued
           ? context.tr('You are offline. Attendance is saved on this phone and will be sent automatically.')
-          : context.dot([cs.label, ..._summaryParts(counts)]),
-      nextLabel: next == null ? null : context.tr('Next class: {name}', {'name': next.label}),
+          : context.dot([context.cls(cs.label), ..._summaryParts(counts)]),
+      nextLabel: next == null ? null : context.tr('Next class: {name}', {'name': context.cls(next.label)}),
       area: Area.leaf,
     );
     if (!mounted) return;
@@ -462,7 +471,7 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(context.tr('Attendance'), style: t.textTheme.titleMedium),
-          Text(context.dot([many ? context.tr('Today') : cs.label, fmtDate(_date, context.lang)]),
+          Text(context.dot([many ? context.tr('Today') : context.cls(cs.label), fmtDate(_date, context.lang)]),
               style: t.textTheme.bodySmall),
         ]),
       ),
@@ -474,7 +483,7 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
               for (final c in _chips)
                 PickChip(
                   key: _chipKeys.putIfAbsent(c.key, () => GlobalKey(debugLabel: 'att-class-${c.key}')),
-                  label: c.label,
+                  label: context.cls(c.label),
                   caption: _marked[c.key] == true ? context.tr('Done today') : context.tr('{n} students', {'n': c.studentCount}),
                   area: Area.leaf,
                   done: _marked[c.key] == true,
@@ -490,6 +499,19 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
                   ? ErrorState(error: _error!, onRetry: _load)
                   : _students.isEmpty
                       ? FriendlyEmpty(area: Area.leaf, message: context.tr('There are no students in this class yet'))
+                      : _holiday
+                          ? FriendlyEmpty(
+                              key: const Key('attendance-holiday'),
+                              area: Area.marigold,
+                              title: context.tr('Today is a holiday'),
+                              message: [
+                                if (_restDay!.nextSchoolDay != null) context.tr('School is back on {day}', {'day': _restDay!.nextLabel(context.lang)}),
+                                context.tr('Is the school open today? You can still mark attendance.'),
+                              ].join('\n'),
+                              actionLabel: context.tr('Mark anyway'),
+                              actionIcon: Icons.fact_check_outlined,
+                              onAction: () => setState(() => _markAnyway = true),
+                            )
                       : ListView.builder(
                           padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
                           itemCount: _students.length + 1,
@@ -515,7 +537,7 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
                           },
                         ),
         ),
-        if (_editable && !_loading && _error == null && _students.isNotEmpty)
+        if (_editable && !_loading && _error == null && _students.isNotEmpty && !_holiday)
           StickyActionBar(
             summary: Text(_summary(counts),
                 key: const Key('attendance-summary'), textAlign: TextAlign.center, style: t.textTheme.labelMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),

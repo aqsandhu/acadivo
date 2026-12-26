@@ -232,7 +232,7 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
     final shown = _examsShown;
     final max = _max;
     return Scaffold(
-      appBar: AppBar(title: Text(context.dot([context.tr('Enter marks'), cs.label]))),
+      appBar: AppBar(title: Text(context.dot([context.tr('Enter marks'), context.cls(cs.label)]))),
       body: _loading
           ? const SkeletonList()
           : _error != null
@@ -408,7 +408,7 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
           isExpanded: true,
           decoration: InputDecoration(hintText: context.tr('Choose the exam')),
           items: [
-            for (final e in shown) DropdownMenuItem(value: jId(e), child: Text(jStr(e, ['name', 'title']), overflow: TextOverflow.ellipsis)),
+            for (final e in shown) DropdownMenuItem(value: jId(e), child: Text(context.named(jStr(e, ['name', 'title'])), overflow: TextOverflow.ellipsis)),
           ],
           onChanged: (v) {
             setState(() => _examId = v);

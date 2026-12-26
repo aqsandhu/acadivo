@@ -22,6 +22,7 @@ import {
 } from "../communication/access";
 import { broadcast, listAnnouncements, unreadCounts } from "../communication/communication.service";
 import * as reads from "../student/student.reads";
+import { schoolDayInfo } from "../academic-common/school-day";
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -229,7 +230,7 @@ export async function dashboard(actor: Actor) {
   const dayStart = new Date(`${today.isoDate}T00:00:00Z`);
   const dayEnd = new Date(dayStart.getTime() + 24 * 3600 * 1000);
 
-  const [me, myClasses, todays, openQ, questions, pendingReports, reports, grading, unreadNotifications, messages, announcements] =
+  const [me, myClasses, todays, openQ, questions, pendingReports, reports, grading, unreadNotifications, messages, announcements, schoolDay] =
     await Promise.all([
       profile(actor),
       classes(actor),
@@ -283,6 +284,7 @@ export async function dashboard(actor: Actor) {
       prisma.notification.count({ where: { tenantId, userId, isRead: false, isDeleted: false } }),
       unreadCounts(actor),
       listAnnouncements(actor, {}, { page: 1, limit: 3, skip: 0 }),
+      schoolDayInfo(tenantId),
     ]);
 
   // Was attendance already taken today for each of today's classes?
@@ -301,6 +303,7 @@ export async function dashboard(actor: Actor) {
 
   return {
     profile: me,
+    schoolDay,
     today: {
       ...today,
       classes: todays.map((t) => ({

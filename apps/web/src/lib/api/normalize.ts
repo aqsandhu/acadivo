@@ -3,6 +3,7 @@
  * Prisma records with nested relations (user, class, section …); these
  * helpers give pages one way to get names, lists and numbers out of them.
  */
+import { shown } from "@/lib/i18n/names";
 import type { Rec } from "./types";
 
 /** Return an array from `data` whether it is an array or wraps one. */
@@ -39,7 +40,8 @@ export function classLabel(r?: Rec | null): string {
   if (!r) return "";
   const cls = (r.class as Rec | undefined)?.name ?? r.className ?? "";
   const sec = (r.section as Rec | undefined)?.name ?? r.sectionName ?? "";
-  return [cls, sec].filter(Boolean).join(" – ");
+  // For the screen only: "Class 5 – A" reads "کلاس 5 – A" in Urdu.
+  return shown.clsSec(cls, sec);
 }
 
 export function num(v: unknown, fallback = 0): number {

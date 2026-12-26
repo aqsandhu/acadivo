@@ -89,7 +89,7 @@ class _OrderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final o = order;
-    final who = [jStr(o, ['student.name']), jStr(o, ['className'])].where((x) => x.isNotEmpty).dots(context.isUrdu);
+    final who = [jStr(o, ['student.name']), context.cls(jStr(o, ['className']))].where((x) => x.isNotEmpty).dots(context.isUrdu);
     final items = jList(o['items']);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -917,7 +917,7 @@ class _CounterWalletsViewState extends ConsumerState<_CounterWalletsView> {
                     onTap: () => _topUp(w, reload),
                     child: PersonRow(
                       name: jStr(w, ['name']),
-                      subtitle: jStr(w, ['className']),
+                      subtitle: context.cls(jStr(w, ['className'])),
                       uniqueId: jStr(w, ['uniqueId']),
                       avatar: Avatar(name: jStr(w, ['name'])),
                       trailing: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [

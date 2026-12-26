@@ -52,6 +52,7 @@ export const nav = {
 } as const;
 
 export const shell = {
+  greetingSalam: ["Assalam-o-Alaikum, {name}", "السلام علیکم، {name}"],
   greetingMorning: ["Good morning, {name}", "صبح بخیر، {name}"],
   greetingAfternoon: ["Good afternoon, {name}", "سہ پہر بخیر، {name}"],
   greetingEvening: ["Good evening, {name}", "شام بخیر، {name}"],

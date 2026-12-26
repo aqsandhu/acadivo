@@ -72,6 +72,10 @@ export const school = {
   people: {
     teachersTitle: ["Teachers", "اساتذہ"],
     studentsTitle: ["Students", "طلبہ"],
+    factSTUDENT: ["{n} {n|student|students}", "{n} طلبہ"],
+    factTEACHER: ["{n} {n|teacher|teachers}", "{n} اساتذہ"],
+    factPARENT: ["{n} {n|parent|parents}", "{n} والدین"],
+    factClasses: ["{n} {n|class|classes}", "{n} کلاسیں"],
     parentsTitle: ["Parents", "والدین"],
     teachersSub: ["All teachers of your school.", "آپ کے ادارے کے تمام اساتذہ۔"],
     studentsSub: ["All students, by class and section.", "تمام طلبہ، کلاس اور سیکشن کے لحاظ سے۔"],
@@ -139,6 +143,7 @@ export const school = {
     exportCsv: ["Export", "ایکسپورٹ"],
   },
   structure: {
+    factSections: ["{n} {n|section|sections}", "{n} سیکشن"],
     classesTitle: ["Classes & sections", "کلاسیں اور سیکشن"],
     classesSub: ["Create classes, add sections and choose class teachers.", "کلاسیں بنائیں، سیکشن شامل کریں اور کلاس ٹیچر مقرر کریں۔"],
     addClass: ["Add class", "کلاس شامل کریں"],

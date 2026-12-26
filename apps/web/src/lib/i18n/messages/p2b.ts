@@ -339,6 +339,7 @@ export const canteen = {
     columnEmpty: ["Nothing here.", "یہاں کچھ نہیں۔"],
     doneCount: ["Finished or cancelled ({n})", "مکمل یا منسوخ ({n})"],
     noneBody: ["Orders you place will show here with their progress.", "آپ کے آرڈر اور ان کی تیاری کا حال یہاں نظر آئے گا۔"],
+    seeMenu: ["See the menu", "مینیو دیکھیں"],
     markPreparing: ["Start preparing", "تیاری شروع"],
     markReady: ["Ready", "تیار"],
     markCollected: ["Collected", "لے لیا"],

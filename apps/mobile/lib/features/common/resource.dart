@@ -112,6 +112,7 @@ class PagedList extends ConsumerStatefulWidget {
     this.sort,
     this.emptyBuilder,
     this.groupHeader,
+    this.headerBuilder,
   });
 
   final String path;
@@ -123,6 +124,9 @@ class PagedList extends ConsumerStatefulWidget {
 
   /// Optional widget rendered above the items (scrolls with them).
   final Widget? header;
+
+  /// Like [header], but told how many rows the server has in all (the count of loaded rows when it does not say).
+  final Widget Function(BuildContext context, int total)? headerBuilder;
   final int pageSize;
   final EdgeInsets padding;
 
@@ -151,6 +155,7 @@ class PagedListState extends ConsumerState<PagedList> {
   bool _hasMore = false;
   int _page = 0;
   int _seq = 0;
+  int _total = -1;
 
   Map<String, dynamic> _q(int page) => {...?widget.query, 'page': page, 'limit': widget.pageSize};
 
@@ -205,6 +210,7 @@ class PagedListState extends ConsumerState<PagedList> {
         if (page == 1) _items.clear();
         _items.addAll(rows);
         _page = page;
+        _total = jInt(d.meta, ['total'], -1);
         _fromCache = d.fromCache;
         _hasMore = !d.fromCache &&
             rows.isNotEmpty &&
@@ -229,8 +235,10 @@ class PagedListState extends ConsumerState<PagedList> {
     }
     var rows = widget.filter == null ? _items : _items.where(widget.filter!).toList();
     if (widget.sort != null) rows = [...rows]..sort(widget.sort);
-    final head = widget.header == null ? 0 : 1;
     final empty = rows.isEmpty;
+    // No counting header over an empty list: the empty state speaks for itself.
+    final header = widget.header ?? (widget.headerBuilder == null || empty ? null : widget.headerBuilder!(context, widget.filter != null || _total < rows.length ? rows.length : _total));
+    final head = header == null ? 0 : 1;
     return Column(children: [
       if (_fromCache) const SavedDataStrip(),
       Expanded(
@@ -243,7 +251,7 @@ class PagedListState extends ConsumerState<PagedList> {
             itemCount: head + (empty ? 1 : rows.length) + (_hasMore ? 1 : 0),
             separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (context, i) {
-              if (head == 1 && i == 0) return widget.header!;
+              if (head == 1 && i == 0) return header!;
               final idx = i - head;
               if (empty && widget.emptyBuilder != null) return widget.emptyBuilder!(context);
               if (empty) {

@@ -464,8 +464,12 @@
 .school-sky .sky-size {
   transform: scale(0.72);
 }
+.school-sky .sky-scene {
+  transform: translateX(-82px) scale(1.55);
+}
 @media (min-width: 640px) {
-  .school-sky .sky-size {
+  .school-sky .sky-size,
+  .school-sky .sky-scene {
     transform: none;
   }
 }
@@ -506,3 +510,31 @@
    on the page's side, with everything around them. Zero specificity: any text-* class still wins. */
 :where(html[dir="rtl"]) :where([dir="auto"]:not(input, textarea, select)) { text-align: right; }
 :where(html[dir="ltr"]) :where([dir="auto"]:not(input, textarea, select)) { text-align: left; }
+
+/* DateField (ui/date-field.tsx): the readable date sits on top of the native date input, so the
+   browser's own "12/27/2026" text is hidden until someone types the date by hand. */
+.date-field[data-friendly="true"]::-webkit-datetime-edit,
+.date-field[data-friendly="true"]::-webkit-date-and-time-value {
+  opacity: 0;
+}
+/* The browser's small calendar button becomes the whole box (one tap anywhere opens the
+   calendar); our own icon is drawn by DateField at the end of the box in both directions. */
+.date-field[data-friendly="true"]::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+/* Firefox cannot hide its date text: keep the native text there and drop ours. */
+@supports (-moz-appearance: none) {
+  .date-field-text > :first-child {
+    visibility: hidden;
+  }
+  .date-field-text > svg {
+    display: none;
+  }
+}

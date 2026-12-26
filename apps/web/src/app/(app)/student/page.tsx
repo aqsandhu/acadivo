@@ -22,6 +22,7 @@ import { asList, fullName, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { ltrIsolate, useFormat } from "@/lib/i18n/format";
+import { restDayToday } from "@/lib/school-day";
 import { cn } from "@/lib/utils";
 import { ProgressRing } from "@/components/charts/charts";
 import { Hero } from "@/components/feature/Hero";
@@ -36,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { ErrorState, ListSkeleton } from "@/components/ui/states";
+import { shown } from "@/lib/i18n/names";
 
 const TODAY_SAYS = {
   PRESENT: "family.home.me.PRESENT",
@@ -83,7 +85,7 @@ export default function StudentDashboard() {
         title: <bdi>{String(h.title)}</bdi>,
         hint: (
           <span className="flex flex-wrap gap-x-1.5">
-            <bdi>{pickStr(h, "subject.name")}</bdi>
+            <bdi>{shown.subject(pickStr(h, "subject.name"))}</bdi>
             <span className={DUE_TEXT[due.tone]}>· {due.text}</span>
           </span>
         ),
@@ -98,7 +100,7 @@ export default function StudentDashboard() {
     <div className="page-container">
       <Hero
         subtitle={t("family.sdash.subtitle")}
-        context={d?.profile ? <bdi>{`${pickStr(d, "profile.class.name")} – ${pickStr(d, "profile.section.name")}`}</bdi> : undefined}
+        context={d?.profile ? <bdi>{shown.clsSec(pickStr(d, "profile.class.name"), pickStr(d, "profile.section.name"))}</bdi> : undefined}
         actions={
           <>
             <Button asChild>
@@ -175,7 +177,7 @@ export default function StudentDashboard() {
                         ) : null}
                       </div>
                       <p className="font-display mt-1 line-clamp-2 font-semibold leading-snug" dir="auto">
-                        {pickStr(c, "subject.name")}
+                        {shown.subject(pickStr(c, "subject.name"))}
                       </p>
                       <p className="truncate text-[13px] text-muted-foreground" dir="auto">
                         {fullName((c.teacher as Rec)?.user as Rec)}
@@ -232,7 +234,7 @@ export default function StudentDashboard() {
                               {String(h.title)}
                             </span>
                             <span className="flex flex-wrap gap-x-1.5 text-[13px] text-muted-foreground">
-                              <bdi>{pickStr(h, "subject.name")}</bdi>
+                              <bdi>{shown.subject(pickStr(h, "subject.name"))}</bdi>
                               <span className={cn("font-medium", DUE_TEXT[due.tone])}>· {due.text}</span>
                             </span>
                           </span>
@@ -273,7 +275,7 @@ export default function StudentDashboard() {
                   {marks.length > 0 && (
                     <ul className="space-y-3">
                       {marks.slice(0, 5).map((m) => (
-                        <SubjectBar key={String(m.id)} name={pickStr(m, "subject.name")} got={m.obtainedMarks} total={m.totalMarks} grade={m.grade} />
+                        <SubjectBar key={String(m.id)} name={shown.subject(pickStr(m, "subject.name"))} got={m.obtainedMarks} total={m.totalMarks} grade={m.grade} />
                       ))}
                     </ul>
                   )}
@@ -289,7 +291,7 @@ export default function StudentDashboard() {
               icon={<CalendarCheck />}
               label={t("family.sdash.attendanceMonth")}
               value={f.percent(pickNum(d, "attendance.percentage"))}
-              hint={attStatus in TODAY_SAYS ? t(TODAY_SAYS[attStatus as keyof typeof TODAY_SAYS]) : attToday ? undefined : t("family.home.todayNotMarked")}
+              hint={attStatus in TODAY_SAYS ? t(TODAY_SAYS[attStatus as keyof typeof TODAY_SAYS]) : attToday ? undefined : restDayToday(d) ? t("family.home.noSchoolToday") : t("family.home.todayNotMarked")}
               href="/student/attendance"
             />
             <StatCard

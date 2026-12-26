@@ -1,0 +1,60 @@
+import 'package:acadivo/features/common/needs_you.dart';
+import 'package:acadivo/l10n/names.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('display names', () {
+    test('classes', () {
+      expect(displayClass('Class 5', 'ur'), 'کلاس 5');
+      expect(displayClass('Class 5 - A', 'ur'), 'کلاس 5 - A');
+      expect(displayClass('Class 10 – B', 'ur'), 'کلاس 10 – B');
+      expect(displayClass('Nursery', 'ur'), 'نرسری');
+      expect(displayClass('KG', 'ur'), 'کے جی');
+      expect(displayClass('Prep - Blue', 'ur'), 'پریپ - Blue');
+    });
+    test('subjects', () {
+      expect(displaySubject('Mathematics', 'ur'), 'ریاضی');
+      expect(displaySubject('islamiyat', 'ur'), 'اسلامیات');
+      expect(displaySubject('Pakistan Studies', 'ur'), 'مطالعہ پاکستان');
+      expect(displaySubject('English, Urdu', 'ur'), 'انگریزی، اردو');
+    });
+    test('system titles', () {
+      expect(displayName('Monthly tuition — Class 5', 'ur'), 'ماہانہ ٹیوشن فیس — کلاس 5');
+      expect(displayName('Tuition fee for December 2026', 'ur'), 'دسمبر 2026 کی ٹیوشن فیس');
+      expect(displayName('Mid-Term — Science', 'ur'), 'مڈ ٹرم — سائنس');
+      expect(displayName('Mid-Term', 'ur'), 'مڈ ٹرم');
+      expect(displayName('Join from the app when the class starts.', 'ur'), 'کلاس شروع ہونے پر ایپ سے شامل ہوں۔');
+    });
+    test('unknown names and English stay as written', () {
+      expect(displayClass('Hifz Group', 'ur'), 'Hifz Group');
+      expect(displaySubject('Robotics', 'ur'), 'Robotics');
+      expect(displayName('Essay writing - part 2', 'ur'), 'Essay writing - part 2');
+      expect(displayName('Revision: algebraic expressions', 'ur'), 'Revision: algebraic expressions');
+      expect(displayClass('Class 5 - A', 'en'), 'Class 5 - A');
+      expect(displaySubject('Mathematics', 'en'), 'Mathematics');
+      expect(displayName('Monthly tuition — Class 5', 'en'), 'Monthly tuition — Class 5');
+    });
+  });
+
+  testWidgets('BalancedText never leaves the last word alone on a line', (tester) async {
+    const text = 'one two three four five six seven eight nine ten eleven';
+    const style = TextStyle(fontSize: 16);
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(body: Center(child: SizedBox(width: 300, child: BalancedText(text, style: style, maxLines: 5)))),
+    ));
+    final plain = TextPainter(text: const TextSpan(text: text, style: style), textDirection: TextDirection.ltr)..layout(maxWidth: 300);
+    final lines = plain.computeLineMetrics();
+    expect(lines.length, greaterThan(1));
+    final box = tester.getSize(find.text(text));
+    // Same number of lines, but narrower than the full width: the lines are even.
+    final narrow = TextPainter(text: const TextSpan(text: text, style: style), textDirection: TextDirection.ltr)..layout(maxWidth: box.width);
+    expect(narrow.computeLineMetrics().length, lines.length);
+    expect(box.width, lessThan(300));
+    expect(box.width, greaterThan(300 / lines.length));
+
+    // One line stays as it is.
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Center(child: SizedBox(width: 300, child: BalancedText('short', style: style))))));
+    expect(tester.takeException(), isNull);
+  });
+}

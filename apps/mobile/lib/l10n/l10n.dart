@@ -9,6 +9,8 @@ import '../core/json.dart';
 import 'ur.dart';
 import 'ur_reports.dart';
 
+export 'names.dart';
+
 String translate(String languageCode, String en, [Map<String, Object?>? args]) {
   var s = languageCode == 'ur' ? (urduStrings[en] ?? urduReportLabels[en] ?? en) : en;
   if (args != null) {

@@ -26,7 +26,8 @@ export function ThemeToggle({ className }: { className?: string }) {
   );
 }
 
-export function LanguageToggle({ className }: { className?: string }) {
+/** `compact`: on a phone show "EN" instead of "English" (the app bar needs the room for the school name). */
+export function LanguageToggle({ className, compact }: { className?: string; compact?: boolean }) {
   const { t, toggleLocale, locale } = useI18n();
   return (
     <Button
@@ -37,7 +38,18 @@ export function LanguageToggle({ className }: { className?: string }) {
       lang={locale === "en" ? "ur" : "en"}
       aria-label={t("common.switchLanguage")}
     >
-      <span className={locale === "en" ? "font-urdu-word text-base leading-none" : "font-sans"}>{locale === "en" ? "اردو" : "English"}</span>
+      {locale === "en" ? (
+        <span className="font-urdu-word text-base leading-none">اردو</span>
+      ) : !compact ? (
+        <span className="font-sans">English</span>
+      ) : (
+        <span className="font-sans">
+          <span className="sm:hidden" aria-hidden>
+            EN
+          </span>
+          <span className="max-sm:sr-only">English</span>
+        </span>
+      )}
     </Button>
   );
 }

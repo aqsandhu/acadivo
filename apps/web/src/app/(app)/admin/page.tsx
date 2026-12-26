@@ -17,6 +17,7 @@ import { ActionTile, TileGrid } from "@/components/ui/action-tile";
 import { Button } from "@/components/ui/button";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { ErrorState } from "@/components/ui/states";
+import { shown } from "@/lib/i18n/names";
 
 export default function AdminDashboard() {
   const { t } = useI18n();
@@ -33,7 +34,7 @@ export default function AdminDashboard() {
     const name = String(r.className ?? r.class?.name ?? r.classId ?? "");
     byClass.set(name, (byClass.get(name) ?? 0) + pickNum(r, "students", "count", "_count._all"));
   }
-  const enrollment = Array.from(byClass.entries()).map(([label, value]) => ({ label, value }));
+  const enrollment = Array.from(byClass.entries()).map(([label, value]) => ({ label: shown.cls(label), value }));
 
   const needs: NeedItem[] = [];
   if (att.schoolDay && att.notMarked.length > 0)

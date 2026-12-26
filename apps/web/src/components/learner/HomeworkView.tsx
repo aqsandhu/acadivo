@@ -23,6 +23,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { DUE_TEXT, useDueWords } from "./due";
+import { shown as names } from "@/lib/i18n/names";
 
 type View = "todo" | "submitted" | "graded";
 type GroupKey = "late" | "today" | "week" | "later";
@@ -173,7 +174,7 @@ function HomeworkCard({ h, canSubmit, onOpen }: { h: Rec; canSubmit?: boolean; o
         <div className="flex items-start justify-between gap-2">
           <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-area-sky/[.12] px-2.5 py-0.5 text-xs font-medium text-area-sky">
             <BookOpenCheck className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            <bdi className="truncate">{pickStr(h, "subject.name")}</bdi>
+            <bdi className="truncate">{names.subject(pickStr(h, "subject.name"))}</bdi>
           </span>
           {!todo && <Badge tone={stateTone(shown)}>{tx(`enums.homework.${shown}`)}</Badge>}
         </div>
@@ -291,7 +292,7 @@ function HomeworkModal({ hw, canSubmit, onClose }: { hw: Rec; canSubmit?: boolea
       onOpenChange={(o) => !o && onClose()}
       size="lg"
       title={<span dir="auto">{String(hw.title)}</span>}
-      description={[pickStr(hw, "subject.name"), fullName(hw.teacher as Rec)].filter(Boolean).join(" · ")}
+      description={[names.subject(pickStr(hw, "subject.name")), fullName(hw.teacher as Rec)].filter(Boolean).join(" · ")}
       footer={
         showForm ? (
           <>

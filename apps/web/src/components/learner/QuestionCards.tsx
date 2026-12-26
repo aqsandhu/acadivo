@@ -14,6 +14,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { SearchInput } from "@/components/ui/search-input";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { AiAssistedBadge, isAiAssisted } from "@/components/feature/ai/AiNotice";
+import { shown } from "@/lib/i18n/names";
 
 /**
  * A question and its answer as a short chat: the question in a bubble on the asker's side,
@@ -29,7 +30,7 @@ export function QuestionCard({ q, children }: { q: Rec; children?: React.ReactNo
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {q.subject && (
           <span className="rounded-full bg-area-coral/[.12] px-2.5 py-0.5 text-xs font-medium text-area-coral">
-            <bdi>{pickStr(q, "subject.name")}</bdi>
+            <bdi>{shown.subject(pickStr(q, "subject.name"))}</bdi>
           </span>
         )}
         <Badge tone={toneFor(String(q.status))}>{tx(`enums.question.${q.status}`)}</Badge>

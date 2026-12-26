@@ -10,6 +10,7 @@ import { prisma } from "../../config/database";
 import type { Actor } from "./people.service";
 import { getActiveScheme } from "../academic-common/grading";
 import { todayDateOnly, schoolDateKey, dateFromKey } from "../academic-common/dates";
+import { schoolDayInfo } from "../academic-common/school-day";
 import { ON_ROLL } from "../../lib/onRoll";
 
 export interface RangeQuery {
@@ -72,6 +73,7 @@ export async function dashboard(actor: Actor) {
   const attended = todayAtt.filter((r) => ATTENDED.has(r.status)).reduce((a, r) => a + r._count._all, 0);
   return {
     counts: { teachers, students, parents, classes, sections, subjects },
+    schoolDay: await schoolDayInfo(tenantId),
     today: {
       attendanceMarked: marked,
       attendancePercentage: pct(attended, marked),

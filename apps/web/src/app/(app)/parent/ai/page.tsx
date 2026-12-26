@@ -1,6 +1,6 @@
 "use client";
 
-import { Heart, Sparkles } from "lucide-react";
+import { Heart, MessageCircleQuestion, Sparkles } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { ParentChildPage } from "@/components/learner/ParentChildPage";
 import { StudentAiPlanCard } from "@/components/feature/ai/StudentAiPlan";
@@ -35,6 +35,22 @@ export default function ParentAiPage() {
               </li>
             ))}
           </ol>
+          {/* What a child would actually ask: plain examples, clearly marked, no made-up answers. */}
+          <section className="surface space-y-3 p-4 sm:p-5 lg:col-start-2" aria-label={t("ai.plan.examplesTitle")}>
+            <h2 className="font-display text-sm font-semibold text-muted-foreground">{t("ai.plan.examplesTitle")}</h2>
+            {[t("ai.plan.example1"), t("ai.plan.example2")].map((x, i) => (
+              <div key={i} className="flex items-start gap-3">
+                <span aria-hidden className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-area-violet/[.14] text-area-violet">
+                  <MessageCircleQuestion className="h-4 w-4" />
+                </span>
+                <p className="min-w-0 rounded-2xl rounded-ss-md bg-area-violet/[.07] px-3.5 py-2.5 text-[15px]">
+                  <span className="mb-0.5 block text-xs font-medium text-area-violet">{t("ai.plan.example")}</span>
+                  {x}
+                </p>
+              </div>
+            ))}
+            <p className="text-sm text-muted-foreground">{t("ai.plan.examplesNote")}</p>
+          </section>
         </div>
       )}
     </ParentChildPage>

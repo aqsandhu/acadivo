@@ -27,6 +27,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { CatalogueBrowser, copyTone, HoldRow, LoanRow, refreshLibrary } from "./LibraryParts";
+import { DateField } from "@/components/ui/date-field";
 
 // ═════════ Issue & return ═════════
 
@@ -120,7 +121,7 @@ export function LibraryDesk({ canAdminister }: { canAdminister: boolean }) {
           </div>
           {moreDue || dueDate ? (
             <Field label={t("library.desk.dueDate")} hint={t("library.desk.dueDefault")} optional>
-              <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              <DateField value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
             </Field>
           ) : (
             <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">

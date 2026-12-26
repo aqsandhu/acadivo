@@ -8,11 +8,12 @@ import { prisma } from "../../lib/prisma";
 import { Actor, todayInSchoolTz } from "../communication/access";
 import { listAnnouncements, unreadCounts } from "../communication/communication.service";
 import * as reads from "./student.reads";
+import { schoolDayInfo } from "../academic-common/school-day";
 
 export async function dashboard(actor: Actor) {
   const { tenantId, userId } = actor;
   const now = new Date();
-  const [profile, todayClasses, stats, upcoming, recentMarks, questionCounts, reports, unreadNotifications, messages, announcements] =
+  const [profile, todayClasses, stats, upcoming, recentMarks, questionCounts, reports, unreadNotifications, messages, announcements, schoolDay] =
     await Promise.all([
       reads.profile(tenantId, userId),
       reads.todayClasses(tenantId, userId),
@@ -33,11 +34,13 @@ export async function dashboard(actor: Actor) {
       prisma.notification.count({ where: { tenantId, userId, isRead: false, isDeleted: false } }),
       unreadCounts(actor),
       listAnnouncements(actor, {}, { page: 1, limit: 3, skip: 0 }),
+      schoolDayInfo(tenantId, now),
     ]);
   const q = (s: string) => questionCounts.find((x) => x.status === s)?._count._all ?? 0;
   return {
     profile,
     today: { ...todayInSchoolTz(now), classes: todayClasses },
+    schoolDay,
     attendance: stats.attendance,
     homework: { ...stats.homework, upcoming: upcoming.items },
     latestResult: stats.latestResult,

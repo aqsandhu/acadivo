@@ -70,6 +70,14 @@ function SchoolsInner() {
         icon={<Building2 />}
         title={t("platform.schools.title")}
         description={t("platform.schools.subtitle")}
+        facts={
+          q.meta && [
+            t("platform.schools.factSchools", { n: q.meta.total }),
+            // Only when every school is on this page: otherwise the sum would be of one page.
+            !filtered && q.meta.total === rows.length && rows.length > 0 && t("platform.schools.factStudents", { n: f.number(rows.reduce((sum, r) => sum + pickNum(r, "_count.students"), 0)) }),
+            !filtered && q.meta.total === rows.length && rows.some((r) => r.status === "PENDING") && t("platform.schools.factPending", { n: rows.filter((r) => r.status === "PENDING").length }),
+          ]
+        }
         actions={
           canManage && (
             <Button onClick={() => setOnboard(true)}>

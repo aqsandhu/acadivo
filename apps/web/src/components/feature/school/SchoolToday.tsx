@@ -22,6 +22,7 @@ import { AreaIcon } from "@/components/ui/area-icon";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { shown } from "@/lib/i18n/names";
 
 const DAY_CODES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
@@ -168,7 +169,7 @@ export function TodayAttendanceBody({ wide }: { wide?: boolean }) {
           {a.sections.map((s) => (
             <li key={s.sectionId} className={cn("flex flex-col items-center gap-1 rounded-2xl px-1 py-2.5 text-center", s.marked ? "bg-muted/50" : "border border-dashed")}>
               {s.marked ? (
-                <ProgressRing value={s.rate} size={44} thickness={5} tone={rateTone(s.rate)} label={`${s.className} ${s.sectionName}`}>
+                <ProgressRing value={s.rate} size={44} thickness={5} tone={rateTone(s.rate)} label={shown.clsSec(s.className, s.sectionName)}>
                   {Math.round(s.rate)}
                 </ProgressRing>
               ) : (

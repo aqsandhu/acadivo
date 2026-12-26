@@ -12,6 +12,7 @@ import {
   Check,
   ChevronRight,
   Clock3,
+  Sun,
   Download,
   FilePlus2,
   FileText,
@@ -34,6 +35,7 @@ import type { Rec } from "@/lib/api/types";
 import type { Area } from "@/lib/areas";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { ltrIsolate, useFormat } from "@/lib/i18n/format";
+import { dayAtNoon, restDayToday, type SchoolDay } from "@/lib/school-day";
 import { cn } from "@/lib/utils";
 import { ProgressRing } from "@/components/charts/charts";
 import { Hero } from "@/components/feature/Hero";
@@ -50,6 +52,7 @@ import { Panel } from "@/components/ui/card";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
 import { useEntitlements } from "@/lib/hooks/billing";
+import { shown } from "@/lib/i18n/names";
 
 /** How today's attendance looks on the child card: colour, icon and the sentence to say. */
 const TODAY_SAYS = {
@@ -175,6 +178,7 @@ export default function ParentDashboard() {
           {/* Phone: child, what needs you, the daily jobs, then the rest. Wide: the card beside the to-do list, jobs below. */}
           <div className="stagger grid gap-6 lg:grid-cols-5 lg:items-start">
             <ChildCard
+              restDay={restDayToday(q.data)}
               key={String(current.id)}
               kid={current}
               go={go}
@@ -290,7 +294,7 @@ function HwHint({ h }: { h: Rec }) {
   const due = useDueWords()(h.dueDate);
   return (
     <span className="flex flex-wrap gap-x-1.5">
-      <bdi className="truncate">{pickStr(h, "subject.name") || String(h.title ?? "")}</bdi>
+      <bdi className="truncate">{shown.subject(pickStr(h, "subject.name")) || String(h.title ?? "")}</bdi>
       <span className={DUE_TEXT[due.tone]}>· {due.text}</span>
     </span>
   );
@@ -316,7 +320,7 @@ function CardRow({ area, icon, label, value, hint, onClick, trailing, testId }: 
   );
 }
 
-function ChildCard({ kid, go, nextHw, booking, studentAiOn, familyDue, feeInNeeds, className }: { /** The to-do list beside (on a phone: right below) already has this child's fee with a Pay button. */ feeInNeeds?: boolean; kid: Rec; go: (id: string, href: string) => void; nextHw?: Rec; booking?: Rec; studentAiOn: boolean; familyDue: number; className?: string }) {
+function ChildCard({ kid, go, nextHw, booking, studentAiOn, familyDue, feeInNeeds, restDay, className }: { /** Set on the school's weekly rest day: "No school today" instead of "not marked yet". */ restDay?: SchoolDay | null; /** The to-do list beside (on a phone: right below) already has this child's fee with a Pay button. */ feeInNeeds?: boolean; kid: Rec; go: (id: string, href: string) => void; nextHw?: Rec; booking?: Rec; studentAiOn: boolean; familyDue: number; className?: string }) {
   const { t, tx } = useI18n();
   const f = useFormat();
   const dueWords = useDueWords();
@@ -326,6 +330,8 @@ function ChildCard({ kid, go, nextHw, booking, studentAiOn, familyDue, feeInNeed
   const today = (att?.today ?? null) as Rec | null;
   const status = today ? String(today.status) : "";
   const look = TODAY[status];
+  // A mark always wins: a school that opens on its rest day and marks attendance shows the mark.
+  const holiday = today ? null : (restDay ?? null);
   const pct = pickNum(s, "attendance.percentage");
   const latest = s.latestResult as Rec | null | undefined;
   const hwTodo = pickNum(s, "homework.pending");
@@ -377,8 +383,7 @@ function ChildCard({ kid, go, nextHw, booking, studentAiOn, familyDue, feeInNeed
           </h2>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
             <bdi>
-              {c.className}
-              {c.sectionName ? ` – ${c.sectionName}` : ""}
+              {shown.clsSec(c.className, c.sectionName)}
             </bdi>
             {kid.rollNumber ? <span>{t("family.home.roll", { n: ltrIsolate(kid.rollNumber) })}</span> : c.uniqueId ? <span className="ltr-nums">{c.uniqueId}</span> : null}
           </p>
@@ -388,13 +393,13 @@ function ChildCard({ kid, go, nextHw, booking, studentAiOn, familyDue, feeInNeed
 
       {att && (
         <div className="px-4 sm:px-5">
-          <div data-testid="today-attendance" className={cn("flex items-center gap-3 rounded-2xl border p-3.5", look ? look.box : "border-border bg-muted/50")}>
-            <span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-full [&_svg]:h-5 [&_svg]:w-5", look ? look.dot : "bg-card text-muted-foreground ring-1 ring-border")} aria-hidden>
-              {look ? look.icon : <Clock3 />}
+          <div data-testid="today-attendance" data-rest-day={holiday ? "true" : undefined} className={cn("flex items-center gap-3 rounded-2xl border p-3.5", look ? look.box : "border-border bg-muted/50")}>
+            <span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-full [&_svg]:h-5 [&_svg]:w-5", look ? look.dot : holiday ? "bg-area-marigold/[.14] text-area-marigold" : "bg-card text-muted-foreground ring-1 ring-border")} aria-hidden>
+              {look ? look.icon : holiday ? <Sun /> : <Clock3 />}
             </span>
             <div className="min-w-0 flex-1">
-              <p className="font-display text-[17px] font-semibold leading-snug">{today ? (status in TODAY_SAYS ? t(TODAY_SAYS[status as keyof typeof TODAY_SAYS], { name: first }) : t("family.pdash.today", { status: tx(`enums.attendance.${status}`) })) : t("family.home.todayNotMarked")}</p>
-              <p className="text-[13px] text-muted-foreground">{today?.remarks ? <bdi>{String(today.remarks)}</bdi> : today ? f.longDay(new Date()) : t("family.home.todayNotMarkedHint")}</p>
+              <p className="font-display text-[17px] font-semibold leading-snug">{today ? (status in TODAY_SAYS ? t(TODAY_SAYS[status as keyof typeof TODAY_SAYS], { name: first }) : t("family.pdash.today", { status: tx(`enums.attendance.${status}`) })) : holiday ? t("family.home.noSchoolToday") : t("family.home.todayNotMarked")}</p>
+              <p className="text-[13px] text-muted-foreground">{today?.remarks ? <bdi>{String(today.remarks)}</bdi> : today ? f.longDay(new Date()) : holiday ? (holiday.nextSchoolDay ? t("family.home.noSchoolTodayHint", { day: f.longDay(dayAtNoon(holiday.nextSchoolDay)) }) : f.longDay(new Date())) : t("family.home.todayNotMarkedHint")}</p>
             </div>
           </div>
         </div>

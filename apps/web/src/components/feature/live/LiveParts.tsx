@@ -35,6 +35,8 @@ import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { shown } from "@/lib/i18n/names";
+import { DateField } from "@/components/ui/date-field";
 
 export const liveTone = (s?: string): Tone => (s === "LIVE" ? "danger" : s === "SCHEDULED" ? "info" : s === "ENDED" ? "neutral" : s === "CANCELLED" ? "warning" : "neutral");
 export const attTone = (s?: string | null): Tone => (s === "PRESENT" ? "success" : s === "LATE" ? "warning" : s === "ABSENT" ? "danger" : s === "EXCUSED" ? "info" : "neutral");
@@ -243,7 +245,7 @@ export function LiveClassRow({ lc, actions, extra, showDay = true }: { lc: Rec; 
             </div>
           </div>
           <p className="mt-0.5 flex flex-wrap gap-x-1.5 text-sm text-muted-foreground">
-            {[lc.subject?.name, lc.class?.name && `${lc.class.name}${lc.section?.name ? ` ${lc.section.name}` : ""}`, lc.teacher?.name].filter(Boolean).map((x, i) => (
+            {[shown.subject(lc.subject?.name), lc.class?.name && shown.clsSec(lc.class.name, lc.section?.name), lc.teacher?.name].filter(Boolean).map((x, i) => (
               <span key={i} className="inline-flex gap-x-1.5">
                 {i > 0 && <span aria-hidden>·</span>}
                 <bdi>{String(x)}</bdi>
@@ -706,7 +708,7 @@ export function LiveClassForm({ lc, onClose }: { lc?: Rec | null; onClose: () =>
                 </div>
                 {otherDate && (
                   <Field label={t("live.form.date")} error={fe.startAt} className="mt-3 max-w-56">
-                    <Input type="date" value={form.date} min={editing ? undefined : today} onChange={(e) => set({ date: e.target.value })} />
+                    <DateField value={form.date} min={editing ? undefined : today} onChange={(e) => set({ date: e.target.value })} />
                   </Field>
                 )}
               </div>

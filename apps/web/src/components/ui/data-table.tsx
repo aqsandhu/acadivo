@@ -24,6 +24,8 @@ export interface Column<T> {
   meta?: boolean;
   /** Phone row: the value or badge at the end of the row (default: the status or amount column). */
   trailing?: boolean;
+  /** Phone row: leave this column out but keep it in the wide table (e.g. when `lead` already shows it). */
+  desktopOnly?: boolean;
   /** Keep on one line on wide screens. IDs, classes, dates, phones and amounts do this by themselves. */
   nowrap?: boolean;
   align?: "start" | "end" | "center";
@@ -79,6 +81,8 @@ export function DataTable<T>({
   rowHref,
   caption,
   className,
+  lead,
+  quick,
 }: {
   columns: Column<T>[];
   rows: T[] | undefined;
@@ -95,6 +99,10 @@ export function DataTable<T>({
   rowHref?: (row: T) => string | undefined;
   caption?: string;
   className?: string;
+  /** Phone row: what stands before the name (an avatar), so the lines under the name line up with it like in a contacts list. */
+  lead?: (row: T) => ReactNode;
+  /** Phone row: one-tap buttons at the end of the row (call, message). They do not open the row. */
+  quick?: (row: T) => ReactNode;
 }) {
   const { t } = useI18n();
   const [box, fits] = useFits();
@@ -153,7 +161,7 @@ export function DataTable<T>({
 
   const primary = columns.find((c) => c.primary) ?? columns[0]!;
   const actions = columns.find((c) => isActions(c) && !c.mobileHidden);
-  const visible = columns.filter((c) => c !== primary && !isActions(c) && !c.mobileHidden);
+  const visible = columns.filter((c) => c !== primary && !isActions(c) && !c.mobileHidden && !c.desktopOnly);
   const trailing = visible.find((c) => c.trailing) ?? TRAILING_KEYS.map((k) => visible.find((c) => c.key === k && !c.meta)).find(Boolean);
   const flagged = visible.filter((c) => c.meta && c !== trailing);
   const rest = visible.filter((c) => c !== trailing && !c.meta);
@@ -163,7 +171,7 @@ export function DataTable<T>({
     <div className={cn("surface overflow-clip", loading && "opacity-70 transition-opacity", className)}>
       {/* Desktop / tablet table */}
       <div ref={box} className={cn("hidden md:block", fits ? "overflow-visible" : "overflow-x-auto")}>
-        <table className="w-full border-separate border-spacing-0 text-sm">
+        <table className="w-full border-separate border-spacing-0 text-[15px]">
           {caption && <caption className="sr-only">{caption}</caption>}
           <thead>
             <tr>
@@ -172,7 +180,7 @@ export function DataTable<T>({
                   key={c.key}
                   scope="col"
                   className={cn(
-                    "h-11 whitespace-nowrap border-b bg-[hsl(var(--muted))] px-4 text-xs font-semibold text-muted-foreground first:rounded-ss-[15px] last:rounded-se-[15px] first:ps-5 last:pe-5",
+                    "h-11 whitespace-nowrap border-b bg-[hsl(var(--muted))] px-4 text-[13px] font-semibold text-muted-foreground first:rounded-ss-[15px] last:rounded-se-[15px] first:ps-5 last:pe-5",
                     fits && "sticky top-16 z-10 print:static",
                     alignCls(c.align),
                     c.className
@@ -196,7 +204,7 @@ export function DataTable<T>({
                   <td
                     key={c.key}
                     className={cn(
-                      "h-14 px-4 py-2 align-middle first:ps-5 last:pe-5 group-[:not(:last-child)]/row:border-b",
+                      "h-[60px] px-4 py-2 align-middle first:ps-5 last:pe-5 group-[:not(:last-child)]/row:border-b",
                       ci === 0 && "font-medium",
                       (c.nowrap ?? NOWRAP_KEYS.test(c.key)) && "whitespace-nowrap",
                       isActions(c) && "w-px whitespace-nowrap",
@@ -223,20 +231,21 @@ export function DataTable<T>({
           return (
             <li
               key={rowKey(row, i)}
-              className={cn("flex min-h-[60px] items-center gap-2 px-4 py-3", clickable && "cursor-pointer transition-colors active:bg-muted/60")}
+              className={cn("flex min-h-[68px] items-center gap-3 px-4 py-3.5", clickable && "cursor-pointer transition-colors active:bg-muted/60")}
               onClick={clickable ? onRow(row) : undefined}
               onKeyDown={clickable ? onRowKey(row) : undefined}
               tabIndex={clickable ? 0 : undefined}
               role={clickable && !actions ? "button" : undefined}
             >
               {rowLink(row)}
+              {lead && <div className="shrink-0 self-start">{lead(row)}</div>}
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-3">
-                  <div className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{primary.cell(row, i)}</div>
-                  {end !== undefined && end !== null && end !== false && <div className="max-w-[45%] shrink-0 text-end text-sm">{end}</div>}
+                  <div className="min-w-0 flex-1 text-base font-semibold leading-snug [overflow-wrap:anywhere]">{primary.cell(row, i)}</div>
+                  {end !== undefined && end !== null && end !== false && <div className="max-w-[45%] shrink-0 text-end text-[15px]">{end}</div>}
                 </div>
                 {flagged.length > 0 && (
-                  <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] text-muted-foreground [&>*+*]:before:me-1.5 [&>*+*]:before:text-muted-foreground/50 [&>*+*]:before:content-['·']">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm text-muted-foreground [&>*+*]:before:me-1.5 [&>*+*]:before:text-muted-foreground/50 [&>*+*]:before:content-['·']">
                     {flagged.map((c) => {
                       const v = c.cell(row, i);
                       return v === null || v === undefined || v === false || v === "" || v === "—" ? null : (
@@ -248,10 +257,10 @@ export function DataTable<T>({
                   </div>
                 )}
                 {rest.length > 0 && (
-                  <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[13px]">
+                  <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-sm">
                     {rest.map((c) => (
                       <div key={c.key} className="flex min-w-0 max-w-full items-baseline gap-1.5">
-                        <dt className="shrink-0 text-xs text-muted-foreground">{c.header}</dt>
+                        <dt className="shrink-0 text-[13px] text-muted-foreground">{c.header}</dt>
                         {/* Wrap instead of truncating: in Urdu (RTL) a long English name was cut from its start. */}
                         <dd className="min-w-0 break-words [overflow-wrap:anywhere]">{c.cell(row, i)}</dd>
                       </div>
@@ -260,7 +269,12 @@ export function DataTable<T>({
                 )}
                 {actions && <div className="mt-2 empty:hidden">{actions.cell(row, i)}</div>}
               </div>
-              {clickable && <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground/60 rtl:rotate-180" />}
+              {quick && (
+                <div data-no-row-click className="flex shrink-0 items-center gap-1.5 empty:hidden">
+                  {quick(row)}
+                </div>
+              )}
+              {clickable && !quick && <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground/60 rtl:rotate-180" />}
             </li>
           );
         })}
@@ -270,7 +284,7 @@ export function DataTable<T>({
         (pages > 1 ? (
           <Pagination page={meta.page} totalPages={pages} total={meta.total} onPage={onPage} />
         ) : meta.total > 0 ? (
-          <p className="border-t px-5 py-2.5 text-xs text-muted-foreground">{t("common.showing", { count: meta.total })}</p>
+          <p className="border-t px-5 py-2.5 text-[13px] text-muted-foreground">{t("common.showing", { count: meta.total })}</p>
         ) : null)}
     </div>
   );

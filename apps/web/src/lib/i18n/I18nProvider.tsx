@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { interpolate, lookup, type KeysOf, type Locale, type Tree } from "./core";
 import { messages, type Messages } from "./messages";
+import { setDisplayLocale } from "./names";
 
 export type TKey = KeysOf<Messages>;
 export type TFn = (key: TKey, vars?: Record<string, string | number>) => string;
@@ -36,6 +37,8 @@ const I18nContext = createContext<I18nValue | null>(null);
 
 export function I18nProvider({ children, initialLocale = "en" }: { children: ReactNode; initialLocale?: Locale }) {
   const [locale, setLocaleState] = useState<Locale>(initialLocale);
+  // Before any child renders: the shared name helpers (class, subject, fee titles) read it.
+  setDisplayLocale(locale);
 
   useEffect(() => {
     try {

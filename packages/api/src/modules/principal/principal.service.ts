@@ -17,6 +17,7 @@ import { deliverNotifications, DeliveryChannel, Recipient } from "../super-admin
 import { tpl } from "../../i18n/notificationTemplates";
 import type { Audience } from "./principal.validator";
 import { schoolYearMonth, todayDateOnly } from "../academic-common/dates";
+import { schoolDayInfo } from "../academic-common/school-day";
 import { ON_ROLL } from "../../lib/onRoll";
 
 export interface Actor {
@@ -915,6 +916,7 @@ export async function getDashboard(actor: Actor) {
   const attRate = rate(att);
   return {
     school,
+    schoolDay: await schoolDayInfo(actor.tenantId),
     counts: { teachers, students, parents, admins, classes },
     attendanceToday: {
       ...attRate,

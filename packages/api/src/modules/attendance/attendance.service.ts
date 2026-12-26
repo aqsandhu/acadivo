@@ -23,6 +23,7 @@ import {
   teachesSection,
 } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
+import { schoolDayInfo } from "../academic-common/school-day";
 import { tpl } from "../../i18n/notificationTemplates";
 import { addDays, currentMonthKey, keyOf, monthRange, previousMonthKey, toDateOnly, todayDateOnly } from "../academic-common/dates";
 
@@ -163,7 +164,7 @@ function assertDateAllowed(actor: Actor, date: Date) {
 export async function getClassSheet(actor: Actor, q: { classId: string; sectionId: string; date?: string }) {
   await assertCanMarkSection(actor, q.classId, q.sectionId);
   const date = toDateOnly(q.date);
-  const [students, records] = await Promise.all([
+  const [students, records, schoolDay] = await Promise.all([
     prisma.student.findMany({
       where: { tenantId: actor.tenantId, classId: q.classId, sectionId: q.sectionId, isDeleted: false, status: "ACTIVE" },
       select: { userId: true, rollNumber: true, user: { select: { firstName: true, lastName: true, uniqueId: true, avatar: true } } },
@@ -173,6 +174,7 @@ export async function getClassSheet(actor: Actor, q: { classId: string; sectionI
       where: { tenantId: actor.tenantId, classId: q.classId, sectionId: q.sectionId, date, periodNumber: DAILY_PERIOD, isDeleted: false },
       select: { id: true, studentId: true, status: true, remarks: true, updatedAt: true },
     }),
+    schoolDayInfo(actor.tenantId),
   ]);
   const byStudent = new Map(records.map((r) => [r.studentId, r]));
   const today = todayDateOnly();
@@ -181,6 +183,8 @@ export async function getClassSheet(actor: Actor, q: { classId: string; sectionI
     classId: q.classId,
     sectionId: q.sectionId,
     isMarked: records.length > 0,
+    /** Today for this school: a rest day only shows a friendly note, it never blocks marking. */
+    schoolDay,
     editable: actor.role === "TEACHER" ? date.getTime() === today.getTime() : date.getTime() <= today.getTime(),
     summary: summarize(records),
     students: students.map((s) => {

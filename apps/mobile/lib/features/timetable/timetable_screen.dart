@@ -286,7 +286,7 @@ class _PeriodRow extends StatelessWidget {
     final done = state == _PeriodState.done;
     final who = showTeacher
         ? jName(period['teacher'])
-        : [jStr(period, ['class.name']), jStr(period, ['section.name'])].where((e) => e.isNotEmpty).join(' - ');
+        : context.cls([jStr(period, ['class.name']), jStr(period, ['section.name'])].where((e) => e.isNotEmpty).join(' - '));
     final line = s.outlineVariant;
     return IntrinsicHeight(
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -307,7 +307,7 @@ class _PeriodRow extends StatelessWidget {
               Text(prettyTime(jStr(period, ['endTime'])),
                   textDirection: TextDirection.ltr,
                   maxLines: 1,
-                  style: TextStyle(fontFamily: AppTheme.bodyFont, fontSize: 12, height: 1.3, color: s.onSurfaceVariant)),
+                  style: TextStyle(fontFamily: AppTheme.bodyFont, fontSize: 13, height: 1.3, color: s.onSurfaceVariant)),
             ]),
           ),
         ),
@@ -352,7 +352,7 @@ class _PeriodRow extends StatelessWidget {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(subject.isEmpty ? context.tr('Period {n}', {'n': jInt(period, ['periodNumber'])}) : subject,
+                          Text(subject.isEmpty ? context.tr('Period {n}', {'n': jInt(period, ['periodNumber'])}) : context.subj(subject),
                               maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
                           if (who.isNotEmpty) Text(who, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
                         ]),

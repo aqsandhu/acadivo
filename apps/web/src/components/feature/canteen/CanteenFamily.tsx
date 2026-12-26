@@ -27,6 +27,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { isGatewayOff } from "@/components/learner/FeesView";
+import { shown } from "@/lib/i18n/names";
 
 export const orderTone = (s?: string): Tone => (s === "READY" ? "success" : s === "COLLECTED" ? "neutral" : s === "CANCELLED" ? "danger" : s === "PREPARING" ? "warning" : "info");
 export const refreshCanteen = () => invalidate("/canteen");
@@ -145,7 +146,7 @@ export function OrderCard({ order, actions, steps }: { order: Rec; actions?: Rea
               {order.className ? (
                 <>
                   {" · "}
-                  <bdi>{String(order.className)}</bdi>
+                  <bdi>{shown.cls(order.className)}</bdi>
                 </>
               ) : null}
             </p>
@@ -194,7 +195,7 @@ export function CanteenFamily({ studentId, studentName, isStudent }: { studentId
           { value: "orders", label: t("canteen.tabs.myOrders") },
         ]}
       />
-      {tab === "order" ? studentOff ? null : <OrderLunch studentId={studentId} isStudent={isStudent} onPlaced={setPlaced} /> : <FamilyOrders studentId={studentId} />}
+      {tab === "order" ? studentOff ? null : <OrderLunch studentId={studentId} isStudent={isStudent} onPlaced={setPlaced} /> : <FamilyOrders studentId={studentId} onOrder={studentOff ? undefined : () => setTab("order")} />}
       {placed && (
         <PlacedSheet
           order={placed}
@@ -731,7 +732,7 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
   );
 }
 
-function FamilyOrders({ studentId }: { studentId: string }) {
+function FamilyOrders({ studentId, onOrder }: { studentId: string; onOrder?: () => void }) {
   const { t, tx } = useI18n();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
@@ -760,7 +761,19 @@ function FamilyOrders({ studentId }: { studentId: string }) {
           <ListSkeleton rows={3} />
         </div>
       ) : rows.length === 0 ? (
-        <EmptyState compact area="clay" title={t("canteen.order.none")} description={t("canteen.order.noneBody")} />
+        <EmptyState
+          compact
+          area="clay"
+          title={t("canteen.order.none")}
+          description={t("canteen.order.noneBody")}
+          action={
+            onOrder ? (
+              <Button onClick={onOrder}>
+                <UtensilsCrossed /> {t("canteen.order.seeMenu")}
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <ul className="divide-y">
           {rows.map((o) => (

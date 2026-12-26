@@ -27,6 +27,8 @@ import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
+import { shown } from "@/lib/i18n/names";
+import { DateField } from "@/components/ui/date-field";
 
 export const METHODS = ["CASH", "BANK_TRANSFER", "JAZZCASH", "EASYPAYSA", "CHEQUE", "CARD"];
 
@@ -226,7 +228,7 @@ function PaymentSheet({ payer, installment, onClose, onNext }: { payer: Payer; i
   /** Fee name (often English) and its month, each isolated so neither is reordered inside an Urdu line. */
   const dueLine = (d: Due) => (
     <>
-      <bdi>{d.name}</bdi>
+      <bdi>{shown.fee(d.name)}</bdi>
       {periodLabel(d.period) ? (
         <>
           {" · "}
@@ -345,7 +347,7 @@ function PaymentSheet({ payer, installment, onClose, onNext }: { payer: Payer; i
           </summary>
           <div className="grid gap-4 pt-2 sm:grid-cols-2">
             <Field label={t("school.fees.paidAt")}>
-              <Input type="date" value={form.paidAt} onChange={set("paidAt")} />
+              <DateField value={form.paidAt} onChange={set("paidAt")} />
             </Field>
             <Field label={t("common.remarks")} optional>
               <Input value={form.remarks} onChange={set("remarks")} />
@@ -368,7 +370,7 @@ function PaidReceipt({ payment, payer, due }: { payment: Rec; payer: Payer; due:
   const no = String(payment.receiptNumber ?? "");
   const amount = pickNum(payment, "amount", "_amount");
   const left = pickNum(payment, "_left");
-  const feeLine = [due.name, periodLabel(due.period)].filter(Boolean).join(" · ");
+  const feeLine = [shown.fee(due.name), periodLabel(due.period)].filter(Boolean).join(" · ");
   const shareText = t("school.fees.shareText", { amount: f.money(amount), name: payer.name, fee: feeLine, no, left: f.money(left) });
 
   // The sheet is the confirmation; it also tells screen readers.

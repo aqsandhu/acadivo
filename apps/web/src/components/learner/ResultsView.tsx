@@ -18,6 +18,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toaster";
+import { shown } from "@/lib/i18n/names";
 
 /** A kind sentence for a percentage: praise at the top, a next step lower down, never blame. */
 export function cheerKey(pct: number) {
@@ -124,7 +125,7 @@ export function ResultsView({ resultsPath, resultPath, marksPath }: { resultsPat
                 </h3>
                 <ul className="grid gap-x-8 gap-y-3.5 md:grid-cols-2">
                   {g.rows.map((m) => (
-                    <SubjectBar key={String(m.id)} name={pickStr(m, "subject.name")} got={m.obtainedMarks} total={m.totalMarks} grade={m.grade} sub={f.date(m.exam?.startDate ?? m.createdAt)} />
+                    <SubjectBar key={String(m.id)} name={shown.subject(pickStr(m, "subject.name"))} got={m.obtainedMarks} total={m.totalMarks} grade={m.grade} sub={f.date(m.exam?.startDate ?? m.createdAt)} />
                   ))}
                 </ul>
               </section>
@@ -167,7 +168,7 @@ function ResultCard({ summary, path, title }: { summary: Rec; path: string; titl
           <h2 className="font-display text-xl font-semibold leading-tight">{title}</h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
             <bdi>
-              {pickStr(r, "class.name")}
+              {shown.cls(pickStr(r, "class.name"))}
               {r.section ? ` – ${pickStr(r, "section.name")}` : ""}
             </bdi>
           </p>
@@ -201,7 +202,7 @@ function ResultCard({ summary, path, title }: { summary: Rec; path: string; titl
             </div>
             <ul className="grid gap-x-8 gap-y-3.5 md:grid-cols-2">
               {details.map((d) => (
-                <SubjectBar key={String(d.id)} name={pickStr(d, "subject.name")} got={d.obtainedMarks} total={d.totalMarks} grade={d.grade} />
+                <SubjectBar key={String(d.id)} name={shown.subject(pickStr(d, "subject.name"))} got={d.obtainedMarks} total={d.totalMarks} grade={d.grade} />
               ))}
             </ul>
           </div>

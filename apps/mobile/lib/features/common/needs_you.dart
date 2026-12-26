@@ -126,10 +126,7 @@ class NeedsYouCard extends StatelessWidget {
             AreaIcon.soft(n.area, n.icon),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(n.text,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
+              child: BalancedText(n.text, maxLines: 3, style: t.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
             ),
             const SizedBox(width: 10),
             Container(
@@ -148,5 +145,58 @@ class NeedsYouCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Text that wraps into lines of about the same length, so a sentence never leaves its last
+/// word alone on a line (it shows most in Urdu, where one short word under a long line looks
+/// like a mistake). One line stays one line.
+class BalancedText extends StatelessWidget {
+  const BalancedText(this.text, {super.key, this.style, this.maxLines = 3});
+  final String text;
+  final TextStyle? style;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style.merge(this.style);
+    final plain = Text(text, maxLines: maxLines, overflow: TextOverflow.ellipsis, style: style);
+    return LayoutBuilder(builder: (context, box) {
+      final max = box.maxWidth;
+      if (!max.isFinite || max <= 0) return plain;
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        locale: Localizations.maybeLocaleOf(context),
+        maxLines: maxLines,
+      );
+      int linesAt(double w) {
+        painter.layout(maxWidth: w);
+        return painter.didExceedMaxLines ? maxLines + 1 : painter.computeLineMetrics().length;
+      }
+
+      final lines = linesAt(max);
+      if (lines <= 1 || lines > maxLines) {
+        painter.dispose();
+        return plain;
+      }
+      // The narrowest width that still needs no extra line.
+      var lo = max / lines, hi = max;
+      for (var i = 0; i < 7 && hi - lo > 2; i++) {
+        final mid = (lo + hi) / 2;
+        if (linesAt(mid) <= lines) {
+          hi = mid;
+        } else {
+          lo = mid;
+        }
+      }
+      painter.dispose();
+      return Align(
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: 1,
+        child: SizedBox(width: hi.ceilToDouble(), child: plain),
+      );
+    });
   }
 }

@@ -75,7 +75,13 @@ class _SuperAdminsScreenState extends ConsumerState<SuperAdminsScreen> {
           final rows = d.list(const ['admins']);
           final t = Theme.of(context);
           return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [
-            HintStrip(context.tr('Each person can do only what you allow. Tap a person to change it.'), area: Area.slate),
+            ScreenBanner(
+              key: const Key('team-banner'),
+              area: Area.slate,
+              icon: Icons.admin_panel_settings_rounded,
+              headline: rows.length == 1 ? context.tr('1 person runs Acadivo') : context.tr('{n} people run Acadivo', {'n': fmtCount(rows.length)}),
+              detail: context.tr('Each person can do only what you allow. Tap a person to change it.'),
+            ),
             const SizedBox(height: 12),
             for (final a in rows)
               Padding(
@@ -91,11 +97,11 @@ class _SuperAdminsScreenState extends ConsumerState<SuperAdminsScreen> {
                       padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 10, 12),
                       onTap: owner || d.fromCache ? null : () => _open(a),
                       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Avatar(name: jName(a), radius: 22),
+                        Avatar(name: jName(a), radius: 24),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(jName(a, jStr(a, ['uniqueId'])), style: t.textTheme.titleSmall),
+                            Text(jName(a, jStr(a, ['uniqueId'])), style: t.textTheme.titleMedium),
                             Text(jStr(a, ['uniqueId']), textDirection: TextDirection.ltr, style: t.textTheme.bodySmall),
                             const SizedBox(height: 6),
                             if (owner)

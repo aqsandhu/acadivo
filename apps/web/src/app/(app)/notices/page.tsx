@@ -30,6 +30,7 @@ import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { DateField } from "@/components/ui/date-field";
 
 const CATEGORIES = ["GENERAL", "EXAM", "HOLIDAY", "EVENT"] as const;
 
@@ -535,7 +536,7 @@ function NoticeForm({ notice, onClose }: { notice: Rec | null; onClose: () => vo
                 </div>
               </div>
               <Field label={t("comms.notices.expiresAt")} hint={t("comms.notices.expiresHint")} optional>
-                <Input type="date" value={form.expiresAt} onChange={(e) => set("expiresAt", e.target.value)} />
+                <DateField value={form.expiresAt} onChange={(e) => set("expiresAt", e.target.value)} />
               </Field>
               {user?.role !== "TEACHER" && (
                 <label className="flex min-h-11 items-center gap-3 text-sm font-medium">

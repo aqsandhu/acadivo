@@ -29,6 +29,7 @@ import { cn, fieldErrorUnder } from "@/lib/utils";
 import { Dots, iso, pairLabel } from "../_lib/parts";
 import { AiAssistedBadge, isAiAssisted } from "@/components/feature/ai/AiNotice";
 import { TeacherAiAssist } from "@/components/feature/ai/TeacherAiAssist";
+import { shown } from "@/lib/i18n/names";
 
 type Tab = "OPEN" | "ANSWERED" | "CLOSED" | "ALL";
 
@@ -103,7 +104,7 @@ export default function TeacherQuestions() {
                     <span className="block font-semibold leading-snug">
                       <bdi>{fullName(it.student as Rec)}</bdi>
                     </span>
-                    <Dots className="text-[13px] text-muted-foreground" parts={[pairLabel(it), it.subject ? pickStr(it, "subject.name") : "", f.relative(it.createdAt)]} />
+                    <Dots className="text-[13px] text-muted-foreground" parts={[pairLabel(it), it.subject ? shown.subject(pickStr(it, "subject.name")) : "", f.relative(it.createdAt)]} />
                     {it.title && (
                       <span className="mt-1.5 block font-medium" dir="auto">
                         {String(it.title)}
@@ -182,7 +183,7 @@ function QuestionModal({ id, onClose }: { id: string; onClose: () => void }) {
       onOpenChange={(o) => !o && onClose()}
       size="lg"
       title={it ? fullName(it.student as Rec) : t("common.loading")}
-      description={it ? <Dots parts={[pairLabel(it), it.subject ? pickStr(it, "subject.name") : "", f.dateTime(it.createdAt)]} /> : undefined}
+      description={it ? <Dots parts={[pairLabel(it), it.subject ? shown.subject(pickStr(it, "subject.name")) : "", f.dateTime(it.createdAt)]} /> : undefined}
       footer={
         it && open ? (
           <>

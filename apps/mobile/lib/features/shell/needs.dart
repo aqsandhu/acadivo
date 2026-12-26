@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart' show IconData;
 
 import '../../core/areas.dart';
 import '../../core/json.dart';
+import '../../core/school_day.dart';
 import '../../l10n/l10n.dart';
 import '../../models/user.dart';
 
@@ -34,15 +35,17 @@ String _n(int n, String one, String many) => n == 1 ? one : many;
 /// The waiting things for [role], most urgent first. [data] is the role's
 /// dashboard answer; for a parent pass the selected [child] (with its `stats`)
 /// and the number of [readyReports] for that child.
-List<Need> needsFor(UserRole role, Json data, {Json? child, int readyReports = 0}) {
+List<Need> needsFor(UserRole role, Json data, {Json? child, int readyReports = 0, DateTime? now}) {
   final out = <Need>[];
+  // On the school's rest day nobody is asked for attendance (it can still be marked from its screen).
+  final schoolDay = restDayToday(data, now: now) == null;
   switch (role) {
     case UserRole.teacher:
       final unmarked = <String>{
         for (final c in jList(jAt(data, 'today.classes')))
           if (!jBool(c, ['attendanceMarked'])) '${jStr(c, ['classId', 'class.id'])}/${jStr(c, ['sectionId', 'section.id'])}',
       }.length;
-      if (unmarked > 0) {
+      if (unmarked > 0 && schoolDay) {
         out.add(Need(
             'attendance-unmarked',
             'attendance',
@@ -108,7 +111,7 @@ List<Need> needsFor(UserRole role, Json data, {Json? child, int readyReports = 0
 
     case UserRole.principal:
       final notMarked = jInt(data, ['attendanceToday.notMarked']);
-      if (notMarked > 0) {
+      if (notMarked > 0 && schoolDay) {
         out.add(Need('attendance-unmarked', 'attendance',
             _n(notMarked, trKey('1 student has no attendance today'), trKey('{n} students have no attendance yet today')), trKey('See'), {'n': notMarked}));
       }
@@ -125,7 +128,7 @@ List<Need> needsFor(UserRole role, Json data, {Json? child, int readyReports = 0
 
     case UserRole.admin:
       final notMarked = jInt(data, ['today.sectionsNotMarked']);
-      if (notMarked > 0) {
+      if (notMarked > 0 && schoolDay) {
         out.add(Need('attendance-unmarked', 'attendance', trKey('{n} sections have not marked attendance today'), trKey('See'), {'n': notMarked}));
       }
       final due = jNum(data, ['fees.pendingAmount']) ?? 0;

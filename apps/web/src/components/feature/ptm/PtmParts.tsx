@@ -32,6 +32,7 @@ import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { DateField } from "@/components/ui/date-field";
 
 export const bookingTone = (s?: string): Tone => (s === "BOOKED" ? "info" : s === "COMPLETED" ? "success" : s === "NO_SHOW" ? "danger" : s === "CANCELLED" ? "warning" : "neutral");
 const refreshPtm = () => invalidate("/ptm");
@@ -356,7 +357,7 @@ function PublishSlotsDialog({ onClose, teacherId }: { onClose: () => void; teach
         )}
         <FormGrid cols={2}>
           <Field label={t("ptm.slot.date")} error={fe.date}>
-            <Input type="date" value={form.date} min={todayLocal()} disabled={!!form.eventId} onChange={(e) => set({ date: e.target.value })} />
+            <DateField value={form.date} min={todayLocal()} disabled={!!form.eventId} onChange={(e) => set({ date: e.target.value })} />
           </Field>
           <Field label={t("ptm.slot.start")} error={fe.startTime}>
             <Input type="time" value={form.startTime} onChange={(e) => set({ startTime: e.target.value })} />
@@ -908,7 +909,7 @@ function CreateEventDialog({ onClose }: { onClose: () => void }) {
         </Field>
         <FormGrid cols={3}>
           <Field label={t("ptm.event.date")} error={fe.date}>
-            <Input type="date" min={todayLocal()} value={form.date} onChange={(e) => set({ date: e.target.value })} />
+            <DateField min={todayLocal()} value={form.date} onChange={(e) => set({ date: e.target.value })} />
           </Field>
           <Field label={t("ptm.event.from")} error={fe.startTime}>
             <Input type="time" value={form.startTime} onChange={(e) => set({ startTime: e.target.value })} />

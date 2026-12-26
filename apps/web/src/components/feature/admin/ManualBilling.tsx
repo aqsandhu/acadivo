@@ -39,6 +39,8 @@ import { EmptyState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { MoreOptions, SchoolMark } from "@/app/(app)/super-admin/_parts";
+import { shown } from "@/lib/i18n/names";
+import { DateField } from "@/components/ui/date-field";
 
 export const PAYMENT_METHODS = ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA", "CASH", "CHEQUE", "OTHER"] as const;
 
@@ -103,7 +105,7 @@ export function PaymentFields({ value, onChange, errors = {} }: { value: Payment
               <Input value={value.reference} onChange={set("reference")} maxLength={100} className="ltr-nums" />
             </Field>
             <Field label={t("platform.grants.paidAt")} optional hint={t("platform.grants.paidAtHint")} error={err("paidAt")}>
-              <Input type="date" value={value.paidAt} max={todayISODate()} onChange={set("paidAt")} />
+              <DateField value={value.paidAt} max={todayISODate()} onChange={set("paidAt")} />
             </Field>
             <Field label={t("platform.grants.paymentNote")} optional error={err("note")}>
               <Input value={value.note} onChange={set("note")} maxLength={500} />
@@ -350,7 +352,7 @@ export function GrantStudentAiModal({ initialStudent, onClose, onDone, payFirst 
             <p className="font-display text-base font-semibold ltr-nums">{studentLabel(student)}</p>
             <p className="text-muted-foreground">
               {pickStr(info, "school.name")}
-              {pickStr(student, "className") ? ` · ${pickStr(student, "className")}${pickStr(student, "sectionName") ? ` – ${pickStr(student, "sectionName")}` : ""}` : ""}
+              {pickStr(student, "className") ? ` · ${shown.clsSec(pickStr(student, "className"), pickStr(student, "sectionName"))}` : ""}
             </p>
             {asList<Rec>(info?.parents).length > 0 && (
               <p className="mt-1 text-xs text-muted-foreground">
@@ -565,11 +567,11 @@ export function PaymentsLedger() {
               {/* A date box shows only "mm/dd/yyyy" until filled: keep From / To visible above it. */}
               <label className="space-y-1 text-sm text-muted-foreground">
                 <span>{t("platform.payments.from")}</span>
-                <Input type="date" value={from} max={to || undefined} onChange={(e) => reset(setFrom)(e.target.value)} className="h-11" />
+                <DateField value={from} max={to || undefined} onChange={(e) => reset(setFrom)(e.target.value)} className="h-11" />
               </label>
               <label className="space-y-1 text-sm text-muted-foreground">
                 <span>{t("platform.payments.to")}</span>
-                <Input type="date" value={to} min={from || undefined} onChange={(e) => reset(setTo)(e.target.value)} className="h-11" />
+                <DateField value={to} min={from || undefined} onChange={(e) => reset(setTo)(e.target.value)} className="h-11" />
               </label>
             </div>
           )}

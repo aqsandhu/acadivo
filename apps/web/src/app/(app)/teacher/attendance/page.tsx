@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, CalendarCheck, CalendarDays, CheckCheck, Lock, MessageSquarePlus, PenSquare, Save } from "lucide-react";
+import { ArrowRight, CalendarCheck, CalendarDays, CheckCheck, Lock, MessageSquarePlus, PenSquare, Save, Sun } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -13,6 +13,7 @@ import { useClasses } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { useUnsavedGuard } from "@/lib/hooks/useUnsavedGuard";
+import { dayAtNoon, restDayToday } from "@/lib/school-day";
 import { cn, todayISODate } from "@/lib/utils";
 import { ClassSectionPicker, shortClassLabel, type ClassSel } from "@/components/feature/ClassSectionPicker";
 import { Avatar } from "@/components/ui/avatar";
@@ -26,6 +27,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
 import { iso, SplitBar } from "../_lib/parts";
+import { shown } from "@/lib/i18n/names";
+import { DateField } from "@/components/ui/date-field";
 
 const STATUSES = ["PRESENT", "ABSENT", "LATE", "LEAVE"] as const;
 type Status = (typeof STATUSES)[number] | "HALF_DAY" | "EXCUSED";
@@ -65,7 +68,7 @@ export default function TeacherAttendance() {
   const [pickDate, setPickDate] = useState(false);
   const isToday = date === today;
   const { classes } = useClasses();
-  const pairs = useMemo(() => classes.flatMap((c) => c.sections.map((s) => ({ classId: c.id, sectionId: s.id, label: shortClassLabel(c.name, s.name), full: `${c.name} – ${s.name}` }))), [classes]);
+  const pairs = useMemo(() => classes.flatMap((c) => c.sections.map((s) => ({ classId: c.id, sectionId: s.id, label: shortClassLabel(c.name, s.name), full: shown.clsSec(c.name, s.name) }))), [classes]);
   const sheet = useApi<Rec>(sel.classId && sel.sectionId ? E.attendance.classSheet : null, { classId: sel.classId, sectionId: sel.sectionId, date });
   const students = useMemo(() => asList<Rec>(sheet.data?.students), [sheet.data]);
   const [rows, setRows] = useState<Record<string, Row>>({});
@@ -101,9 +104,13 @@ export default function TeacherAttendance() {
   }, [sheet.data]);
 
   const editable = sheet.data?.editable !== false;
+  // The school's weekly rest day: a friendly note first, never a block. Some schools open anyway,
+  // so one press on "Mark anyway" brings the usual sheet (for every class, until the page is left).
+  const [markAnyway, setMarkAnyway] = useState(false);
+  const restDay = isToday && editable && !sheet.data?.isMarked && !markAnyway ? restDayToday(sheet.data, today) : null;
   // A day nobody has marked yet starts with everyone Present (the usual case): the teacher only
   // changes the exceptions. Nothing is stored until Save, and the page says so.
-  const freshDay = !!sheet.data && !sheet.data.isMarked && editable;
+  const freshDay = !!sheet.data && !sheet.data.isMarked && editable && !restDay;
   useEffect(() => {
     const next: Record<string, Row> = {};
     for (const s of students) next[String(s.studentId)] = { studentId: String(s.studentId), status: (s.status as Status) || (freshDay ? "PRESENT" : ""), remarks: String(s.remarks ?? "") };
@@ -163,6 +170,23 @@ export default function TeacherAttendance() {
   return (
     <div className="page-container pb-36 lg:pb-28">
       <PageHeader icon={<CalendarCheck />} title={t("classroom.attendance.title")} description={t("classroom.attendance.sub")} />
+      {restDay && (
+        <section className="surface mb-4 flex flex-col gap-4 border-area-marigold/30 bg-area-marigold/[.06] p-4 sm:flex-row sm:items-center sm:p-5" role="status" data-testid="attendance-holiday">
+          <div className="flex min-w-0 flex-1 items-start gap-3.5">
+            <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-area-marigold/[.16] text-area-marigold">
+              <Sun className="h-6 w-6" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="font-display text-xl font-semibold leading-tight">{t("classroom.attendance.holidayTitle")}</h2>
+              {restDay.nextSchoolDay && <p className="mt-1 text-[15px] text-muted-foreground">{t("classroom.attendance.holidayBody", { day: f.longDay(dayAtNoon(restDay.nextSchoolDay)) })}</p>}
+              <p className="mt-1 text-sm text-muted-foreground">{t("classroom.attendance.holidayOpen")}</p>
+            </div>
+          </div>
+          <Button variant="outline" size="lg" className="w-full shrink-0 bg-card sm:w-auto" onClick={() => setMarkAnyway(true)} data-testid="attendance-mark-anyway">
+            <CalendarCheck /> {t("classroom.attendance.markAnyway")}
+          </Button>
+        </section>
+      )}
       <div className="surface mb-4 grid gap-4 p-4 sm:p-5">
         <ClassSectionPicker value={sel} onChange={(v) => (v.sectionId !== sel.sectionId ? unsaved.guard(() => setSel(v)) : setSel(v))} done={done} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-3">
@@ -172,9 +196,9 @@ export default function TeacherAttendance() {
             {f.longDay(`${date}T12:00:00`)}
           </span>
           {pickDate ? (
-            <Input
-              type="date"
-              className="h-10 w-auto"
+            <DateField
+              className="h-10"
+              wrapClassName="w-[10.5rem]"
               aria-label={t("common.date")}
               value={date}
               max={today}
@@ -210,7 +234,7 @@ export default function TeacherAttendance() {
         <div className="surface">
           <EmptyState title={t("classroom.attendance.noStudents")} />
         </div>
-      ) : (
+      ) : restDay ? null : (
         <>
           {sheet.data?.isMarked && editable && (
             <p className="mb-3 flex items-center gap-2.5 rounded-2xl bg-success/[.10] px-3.5 py-2.5 text-sm text-[hsl(var(--success-ink))]">

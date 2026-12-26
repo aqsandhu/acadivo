@@ -255,7 +255,7 @@ class _ContactPickerScreenState extends ConsumerState<ContactPickerScreen> {
   String _about(BuildContext context, Json u) {
     final role = context.tr(UserRole.fromApi(u['role']).label);
     final info = _teacherInfo[jId(u)];
-    final subjects = ((info?['subjects'] as List?) ?? const []).take(3).join(context.isUrdu ? '، ' : ', ');
+    final subjects = ((info?['subjects'] as List?) ?? const []).take(3).map((s) => context.subj('$s')).join(context.isUrdu ? '، ' : ', ');
     if (subjects.isNotEmpty) return subjects;
     final kids = jList(u['children']).map((c) => jName(c)).where((e) => e.isNotEmpty).join(context.isUrdu ? '، ' : ', ');
     if (kids.isNotEmpty) return context.tr('Parent of {name}', {'name': kids});

@@ -32,6 +32,8 @@ import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { shown } from "@/lib/i18n/names";
+import { DateField } from "@/components/ui/date-field";
 
 function rangeOf(days: number) {
   const to = new Date();
@@ -65,10 +67,10 @@ function RangeBar({ from, to, onChange, classId, onClass, extra }: { from: strin
         ))}
       </div>
       <Field label={t("school.reports.from")}>
-        <Input type="date" value={from} onChange={(e) => onChange({ from: e.target.value, to })} className="h-10 w-[9.5rem]" />
+        <DateField value={from} onChange={(e) => onChange({ from: e.target.value, to })} className="h-10" wrapClassName="w-[10.5rem]" />
       </Field>
       <Field label={t("school.reports.to")}>
-        <Input type="date" value={to} onChange={(e) => onChange({ from, to: e.target.value })} className="h-10 w-[9.5rem]" />
+        <DateField value={to} onChange={(e) => onChange({ from, to: e.target.value })} className="h-10" wrapClassName="w-[10.5rem]" />
       </Field>
       {onClass && (
         <Field label={t("common.class")}>
@@ -106,7 +108,7 @@ export function AttendanceReport({ path = E.principal.reportAttendance }: { path
   const rate = pickNum(d, "overall.rate", "overall.attendancePercentage");
   const absent = pickNum(d, "overall.byStatus.ABSENT");
   const low = byClass[0];
-  const lowName = low ? [low.className, low.sectionName].filter(Boolean).join(" – ") : "";
+  const lowName = low ? shown.clsSec(low.className, low.sectionName) : "";
   const mostAbsent = asList<Rec>(d?.mostAbsent);
   return (
     <div className="space-y-6">
@@ -147,10 +149,10 @@ export function AttendanceReport({ path = E.principal.reportAttendance }: { path
                     {byClass.map((c, i) => (
                       <li key={`${c.classId}-${c.sectionId}-${i}`}>
                         <div className="mb-1.5 flex justify-between text-sm">
-                          <span className="font-medium">{[c.className, c.sectionName].filter(Boolean).join(" – ")}</span>
+                          <span className="font-medium">{shown.clsSec(c.className, c.sectionName)}</span>
                           <span className="font-semibold ltr-nums">{f.percent(c.rate)}</span>
                         </div>
-                        <ProgressBar value={pickNum(c, "rate")} tone={pickNum(c, "rate") < 75 ? "danger" : pickNum(c, "rate") < 90 ? "warning" : "success"} label={String(c.className)} />
+                        <ProgressBar value={pickNum(c, "rate")} tone={pickNum(c, "rate") < 75 ? "danger" : pickNum(c, "rate") < 90 ? "warning" : "success"} label={shown.cls(c.className)} />
                       </li>
                     ))}
                   </ul>
@@ -193,8 +195,8 @@ export function AcademicReport({ path = E.principal.reportAcademic, withTerm = t
   const r = (d?.results ??
     (d ? { ...(d.overall as Rec), total: pickNum(d, "overall.marksEntered"), gradeDistribution: d.gradeDistribution, bySubject: d.bySubject, byClass: d.byClass, topStudents: d.topStudents } : {})) as Rec;
   const grades = asList<Rec>(r.gradeDistribution).map((g) => ({ label: String(g.grade), value: pickNum(g, "count") }));
-  const subjects = (asList<Rec>(r.bySubject).length ? asList<Rec>(r.bySubject) : asList<Rec>(d?.marks?.bySubject)).map((s) => ({ label: String(s.subjectName ?? s.subject?.name ?? ""), value: pickNum(s, "averagePercentage") }));
-  const classes = (asList<Rec>(r.byClass).length ? asList<Rec>(r.byClass) : asList<Rec>(d?.marks?.byClass)).map((s) => ({ label: String(s.className ?? ""), value: pickNum(s, "averagePercentage") }));
+  const subjects = (asList<Rec>(r.bySubject).length ? asList<Rec>(r.bySubject) : asList<Rec>(d?.marks?.bySubject)).map((s) => ({ label: shown.subject(s.subjectName ?? s.subject?.name ?? ""), value: pickNum(s, "averagePercentage") }));
+  const classes = (asList<Rec>(r.byClass).length ? asList<Rec>(r.byClass) : asList<Rec>(d?.marks?.byClass)).map((s) => ({ label: shown.cls(s.className ?? ""), value: pickNum(s, "averagePercentage") }));
   const ranked = [...subjects].sort((a, b) => b.value - a.value);
   const best = ranked[0];
   const weak = ranked.length > 1 ? ranked[ranked.length - 1] : undefined;
@@ -592,7 +594,7 @@ export function ReportRequestsOverview() {
         onPage={setPage}
         rowKey={(r) => String(r.id)}
         columns={[
-          { key: "student", header: t("common.student"), primary: true, cell: (r) => `${fullName(r.student as Rec)} · ${[pickStr(r, "student.className"), pickStr(r, "student.sectionName")].filter(Boolean).join(" – ")}` },
+          { key: "student", header: t("common.student"), primary: true, cell: (r) => `${fullName(r.student as Rec)} · ${shown.clsSec(pickStr(r, "student.className"), pickStr(r, "student.sectionName"))}` },
           { key: "type", header: t("common.type"), meta: true, cell: (r) => tx(`enums.reportType.${r.reportType}`) },
           { key: "parent", header: t("school.reports.requestedBy"), cell: (r) => fullName(r.parent as Rec) },
           { key: "teacher", header: t("common.teacher"), meta: true, cell: (r) => fullName(r.teacher as Rec) },

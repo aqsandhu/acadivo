@@ -21,6 +21,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { MoreOptions, rich, RolePill } from "../_parts";
+import { DateField } from "@/components/ui/date-field";
 
 const ACTIONS = ["CREATE", "UPDATE", "DELETE", "LOGIN", "LOGOUT", "EXPORT", "IMPORT", "APPROVE", "REJECT", "SUSPEND", "ACTIVATE"];
 const SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
@@ -100,7 +101,7 @@ export default function AuditPage() {
 
   return (
     <div className="page-container [&>*]:max-w-[60rem]">
-      <PageHeader icon={<ScrollText />} title={t("platform.audit.title")} description={t("platform.audit.subtitle")} />
+      <PageHeader icon={<ScrollText />} title={t("platform.audit.title")} description={t("platform.audit.subtitle")} facts={q.meta?.total ? [t("platform.audit.factEntries", { n: q.meta.total })] : undefined} />
       <div className="mb-5 space-y-3">
         <ChipGroup
           single
@@ -117,10 +118,10 @@ export default function AuditPage() {
                   <Select value={action} onChange={(e) => reset(() => setAction(e.target.value))()} placeholder={t("platform.audit.allActions")} options={ACTIONS.map((a) => ({ value: a, label: tx(`platform.audit.actions.${a}`, a) }))} />
                 </Field>
                 <Field label={t("platform.audit.from")}>
-                  <Input type="date" value={from} max={to || undefined} onChange={(e) => reset(() => setFrom(e.target.value))()} />
+                  <DateField value={from} max={to || undefined} onChange={(e) => reset(() => setFrom(e.target.value))()} />
                 </Field>
                 <Field label={t("platform.audit.to")}>
-                  <Input type="date" value={to} min={from || undefined} onChange={(e) => reset(() => setTo(e.target.value))()} />
+                  <DateField value={to} min={from || undefined} onChange={(e) => reset(() => setTo(e.target.value))()} />
                 </Field>
               </FormGrid>
               <div className="space-y-2">

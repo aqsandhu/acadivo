@@ -15,6 +15,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { ErrorState, Spinner } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
+import { shown } from "@/lib/i18n/names";
 
 type Tab = "performance" | "attendance" | "engagement" | "enrollment";
 
@@ -104,7 +105,7 @@ function Enrollment() {
               <li key={String(s.sectionId)}>
                 <div className="mb-1 flex justify-between text-sm">
                   <span>
-                    {String(s.className ?? "")} – {String(s.sectionName ?? "")}
+                    {shown.clsSec(s.className ?? "", s.sectionName ?? "")}
                   </span>
                   <span className="ltr-nums">
                     {f.number(s.students)}

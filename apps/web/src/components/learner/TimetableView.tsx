@@ -11,6 +11,7 @@ import { normalizeEntries, subjectArea, TimetableGrid } from "@/components/featu
 import { AreaIcon } from "@/components/ui/area-icon";
 import { Button } from "@/components/ui/button";
 import { AsyncBlock, EmptyState, ListSkeleton } from "@/components/ui/states";
+import { shown } from "@/lib/i18n/names";
 
 const SCHOOL_DAYS = [1, 2, 3, 4, 5, 6];
 const minutes = (hhmm: unknown) => {
@@ -65,7 +66,7 @@ export function TodayStrip({ entries, show }: { entries: Rec[]; show: "teacher" 
             {label}
           </p>
           <p className="font-display text-lg font-semibold leading-snug">
-            <bdi>{pickStr(main, "subject.name")}</bdi>
+            <bdi>{shown.subject(pickStr(main, "subject.name"))}</bdi>
           </p>
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
             <bdi className="font-medium text-foreground">
@@ -87,7 +88,7 @@ export function TodayStrip({ entries, show }: { entries: Rec[]; show: "teacher" 
         <p className="mt-3 flex flex-wrap items-center gap-x-2 border-t border-area-indigo/20 pt-3 text-sm">
           <span className="text-muted-foreground">{t("classroom.timetable.then")}</span>
           <span className="font-semibold" dir="auto">
-            {pickStr(next, "subject.name")}
+            {shown.subject(pickStr(next, "subject.name"))}
           </span>
           <bdi className="text-muted-foreground">{clock(next.startTime)}</bdi>
         </p>

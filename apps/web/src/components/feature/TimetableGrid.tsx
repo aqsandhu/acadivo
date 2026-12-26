@@ -12,6 +12,7 @@ import { asList, pickStr } from "@/lib/api/normalize";
 import type { Area } from "@/lib/areas";
 import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/states";
+import { shown } from "@/lib/i18n/names";
 
 const DAYS = [1, 2, 3, 4, 5, 6];
 /** Hues a subject can take: the area palette, so the timetable belongs to the same family as the rest of the app. */
@@ -99,7 +100,7 @@ export function TimetableGrid({
       >
         <span aria-hidden className="absolute inset-y-0 start-0 w-1 rounded-full" style={{ background: "hsl(var(--area-x))" }} />
         <p className="flex items-start justify-between gap-2 text-sm font-semibold leading-snug">
-          <span className="min-w-0 [overflow-wrap:anywhere]">{pickStr(e, "subject.name")}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{shown.subject(pickStr(e, "subject.name"))}</span>
           {live && (
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-px text-[11px] font-semibold text-area-on" style={{ background: "hsl(var(--area-x))" }}>
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current motion-reduce:animate-none" aria-hidden />

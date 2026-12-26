@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
-import { SchoolSky, phaseForHour } from "@/components/art/SchoolSky";
+import { SchoolSky, phaseForHour, sceneForRole } from "@/components/art/SchoolSky";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 
 let path = "/parent/fees";
@@ -18,6 +18,26 @@ describe("SchoolSky", () => {
     expect(sky).toHaveAttribute("aria-hidden", "true");
     expect(sky).toHaveAttribute("data-phase", "night");
     expect(sky.querySelectorAll("*").length).toBeLessThan(420);
+  });
+
+  it("draws one small scene per role and stays light", () => {
+    const scenes = ["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"].map((r) => sceneForRole(r));
+    expect(new Set(scenes).size).toBe(8);
+    expect(sceneForRole(undefined)).toBeUndefined();
+    for (const scene of scenes) {
+      const { unmount } = render(<SchoolSky phase="dusk" scene={scene} />);
+      const sky = screen.getByTestId("school-sky");
+      const drawn = sky.querySelector(`[data-scene="${scene}"]`);
+      expect(drawn).not.toBeNull();
+      expect(drawn!.querySelectorAll("*").length).toBeLessThan(60);
+      expect(sky.querySelectorAll("*").length).toBeLessThan(420);
+      unmount();
+    }
+  });
+
+  it("has no scene unless asked (login, public pages)", () => {
+    render(<SchoolSky phase="day" />);
+    expect(screen.getByTestId("school-sky").querySelector("[data-scene]")).toBeNull();
   });
 });
 

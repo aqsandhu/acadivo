@@ -19,7 +19,6 @@ import '../../services/app_actions.dart';
 import '../common/app_image.dart';
 import '../common/attachments.dart';
 import '../common/form_page.dart';
-import '../common/report_charts.dart' show FactPill;
 import '../common/resource.dart';
 import '../common/widgets.dart';
 import 'admin_parts.dart';
@@ -85,7 +84,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(name, style: t.textTheme.titleMedium),
+                Text(displayClass(name, context.lang), style: t.textTheme.titleMedium),
                 Text(
                   context.dot([
                     context.tr('{n} students', {'n': jInt(c, ['studentCount', '_count.students'])}),
@@ -185,13 +184,19 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
                 if (jStr(sec, ['classTeacher.fullName'], jName(sec['classTeacher'])).isEmpty) 1
           ].length;
           return ListView(padding: kPagePadding.copyWith(bottom: 96), children: [
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              FactPill(Icons.class_rounded, context.tr('{n} classes', {'n': rows.length}), area: Area.pine),
-              FactPill(Icons.grid_view_rounded, context.tr('{n} sections', {'n': sections}), area: Area.pine),
-              FactPill(Icons.groups_rounded, context.tr('{n} students', {'n': students}), area: Area.slate),
-              if (noTeacher > 0)
-                FactPill(Icons.person_add_alt_1_rounded, context.tr('{n} without a class teacher', {'n': noTeacher}), tone: Tone.warn),
-            ]),
+            ScreenBanner(
+              key: const Key('classes-banner'),
+              area: Area.pine,
+              icon: Icons.class_rounded,
+              headline: context.tr('Your school at a glance'),
+              detail: context.tr('Tap a section to set its class teacher.'),
+              facts: [
+                (value: fmtCount(rows.length), label: context.tr('Classes')),
+                (value: fmtCount(sections), label: context.tr('Sections')),
+                (value: fmtCount(students), label: context.tr('Students')),
+              ],
+              warning: noTeacher > 0 ? context.tr('{n} without a class teacher', {'n': noTeacher}) : null,
+            ),
             const SizedBox(height: 12),
             for (final c in rows) Padding(padding: const EdgeInsets.only(bottom: 12), child: _classCard(c, reload)),
           ]);
@@ -319,11 +324,19 @@ class _SubjectsScreenState extends ConsumerState<SubjectsScreen> {
       ]);
     }
     return ListView(padding: kPagePadding.copyWith(bottom: 96), children: [
+      ScreenBanner(
+        key: const Key('subjects-banner'),
+        area: Area.sky,
+        icon: Icons.menu_book_rounded,
+        headline: rows.length == 1 ? context.tr('1 subject is taught here') : context.tr('{n} subjects are taught here', {'n': fmtCount(rows.length)}),
+        detail: context.tr('Tap a subject to change its name.'),
+      ),
+      const SizedBox(height: 12),
       RowGroup(children: [
         for (final s in rows)
           ListRow(
             leading: TextBadge(jStr(s, ['code'], jStr(s, ['name']).characters.first), area: Area.sky),
-            title: jStr(s, ['name']),
+            title: displaySubject(jStr(s, ['name']), context.lang),
             onTap: () => _open(SubjectFormScreen(existing: s), _subjects),
             trailing: PopupMenuButton<String>(
               tooltip: context.tr('More'),

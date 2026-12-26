@@ -487,7 +487,7 @@ class _ParentPtmScreenState extends ConsumerState<ParentPtmScreen> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(jStr(tr, ['name']), style: t.textTheme.titleSmall),
-              if (subjects.isNotEmpty) Text(subjects, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+              if (subjects.isNotEmpty) Text(context.subj(subjects), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
               const SizedBox(height: 6),
               if (active.isNotEmpty)
                 IconWords(Icons.event_available_rounded, context.tr('Booked: {time}', {'time': context.dayTimeWords(jDate(active, ['startAt']))}),

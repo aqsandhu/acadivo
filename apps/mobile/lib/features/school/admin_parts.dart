@@ -151,6 +151,124 @@ class TotalBand extends StatelessWidget {
   }
 }
 
+/// One number of a [ScreenBanner]: "34" over "students".
+typedef BannerFact = ({String value, String label});
+
+/// The compact header of an inner screen: the area's colour and icon, one
+/// plain sentence that says where things stand, and up to three numbers.
+/// Scrolls with the list under it.
+class ScreenBanner extends StatelessWidget {
+  const ScreenBanner({super.key, required this.area, required this.icon, required this.headline, this.detail, this.facts = const [], this.trailing, this.warning});
+  final Area area;
+  final IconData icon;
+  final String headline;
+  final String? detail;
+  final List<BannerFact> facts;
+  final Widget? trailing;
+
+  /// One thing that needs care ("3 sections without a class teacher"), in the warn colour under the facts.
+  final String? warning;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final s = t.colorScheme;
+    final tone = context.area(area);
+    final card = AppTheme.cardColor(s);
+    final urdu = context.isUrdu;
+    return Container(
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 14, 14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
+          colors: [Color.alphaBlend(tone.solid.withValues(alpha: 0.20), card), Color.alphaBlend(tone.solid.withValues(alpha: 0.07), card)],
+        ),
+        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+        border: Border.all(color: tone.solid.withValues(alpha: 0.22)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          AreaIcon(area, icon, size: 46),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(headline, style: t.textTheme.titleMedium?.copyWith(fontSize: urdu ? 18 : 17)),
+              if (detail != null && detail!.isNotEmpty)
+                Text(detail!, style: t.textTheme.bodySmall?.copyWith(fontSize: urdu ? 14.5 : 13.5, color: tone.text)),
+            ]),
+          ),
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+        ]),
+        if (facts.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: BoxDecoration(color: card.withValues(alpha: 0.72), borderRadius: BorderRadius.circular(14)),
+            child: IntrinsicHeight(
+              child: Row(children: [
+                for (var i = 0; i < facts.length; i++) ...[
+                  if (i > 0) VerticalDivider(width: 1, thickness: 1, indent: 6, endIndent: 6, color: tone.solid.withValues(alpha: 0.18)),
+                  Expanded(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      BigNumber(facts[i].value, size: 20),
+                      Text(facts[i].label, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+                    ]),
+                  ),
+                ],
+              ]),
+            ),
+          ),
+        ],
+        if (warning != null) ...[
+          const SizedBox(height: 10),
+          Row(children: [
+            Icon(Icons.error_outline_rounded, size: 18, color: Tone.warn.color(s)),
+            const SizedBox(width: 8),
+            Expanded(child: Text(warning!, style: t.textTheme.labelMedium?.copyWith(color: Tone.warn.color(s)))),
+          ]),
+        ],
+      ]),
+    );
+  }
+}
+
+/// A round one-tap action at the end of a person's row (call, message): 42 px
+/// to look at, 48 px to hit.
+class RoundAction extends StatelessWidget {
+  const RoundAction({super.key, required this.icon, required this.tooltip, required this.onTap, this.area = Area.teal});
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final Area area;
+  @override
+  Widget build(BuildContext context) {
+    final tone = context.area(area);
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 26,
+          child: SizedBox(
+            width: 46,
+            height: 48,
+            child: Center(
+              child: Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(color: tone.soft, shape: BoxShape.circle),
+                child: Icon(icon, size: 21, color: tone.text),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// One line of a hand-over card: what it is and the value to give away.
 typedef HandOverLine = ({String label, String value});
 

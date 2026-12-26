@@ -6,6 +6,7 @@ import { Request, Response } from "express";
 import { ApiResponse } from "../../utils/ApiResponse";
 import { actorOf, getStudentTeachers, pageMeta, pageOf } from "../communication/access";
 import * as reads from "./student.reads";
+import { schoolDayInfo } from "../academic-common/school-day";
 import * as svc from "./student.service";
 
 export async function dashboard(req: Request, res: Response) {
@@ -28,7 +29,8 @@ export async function timetable(req: Request, res: Response) {
 
 export async function attendance(req: Request, res: Response) {
   const a = actorOf(req);
-  return ApiResponse.success(res, await reads.attendance(a.tenantId, a.userId, req.query.month as string | undefined));
+  const [data, schoolDay] = await Promise.all([reads.attendance(a.tenantId, a.userId, req.query.month as string | undefined), schoolDayInfo(a.tenantId)]);
+  return ApiResponse.success(res, { ...data, schoolDay });
 }
 
 export async function homework(req: Request, res: Response) {

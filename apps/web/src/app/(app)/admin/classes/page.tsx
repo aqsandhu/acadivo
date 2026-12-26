@@ -24,6 +24,7 @@ import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
+import { shown } from "@/lib/i18n/names";
 
 export default function ClassesPage() {
   const { t } = useI18n();
@@ -53,6 +54,11 @@ export default function ClassesPage() {
         icon={<School />}
         title={t("school.structure.classesTitle")}
         description={t("school.structure.classesSub")}
+        facts={
+          classes.length > 0
+            ? [t("school.people.factClasses", { n: classes.length }), t("school.structure.factSections", { n: classes.reduce((sum, c) => sum + asList<Rec>(c.sections).length, 0) })]
+            : undefined
+        }
         actions={
           <Button onClick={() => setEditClass(null)}>
             <Plus /> {t("school.structure.addClass")}
@@ -84,12 +90,12 @@ export default function ClassesPage() {
                     <span className="font-display text-base font-semibold ltr-nums">{shortClassLabel(String(c.name)).slice(0, 3)}</span>
                   </AreaIcon>
                   <div className="min-w-0 flex-1">
-                    <h2 className="truncate text-lg font-semibold leading-tight">{String(c.name)}</h2>
+                    <h2 className="truncate text-lg font-semibold leading-tight">{shown.cls(c.name)}</h2>
                     <p className="text-sm text-muted-foreground">
                       {[t("school.structure.studentsCount", { n: f.number(pickNum(c, "studentCount", "_count.students")) }), t("school.dash.sectionsCount", { n: sections.length }), c.roomNumber ? `${t("school.structure.room")} ${c.roomNumber}` : ""].filter(Boolean).join(" · ")}
                     </p>
                   </div>
-                  <RowMenu words label={`${t("common.more")} — ${String(c.name)}`}>
+                  <RowMenu words label={`${t("common.more")} — ${shown.cls(c.name)}`}>
                     <MenuItem icon={<Pencil />} onSelect={() => setEditClass(c)}>
                       {t("school.structure.editClass")}
                     </MenuItem>

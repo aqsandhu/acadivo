@@ -46,6 +46,9 @@ class SkySubtitle extends StatelessWidget {
   }
 }
 
+/// Height of the soft shadow under the slim bar: the cards slide under it instead of being cut.
+const double kSkyBarEdge = 12;
+
 /// Sliver header for a home screen (use as the first sliver of a
 /// [CustomScrollView]).
 class SkyHeader extends StatelessWidget {
@@ -68,11 +71,12 @@ class SkyHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
     final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
-    final body = (context.isUrdu ? 204.0 : 184.0) + (scale - 1) * 60;
+    // About a fifth of a phone's height, so the first job below is on screen at once.
+    final body = (context.isUrdu ? 178.0 : 160.0) + (scale - 1) * 60;
     return SliverPersistentHeader(
       pinned: true,
       delegate: _SkyDelegate(
-        minExtent: top + 58,
+        minExtent: top + 58 + kSkyBarEdge,
         maxExtent: top + body,
         top: top,
         title: title,
@@ -120,9 +124,39 @@ class _SkyDelegate extends SliverPersistentHeaderDelegate {
     final ground = lerpDouble(20, 0, t)!;
     final open = (1 - t * 1.8).clamp(0.0, 1.0);
     final closed = ((t - 0.62) / 0.38).clamp(0.0, 1.0);
+    // The slim bar is a solid surface with a hairline and a soft shadow below it.
+    final edge = kSkyBarEdge * ((t - 0.7) / 0.3).clamp(0.0, 1.0);
+    final barColor = (phase ?? SkyPhase.debugOverride ?? (brightness == Brightness.dark ? SkyPhase.night : SkyPhase.now())).sky.first;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
-      child: Stack(fit: StackFit.expand, clipBehavior: Clip.hardEdge, children: [
+      child: Stack(fit: StackFit.expand, children: [
+        if (edge > 0)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: edge,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: (brightness == Brightness.dark ? 0.42 : 0.16) * edge / kSkyBarEdge),
+                      Colors.black.withValues(alpha: 0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          bottom: edge,
+          child: Stack(fit: StackFit.expand, clipBehavior: Clip.hardEdge, children: [
         SchoolSky(
           phase: phase,
           animate: t < 0.8,
@@ -131,7 +165,15 @@ class _SkyDelegate extends SliverPersistentHeaderDelegate {
         ),
         // Slim bar: the picture melts into the sky's own colour so the name stays readable.
         if (t > 0)
-          ColoredBox(color: (phase ?? SkyPhase.debugOverride ?? (brightness == Brightness.dark ? SkyPhase.night : SkyPhase.now())).sky.first.withValues(alpha: 0.9 * Curves.easeIn.transform(t))),
+          ColoredBox(color: barColor.withValues(alpha: Curves.easeIn.transform(t))),
+        if (edge > 0)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 1,
+            child: ColoredBox(color: Colors.white.withValues(alpha: 0.14 * edge / kSkyBarEdge)),
+          ),
         // The page's rounded top edge: the ground under the school.
         if (ground > 0.5)
           Positioned(
@@ -200,6 +242,8 @@ class _SkyDelegate extends SliverPersistentHeaderDelegate {
               child: trailing,
             ),
           ),
+          ]),
+        ),
       ]),
     );
   }

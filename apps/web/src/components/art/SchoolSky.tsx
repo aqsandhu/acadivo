@@ -3,6 +3,10 @@
 import { useEffect, useId, useState } from "react";
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
+import { RoleScene, type SkyScene } from "./RoleScene";
+
+export type { SkyScene } from "./RoleScene";
+export { sceneForRole } from "./RoleScene";
 
 /**
  * The Acadivo signature: a school under a sky that follows the time of day
@@ -167,6 +171,8 @@ const W = 2800;
 const G = 276;
 /** The school's own origin: it occupies x 0–420 of its group. */
 const SX = 2292;
+/** The role scene stands this far before the school (its own drawing is about 260 wide). */
+const SCENE_GAP = 290;
 
 function rng(seed: number) {
   let s = seed;
@@ -338,7 +344,7 @@ function School({ p }: { p: Palette }) {
   );
 }
 
-function Ground({ p }: { p: Palette }) {
+function Ground({ p, scene }: { p: Palette; scene?: SkyScene }) {
   return (
     <>
       <path d={FAR_A} fill={p.farA} opacity={p.farAOpacity} />
@@ -370,6 +376,20 @@ function Ground({ p }: { p: Palette }) {
         <ellipse cx={SX + 352} cy={G + 4} rx={15} ry={7} />
         <ellipse cx={SX - 20} cy={G + 4} rx={20} ry={8} />
       </g>
+      {scene === "driver" && (
+        <>
+          <rect x={0} y={G + 6} width={W} height={15} fill="#000000" opacity={0.26} />
+          <path d={`M0 ${G + 13.5}H${W}`} stroke={p.path} strokeOpacity={0.7} strokeWidth={1.6} strokeDasharray="22 16" />
+        </>
+      )}
+      {/* the role's own picture, beside the school; drawn larger on phones, where the whole scene is small */}
+      {scene && (
+        <g transform={`translate(${SX - SCENE_GAP} ${G})`} data-scene={scene}>
+          <g className="sky-scene">
+            <RoleScene scene={scene} p={p} />
+          </g>
+        </g>
+      )}
     </>
   );
 }
@@ -422,7 +442,7 @@ const LAYOUT: Record<"wide" | "compact" | "tall", Layout> = {
   // home banner on desktop: words on the start side, sky details from the middle on
   wide: { orb: [55, 23], orbLow: [57, 65], clouds: [[36, 11, 1.25, 1], [70, 30, 0.9, 0.8], [8, 38, 0.7, 0.55], [90, 7, 0.62, 0.7]], kites: [[66, 16], [44, 33]], birds: [71, 13], birdsLow: [30, 30] },
   // phones: the words take the whole width, so everything keeps to the end side
-  compact: { orb: [89, 15], orbLow: [52, 90], clouds: [[60, 4, 0.8, 0.75], [96, 36, 0.7, 0.6]], kites: [[92, 60]], birds: [72, 12], birdsLow: [86, 30] },
+  compact: { orb: [89, 15], orbLow: [52, 90], clouds: [[60, 4, 0.8, 0.75], [96, 36, 0.7, 0.6]], kites: [[93, 44]], birds: [72, 12], birdsLow: [86, 30] },
   // tall login panel: the words sit in the top half, the sky details between them and the school
   tall: { orb: [76, 45], orbLow: [66, 60], clouds: [[66, 5, 1, 0.8], [6, 52, 1.1, 0.9], [78, 30, 0.8, 0.7], [48, 60, 0.7, 0.6]], kites: [[30, 55], [88, 35]], birds: [42, 53], birdsLow: [28, 52] },
 };
@@ -513,8 +533,11 @@ function Sky({ phase, p, gid, layout }: { phase: SkyPhase; p: Palette; gid: stri
 export function SchoolSky({
   phase: fixed,
   variant = "banner",
+  scene,
   className,
 }: {
+  /** A small drawing for the role whose home this is, beside the school (see RoleScene). */
+  scene?: SkyScene;
   /** Fix the phase (tests, previews). Otherwise it follows the local hour, and the dark theme always shows night. */
   phase?: SkyPhase;
   /** banner: wide and low (home screens). panel: tall (login). header: phone header of the public pages. */
@@ -570,12 +593,12 @@ export function SchoolSky({
           className={cn(
             "sky-in absolute inset-x-0 w-full",
             variant === "header" ? "bottom-6" : "bottom-0",
-            variant === "banner" && "h-[92px] sm:h-[94%]",
+            variant === "banner" && "h-[76px] sm:h-[94%]",
             variant === "header" && "h-[66%] sm:h-[80%]",
             variant === "panel" && "h-[44%] max-h-[460px] min-h-[260px]"
           )}
         >
-          <Ground p={p} />
+          <Ground p={p} scene={scene} />
         </svg>
       )}
       {/* the dark theme keeps the night sky, a little dimmer, so it stays restful */}

@@ -13,6 +13,8 @@ import { asList } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useClasses } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import { className as classNameIn, displayLocale, sectionName as sectionNameIn, shown as names, subjectName } from "@/lib/i18n/names";
+import type { Locale } from "@/lib/i18n/core";
 import { cn } from "@/lib/utils";
 import { Field } from "@/components/ui/field";
 import { inputClass } from "@/components/ui/input";
@@ -36,11 +38,14 @@ interface Pair {
 }
 
 /** "Class 5" + "A" → "5-A"; names that are not a number stay as they are ("Nursery-A"). */
-export function shortClassLabel(className: string, sectionName?: string) {
+export function shortClassLabel(className: string, sectionName?: string, locale: Locale = displayLocale()) {
   const name = className.trim();
   const m = /^(?:class|grade|year|جماعت|کلاس)?\s*(\d{1,2})(?:st|nd|rd|th)?$/i.exec(name);
-  const cls = m ? m[1]! : name;
-  return sectionName ? `${cls}-${sectionName}` : cls;
+  // A number stays a number ("5-A"); a name is shown in the screen's language ("نرسری – A").
+  if (m) return sectionName ? `${m[1]!}-${sectionName}` : m[1]!;
+  const cls = classNameIn(name, locale);
+  if (cls === name) return sectionName ? `${name}-${sectionName}` : name;
+  return sectionName ? `${cls} – ${sectionNameIn(sectionName, locale)}` : cls;
 }
 
 const CHIPS_MAX = 12;
@@ -63,19 +68,19 @@ export function ClassSectionPicker({
   /** Choose the teacher's own section (else the first) when nothing is chosen yet. Default true. */
   autoSelect?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { classes, classOptions, loading, data } = useClasses();
   const [search, setSearch] = useState("");
   const uid = useId();
   const cls = useMemo(() => classes.find((c) => c.id === value.classId), [classes, value.classId]);
-  const sections = useMemo(() => (cls?.sections ?? []).map((s) => ({ value: s.id, label: s.name })), [cls]);
+  const sections = useMemo(() => (cls?.sections ?? []).map((s) => ({ value: s.id, label: sectionNameIn(s.name, locale) })), [cls, locale]);
   const subjects = useMemo(
     () =>
       (cls?.subjects ?? [])
         .filter((s) => !s.sectionId || s.sectionId === value.sectionId)
         .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
-        .map((s) => ({ value: s.id, label: s.name })),
-    [cls, value.sectionId]
+        .map((s) => ({ value: s.id, label: subjectName(s.name, locale) })),
+    [cls, value.sectionId, locale]
   );
 
   /** Every class-section as one choice, with what the API tells about it (students, own class). */
@@ -88,10 +93,10 @@ export function ClassSectionPicker({
     }
     return classes.flatMap((c) =>
       c.sections.length
-        ? c.sections.map((s) => ({ classId: c.id, sectionId: s.id, className: c.name, sectionName: s.name, short: shortClassLabel(c.name, s.name), ...extra.get(s.id) }))
-        : [{ classId: c.id, sectionId: "", className: c.name, sectionName: "", short: shortClassLabel(c.name) }]
+        ? c.sections.map((s) => ({ classId: c.id, sectionId: s.id, className: c.name, sectionName: s.name, short: shortClassLabel(c.name, s.name, locale), ...extra.get(s.id) }))
+        : [{ classId: c.id, sectionId: "", className: c.name, sectionName: "", short: shortClassLabel(c.name, undefined, locale) }]
     );
-  }, [classes, data]);
+  }, [classes, data, locale]);
   const chips = pairs.length > 0;
   const many = pairs.length > CHIPS_MAX;
 
@@ -185,7 +190,7 @@ export function ClassSectionPicker({
         type="button"
         role="radio"
         aria-checked={on}
-        aria-label={[p.className, p.sectionName].filter(Boolean).join(" – ") + (isDone ? ` (${t("data.picker.done")})` : "")}
+        aria-label={names.clsSec(p.className, p.sectionName) + (isDone ? ` (${t("data.picker.done")})` : "")}
         onClick={() => onChange({ classId: p.classId, sectionId: p.sectionId, subjectId: "" })}
         className={cn(
           "relative flex min-w-[5.25rem] flex-col items-start justify-center rounded-2xl border px-3.5 text-start transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[.98]",
@@ -228,7 +233,7 @@ export function ClassSectionPicker({
                 .filter((c) => shown.some((p) => p.classId === c.id))
                 .map((c) => (
                   <div key={c.id}>
-                    <p className="mb-1.5 text-xs font-medium text-muted-foreground">{c.name}</p>
+                    <p className="mb-1.5 text-xs font-medium text-muted-foreground">{names.cls(c.name)}</p>
                     <div className="flex flex-wrap gap-2">{shown.filter((p) => p.classId === c.id).map(chip)}</div>
                   </div>
                 ))

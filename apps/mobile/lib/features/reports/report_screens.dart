@@ -44,7 +44,7 @@ class ReportCard extends ConsumerWidget {
     final status = jStr(r, ['status'], 'COMPLETED');
     final ready = status == 'COMPLETED';
     final student = jName(r['student']);
-    final cls = classLabelOf(r['student']);
+    final cls = context.cls(classLabelOf(r['student']));
     return AppCard(
       onTap: onTap,
       padding: const EdgeInsets.all(12),
@@ -307,7 +307,7 @@ class _RequestReportScreenState extends ConsumerState<RequestReportScreen> {
                             key: Key('report-teacher-${jId(tch)}'),
                             leading: Avatar(name: jName(tch), url: jStr(tch, ['avatar']), radius: 20),
                             title: jName(tch),
-                            subtitle: [if (jBool(tch, ['isClassTeacher'])) context.tr('Class teacher'), subjects].where((e) => e.isNotEmpty).dots(context.isUrdu),
+                            subtitle: [if (jBool(tch, ['isClassTeacher'])) context.tr('Class teacher'), context.subj(subjects)].where((e) => e.isNotEmpty).dots(context.isUrdu),
                             onTap: asked
                                 ? () => showToast(context, context.tr('Your earlier request to this teacher is still waiting.'))
                                 : () {
@@ -571,7 +571,7 @@ class _FillReportScreenState extends ConsumerState<FillReportScreen> {
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                             child: Row(children: [
-                              Expanded(flex: 5, child: Text(jStr(sub, ['subject', 'name']), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodyMedium)),
+                              Expanded(flex: 5, child: Text(context.subj(jStr(sub, ['subject', 'name'])), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodyMedium)),
                               Expanded(
                                 flex: 4,
                                 child: PercentBar(

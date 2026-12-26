@@ -242,7 +242,7 @@ class LiveClassCard extends ConsumerWidget {
     final canManage = manage || owner;
     // Other teachers of the section see the class but only its own teacher can start it.
     final open = (status == 'SCHEDULED' || status == 'LIVE') && (role != 'TEACHER' || owner);
-    final cls = [jStr(lc, ['class.name']), jStr(lc, ['section.name'])].where((e) => e.isNotEmpty).join(' - ');
+    final cls = context.cls([jStr(lc, ['class.name']), jStr(lc, ['section.name'])].where((e) => e.isNotEmpty).join(' - '));
     final kids = jList(lc['forStudents']);
     final myAtt = jList(lc['myAttendance']).where((a) => jStr(a, ['status']).isNotEmpty).toList();
     final recording = jStr(lc, ['recordingUrl']);
@@ -263,7 +263,7 @@ class LiveClassCard extends ConsumerWidget {
     final soon = live || (status == 'SCHEDULED' && mins != null && mins <= 15);
     final teal = context.area(Area.teal);
     final subject = jStr(lc, ['subject.name']);
-    final about = [subject, cls, if (role != 'TEACHER' || !owner) jStr(lc, ['teacher.name'])].where((e) => e.isNotEmpty).dots(context.isUrdu);
+    final about = [context.subj(subject), cls, if (role != 'TEACHER' || !owner) jStr(lc, ['teacher.name'])].where((e) => e.isNotEmpty).dots(context.isUrdu);
     Widget joinButton(String label, VoidCallback onPressed) {
       final child = Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
         Icon(live ? Icons.sensors_rounded : Icons.videocam_rounded, size: 22),
@@ -320,7 +320,7 @@ class LiveClassCard extends ConsumerWidget {
         ]),
         if (jStr(lc, ['description']).isNotEmpty) ...[
           const SizedBox(height: 6),
-          Text(jStr(lc, ['description']), textDirection: textDirectionOf(jStr(lc, ['description'])), textAlign: appStart(context), maxLines: 3, overflow: TextOverflow.ellipsis),
+          Text(context.named(jStr(lc, ['description'])), textDirection: textDirectionOf(context.named(jStr(lc, ['description']))), textAlign: appStart(context), maxLines: 3, overflow: TextOverflow.ellipsis),
         ],
         if (myAtt.isNotEmpty) ...[
           const SizedBox(height: 8),
@@ -542,7 +542,7 @@ class _ScheduleLiveClassScreenState extends ConsumerState<ScheduleLiveClassScree
   Widget build(BuildContext context) {
     final cs = widget.classSection;
     return Scaffold(
-      appBar: AppBar(title: Text('${context.tr('Schedule a class')} · ${cs.label}')),
+      appBar: AppBar(title: Text('${context.tr('Schedule a class')} · ${context.cls(cs.label)}')),
       body: Form(
         key: _form,
         child: ListView(padding: kPagePadding, children: [
@@ -577,7 +577,7 @@ class _ScheduleLiveClassScreenState extends ConsumerState<ScheduleLiveClassScree
               value: _subjectId,
               isExpanded: true,
               decoration: InputDecoration(labelText: context.tr('Subject')),
-              items: [for (final s in cs.subjects) DropdownMenuItem(value: s.id, child: Text(s.name))],
+              items: [for (final s in cs.subjects) DropdownMenuItem(value: s.id, child: Text(context.subj(s.name)))],
               validator: (v) => v == null ? context.tr('Required') : null,
               onChanged: (v) => setState(() => _subjectId = v),
             ),
@@ -586,7 +586,7 @@ class _ScheduleLiveClassScreenState extends ConsumerState<ScheduleLiveClassScree
             Row(children: [
               SubjectIcon(cs.subjects.first.name),
               const SizedBox(width: 12),
-              Expanded(child: Text(cs.subjects.first.name, style: Theme.of(context).textTheme.titleMedium)),
+              Expanded(child: Text(context.subj(cs.subjects.first.name), style: Theme.of(context).textTheme.titleMedium)),
             ]),
             const SizedBox(height: 16),
           ],

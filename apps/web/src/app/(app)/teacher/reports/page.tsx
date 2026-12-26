@@ -28,6 +28,7 @@ import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { DateField } from "@/components/ui/date-field";
 
 type Tab = "PENDING" | "COMPLETED" | "REJECTED";
 const REPORT_TYPES = ["PROGRESS", "ATTENDANCE", "BEHAVIOR", "COMPREHENSIVE"] as const;
@@ -450,10 +451,10 @@ function ReportForm({ request, onClose }: { request?: Rec; onClose: () => void }
                   <p className="text-sm font-medium">{t("classroom.reports.period")}</p>
                   <FormGrid>
                     <Field label={t("common.from")} optional error={fe.from}>
-                      <Input type="date" value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} />
+                      <DateField value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} />
                     </Field>
                     <Field label={t("common.to")} optional error={fe.to}>
-                      <Input type="date" value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} />
+                      <DateField value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} />
                     </Field>
                   </FormGrid>
                 </div>

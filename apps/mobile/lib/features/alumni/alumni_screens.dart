@@ -557,7 +557,7 @@ class _RequestCard extends StatelessWidget {
     final r = request;
     final status = jStr(r, ['status']);
     final who = [
-      if (viewer != 'STUDENT') context.tr('From {name}', {'name': [jStr(r, ['student.name']), jStr(r, ['student.className'])].where((x) => x.isNotEmpty).dots(context.isUrdu)}),
+      if (viewer != 'STUDENT') context.tr('From {name}', {'name': [jStr(r, ['student.name']), context.cls(jStr(r, ['student.className']))].where((x) => x.isNotEmpty).dots(context.isUrdu)}),
       if (viewer != 'ALUMNI') context.tr('To {name}', {'name': jStr(r, ['mentor.name'])}),
     ].join('\n');
     return Padding(
@@ -636,6 +636,11 @@ class MentorInboxScreen extends ConsumerWidget {
             area: Area.coral,
             title: context.tr('No requests yet'),
             message: context.tr('No requests yet. Switch mentorship on in your profile to hear from students.'),
+            examples: [
+              context.tr('How did you choose your field?'),
+              context.tr('How should I prepare for university admission?'),
+              context.tr('What is a working day like in your job?'),
+            ],
             actionLabel: context.tr('My alumni profile'),
             actionIcon: Icons.badge_rounded,
             onAction: () => push(context, const AlumniProfileScreen()),
@@ -690,7 +695,15 @@ class StudentAlumniScreen extends ConsumerWidget {
             PagedList(
               path: ApiConstants.alumniMentors,
               emptyBuilder: (context) =>
-                  FriendlyEmpty(area: Area.coral, title: context.tr('No mentors yet'), message: context.tr('No mentors yet. Alumni who offer guidance appear here.')),
+                  FriendlyEmpty(
+                area: Area.coral,
+                title: context.tr('No mentors yet'),
+                message: context.tr('No mentors yet. Alumni who offer guidance appear here.'),
+                examples: [
+                  context.tr('How did you choose your field?'),
+                  context.tr('How should I prepare for university admission?'),
+                ],
+              ),
               itemBuilder: (c, p, _) => AlumnusCard(
                 person: p,
                 action: FilledButton(key: Key('ask-${jId(p)}'), onPressed: () => _ask(c, ref, p), child: Text(c.tr('Ask for guidance'))),
@@ -701,7 +714,8 @@ class StudentAlumniScreen extends ConsumerWidget {
               path: ApiConstants.alumniRequests,
               emptyBuilder: (context) => FriendlyEmpty(
                 area: Area.coral,
-                message: context.tr('You have not asked a mentor yet'),
+                title: context.tr('You have not asked a mentor yet'),
+                message: context.tr('Pick a former student of your school and ask about studies or work. The school checks every request first.'),
                 actionLabel: context.tr('Mentors'),
                 actionIcon: Icons.volunteer_activism_rounded,
                 onAction: () => DefaultTabController.of(context).animateTo(0),
@@ -751,7 +765,11 @@ class AlumniReviewScreen extends ConsumerWidget {
             ),
             PagedList(
               path: ApiConstants.alumniRequests,
-              emptyBuilder: (context) => FriendlyEmpty(area: Area.coral, message: context.tr('No mentorship requests yet')),
+              emptyBuilder: (context) => FriendlyEmpty(
+                area: Area.coral,
+                title: context.tr('No mentorship requests yet'),
+                message: context.tr('When a student asks a former student for guidance, the request comes here first for your approval.'),
+              ),
               itemBuilder: (c, r, reload) {
                 Future<void> decide(bool approve) async {
                   final note = await _askNote(c, c.tr(approve ? 'Approve' : 'Reject'), c.tr('Note to the student'));

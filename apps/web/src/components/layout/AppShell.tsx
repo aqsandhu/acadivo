@@ -72,7 +72,7 @@ function MobileBottomNav({ role, badges, menuOpen, onMenu, onMenuIntent }: { rol
   // Unread messages show on "Menu" when Messages is not in the bar itself (the bell already counts notifications).
   const messagesInMenu = !items.some((i) => i.badge === "messages") && visibleGroups(role, user?.permissions).some((g) => g.items.some((i) => i.badge === "messages"));
   const elsewhere = messagesInMenu ? badges.messages : 0;
-  const cell = "group relative flex h-16 w-full flex-col items-center justify-center gap-0.5 px-0.5 text-[11.5px] font-medium leading-4 outline-none rtl:text-[12.5px]";
+  const cell = "group relative flex h-16 w-full flex-col items-center justify-center gap-0.5 px-0.5 text-[12.5px] font-medium leading-4 outline-none rtl:text-[13px]";
   const pill = "relative flex h-7 w-[52px] items-center justify-center rounded-full transition-colors duration-200 group-focus-visible:ring-2 group-focus-visible:ring-ring [&_svg]:h-6 [&_svg]:w-6";
   const bubble = "absolute -top-1 start-[calc(50%+6px)] flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-card bg-destructive px-1 text-[10px] font-bold leading-none text-destructive-foreground ltr-nums";
   return (
@@ -296,15 +296,23 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
             <div className="min-w-0 flex-1 lg:hidden">
               {/* dir="auto": an English school name on an Urdu screen is cut at its end, not at its start. */}
-              <p dir="auto" className="font-display truncate text-[15px] font-semibold leading-tight rtl:text-right">{barTitle}</p>
-              {barSub && <p dir="auto" className="truncate text-[11.5px] leading-tight text-muted-foreground rtl:text-right rtl:text-[12.5px]">{barSub}</p>}
+              {/* A long school name takes two short lines instead of being cut ("Allama Iqbal Pu…"). */}
+              <p dir="auto" className={cn("font-display line-clamp-2 font-semibold text-balance rtl:text-right", !pageName && barTitle.length > 16 ? "text-[13px] leading-[1.2]" : "text-[15px] leading-tight")}>
+                {barTitle}
+              </p>
+              {/* With a two-line school name the role word goes: the home screen greets the person by name anyway. */}
+              {barSub && (pageName || barTitle.length <= 16) && (
+                <p dir="auto" className={cn("text-[11.5px] leading-[1.2] text-muted-foreground rtl:text-right", pageName ? "line-clamp-2 text-balance" : "truncate rtl:text-[12.5px]")}>
+                  {barSub}
+                </p>
+              )}
             </div>
             <div className="hidden min-w-0 flex-1 lg:block">{schoolName && <p className="truncate text-sm font-semibold text-muted-foreground">{schoolName}</p>}</div>
             <div className="ms-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
               <Button variant="ghost" size="icon" className="lg:hidden" onClick={openSearch} onPointerEnter={loadSearch} onFocus={loadSearch} aria-label={t("shell.findPage")} aria-haspopup="dialog" data-testid="topbar-search">
                 <Search className="!h-5 !w-5" />
               </Button>
-              <LanguageToggle className="h-11 min-w-11 px-2.5" />
+              <LanguageToggle compact className="h-11 min-w-11 px-2 sm:px-2.5" />
               {/* On phones the light/dark switch lives in the Menu sheet, so the bar stays calm. */}
               <ThemeToggle className="hidden sm:inline-flex" />
               <NotificationBell />

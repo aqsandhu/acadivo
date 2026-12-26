@@ -24,6 +24,8 @@ import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toaster";
+import { shown } from "@/lib/i18n/names";
+import { DateField } from "@/components/ui/date-field";
 
 const TYPES = ["QUIZ", "MIDTERM", "FINAL", "ASSIGNMENT", "PROJECT", "PRACTICAL", "ORAL"] as const;
 const TERMS = ["FIRST", "SECOND", "THIRD", "FINAL"] as const;
@@ -128,14 +130,14 @@ export function ExamsManager() {
             const dates = g.rows.map((r) => String(r.startDate ?? "")).filter(Boolean).sort();
             const done = g.rows.filter((r) => r.status === "COMPLETED").length;
             return (
-              <section key={g.key} className="surface overflow-hidden" aria-label={`${g.className} — ${tx(`enums.examType.${g.type}`)}`}>
+              <section key={g.key} className="surface overflow-hidden" aria-label={`${shown.cls(g.className)} — ${tx(`enums.examType.${g.type}`)}`}>
                 <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-area-violet/[.06] px-4 py-3 sm:px-5">
                   <AreaIcon area="violet" size={40}>
                     <Trophy />
                   </AreaIcon>
                   <div className="min-w-0 flex-1">
                     <h2 className="text-base font-semibold leading-tight">
-                      {g.className} · {tx(`enums.examType.${g.type}`)}
+                      {shown.cls(g.className)} · {tx(`enums.examType.${g.type}`)}
                     </h2>
                     <p className="text-sm text-muted-foreground">
                       {[g.term ? tx(`classroom.terms.${g.term}`) : "", dates.length ? (dates[0] === dates[dates.length - 1] ? f.date(dates[0]) : `${f.date(dates[0])} – ${f.date(dates[dates.length - 1])}`) : ""].filter(Boolean).join(" · ")}
@@ -145,12 +147,12 @@ export function ExamsManager() {
                 </header>
                 <ul className="divide-y">
                   {g.rows.map((r) => {
-                    const subject = r.subject ? pickStr(r, "subject.name") : t("classroom.marks.allSubjects");
+                    const subject = r.subject ? shown.subject(pickStr(r, "subject.name")) : t("classroom.marks.allSubjects");
                     const entered = pickNum(r, "_count.marks");
                     return (
                       <li key={String(r.id)} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5" data-testid="exam-row">
                         <button type="button" onClick={() => setEdit(r)} className="min-w-0 flex-1 basis-56 rounded-lg text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t("common.edit")} — ${String(r.name)}`}>
-                          <span className="block font-medium [overflow-wrap:anywhere]">{String(r.name)}</span>
+                          <span className="block font-medium [overflow-wrap:anywhere]">{shown.exam(r.name)}</span>
                           <span className="block text-sm text-muted-foreground">
                             <bdi>{subject}</bdi> · <bdi className="whitespace-nowrap">{f.date(r.startDate)}</bdi> · {t("school.exams.outOf", { n: String(r.maxMarks) })}
                             {entered > 0 ? ` · ${t("school.exams.entered", { n: f.number(entered) })}` : ""}
@@ -298,10 +300,10 @@ function ExamForm({ exam, onClose }: { exam: Rec | null; onClose: () => void }) 
             <Input type="number" min={0} max={100} value={form.weightage} onChange={set("weightage")} />
           </Field>
           <Field label={t("classroom.marks.startDate")} error={fe.startDate}>
-            <Input type="date" value={form.startDate} onChange={set("startDate")} />
+            <DateField value={form.startDate} onChange={set("startDate")} />
           </Field>
           <Field label={t("classroom.marks.endDate")} optional error={fe.endDate}>
-            <Input type="date" value={form.endDate} onChange={set("endDate")} />
+            <DateField value={form.endDate} onChange={set("endDate")} />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label={t("classroom.homework.maxMarks")} error={fe.maxMarks}>

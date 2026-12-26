@@ -30,6 +30,7 @@ import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { MoreOptions } from "../_parts";
+import { DateField } from "@/components/ui/date-field";
 
 const ROLES = ["STUDENT", "PARENT", "TEACHER", "PRINCIPAL", "ADMIN"] as const;
 const TYPES = ["SCHOOL", "COLLEGE", "UNIVERSITY"] as const;
@@ -120,6 +121,7 @@ export default function AdsPage() {
         icon={<Megaphone />}
         title={t("platform.ads.title")}
         description={t("platform.ads.subtitle")}
+        facts={q.meta && !status ? [t("platform.ads.factAds", { n: q.meta.total })] : undefined}
         actions={
           <Button onClick={() => setEdit(null)}>
             <Plus /> {t("platform.ads.newAd")}
@@ -494,10 +496,10 @@ function AdForm({ ad, onClose }: { ad: Rec | null; onClose: () => void }) {
             {heading(3, t("platform.ads.secWhen"))}
             <FormGrid>
               <Field label={t("platform.ads.startDate")} error={fe.startDate}>
-                <Input type="date" value={form.startDate} onChange={set("startDate")} />
+                <DateField value={form.startDate} onChange={set("startDate")} />
               </Field>
               <Field id="ad-end" label={t("platform.ads.endDate")} error={fe.endDate ?? (endBeforeStart ? t("platform.ads.endBeforeStart") : undefined)} hint={days >= 1 ? t("platform.ads.runsDays", { n: days }) : undefined}>
-                <Input type="date" value={form.endDate} min={form.startDate || undefined} onChange={set("endDate")} />
+                <DateField value={form.endDate} min={form.startDate || undefined} onChange={set("endDate")} />
               </Field>
             </FormGrid>
             <div className="flex flex-wrap items-center gap-2">

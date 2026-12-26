@@ -23,6 +23,7 @@ import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
 import { useConfirm } from "@/components/ui/confirm";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toaster";
+import { shown } from "@/lib/i18n/names";
 
 type View = "class" | "school";
 const WEEK = [1, 2, 3, 4, 5, 6];
@@ -180,7 +181,7 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
     setTried((n) => n + 1);
     setDay((d) => WEEK[(WEEK.indexOf(d) + 1) % WEEK.length]!);
   }, [chosen, q.loading, q.error, q.data, entries.length, tried]);
-  const rows = classes.flatMap((c) => c.sections.map((s) => ({ classId: c.id, sectionId: s.id, label: `${c.name} – ${s.name}` })));
+  const rows = classes.flatMap((c) => c.sections.map((s) => ({ classId: c.id, sectionId: s.id, label: shown.clsSec(c.name, s.name) })));
   const periods = Array.from({ length: Math.max(8, ...entries.map((e) => Number(e.periodNumber) || 0)) }, (_, i) => i + 1);
   const ofSection = (sid: string) => entries.filter((e) => String(e.sectionId ?? e.section?.id) === sid);
   const at = (sid: string, p: number) => entries.find((e) => String(e.sectionId ?? e.section?.id) === sid && Number(e.periodNumber) === p);
@@ -228,7 +229,7 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
                       <td key={p} className="p-0 align-top">
                         {e ? (
                           <button type="button" onClick={() => onEdit(e, r.classId, r.sectionId, ofSection(r.sectionId))} className="h-full min-h-[56px] w-full rounded-lg border bg-primary/5 p-1.5 text-start transition hover:border-primary">
-                            <span className="block truncate text-xs font-semibold">{pickStr(e, "subject.name")}</span>
+                            <span className="block truncate text-xs font-semibold">{shown.subject(pickStr(e, "subject.name"))}</span>
                             <span className="block truncate text-[11px] text-muted-foreground">{pickStr(e, "teacher.name")}</span>
                             {e.roomNumber ? <span className="block truncate text-[11px] text-muted-foreground">{String(e.roomNumber)}</span> : null}
                           </button>

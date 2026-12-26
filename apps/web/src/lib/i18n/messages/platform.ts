@@ -56,6 +56,9 @@ export const platform = {
     noSchoolsYet: ["No school has joined yet", "ابھی کوئی ادارہ شامل نہیں ہوا"],
   },
   schools: {
+    factSchools: ["{n} {n|institute|institutes}", "{n} ادارے"],
+    factStudents: ["{n} students", "{n} طلبہ"],
+    factPending: ["{n} waiting for approval", "{n} منظوری کے منتظر"],
     activeUsers30d: ["Active users (30 days)", "فعال صارفین (30 دن)"],
     editDetails: ["Edit details", "معلومات میں ترمیم"],
     detailsSaved: ["Institute details saved", "ادارے کی معلومات محفوظ ہو گئیں"],
@@ -319,6 +322,7 @@ export const platform = {
     toPeople: ["{n} {n|person|people}", "{n} افراد"],
   },
   ads: {
+    factAds: ["{n} {n|ad|ads}", "{n} اشتہار"],
     title: ["Advertisements", "اشتہارات"],
     subtitle: ["Upload ads and target them by city, province, institute type and role. Users see them only as a notification and on their Offers page — never on daily work pages.", "اشتہار اپ لوڈ کریں اور شہر، صوبے، ادارے کی قسم اور کردار کے مطابق بھیجیں۔ صارفین انہیں صرف اطلاع اور آفرز صفحے پر دیکھتے ہیں — روزمرہ کام کے صفحات پر کبھی نہیں۔"],
     newAd: ["New advertisement", "نیا اشتہار"],
@@ -411,6 +415,7 @@ export const platform = {
     openSchool: ["Open school", "ادارہ کھولیں"],
   },
   team: {
+    factOff: ["{n} switched off", "{n} بند"],
     title: ["Super admin team", "سپر ایڈمن ٹیم"],
     subtitle: ["Give other people super admin access to only the parts they need.", "دوسرے افراد کو صرف ضرورت کے حصوں کی سپر ایڈمن رسائی دیں۔"],
     add: ["Add super admin", "سپر ایڈمن شامل کریں"],
@@ -557,6 +562,7 @@ export const platform = {
     forStudentHint: ["A family paid for the AI study helper.", "خاندان نے اے آئی اسٹڈی ہیلپر کی ادائیگی کی۔"],
   },
   audit: {
+    factEntries: ["{n} {n|entry|entries}", "{n} اندراج"],
     title: ["Audit log", "آڈٹ لاگ"],
     subtitle: ["Who did what, and when.", "کس نے کیا کیا، اور کب۔"],
     action: ["Action", "عمل"],

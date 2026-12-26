@@ -521,7 +521,7 @@ class _Bubble extends StatelessWidget {
           Row(mainAxisSize: MainAxisSize.min, children: [
             Text(fmtTime(message.createdAt),
                 textDirection: TextDirection.ltr,
-                style: TextStyle(fontFamily: AppTheme.bodyFont, color: quiet, fontSize: 11.5, height: 1.2)),
+                style: TextStyle(fontFamily: AppTheme.bodyFont, color: quiet, fontSize: 13, height: 1.2)),
             if (mine) ...[
               const SizedBox(width: 4),
               Tooltip(

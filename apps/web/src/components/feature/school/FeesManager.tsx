@@ -34,6 +34,8 @@ import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toaster";
+import { shown } from "@/lib/i18n/names";
+import { DateField } from "@/components/ui/date-field";
 
 type Tab = "collect" | "defaulters" | "records" | "structures" | "discounts" | "payments" | "overview";
 const TABS: Tab[] = ["collect", "defaulters", "records", "structures", "discounts", "payments", "overview"];
@@ -324,7 +326,7 @@ function InstallmentModal({ record, onClose }: { record: Rec; onClose: () => voi
               <Input type="number" min={2} max={24} value={count} onChange={(e) => setCount(e.target.value)} />
             </Field>
             <Field label={t("school.fees.firstDue")}>
-              <Input type="date" value={first} onChange={(e) => setFirst(e.target.value)} />
+              <DateField value={first} onChange={(e) => setFirst(e.target.value)} />
             </Field>
             <Field label={t("school.fees.everyMonths")}>
               <Input type="number" min={1} max={12} value={every} onChange={(e) => setEvery(e.target.value)} />
@@ -410,7 +412,7 @@ function GenerateModal({ onClose }: { onClose: () => void }) {
       <div className="space-y-4">
         <FormError message={m.error?.message} />
         <Field label={t("school.fees.feeName")} error={m.fieldErrors.feeStructureId}>
-          <Select value={form.feeStructureId} onChange={(e) => setForm((p) => ({ ...p, feeStructureId: e.target.value }))} options={structures.map((s) => ({ value: String(s.id), label: `${s.name} · ${tx(`enums.frequency.${s.frequency}`)}` }))} placeholder={t("common.selectPlaceholder")} />
+          <Select value={form.feeStructureId} onChange={(e) => setForm((p) => ({ ...p, feeStructureId: e.target.value }))} options={structures.map((s) => ({ value: String(s.id), label: `${shown.fee(s.name)} · ${tx(`enums.frequency.${s.frequency}`)}` }))} placeholder={t("common.selectPlaceholder")} />
         </Field>
         <FormGrid>
           <Field label={t("common.class")} optional>
@@ -420,7 +422,7 @@ function GenerateModal({ onClose }: { onClose: () => void }) {
             <Select value={form.sectionId} onChange={(e) => setForm((p) => ({ ...p, sectionId: e.target.value }))} options={sectionsOf(form.classId)} placeholder={t("comms.compose.allSections")} disabled={!form.classId} />
           </Field>
           <Field label={t("common.dueDate")} error={m.fieldErrors.dueDate}>
-            <Input type="date" value={form.dueDate} onChange={(e) => setForm((p) => ({ ...p, dueDate: e.target.value }))} />
+            <DateField value={form.dueDate} onChange={(e) => setForm((p) => ({ ...p, dueDate: e.target.value }))} />
           </Field>
           <Field label={t("school.fees.period")} optional>
             <Input value={form.period} onChange={(e) => setForm((p) => ({ ...p, period: e.target.value }))} placeholder={t("school.fees.periodPh")} />
@@ -753,7 +755,7 @@ function DiscountForm({ sibling, onClose }: { sibling: boolean; onClose: () => v
             </Field>
           )}
           <Field label={t("school.fees.expiry")} optional>
-            <Input type="date" value={form.expiryDate} onChange={(e) => setForm((p) => ({ ...p, expiryDate: e.target.value }))} />
+            <DateField value={form.expiryDate} onChange={(e) => setForm((p) => ({ ...p, expiryDate: e.target.value }))} />
           </Field>
           {!sibling && (
             <Field label={t("common.remarks")} optional>
@@ -820,7 +822,7 @@ function Payments() {
                     {pickStr(r, "feeRecord.feeStructure.name") ? (
                       <>
                         {" · "}
-                        <bdi>{pickStr(r, "feeRecord.feeStructure.name")}</bdi>
+                        <bdi>{shown.fee(pickStr(r, "feeRecord.feeStructure.name"))}</bdi>
                       </>
                     ) : null}
                   </p>

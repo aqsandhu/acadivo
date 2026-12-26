@@ -180,7 +180,15 @@ export function AlumniMentorshipPage() {
           </Button>
         </div>
       )}
-      <RequestList />
+      <RequestList
+        emptyAction={
+          <Button asChild variant="outline">
+            <Link href="/alumni/directory">
+              <Users /> {t("alumni.mentor.seeDirectory")}
+            </Link>
+          </Button>
+        }
+      />
     </div>
   );
 }
@@ -215,7 +223,15 @@ export function StudentAlumniPage() {
       />
       {tab === "mentors" && <MentorList />}
       {tab === "jobs" && <JobBoard canDiscuss={false} />}
-      {tab === "myRequests" && <RequestList />}
+      {tab === "myRequests" && (
+        <RequestList
+          emptyAction={
+            <Button onClick={() => setTab("mentors")}>
+              <HeartHandshake /> {t("alumni.mentor.findMentor")}
+            </Button>
+          }
+        />
+      )}
     </div>
   );
 }

@@ -25,6 +25,7 @@ import { DrawnTick } from "@/components/ui/drawn-tick";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
+import { Hero } from "@/components/feature/Hero";
 import { AsyncBlock, EmptyState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
 import { LiveMap } from "./LiveMap";
@@ -101,7 +102,20 @@ export function DriverHome() {
 
   return (
     <div className="page-container">
-      <PageHeader icon={<Bus />} area="marigold" title={t("transport.driverHome.title")} description={t("transport.driverHome.sub")} />
+      {/* On the road the trip itself is the first thing on the screen; before it, the day's greeting with the van. */}
+      {home.data?.activeTrip ? (
+        <PageHeader icon={<Bus />} area="marigold" title={t("transport.driverHome.title")} description={t("transport.driverHome.sub")} />
+      ) : (
+        <Hero
+          subtitle={t("transport.driverHome.sub")}
+          context={
+            <>
+              <Bus className="h-3.5 w-3.5" aria-hidden />
+              <span>{t("transport.driverHome.title")}</span>
+            </>
+          }
+        />
+      )}
       <AsyncBlock
         state={home}
         isEmpty={(d) => d.vehicles.length === 0 && !d.activeTrip}

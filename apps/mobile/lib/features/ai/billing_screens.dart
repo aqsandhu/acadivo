@@ -356,9 +356,18 @@ class ParentAiScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(context.tr('AI study helper'))),
         body: ListView(padding: kPagePadding, children: [
-          Text(context.tr("An optional AI helper for your child's questions. School use stays free.")),
-          const SizedBox(height: 14),
+          const Center(child: SpotIllustration(Area.violet, size: 112)),
+          const SizedBox(height: 8),
+          Text(context.tr("An optional AI helper for your child's questions. School use stays free."),
+              textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge),
+          const SizedBox(height: 16),
           StudentAiPlanCard(studentId: studentId, childName: childName),
+          SectionTitle(context.tr('How it helps at home')),
+          RowGroup(children: [
+            ListRow(area: Area.violet, icon: Icons.fact_check_rounded, title: context.tr("Checks the teacher's answer and explains it step by step")),
+            ListRow(area: Area.pine, icon: Icons.translate_rounded, title: context.tr('Explains in Urdu or English, whichever your child likes')),
+            ListRow(area: Area.sky, icon: Icons.nights_stay_rounded, title: context.tr('There in the evening, when homework raises a question')),
+          ]),
         ]),
       );
 }

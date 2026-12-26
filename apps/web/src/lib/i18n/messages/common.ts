@@ -92,6 +92,7 @@ export const common = {
   dueDate: ["Due date", "آخری تاریخ"],
   academicYear: ["Academic year", "تعلیمی سال"],
   remarks: ["Remarks", "ریمارکس"],
+  chooseDate: ["Choose a date", "تاریخ چنیں"],
   selectPlaceholder: ["Select…", "منتخب کریں…"],
   selectClass: ["Select class", "کلاس منتخب کریں"],
   selectSection: ["Select section", "سیکشن منتخب کریں"],

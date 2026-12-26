@@ -6,6 +6,7 @@ import { NextFunction, Request, Response } from "express";
 import { ApiResponse } from "../../utils/ApiResponse";
 import { actorOf, assertParentOwnsChild, getStudentTeachers, pageMeta, pageOf } from "../communication/access";
 import * as reads from "../student/student.reads";
+import { schoolDayInfo } from "../academic-common/school-day";
 import { createRequest } from "../report/report.service";
 import * as svc from "./parent.service";
 
@@ -37,7 +38,9 @@ export async function timetable(req: Request, res: Response) {
 }
 
 export async function attendance(req: Request, res: Response) {
-  return ApiResponse.success(res, await reads.attendance(actorOf(req).tenantId, req.params.studentId, req.query.month as string | undefined));
+  const tenantId = actorOf(req).tenantId;
+  const [data, schoolDay] = await Promise.all([reads.attendance(tenantId, req.params.studentId, req.query.month as string | undefined), schoolDayInfo(tenantId)]);
+  return ApiResponse.success(res, { ...data, schoolDay });
 }
 
 export async function homework(req: Request, res: Response) {

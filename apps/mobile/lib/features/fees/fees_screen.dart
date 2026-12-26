@@ -163,7 +163,7 @@ class _DueCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: Text(
-                context.tr('Next: {name} due {date}', {'name': jStr(next, ['name']), 'date': fmtDate(jDate(next, ['dueDate']), context.lang)}),
+                context.tr('Next: {name} due {date}', {'name': context.named(jStr(next, ['name'])), 'date': fmtDate(jDate(next, ['dueDate']), context.lang)}),
                 style: t.textTheme.bodyMedium?.copyWith(color: quiet)),
           ),
         const SizedBox(height: 14),
@@ -242,7 +242,7 @@ class _FeeStepState extends State<_FeeStep> {
     final installments = jList(r['installments']);
     final discount = jNum(r, ['discountAmount']) ?? 0;
     final fine = jNum(r, ['fineAmount']) ?? 0;
-    final remarks = jStr(r, ['remarks']);
+    final remarks = context.named(jStr(r, ['remarks']));
     final line = s.outlineVariant;
     // A paid bill without a separate payment row still shows its own receipt.
     final receipts = widget.payments.isNotEmpty || jDate(r, ['paidDate']) == null
@@ -288,7 +288,7 @@ class _FeeStepState extends State<_FeeStep> {
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(jStr(r, ['feeStructure.name'], context.tr('Fee')), style: t.textTheme.titleSmall),
+                      Text(context.named(jStr(r, ['feeStructure.name'], context.tr('Fee'))), style: t.textTheme.titleSmall),
                       if (remarks.isNotEmpty) Text(remarks, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
                     ]),
                   ),
@@ -375,7 +375,7 @@ class _ReceiptRow extends StatelessWidget {
     final receipt = jStr(p, ['receiptNumber']);
     final row = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       if (showName && jStr(p, ['name']).isNotEmpty)
-        Padding(padding: const EdgeInsets.only(bottom: 2), child: Text(jStr(p, ['name']), style: t.textTheme.titleSmall)),
+        Padding(padding: const EdgeInsets.only(bottom: 2), child: Text(context.named(jStr(p, ['name'])), style: t.textTheme.titleSmall)),
       Row(children: [
         Icon(Icons.receipt_long_rounded, size: 18, color: good),
         const SizedBox(width: 8),
@@ -431,7 +431,7 @@ class FeeRecordCard extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (showStudent)
                 Text(jName(r['student'], jStr(r, ['studentName'])), style: t.textTheme.titleSmall),
-              Text(jStr(r, ['feeStructure.name'], context.tr('Fee')),
+              Text(context.named(jStr(r, ['feeStructure.name'], context.tr('Fee'))),
                   style: showStudent ? t.textTheme.bodySmall : t.textTheme.titleSmall),
             ]),
           ),

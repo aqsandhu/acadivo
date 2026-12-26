@@ -32,6 +32,7 @@ import { AREA } from "@/lib/areas";
 import { ChipGroup } from "@/components/ui/chips";
 import { useConfirm } from "@/components/ui/confirm";
 import { MoreOptions, PlanPill, SchoolMark, TIERS, tierArea } from "../_parts";
+import { DateField } from "@/components/ui/date-field";
 
 export default function SubscriptionsPage() {
   return (
@@ -435,7 +436,7 @@ function SubForm({ sub, onClose }: { sub: Rec; onClose: () => void }) {
             <Select value={form.status} onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))} options={["ACTIVE", "TRIAL", "EXPIRED", "CANCELLED"].map((s) => ({ value: s, label: tx(`platform.plans.subStatus.${s}`) }))} />
           </Field>
           <Field label={t("platform.plans.end")} error={m.fieldErrors.endDate}>
-            <Input type="date" value={form.endDate} onChange={(e) => setForm((p) => ({ ...p, endDate: e.target.value }))} />
+            <DateField value={form.endDate} onChange={(e) => setForm((p) => ({ ...p, endDate: e.target.value }))} />
           </Field>
           <Field label={t("platform.schools.amountPaid")} optional>
             <Input type="number" min={0} value={form.amountPaid} onChange={(e) => setForm((p) => ({ ...p, amountPaid: e.target.value }))} />

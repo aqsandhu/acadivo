@@ -155,6 +155,11 @@ export const ai = {
     howTitle: ["How it works", "یہ کیسے کام کرتا ہے"],
     how1: ["Your child asks the teacher a question, as always.", "آپ کا بچہ ہمیشہ کی طرح استاد سے سوال پوچھتا ہے۔"],
     how2: ["When the teacher answers, your child taps one button and the AI explains the answer step by step.", "استاد کے جواب پر بچہ ایک بٹن دباتا ہے اور اے آئی وہ جواب آسان قدموں میں سمجھا دیتا ہے۔"],
+    examplesTitle: ["Questions it helps with", "ایسے سوالوں میں مدد ملتی ہے"],
+    examplesNote: ["These are only examples. The helper explains what the teacher answered; it does not replace the teacher.", "یہ صرف مثالیں ہیں۔ مددگار استاد کے جواب کو سمجھاتا ہے، استاد کی جگہ نہیں لیتا۔"],
+    example: ["Example", "مثال"],
+    example1: ["I did not understand how to take the common factor in question 7. Can you explain it step by step?", "سوال 7 میں مشترک جزو کیسے نکالتے ہیں، مجھے سمجھ نہیں آیا۔ قدم بہ قدم سمجھا دیں؟"],
+    example2: ["Why do plants need sunlight to make their food?", "پودوں کو اپنی خوراک بنانے کے لیے دھوپ کیوں چاہیے؟"],
     how3: ["You can stop any month. Nothing else in the app changes.", "آپ کسی بھی مہینے بند کر سکتے ہیں۔ ایپ میں باقی سب کچھ ویسا ہی رہتا ہے۔"],
   },
   billing: {

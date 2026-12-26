@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../constants/api_constants.dart';
 import '../../core/json.dart';
@@ -29,39 +30,95 @@ String personPlace(BuildContext context, Json p) {
       .where((e) => e.isNotEmpty)
       .join(' - ');
   final roll = jStr(p, ['rollNumber', 'student.rollNumber']);
-  return context.dot([cls, if (roll.isNotEmpty) context.tr('Roll no. {n}', {'n': roll})]);
+  return context.dot([displayClass(cls, context.lang), if (roll.isNotEmpty) context.tr('Roll no. {n}', {'n': roll})]);
 }
 
-/// One person of a list: a compact card with avatar, name, class and ID.
+/// What a person is to the school, in one quiet line: a student's class and roll number, a
+/// teacher's subject (or class), a parent's child.
+String personLine(BuildContext context, Json p) {
+  final place = personPlace(context, p);
+  if (place.isNotEmpty) return place;
+  final teacher = p['teacher'];
+  if (teacher is Map) {
+    final cls = [jStr(teacher, ['assignedClass.name']), jStr(teacher, ['assignedSection.name'])].where((e) => e.isNotEmpty).join(' - ');
+    return context.dot([displaySubject(jStr(teacher, ['specialization']), context.lang), if (cls.isNotEmpty) '${context.tr('Class teacher')}: ${displayClass(cls, context.lang)}']);
+  }
+  final children = jList(p['children']);
+  if (children.isNotEmpty) {
+    final names = children.map((c) => jStr(c, ['firstName'], jStr(c, ['fullName']).split(' ').first)).where((e) => e.isNotEmpty).take(3).join(context.isUrdu ? '، ' : ', ');
+    if (names.isNotEmpty) return context.tr('Parent of {name}', {'name': names});
+  }
+  return '';
+}
+
+/// One person of a list, like a row of the phone's own contacts: a large
+/// avatar, the name, one line on who they are, the ID, and at the end the
+/// one-tap actions the data allows (call, message).
 class PersonTile extends StatelessWidget {
-  const PersonTile({super.key, required this.person, this.onTap, this.trailing});
+  const PersonTile({super.key, required this.person, this.onTap, this.trailing, this.onCall, this.onMessage});
   final Json person;
   final VoidCallback? onTap;
   final Widget? trailing;
+
+  /// Shown as a round phone button when the person has a number.
+  final ValueChanged<String>? onCall;
+  final VoidCallback? onMessage;
   @override
   Widget build(BuildContext context) {
     final p = person;
+    final t = Theme.of(context);
+    final urdu = context.isUrdu;
     final inactive = jAny(p, ['isActive', 'user.isActive']) == false;
+    final name = personName(p);
+    final line = personLine(context, p);
+    final id = personUniqueId(p);
+    final phone = jStr(p, ['phone', 'user.phone']);
+    final call = onCall != null && phone.isNotEmpty;
+    final actions = trailing ??
+        (call || onMessage != null
+            ? Row(mainAxisSize: MainAxisSize.min, children: [
+                if (call)
+                  RoundAction(
+                      key: Key('person-call-$id'),
+                      icon: Icons.call_rounded,
+                      area: Area.leaf,
+                      tooltip: context.tr('Call {name}', {'name': name}),
+                      onTap: () => onCall!(phone)),
+                if (onMessage != null)
+                  RoundAction(
+                      key: Key('person-chat-$id'),
+                      icon: Icons.chat_bubble_rounded,
+                      tooltip: context.tr('Message {name}', {'name': name}),
+                      onTap: onMessage!),
+              ])
+            : (onTap != null ? const Chevron() : null));
     return AppCard(
-      padding: EdgeInsets.zero,
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 8, 12),
       onTap: onTap,
-      child: PersonRow(
-        name: personName(p),
-        subtitle: personPlace(context, p),
-        uniqueId: personUniqueId(p),
-        avatar: Avatar(name: personName(p), url: jStr(p, ['avatar', 'user.avatar']), radius: 20),
-        trailing: trailing ??
-            (inactive
-                ? Row(mainAxisSize: MainAxisSize.min, children: const [StatusChip('INACTIVE'), SizedBox(width: 4), Chevron()])
-                : null),
-      ),
+      child: Row(children: [
+        Avatar(name: name, url: jStr(p, ['avatar', 'user.avatar']), radius: 24),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
+            if (line.isNotEmpty)
+              Text(line,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.textTheme.bodySmall?.copyWith(fontSize: urdu ? 14.5 : 14, color: t.colorScheme.onSurface.withValues(alpha: 0.78))),
+            if (id.isNotEmpty) Text(idText(id), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall?.copyWith(fontSize: 13, height: 1.5)),
+            if (inactive) const Padding(padding: EdgeInsets.only(top: 4), child: StatusChip('INACTIVE')),
+          ]),
+        ),
+        if (actions != null) ...[const SizedBox(width: 6), actions],
+      ]),
     );
   }
 }
 
 typedef DirectoryTab = ({String label, String path, String role});
 
-enum _PersonAction { message, notify, reset }
+enum _PersonAction { call, message, notify, reset }
 
 /// Searchable school directory (principal / administration).
 class DirectoryScreen extends ConsumerStatefulWidget {
@@ -87,6 +144,7 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
     final me = ref.read(currentUserProvider)?.role;
     final id = personUserId(p);
     final name = personName(p);
+    final phone = jStr(p, ['phone', 'user.phone']);
     final withRole = {...p, 'id': id, 'role': role, 'firstName': jStr(p, ['firstName', 'user.firstName']), 'lastName': jStr(p, ['lastName', 'user.lastName'])};
     final action = await showActionSheet<_PersonAction>(
       context,
@@ -97,6 +155,9 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
         copyId: personUniqueId(p),
       ),
       actions: [
+        if (phone.isNotEmpty)
+          SheetAction(_PersonAction.call, context.tr('Call {name}', {'name': name}), Icons.call_rounded,
+              area: Area.leaf, subtitle: ltrIsolate(phone), key: const Key('person-call')),
         SheetAction(_PersonAction.message, context.tr('Send a message'), Icons.chat_bubble_rounded,
             area: Area.teal, subtitle: context.tr('A private chat with this person'), key: const Key('person-message')),
         SheetAction(_PersonAction.notify, context.tr('Send a notification'), Icons.campaign_rounded,
@@ -108,6 +169,8 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
     );
     if (action == null || !mounted) return;
     switch (action) {
+      case _PersonAction.call:
+        await _call(phone);
       case _PersonAction.message:
         push(context, ChatScreen(userId: id, name: name));
       case _PersonAction.notify:
@@ -121,6 +184,27 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
         await guard(context, () => ref.read(actionsProvider).resetUserPassword(id),
             success: context.tr('Password reset. The user can set a new one at first login.'));
     }
+  }
+
+  Future<void> _call(String phone) async {
+    final ok = await launchUrl(Uri(scheme: 'tel', path: phone));
+    if (!ok && mounted) showToast(context, context.tr('This phone cannot make calls. The number is {n}.', {'n': ltrIsolate(phone)}), error: true);
+  }
+
+  /// "34 students" over the list: who is on this tab and what a tap does.
+  Widget _banner(BuildContext context, String role, int total) {
+    final (icon, one, many) = switch (role) {
+      'TEACHER' => (Icons.co_present_rounded, '1 teacher', '{n} teachers'),
+      'PARENT' => (Icons.family_restroom_rounded, '1 parent', '{n} parents'),
+      _ => (Icons.school_rounded, '1 student', '{n} students'),
+    };
+    return ScreenBanner(
+      key: Key('people-banner-$role'),
+      area: Area.slate,
+      icon: icon,
+      headline: total == 1 ? context.tr(one) : context.tr(many, {'n': fmtCount(total)}),
+      detail: context.tr('Tap a name to call, message or send a notice.'),
+    );
   }
 
   Future<void> _create() async {
@@ -204,7 +288,13 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
                       onAction: _canAdd(widget.tabs[i].role) ? _create : null,
                     ),
             ),
-            itemBuilder: (context, p, _) => PersonTile(person: p, onTap: () => _openPerson(p, widget.tabs[i].role)),
+            headerBuilder: _search.isNotEmpty ? null : (context, total) => _banner(context, widget.tabs[i].role, total),
+            itemBuilder: (context, p, _) => PersonTile(
+              person: p,
+              onTap: () => _openPerson(p, widget.tabs[i].role),
+              onCall: _call,
+              onMessage: () => push(context, ChatScreen(userId: personUserId(p), name: personName(p))),
+            ),
           ),
       ]),
     );

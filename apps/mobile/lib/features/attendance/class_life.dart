@@ -353,7 +353,7 @@ class GroupTitle extends StatelessWidget {
             decoration: BoxDecoration(color: tone.soft(s), borderRadius: BorderRadius.circular(20)),
             child: Text('$count',
                 textDirection: TextDirection.ltr,
-                style: TextStyle(fontFamily: AppTheme.headingFont, fontSize: 12, height: 1.5, fontWeight: FontWeight.w600, color: tone.color(s))),
+                style: TextStyle(fontFamily: AppTheme.headingFont, fontSize: 13, height: 1.5, fontWeight: FontWeight.w600, color: tone.color(s))),
           ),
         ],
       ]),

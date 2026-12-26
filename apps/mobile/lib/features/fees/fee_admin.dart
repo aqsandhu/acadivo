@@ -472,19 +472,21 @@ class FeeBillRow extends StatelessWidget {
       _ when late > 0 => (late == 1 ? context.tr('1 day late') : context.tr('{n} days late', {'n': late}), Tone.bad),
       _ => (context.tr('Due {date}', {'date': fmtDayMonth(due, context.lang)}), Tone.neutral),
     };
-    final second = [_classOf(r), idText(jStr(r, ['student.user.uniqueId', 'uniqueId']))].dots(context.isUrdu);
+    final cls = displayClass(_classOf(r), context.lang);
+    final uid = jStr(r, ['student.user.uniqueId', 'uniqueId']);
     return AppCard(
       padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 12, 10),
       onTap: () => _details(context),
       child: Column(children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Avatar(name: name, radius: 20),
+          Avatar(name: name, radius: 22),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
-              // Two lines allowed: beside a long amount the ID moves to the second line whole instead of being cut.
-              if (second.isNotEmpty) Text(second, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
+              // The class and the ID each on a line of their own: beside a long amount a dotted line broke after the dot.
+              if (cls.length > 2) Text(cls, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall?.copyWith(fontSize: 14, color: s.onSurface.withValues(alpha: 0.78))),
+              if (uid.isNotEmpty) Text(idText(uid), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
             ]),
           ),
           const SizedBox(width: 8),
@@ -497,7 +499,7 @@ class FeeBillRow extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         Row(children: [
-          const SizedBox(width: 52),
+          const SizedBox(width: 56),
           StatusChip(chip, tone: tone, icon: status == 'PAID' ? Icons.check_rounded : null),
           const SizedBox(width: 8),
           Expanded(child: Text(_billName(context, r), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall)),
@@ -895,13 +897,15 @@ class _DefaulterRow extends StatelessWidget {
       padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 12, 10),
       child: Column(children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Avatar(name: name, radius: 20),
+          Avatar(name: name, radius: 22),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
-              Text([_classOf(d), idText(jStr(d, ['uniqueId', 'student.user.uniqueId']))].where((e) => e.length > 2).dots(context.isUrdu),
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
+              if (_classOf(d).length > 2)
+                Text(displayClass(_classOf(d), context.lang), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall?.copyWith(fontSize: 14, color: s.onSurface.withValues(alpha: 0.78))),
+              if (jStr(d, ['uniqueId', 'student.user.uniqueId']).isNotEmpty)
+                Text(idText(jStr(d, ['uniqueId', 'student.user.uniqueId'])), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
             ]),
           ),
           const SizedBox(width: 8),
@@ -912,7 +916,7 @@ class _DefaulterRow extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         Row(children: [
-          const SizedBox(width: 52),
+          const SizedBox(width: 56),
           if (days > 0) StatusChip(days == 1 ? context.tr('1 day late') : context.tr('{n} days late', {'n': days}), tone: Tone.bad),
           const Spacer(),
           if (phone.isNotEmpty)

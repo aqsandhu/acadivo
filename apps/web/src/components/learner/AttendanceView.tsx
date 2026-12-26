@@ -1,10 +1,11 @@
 "use client";
 /** A student's attendance: today's answer first, then the month as a ring and a calm calendar. Used by students and parents. */
 import { useMemo, useState, type ReactNode } from "react";
-import { CalendarHeart, Check, ChevronLeft, ChevronRight, Clock3, X } from "lucide-react";
+import { CalendarHeart, Check, ChevronLeft, ChevronRight, Clock3, Sun, X } from "lucide-react";
 import { useApi } from "@/lib/api/hooks";
 import { asList, pickNum } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { dayAtNoon, restDayToday } from "@/lib/school-day";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
@@ -13,6 +14,7 @@ import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
 import { ErrorState, ListSkeleton } from "@/components/ui/states";
+import { shown } from "@/lib/i18n/names";
 
 /** Soft tints: a normal day stays quiet, only the exceptions carry stronger colour. */
 const CELL: Record<string, string> = {
@@ -73,6 +75,8 @@ export function AttendanceView({ path }: { path: string }) {
   const todayRec = useMemo(() => byDayOf(asList<Rec>(thisMonth.data?.records)).get(now.getDate()), [thisMonth.data, now]);
   const todayStatus = todayRec ? String(todayRec.status) : "";
   const look = TODAY_LOOK[todayStatus];
+  // The school's weekly rest day: "No school today", unless the school opened and marked anyway.
+  const holiday = todayRec ? null : restDayToday(thisMonth.data);
 
   const daysInMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0).getDate();
   const firstDow = cursor.getDay(); // 0 = Sunday
@@ -96,21 +100,21 @@ export function AttendanceView({ path }: { path: string }) {
   return (
     <div className="space-y-5">
       {/* The answer most people came for. */}
-      <section data-testid="attendance-today" aria-live="polite" className={cn("flex items-center gap-3.5 rounded-3xl border p-4 sm:p-5", look ? look.box : "border-border bg-card shadow-soft dark:shadow-none")}>
-        <span aria-hidden className={cn("flex h-14 w-14 shrink-0 items-center justify-center rounded-full [&_svg]:h-6 [&_svg]:w-6", look ? look.dot : "bg-muted text-muted-foreground")}>
-          {look ? look.icon : <Clock3 />}
+      <section data-testid="attendance-today" data-rest-day={holiday ? "true" : undefined} aria-live="polite" className={cn("flex items-center gap-3.5 rounded-3xl border p-4 sm:p-5", look ? look.box : "border-border bg-card shadow-soft dark:shadow-none")}>
+        <span aria-hidden className={cn("flex h-14 w-14 shrink-0 items-center justify-center rounded-full [&_svg]:h-6 [&_svg]:w-6", look ? look.dot : holiday ? "bg-area-marigold/[.14] text-area-marigold" : "bg-muted text-muted-foreground")}>
+          {look ? look.icon : holiday ? <Sun /> : <Clock3 />}
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-sm text-muted-foreground">{t("family.att.todayIs", { day: f.longDay(now) })}</p>
           {thisMonth.initialLoading ? (
             <div className="mt-1.5 h-7 w-32 animate-pulse rounded-lg bg-muted" />
           ) : (
-            <p className="font-display text-2xl font-semibold leading-tight">{todayRec ? tx(`enums.attendance.${todayStatus}`) : t("family.att.notMarked")}</p>
+            <p className="font-display text-2xl font-semibold leading-tight">{todayRec ? tx(`enums.attendance.${todayStatus}`) : holiday ? t("family.home.noSchoolToday") : t("family.att.notMarked")}</p>
           )}
           {todayRec?.remarks ? (
             <p className="mt-0.5 text-sm text-muted-foreground" dir="auto">{String(todayRec.remarks)}</p>
           ) : !todayRec && !thisMonth.initialLoading ? (
-            <p className="mt-0.5 text-sm text-muted-foreground">{t("family.att.notMarkedHint")}</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">{holiday ? (holiday.nextSchoolDay ? t("family.home.noSchoolTodayHint", { day: f.longDay(dayAtNoon(holiday.nextSchoolDay)) }) : null) : t("family.att.notMarkedHint")}</p>
           ) : null}
         </div>
       </section>
@@ -217,7 +221,7 @@ export function AttendanceView({ path }: { path: string }) {
                   <p className="font-medium leading-snug">{f.longDay(r.date)}</p>
                   {(r.remarks || r.subject) && (
                     <p className="truncate text-[13px] text-muted-foreground" dir="auto">
-                      {r.subject ? `${(r.subject as Rec).name}${r.remarks ? " · " : ""}` : ""}
+                      {r.subject ? `${shown.subject((r.subject as Rec).name)}${r.remarks ? " · " : ""}` : ""}
                       {String(r.remarks ?? "")}
                     </p>
                   )}

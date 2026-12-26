@@ -27,6 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
 import { Dots, iso, SectionTitle, SplitBar } from "../_lib/parts";
+import { shown } from "@/lib/i18n/names";
 
 interface Entry {
   obtained: string;
@@ -66,11 +67,11 @@ export default function TeacherMarks() {
   const subjectOptions = useMemo(
     () =>
       exam?.subjectId
-        ? [{ value: String(exam.subjectId), label: pickStr(exam, "subject.name") }]
+        ? [{ value: String(exam.subjectId), label: shown.subject(pickStr(exam, "subject.name")) }]
         : (cls?.subjects ?? [])
             .filter((s) => !s.sectionId || s.sectionId === sectionId)
             .filter((s, i, a) => a.findIndex((x) => x.id === s.id) === i)
-            .map((s) => ({ value: s.id, label: s.name })),
+            .map((s) => ({ value: s.id, label: shown.subject(s.name) })),
     [exam, cls, sectionId]
   );
 
@@ -235,9 +236,9 @@ export default function TeacherMarks() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block font-semibold leading-snug">
-                      <bdi>{pickStr(e, "subject.name") || t("classroom.marks.allSubjects")}</bdi>
+                      <bdi>{shown.subject(pickStr(e, "subject.name")) || t("classroom.marks.allSubjects")}</bdi>
                     </span>
-                    <Dots className="text-[13px] text-muted-foreground" parts={[examTitle(e), e.startDate ? f.dayMonth(e.startDate) : "", n > 0 ? t("classroom.marks.nEntered", { n: f.number(n) }) : t("classroom.marks.noneEntered")]} />
+                    <Dots className="text-[13px] text-muted-foreground" parts={[shown.exam(examTitle(e)), e.startDate ? f.dayMonth(e.startDate) : "", n > 0 ? t("classroom.marks.nEntered", { n: f.number(n) }) : t("classroom.marks.noneEntered")]} />
                   </span>
                   {on && <Check className="h-5 w-5 shrink-0 text-area-violet" strokeWidth={2.5} aria-hidden />}
                 </button>
@@ -451,7 +452,7 @@ export default function TeacherMarks() {
       )}
 
       {saved && (
-        <Modal open onOpenChange={(o) => !o && setSaved(null)} size="sm" title={t("classroom.marks.savedTitle", { class: iso(saved.section) })} description={exam ? `${pickStr(exam, "subject.name")} · ${examTitle(exam)}` : undefined}>
+        <Modal open onOpenChange={(o) => !o && setSaved(null)} size="sm" title={t("classroom.marks.savedTitle", { class: iso(saved.section) })} description={exam ? `${shown.subject(pickStr(exam, "subject.name"))} · ${examTitle(exam)}` : undefined}>
           <div className="flex flex-col items-center gap-4 pb-1 text-center" data-testid="marks-saved">
             <DrawnTick size={76} />
             <p className="max-w-xs text-sm text-muted-foreground">

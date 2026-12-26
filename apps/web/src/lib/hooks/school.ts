@@ -7,6 +7,7 @@ import { asList, fullName, userIdOf } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import type { Option } from "@/components/ui/select";
+import { className, displayLocale, shown } from "@/lib/i18n/names";
 
 export interface SectionOpt {
   id: string;
@@ -63,8 +64,9 @@ export function useClasses() {
   const path = !user ? null : user.role === "TEACHER" ? E.teacher.classes : user.role === "ADMIN" ? E.schoolAdmin.classes : user.role === "PRINCIPAL" ? E.principal.classes : null;
   const q = useApi<unknown>(path, { limit: 100 });
   const classes = useMemo(() => normalizeClasses(q.data), [q.data]);
-  const classOptions: Option[] = useMemo(() => classes.map((c) => ({ value: c.id, label: c.name })), [classes]);
-  const sectionsOf = (classId: string): Option[] => (classes.find((c) => c.id === classId)?.sections ?? []).map((s) => ({ value: s.id, label: s.name }));
+  const locale = displayLocale();
+  const classOptions: Option[] = useMemo(() => classes.map((c) => ({ value: c.id, label: className(c.name, locale) })), [classes, locale]);
+  const sectionsOf = (classId: string): Option[] => (classes.find((c) => c.id === classId)?.sections ?? []).map((s) => ({ value: s.id, label: shown.section(s.name) }));
   return { ...q, classes, classOptions, sectionsOf };
 }
 
@@ -72,7 +74,7 @@ export function useSubjects() {
   const { user } = useAuth();
   const q = useApi<unknown>(user && (user.role === "ADMIN" || user.role === "PRINCIPAL") ? E.schoolAdmin.subjects : null, { limit: 100 });
   const subjects = asList<Rec>(q.data, "subjects");
-  return { ...q, subjects, subjectOptions: subjects.map((s) => ({ value: String(s.id), label: `${s.name}${s.code ? ` (${s.code})` : ""}` })) as Option[] };
+  return { ...q, subjects, subjectOptions: subjects.map((s) => ({ value: String(s.id), label: `${shown.subject(s.name)}${s.code ? ` (${s.code})` : ""}` })) as Option[] };
 }
 
 export function useTeachersList() {

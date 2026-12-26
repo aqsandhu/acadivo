@@ -19,6 +19,7 @@ import { PendingPasswords, PersonSheet, usePendingFilter } from "@/components/fe
 import { PeopleExport } from "@/components/feature/admin/PeopleImportExport";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
+import { shown } from "@/lib/i18n/names";
 
 type Role = "TEACHER" | "STUDENT" | "PARENT";
 
@@ -85,7 +86,7 @@ export function PeopleDirectory({ role }: { role: Role }) {
         <div className="flex flex-wrap gap-1">
           {asList<Rec>(r.parent?.children).map((c, i) => (
             <Badge key={i} tone="neutral">
-              {fullName(c.student?.user as Rec)} {c.student?.class?.name ? `· ${c.student.class.name}` : ""}
+              {fullName(c.student?.user as Rec)} {c.student?.class?.name ? `· ${shown.cls(c.student.class.name)}` : ""}
             </Badge>
           ))}
         </div>

@@ -30,6 +30,7 @@ import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { shown } from "@/lib/i18n/names";
 
 export const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
 export const postTone = (s: string): Tone => (s === "APPROVED" ? "success" : s === "REJECTED" ? "danger" : "warning");
@@ -596,7 +597,7 @@ function AskMentor({ mentor, onClose }: { mentor: Rec; onClose: () => void }) {
 
 // ── Mentorship requests (student / mentor / staff views) ──
 
-export function RequestList({ status }: { status?: string }) {
+export function RequestList({ status, emptyAction }: { status?: string; emptyAction?: ReactNode }) {
   const { t, tx } = useI18n();
   const fmt = useFormat();
   const { user } = useAuth();
@@ -616,7 +617,30 @@ export function RequestList({ status }: { status?: string }) {
     }
   };
   return (
-    <ListState q={list} empty={<EmptyState area="coral" icon={<HeartHandshake className="h-7 w-7" aria-hidden />} title={t("alumni.mentor.noRequests")} description={role === "STUDENT" ? t("alumni.mentor.noRequestsStudent") : role === "ALUMNI" ? t("alumni.mentor.noRequestsMentor") : undefined} />}>
+    <ListState q={list} empty={
+        <EmptyState
+          area="coral"
+          icon={<HeartHandshake className="h-7 w-7" aria-hidden />}
+          title={t("alumni.mentor.noRequests")}
+          description={role === "STUDENT" ? t("alumni.mentor.noRequestsStudent") : role === "ALUMNI" ? t("alumni.mentor.noRequestsMentor") : undefined}
+          action={
+            <>
+              {role === "ALUMNI" && (
+                <div className="mt-1 w-full max-w-sm" data-testid="mentor-topics">
+                  <p className="mb-2 text-sm font-medium text-muted-foreground">{t("alumni.mentor.mentorTopics")}</p>
+                  <ul className="flex flex-wrap justify-center gap-2">
+                    {[t("alumni.mentor.mentorTopic1"), t("alumni.mentor.mentorTopic2"), t("alumni.mentor.mentorTopic3")].map((x) => (
+                      <li key={x} className="rounded-full bg-area-coral/[.1] px-3 py-1 text-sm text-foreground">{x}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {emptyAction}
+            </>
+          }
+        />
+      }
+    >
       <ul className="space-y-4">
         {(list.data ?? []).map((r) => {
           const student = r.student as Rec;
@@ -636,7 +660,7 @@ export function RequestList({ status }: { status?: string }) {
                   <Byline
                     className="mt-0.5"
                     parts={[
-                      role !== "STUDENT" ? `${t("alumni.mentor.from", { name: str(student?.name) })}${student?.className ? ` (${str(student.className)})` : ""}` : null,
+                      role !== "STUDENT" ? `${t("alumni.mentor.from", { name: str(student?.name) })}${student?.className ? ` (${shown.cls(str(student.className))})` : ""}` : null,
                       role !== "ALUMNI" ? t("alumni.mentor.to", { name: str(mentor?.name) }) : null,
                       fmt.relative(r.createdAt),
                     ]}

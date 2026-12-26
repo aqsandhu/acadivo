@@ -302,6 +302,7 @@ class FriendlyEmpty extends StatelessWidget {
     this.actionIcon,
     this.onAction,
     this.compact = false,
+    this.examples = const [],
   });
   final String message;
   final String? title;
@@ -317,6 +318,9 @@ class FriendlyEmpty extends StatelessWidget {
 
   /// Smaller picture and padding, for an empty block inside a page.
   final bool compact;
+
+  /// Already translated lines under "For example": what people use this page for. Never data.
+  final List<String> examples;
 
   @override
   Widget build(BuildContext context) {
@@ -337,6 +341,32 @@ class FriendlyEmpty extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: (title == null ? t.textTheme.bodyLarge : t.textTheme.bodyMedium)?.copyWith(color: t.colorScheme.onSurfaceVariant)),
           ),
+          if (examples.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 340),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 12),
+                decoration: BoxDecoration(color: context.area(area).soft, borderRadius: BorderRadius.circular(16)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(context.tr('For example'), style: t.textTheme.labelMedium?.copyWith(color: context.area(area).text)),
+                  for (final e in examples)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Padding(
+                          padding: EdgeInsets.only(top: context.isUrdu ? 9 : 5),
+                          child: Icon(Icons.chat_bubble_outline_rounded, size: 16, color: context.area(area).text),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(e, style: t.textTheme.bodyMedium)),
+                      ]),
+                    ),
+                ]),
+              ),
+            ),
+          ],
           if (actionLabel != null && onAction != null) ...[
             const SizedBox(height: 18),
             FilledButton.icon(

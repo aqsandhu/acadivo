@@ -38,6 +38,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { emptyPayment, GrantWarnings, paymentBody, paymentReady, PaymentFields, useDuplicateAwareGrant, type PaymentForm } from "@/components/feature/admin/ManualBilling";
 import { ChoiceCard, MoreOptions, PlanPill, SchoolMark, tierArea } from "../../_parts";
+import { DateField } from "@/components/ui/date-field";
 
 type StatusAction = "ACTIVE" | "INACTIVE" | "SUSPENDED" | "DELETE";
 const DAY = 86_400_000;
@@ -812,7 +813,7 @@ function PlanModal({ schoolId, mode, current, currentTier, onClose }: { schoolId
                 <Select value={form.status} onChange={set("status")} options={[{ value: "ACTIVE", label: tx("platform.plans.subStatus.ACTIVE") }, { value: "TRIAL", label: tx("platform.plans.subStatus.TRIAL") }]} />
               </Field>
               <Field label={t("platform.plans.start")} optional error={fe.startDate}>
-                <Input type="date" value={form.startDate} onChange={set("startDate")} />
+                <DateField value={form.startDate} onChange={set("startDate")} />
               </Field>
             </FormGrid>
             <label className="flex items-center gap-3 text-sm font-medium">

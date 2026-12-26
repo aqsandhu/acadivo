@@ -29,6 +29,7 @@ import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { Dots, iso, pairLabel, SplitBar } from "../../_lib/parts";
+import { shown } from "@/lib/i18n/names";
 
 const isGraded = (r: Rec) => (r.submission as Rec | null)?.status === "GRADED" || String(r.state).startsWith("GRADED");
 const isIn = (r: Rec) => !!(r.submission as Rec | null)?.submittedAt;
@@ -178,7 +179,7 @@ export default function HomeworkDetail() {
                 <Dots
                   className="mt-1 text-sm text-muted-foreground"
                   parts={[
-                    pickStr(h, "subject.name"),
+                    shown.subject(pickStr(h, "subject.name")),
                     <span key="d" className={cn("inline-flex items-center gap-1", h.isOverdue && "text-[hsl(var(--warning-ink))]")}>
                       <CalendarClock className="h-4 w-4" aria-hidden /> {h.isOverdue ? t("classroom.homework.wasDue", { date: f.dateTime(h.dueDate) }) : t("classroom.homework.dueAt", { date: f.dateTime(h.dueDate) })}
                     </span>,

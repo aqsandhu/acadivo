@@ -130,9 +130,9 @@ class _ReportCard extends StatelessWidget {
 String _examName(BuildContext context, Json m) {
   final name = jStr(m, ['exam.name'], context.tr(statusLabel(jStr(m, ['examType']))));
   final subject = jStr(m, ['subject.name']);
-  if (subject.isEmpty || !name.endsWith(subject)) return name;
+  if (subject.isEmpty || !name.endsWith(subject)) return context.named(name);
   final short = name.substring(0, name.length - subject.length).replaceFirst(RegExp(r'[\s\-–—:·|]+$'), '');
-  return short.isEmpty ? name : short;
+  return context.named(short.isEmpty ? name : short);
 }
 
 /// One test: subject, exam and date, a bar, marks and the grade.
@@ -152,7 +152,7 @@ class _MarkRow extends StatelessWidget {
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(jStr(m, ['subject.name']), style: t.textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(context.subj(jStr(m, ['subject.name'])), style: t.textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
                   Text(
                     [
                       _examName(context, m),
@@ -198,7 +198,7 @@ class ResultDetailScreen extends StatelessWidget {
           final pct = _percentOf(r) ?? 0;
           final rank = jNum(r, ['rank']);
           final status = jStr(r, ['status']);
-          final cls = [jStr(r, ['class.name']), jStr(r, ['section.name'])].where((e) => e.isNotEmpty).join(' - ');
+          final cls = context.cls([jStr(r, ['class.name']), jStr(r, ['section.name'])].where((e) => e.isNotEmpty).join(' - '));
           Json? best;
           Json? weakest;
           for (final x in details) {
@@ -249,14 +249,14 @@ class ResultDetailScreen extends StatelessWidget {
               Row(children: [
                 Expanded(
                     child: _Highlight(
-                        tone: Tone.good, icon: Icons.star_rounded, label: context.tr('Best subject'), value: jStr(best, ['subject.name']))),
+                        tone: Tone.good, icon: Icons.star_rounded, label: context.tr('Best subject'), value: context.subj(jStr(best, ['subject.name'])))),
                 const SizedBox(width: 12),
                 Expanded(
                     child: _Highlight(
                         tone: Tone.warn,
                         icon: Icons.trending_up_rounded,
                         label: context.tr('Needs more work'),
-                        value: jStr(weakest, ['subject.name']))),
+                        value: context.subj(jStr(weakest, ['subject.name'])))),
               ]),
             ],
             SectionTitle(context.tr('Subjects')),
@@ -352,7 +352,7 @@ class _SubjectRow extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Expanded(
-                  child: Text(jStr(detail, ['subject.name']), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall)),
+                  child: Text(context.subj(jStr(detail, ['subject.name'])), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall)),
               const SizedBox(width: 8),
               _Marks(detail),
             ]),

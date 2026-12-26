@@ -88,8 +88,8 @@ class QuestionCard extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(who.isEmpty ? subject : who, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
-              Text([if (who.isNotEmpty) subject, fmtAgo(jDate(q, ['createdAt']), context.lang)].where((e) => e.isNotEmpty).dots(context.isUrdu),
+              Text(who.isEmpty ? context.subj(subject) : who, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
+              Text([if (who.isNotEmpty) context.subj(subject), fmtAgo(jDate(q, ['createdAt']), context.lang)].where((e) => e.isNotEmpty).dots(context.isUrdu),
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
             ]),
           ),
@@ -344,7 +344,7 @@ class _AskQuestionScreenState extends ConsumerState<AskQuestionScreen> {
                           child: ListRow(
                             key: Key('qa-teacher-${jId(tch)}'),
                             leading: subjects.isEmpty ? Avatar(name: jName(tch), url: jStr(tch, ['avatar']), radius: 20) : SubjectIcon(subjects.first),
-                            title: subjects.isEmpty ? jName(tch) : subjects.join(', '),
+                            title: subjects.isEmpty ? jName(tch) : context.subj(subjects.join(', ')),
                             subtitle: subjects.isEmpty ? null : jName(tch),
                             onTap: () {
                               Haptics.tick();
@@ -421,7 +421,7 @@ class _TeacherQaScreenState extends ConsumerState<TeacherQaScreen> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(jName(q['student']), style: Theme.of(c).textTheme.titleSmall),
-                    Text([jStr(q, ['subject.name']), fmtAgo(jDate(q, ['createdAt']), c.lang)].dots(c.isUrdu),
+                    Text([c.subj(jStr(q, ['subject.name'])), fmtAgo(jDate(q, ['createdAt']), c.lang)].dots(c.isUrdu),
                         style: Theme.of(c).textTheme.bodySmall),
                   ]),
                 ),
