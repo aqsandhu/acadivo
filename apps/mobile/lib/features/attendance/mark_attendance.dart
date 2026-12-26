@@ -11,6 +11,7 @@ import '../../models/class_section.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
 import 'attendance_view.dart';
+import 'class_life.dart';
 
 /// Lets a teacher choose one of their classes. Returns it through [onPick].
 class ClassPickerScreen extends StatelessWidget {
@@ -44,11 +45,11 @@ class ClassPickerScreen extends StatelessWidget {
           if (classes.isEmpty) {
             return ListView(children: [
               const SizedBox(height: 80),
-              EmptyState(
+              FriendlyEmpty(
+                area: Area.pine,
                 message: context.tr(schoolTree
                     ? 'No classes have been created yet'
                     : 'No class has been assigned to you yet. Please ask the school office.'),
-                icon: Icons.class_outlined,
               ),
             ]);
           }
@@ -57,34 +58,21 @@ class ClassPickerScreen extends StatelessWidget {
             itemCount: classes.length + (subtitle == null ? 0 : 1),
             separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (context, i) {
-              if (subtitle != null && i == 0) return Text(subtitle!);
+              if (subtitle != null && i == 0) return Text(subtitle!, style: Theme.of(context).textTheme.bodyMedium);
               final cs = classes[i - (subtitle == null ? 0 : 1)];
-              final t = Theme.of(context);
               return AppCard(
+                padding: EdgeInsets.zero,
                 onTap: () => onPick(context, cs),
-                child: Row(children: [
-                  CircleAvatar(
-                    backgroundColor: t.colorScheme.primaryContainer,
-                    child: Icon(Icons.groups_2_outlined, color: t.colorScheme.onPrimaryContainer),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(cs.label, style: t.textTheme.titleSmall),
-                      Text(
-                        [
-                          context.tr('{n} students', {'n': cs.studentCount}),
-                          if (cs.subjects.isNotEmpty) cs.subjects.map((s) => s.name).join(', '),
-                        ].join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.textTheme.bodySmall,
-                      ),
-                    ]),
-                  ),
-                  if (cs.isClassTeacher) StatusChip(context.tr('Class teacher'), tone: null),
-                  const Icon(Icons.chevron_right_rounded),
-                ]),
+                child: ListRow(
+                  leading: ClassBadge(cs),
+                  title: cs.label,
+                  subtitle: [
+                    context.tr('{n} students', {'n': cs.studentCount}),
+                    if (cs.subjects.isNotEmpty) cs.subjects.map((s) => s.name).join(', '),
+                  ].join(' · '),
+                  trailing: cs.isClassTeacher ? StatusChip(context.tr('Class teacher'), tone: Tone.info) : null,
+                  chevron: true,
+                ),
               );
             },
           );
@@ -94,28 +82,86 @@ class ClassPickerScreen extends StatelessWidget {
   }
 }
 
-const attendanceChoices = ['PRESENT', 'ABSENT', 'LATE', 'LEAVE'];
-
-/// Daily attendance sheet for one class/section.
-class MarkAttendanceScreen extends ConsumerStatefulWidget {
-  const MarkAttendanceScreen({super.key, required this.classSection});
-  final ClassSection classSection;
+/// The class's number on a coloured tile ("5", "10"); one colour per grade.
+class ClassBadge extends StatelessWidget {
+  const ClassBadge(this.cs, {super.key, this.size = 40});
+  final ClassSection cs;
+  final double size;
   @override
-  ConsumerState<MarkAttendanceScreen> createState() => _MarkAttendanceScreenState();
+  Widget build(BuildContext context) {
+    const tints = [Area.pine, Area.sky, Area.violet, Area.teal, Area.indigo, Area.coral, Area.leaf, Area.clay];
+    final digits = RegExp(r'\d+').firstMatch(cs.className)?.group(0);
+    final n = int.tryParse(digits ?? '');
+    final tone = context.area(n == null ? Area.pine : tints[n % tints.length]);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: tone.soft, borderRadius: BorderRadius.circular(size * 0.28)),
+      child: n == null
+          ? Icon(Icons.groups_rounded, size: size * 0.55, color: tone.solid)
+          : Text('$n',
+              textDirection: TextDirection.ltr,
+              style: TextStyle(fontFamily: AppTheme.headingFont, fontWeight: FontWeight.w600, fontSize: size * 0.42, height: 1.1, color: tone.text)),
+    );
+  }
 }
 
-class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
-  final _status = <String, String>{};
-  List<Json> _students = const [];
-  bool _loading = true;
-  bool _saving = false;
-  bool _editable = true;
-  bool _alreadyMarked = false;
-  bool _dirty = false;
-  Object? _error;
-  final DateTime _date = DateTime.now();
+const attendanceChoices = ['PRESENT', 'ABSENT', 'LATE', 'LEAVE'];
 
-  ClassSection get cs => widget.classSection;
+IconData attendanceIcon(String status) => switch (status.toUpperCase()) {
+      'PRESENT' => Icons.check_circle_rounded,
+      'ABSENT' => Icons.cancel_rounded,
+      'LATE' || 'HALF_DAY' => Icons.schedule_rounded,
+      'LEAVE' || 'EXCUSED' => Icons.event_busy_rounded,
+      _ => Icons.help_outline_rounded,
+    };
+
+/// The class a teacher most likely wants to mark now: the class of the
+/// current (or next) period of today that is not marked yet, else their own
+/// class as class teacher, else the first one.
+///
+/// [todayPeriods]: `today.classes` of the teacher's home data
+/// (`{classId, sectionId, startTime, endTime, attendanceMarked}`).
+ClassSection? pickAttendanceClass(List<ClassSection> classes, List<Json> todayPeriods, DateTime now) {
+  if (classes.isEmpty) return null;
+  final hhmm = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+  ClassSection? match(Json p) {
+    final key = '${jStr(p, ['classId', 'class.id'])}|${jStr(p, ['sectionId', 'section.id'])}';
+    for (final c in classes) {
+      if (c.key == key) return c;
+    }
+    return null;
+  }
+
+  final open = [
+    for (final p in todayPeriods)
+      if (!jBool(p, ['attendanceMarked']) && match(p) != null) p,
+  ]..sort((a, b) => jStr(a, ['startTime']).compareTo(jStr(b, ['startTime'])));
+  if (open.isNotEmpty) {
+    // The lesson going on now, else the next one, else the last one missed.
+    final current = open.where((p) => jStr(p, ['endTime'], '99:99').compareTo(hhmm) > 0);
+    return match(current.isNotEmpty ? current.first : open.last);
+  }
+  for (final c in classes) {
+    if (c.isClassTeacher) return c;
+  }
+  return classes.first;
+}
+
+/// Teacher's "Mark attendance": opens straight on the right class of today,
+/// with the other classes one tap away as chips.
+class TeacherAttendanceScreen extends ConsumerStatefulWidget {
+  const TeacherAttendanceScreen({super.key});
+  @override
+  ConsumerState<TeacherAttendanceScreen> createState() => _TeacherAttendanceScreenState();
+}
+
+class _TeacherAttendanceScreenState extends ConsumerState<TeacherAttendanceScreen> {
+  List<ClassSection>? _classes;
+  ClassSection? _first;
+  Map<String, bool> _marked = const {};
+  Object? _error;
 
   @override
   void initState() {
@@ -124,18 +170,108 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
   }
 
   Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final repo = ref.read(repoProvider);
+      final d = await repo.fetch(ApiConstants.teacherClasses);
+      final classes = ClassSection.parseList(d.list(const ['classes']));
+      // The home screen already knows today's lessons: no extra request.
+      final today = jList(jAt(repo.peek(ApiConstants.teacherDashboard)?.data, 'today.classes'));
+      if (!mounted) return;
+      setState(() {
+        _classes = classes;
+        _first = pickAttendanceClass(classes, today, DateTime.now());
+        _marked = {
+          for (final p in today)
+            '${jStr(p, ['classId', 'class.id'])}|${jStr(p, ['sectionId', 'section.id'])}': jBool(p, ['attendanceMarked']),
+        };
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final classes = _classes;
+    if (classes != null && _first != null) {
+      return MarkAttendanceScreen(classSection: _first!, classes: classes, markedToday: _marked);
+    }
+    return Scaffold(
+      appBar: AppBar(title: Text(context.tr('Mark attendance'))),
+      body: classes == null
+          ? (_error != null ? ErrorState(error: _error!, onRetry: _load) : const SkeletonList())
+          : FriendlyEmpty(
+              area: Area.leaf,
+              message: context.tr('No class has been assigned to you yet. Please ask the school office.'),
+            ),
+    );
+  }
+}
+
+/// Daily attendance sheet. With [classes] the teacher can move between their
+/// classes with chips (a tick shows the ones already done today).
+class MarkAttendanceScreen extends ConsumerStatefulWidget {
+  const MarkAttendanceScreen({super.key, required this.classSection, this.classes = const [], this.markedToday = const {}});
+  final ClassSection classSection;
+
+  /// All classes of the teacher (optional): shown as chips above the sheet.
+  final List<ClassSection> classes;
+
+  /// What is already known about today (`ClassSection.key → marked`).
+  final Map<String, bool> markedToday;
+  @override
+  ConsumerState<MarkAttendanceScreen> createState() => _MarkAttendanceScreenState();
+}
+
+class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
+  final _status = <String, String>{};
+  late final Map<String, bool> _marked = {...widget.markedToday};
+  late ClassSection cs = widget.classSection;
+
+  /// Chip order for this visit: the opened class, then classes still to mark, then the ones done.
+  late final List<ClassSection> _chips = [
+    ...widget.classes.where((c) => c.key == widget.classSection.key),
+    ...widget.classes.where((c) => c.key != widget.classSection.key && widget.markedToday[c.key] != true),
+    ...widget.classes.where((c) => c.key != widget.classSection.key && widget.markedToday[c.key] == true),
+  ];
+  final _chipKeys = <String, GlobalKey>{};
+  List<Json> _students = const [];
+  bool _loading = true;
+  bool _saving = false;
+  bool _editable = true;
+  bool _alreadyMarked = false;
+  bool _dirty = false;
+
+  /// The teacher changed at least one student (an untouched new sheet may be left for another class without asking).
+  bool _touched = false;
+  Object? _error;
+  int _seq = 0;
+  final DateTime _date = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _probeOthers();
+  }
+
+  Map<String, dynamic> _query(ClassSection c) => {'classId': c.classId, 'sectionId': c.sectionId, 'date': fmtApiDate(_date)};
+
+  Future<void> _load() async {
+    final seq = ++_seq;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final d = await ref.read(repoProvider).fetch(ApiConstants.attendanceClassSheet,
-          query: {'classId': cs.classId, 'sectionId': cs.sectionId, 'date': fmtApiDate(_date)});
+      final d = await ref.read(repoProvider).fetch(ApiConstants.attendanceClassSheet, query: _query(cs));
       final students = jList(d.data, const ['students', 'records']);
-      if (!mounted) return;
+      if (!mounted || seq != _seq) return;
       setState(() {
         _students = students;
         _alreadyMarked = jBool(d.data, ['isMarked']);
+        _marked[cs.key] = _alreadyMarked;
         _editable = jBool(d.data, ['editable'], true) && !d.fromCache;
         _status.clear();
         for (final s in students) {
@@ -143,10 +279,11 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
           _status[_sid(s)] = jStr(s, ['status'], 'PRESENT').toUpperCase();
         }
         _dirty = !_alreadyMarked;
+        _touched = false;
         _loading = false;
       });
     } catch (e) {
-      if (mounted) {
+      if (mounted && seq == _seq) {
         setState(() {
           _error = e;
           _loading = false;
@@ -155,7 +292,49 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
     }
   }
 
+  /// Learns quietly which of the other classes are already marked today (for the ticks).
+  Future<void> _probeOthers() async {
+    final repo = ref.read(repoProvider);
+    final others = widget.classes.where((c) => c.key != cs.key && !_marked.containsKey(c.key)).take(12);
+    await Future.wait([
+      for (final c in others)
+        () async {
+          try {
+            final d = await repo.fetch(ApiConstants.attendanceClassSheet, query: _query(c));
+            if (mounted && !d.fromCache) setState(() => _marked.putIfAbsent(c.key, () => jBool(d.data, ['isMarked'])));
+          } catch (_) {/* a tick less is fine */}
+        }(),
+    ]);
+  }
+
   String _sid(Json s) => jStr(s, ['studentId', 'userId', 'id']);
+
+  bool get _unsaved => _editable && _dirty && !_loading && _error == null && _students.isNotEmpty;
+
+  Future<bool> _confirmLeave() => confirm(context, context.tr('Leave without saving?'),
+      message: context.tr('This attendance has not been saved yet.'), yes: context.tr('Discard changes'), danger: true);
+
+  Future<void> _switchTo(ClassSection next) async {
+    if (next.key == cs.key || _saving) return;
+    if (_unsaved && _touched && !await _confirmLeave()) return;
+    if (!mounted) return;
+    setState(() => cs = next);
+    final chip = _chipKeys[next.key]?.currentContext;
+    if (chip != null) Scrollable.ensureVisible(chip, alignment: 0.5, duration: Motion.normal);
+    await _load();
+  }
+
+  ClassSection? get _nextUnmarked {
+    for (final c in _chips) {
+      if (c.key != cs.key && _marked[c.key] != true) return c;
+    }
+    return null;
+  }
+
+  String _summary(Map<String, int> counts) => [
+        for (final c in attendanceChoices)
+          if (counts[c]! > 0 || c == 'PRESENT') '${counts[c]} ${context.tr(statusLabel(c))}',
+      ].join(' · ');
 
   Future<void> _save() async {
     setState(() => _saving = true);
@@ -172,119 +351,125 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
     if (!mounted) return;
     setState(() {
       _saving = false;
-      if (ok) _dirty = false;
+      if (ok) {
+        _dirty = false;
+        _touched = false;
+        _alreadyMarked = true;
+        _marked[cs.key] = true;
+      }
     });
     if (!ok) return;
-    showToast(
-        context,
-        queued
-            ? context.tr('You are offline. Attendance is saved on this phone and will be sent automatically.')
-            : context.tr('Attendance saved'));
-    Navigator.of(context).pop(true);
+    final counts = {for (final c in attendanceChoices) c: _status.values.where((v) => v == c).length};
+    final next = _nextUnmarked;
+    final goNext = await showSuccessSheet(
+      context,
+      title: context.tr('Attendance saved'),
+      message: queued
+          ? context.tr('You are offline. Attendance is saved on this phone and will be sent automatically.')
+          : '${cs.label} · ${_summary(counts)}',
+      nextLabel: next == null ? null : context.tr('Next class: {name}', {'name': next.label}),
+      area: Area.leaf,
+    );
+    if (!mounted) return;
+    if (goNext && next != null) {
+      await _switchTo(next);
+    } else {
+      Navigator.of(context).pop(true);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final counts = {for (final c in attendanceChoices) c: _status.values.where((v) => v == c).length};
-    final unsaved = _editable && _dirty && !_loading && _error == null && _students.isNotEmpty;
+    final unsaved = _unsaved;
+    final many = widget.classes.length > 1;
     final page = Scaffold(
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(context.tr('Attendance'), style: t.textTheme.titleMedium),
-          Text('${cs.label} · ${fmtDate(_date, context.lang)}', style: t.textTheme.bodySmall),
+          Text(many ? '${context.tr('Today')} · ${fmtDate(_date, context.lang)}' : '${cs.label} · ${fmtDate(_date, context.lang)}',
+              style: t.textTheme.bodySmall),
         ]),
       ),
-      body: _loading
-          ? const SkeletonList()
-          : _error != null
-              ? ErrorState(error: _error!, onRetry: _load)
-              : _students.isEmpty
-                  ? EmptyState(message: context.tr('There are no students in this class yet'), icon: Icons.groups_outlined)
-                  : Column(children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                        child: Row(children: [
-                          for (final c in attendanceChoices)
-                            Expanded(
-                              child: Column(children: [
-                                Text('${counts[c]}',
-                                    style: t.textTheme.titleMedium?.copyWith(color: attendanceColor(c), height: 1.2)),
-                                Text(context.tr(statusLabel(c)), style: t.textTheme.labelSmall),
-                              ]),
-                            ),
-                        ]),
-                      ),
-                      if (unsaved)
-                        Container(
-                          key: const Key('attendance-unsaved'),
-                          width: double.infinity,
-                          margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: AppTheme.warning.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppTheme.warning.withValues(alpha: 0.5)),
-                          ),
-                          child: Row(children: [
-                            const Icon(Icons.edit_note_rounded, size: 20, color: AppTheme.warning),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                context.tr(_alreadyMarked
-                                    ? 'Changes not saved yet'
-                                    : 'Not saved yet. Everyone starts as Present: tap only the students who are absent, late or on leave, then save.'),
-                                style: t.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
-                              ),
-                            ),
-                          ]),
-                        ),
-                      if (_alreadyMarked)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                          child: Text(
-                              context.tr(_editable
-                                  ? 'Already marked today. You can still correct it.'
-                                  : 'Attendance for this day can no longer be changed.'),
-                              style: t.textTheme.bodySmall),
-                        ),
-                      Expanded(
-                        child: ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                          itemCount: _students.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+      body: Column(children: [
+        if (many)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 6),
+            child: PickChipRow(children: [
+              for (final c in _chips)
+                PickChip(
+                  key: _chipKeys.putIfAbsent(c.key, () => GlobalKey(debugLabel: 'att-class-${c.key}')),
+                  label: c.label,
+                  caption: _marked[c.key] == true ? context.tr('Done today') : context.tr('{n} students', {'n': c.studentCount}),
+                  area: Area.leaf,
+                  done: _marked[c.key] == true,
+                  selected: c.key == cs.key,
+                  onTap: () => _switchTo(c),
+                ),
+            ]),
+          ),
+        Expanded(
+          child: _loading
+              ? const SkeletonList()
+              : _error != null
+                  ? ErrorState(error: _error!, onRetry: _load)
+                  : _students.isEmpty
+                      ? FriendlyEmpty(area: Area.leaf, message: context.tr('There are no students in this class yet'))
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
+                          itemCount: _students.length + 1,
                           itemBuilder: (context, i) {
-                            final s = _students[i];
+                            if (i == 0) return _header(context, counts, unsaved);
+                            final s = _students[i - 1];
                             final id = _sid(s);
-                            return _StudentRow(
-                              key: ValueKey(id),
-                              name: jName(s, jStr(s, ['name'])),
-                              roll: jStr(s, ['rollNumber']),
-                              status: _status[id] ?? 'PRESENT',
-                              enabled: _editable && !_saving,
-                              onChanged: (v) => setState(() {
-                                _status[id] = v;
-                                _dirty = true;
-                              }),
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: _StudentRow(
+                                key: ValueKey(id),
+                                name: jName(s, jStr(s, ['name'])),
+                                roll: jStr(s, ['rollNumber']),
+                                status: _status[id] ?? 'PRESENT',
+                                enabled: _editable && !_saving,
+                                onChanged: (v) => setState(() {
+                                  _status[id] = v;
+                                  _dirty = true;
+                                  _touched = true;
+                                }),
+                              ),
                             );
                           },
                         ),
-                      ),
-                      if (_editable)
-                        SafeArea(
-                          top: false,
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                            child: BusyButton(
-                              key: const Key('attendance-save'),
-                              label: context.tr('Save attendance'),
-                              icon: Icons.check_rounded,
-                              busy: _saving,
-                              onPressed: _dirty ? _save : null,
-                            ),
-                          ),
+        ),
+        if (_editable && !_loading && _error == null && _students.isNotEmpty)
+          StickyActionBar(
+            summary: Text(_summary(counts),
+                key: const Key('attendance-summary'), textAlign: TextAlign.center, style: t.textTheme.labelMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+            child: _dirty || _saving
+                ? BusyButton(
+                    key: const Key('attendance-save'),
+                    label: context.tr('Save attendance'),
+                    icon: Icons.check_rounded,
+                    busy: _saving,
+                    onPressed: _save,
+                  )
+                : _nextUnmarked != null
+                    ? FilledButton.tonalIcon(
+                        key: const Key('attendance-next'),
+                        onPressed: () => _switchTo(_nextUnmarked!),
+                        icon: const _Forward(),
+                        label: Text(context.tr('Next class: {name}', {'name': _nextUnmarked!.label})),
+                      )
+                    : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Icon(Icons.check_circle_rounded, size: 20, color: context.area(Area.leaf).solid),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(context.tr(many ? 'All your classes are marked today' : 'Saved. Tap a student to correct it.'),
+                              key: const Key('attendance-all-done'), style: t.textTheme.titleSmall),
                         ),
-                    ]),
+                      ]),
+          ),
+      ]),
     );
     return PopScope(
       // Leaving with marks that were never sent would silently lose them.
@@ -292,8 +477,7 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         final nav = Navigator.of(context);
-        final leave = await confirm(context, context.tr('Leave without saving?'),
-            message: context.tr('This attendance has not been saved yet.'), yes: context.tr('Discard changes'), danger: true);
+        final leave = await _confirmLeave();
         if (leave && mounted) {
           setState(() => _dirty = false);
           nav.pop();
@@ -302,6 +486,93 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
       child: page,
     );
   }
+
+  /// Live counts and the "what to do" line above the students.
+  Widget _header(BuildContext context, Map<String, int> counts, bool unsaved) {
+    final t = Theme.of(context);
+    final s = t.colorScheme;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      AppCard(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+        child: Row(children: [
+          for (final c in attendanceChoices)
+            Expanded(
+              child: Semantics(
+                label: '${counts[c]} ${context.tr(statusLabel(c))}',
+                excludeSemantics: true,
+                child: Column(children: [
+                  AnimatedSwitcher(
+                    duration: Motion.reduced(context) ? Duration.zero : Motion.fast,
+                    child: Text('${counts[c]}',
+                        key: ValueKey('$c-${counts[c]}'),
+                        textDirection: TextDirection.ltr,
+                        style: TextStyle(
+                            fontFamily: AppTheme.headingFont,
+                            fontSize: 24,
+                            height: 1.15,
+                            fontWeight: FontWeight.w600,
+                            color: counts[c] == 0 && c != 'PRESENT' ? s.onSurfaceVariant.withValues(alpha: 0.6) : toneForStatus(c).colorOr(s, c))),
+                  ),
+                  const SizedBox(height: 2),
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    Container(width: 8, height: 8, decoration: BoxDecoration(color: attendanceColor(c), shape: BoxShape.circle)),
+                    const SizedBox(width: 5),
+                    Flexible(child: Text(context.tr(statusLabel(c)), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.labelSmall)),
+                  ]),
+                ]),
+              ),
+            ),
+        ]),
+      ),
+      if (unsaved)
+        Container(
+          key: const Key('attendance-unsaved'),
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
+          decoration: BoxDecoration(color: Tone.warn.soft(s), borderRadius: BorderRadius.circular(14)),
+          child: Row(children: [
+            Icon(_alreadyMarked ? Icons.edit_note_rounded : Icons.touch_app_rounded, size: 20, color: Tone.warn.color(s)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                context.tr(_alreadyMarked
+                    ? 'Changes not saved yet'
+                    : 'Not saved yet. Everyone starts as Present: tap only the students who are absent, late or on leave, then save.'),
+                style: t.textTheme.bodySmall?.copyWith(color: s.onSurface),
+              ),
+            ),
+          ]),
+        ),
+      if (_alreadyMarked && !unsaved)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(children: [
+            Icon(_editable ? Icons.check_circle_rounded : Icons.lock_outline_rounded,
+                size: 18, color: _editable ? context.area(Area.leaf).solid : s.onSurfaceVariant),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                  context.tr(_editable
+                      ? 'Already marked today. You can still correct it.'
+                      : 'Attendance for this day can no longer be changed.'),
+                  style: t.textTheme.bodySmall),
+            ),
+          ]),
+        ),
+    ]);
+  }
+}
+
+class _Forward extends StatelessWidget {
+  const _Forward();
+  @override
+  Widget build(BuildContext context) =>
+      Icon(Directionality.of(context) == TextDirection.rtl ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded, size: 20);
+}
+
+extension on Tone {
+  /// Text colour of an attendance count (Leave is blue, not amber).
+  Color colorOr(ColorScheme s, String status) => status == 'LEAVE' ? Tone.info.color(s) : color(s);
 }
 
 class _StudentRow extends StatelessWidget {
@@ -312,54 +583,98 @@ class _StudentRow extends StatelessWidget {
   final bool enabled;
   final ValueChanged<String> onChanged;
 
-  static const _short = {'PRESENT': 'P', 'ABSENT': 'A', 'LATE': 'L', 'LEAVE': 'Lv'};
-
-  /// First letter of the Urdu word: حاضر، غیر حاضر، تاخیر، چھٹی.
-  static const _shortUr = {'PRESENT': 'ح', 'ABSENT': 'غ', 'LATE': 'ت', 'LEAVE': 'چ'};
-
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final s = t.colorScheme;
     return AppCard(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
-            if (roll.isNotEmpty) Text(context.tr('Roll no. {n}', {'n': roll}), style: t.textTheme.bodySmall),
-          ]),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Avatar(name: name, radius: 16),
+          const SizedBox(width: 10),
+          Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall)),
+          if (roll.isNotEmpty) Text(context.tr('Roll no. {n}', {'n': roll}), style: t.textTheme.bodySmall),
+        ]),
+        const SizedBox(height: 10),
+        Row(children: [
+          for (final c in attendanceChoices) ...[
+            if (c != attendanceChoices.first) const SizedBox(width: 6),
+            Expanded(
+              child: Semantics(
+                label: '$name ${context.tr(statusLabel(c))}',
+                selected: status == c,
+                button: true,
+                excludeSemantics: true,
+                child: _StatusButton(
+                  key: Key('att-$c'),
+                  status: c,
+                  selected: status == c,
+                  onTap: enabled
+                      ? () {
+                          if (status != c) Haptics.tick();
+                          onChanged(c);
+                        }
+                      : null,
+                  dim: !enabled && status != c,
+                  outline: s.outlineVariant,
+                ),
+              ),
+            ),
+          ],
+        ]),
+      ]),
+    );
+  }
+}
+
+/// One big status button: colour and word, never a letter to decode.
+class _StatusButton extends StatelessWidget {
+  const _StatusButton({super.key, required this.status, required this.selected, required this.onTap, required this.dim, required this.outline});
+  final String status;
+  final bool selected;
+  final VoidCallback? onTap;
+  final bool dim;
+  final Color outline;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final s = t.colorScheme;
+    final c = attendanceColor(status);
+    final fg = selected ? Colors.white : s.onSurfaceVariant;
+    return Opacity(
+      opacity: dim ? 0.45 : 1,
+      child: AnimatedContainer(
+        duration: Motion.fast,
+        height: 46,
+        decoration: BoxDecoration(
+          color: selected ? c : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: selected ? c : outline),
         ),
-        for (final c in attendanceChoices)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: 4),
-            child: Semantics(
-              label: '$name ${context.tr(statusLabel(c))}',
-              selected: status == c,
-              button: true,
-              child: InkWell(
-                key: Key('att-$c'),
-                customBorder: const CircleBorder(),
-                onTap: enabled ? () => onChanged(c) : null,
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: status == c ? attendanceColor(c) : Colors.transparent,
-                    border: Border.all(color: status == c ? attendanceColor(c) : t.colorScheme.outlineVariant),
-                  ),
-                  child: Text((context.isUrdu ? _shortUr : _short)[c]!,
-                      style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: context.isUrdu ? 15 : 13,
-                          height: 1.1,
-                          color: status == c ? Colors.white : t.colorScheme.onSurfaceVariant)),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(attendanceIcon(status), size: 16, color: selected ? Colors.white : c.withValues(alpha: 0.9)),
+                    const SizedBox(width: 4),
+                    Text(context.tr(statusLabel(status)),
+                        maxLines: 1,
+                        style: t.textTheme.labelMedium?.copyWith(color: fg, fontWeight: selected ? FontWeight.w700 : FontWeight.w600)),
+                  ]),
                 ),
               ),
             ),
           ),
-      ]),
+        ),
+      ),
     );
   }
 }

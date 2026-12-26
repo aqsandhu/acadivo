@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Clock, MessageCircleQuestion } from "lucide-react";
+import { MessageCircleQuestion } from "lucide-react";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
 import { asList, fullName } from "@/lib/api/normalize";
@@ -65,7 +65,7 @@ function ChildList({ studentId, name }: { studentId: string; name: string }) {
   if (!items.length)
     return (
       <div className="surface">
-        <EmptyState icon={<MessageCircleQuestion className="h-7 w-7" />} title={t("classroom.qa.childEmpty", { name })} />
+        <EmptyState icon={<MessageCircleQuestion className="h-7 w-7" />} title={t("classroom.qa.childEmpty", { name })} description={t("family.qa.childEmptyHint")} />
       </div>
     );
   return (
@@ -73,14 +73,7 @@ function ChildList({ studentId, name }: { studentId: string; name: string }) {
       <ul className="space-y-3" data-testid="parent-child-questions">
         {items.map((it) => (
           <QuestionCard key={String(it.id)} q={it}>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>{t("classroom.qa.askedTo", { name: fullName(it.teacher as Rec) })}</span>
-              {it.status === "OPEN" && (
-                <span className="inline-flex items-center gap-1 text-warning">
-                  <Clock className="h-3.5 w-3.5" aria-hidden /> {t("classroom.qa.waiting")}
-                </span>
-              )}
-            </div>
+            {it.answer ? <p className="mt-2 text-xs text-muted-foreground">{t("classroom.qa.askedTo", { name: fullName(it.teacher as Rec) })}</p> : null}
           </QuestionCard>
         ))}
       </ul>

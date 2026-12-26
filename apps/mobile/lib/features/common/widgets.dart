@@ -17,6 +17,7 @@ export '../../core/motion.dart';
 export 'area_widgets.dart';
 export 'feedback.dart';
 export 'illustrations.dart';
+export 'moments.dart';
 export 'needs_you.dart';
 export 'school_sky.dart';
 

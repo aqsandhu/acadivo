@@ -22,35 +22,42 @@ import '../common/resource.dart';
 import '../common/widgets.dart';
 import 'notification_center.dart';
 
-({IconData icon, Color color, String label}) notificationStyle(String type) => switch (type.toUpperCase()) {
-      NotificationTypes.message => (icon: Icons.chat_bubble_outline_rounded, color: AppTheme.info, label: 'Messages'),
-      NotificationTypes.announcement => (icon: Icons.campaign_outlined, color: AppTheme.seed, label: 'Announcements'),
-      NotificationTypes.homework => (icon: Icons.menu_book_outlined, color: const Color(0xFF7A5AF8), label: 'Homework'),
-      NotificationTypes.attendanceAlert => (icon: Icons.event_busy_outlined, color: AppTheme.danger, label: 'Attendance'),
-      NotificationTypes.feeDue => (icon: Icons.payments_outlined, color: AppTheme.warning, label: 'Fees'),
-      NotificationTypes.result => (icon: Icons.emoji_events_outlined, color: const Color(0xFF0BA5EC), label: 'Results'),
-      NotificationTypes.reportReady => (icon: Icons.description_outlined, color: AppTheme.success, label: 'Reports'),
-      NotificationTypes.timetableChange => (icon: Icons.schedule_rounded, color: const Color(0xFFEE46BC), label: 'Timetable'),
-      NotificationTypes.advertisement => (icon: Icons.local_offer_outlined, color: const Color(0xFFF79009), label: 'Offers'),
-      NotificationTypes.transport => (icon: Icons.directions_bus_outlined, color: const Color(0xFF0BA5EC), label: 'School van'),
-      _ => (icon: Icons.notifications_none_rounded, color: AppTheme.seed, label: 'Notifications'),
+/// How a kind of notification looks: the icon and colour of its area of school life
+/// (the same as the home tiles), and its name.
+typedef NotificationStyle = ({IconData icon, Color color, String label, Area area});
+
+NotificationStyle _style(Area area, IconData icon, String label) =>
+    (icon: icon, color: AreaColors.light.of(area).solid, label: label, area: area);
+
+NotificationStyle notificationStyle(String type) => switch (type.toUpperCase()) {
+      NotificationTypes.message => _style(Area.teal, Icons.chat_bubble_rounded, 'Messages'),
+      NotificationTypes.announcement => _style(Area.rose, Icons.campaign_rounded, 'Announcements'),
+      NotificationTypes.homework => _style(Area.sky, Icons.menu_book_rounded, 'Homework'),
+      NotificationTypes.attendanceAlert => _style(Area.leaf, Icons.event_available_rounded, 'Attendance'),
+      NotificationTypes.feeDue => _style(Area.marigold, Icons.account_balance_wallet_rounded, 'Fees'),
+      NotificationTypes.result => _style(Area.violet, Icons.emoji_events_rounded, 'Results'),
+      NotificationTypes.reportReady => _style(Area.violet, Icons.description_rounded, 'Reports'),
+      NotificationTypes.timetableChange => _style(Area.indigo, Icons.calendar_view_week_rounded, 'Timetable'),
+      NotificationTypes.advertisement => _style(Area.rose, Icons.local_offer_rounded, 'Offers'),
+      NotificationTypes.transport => _style(Area.marigold, Icons.directions_bus_rounded, 'School van'),
+      _ => _style(Area.rose, Icons.notifications_rounded, 'Notifications'),
     };
 
 /// Some notices travel under a broader type (online classes and parent meetings as
 /// TIMETABLE_CHANGE, alumni and library as ANNOUNCEMENT, canteen as FEE_DUE): label them by
 /// what they are (`data.kind`, and `data.event` for alumni mentorship).
-({IconData icon, Color color, String label}) notificationStyleFor(Json n) {
+NotificationStyle notificationStyleFor(Json n) {
   final kind = jStr(n, ['data.kind', 'kind']).toLowerCase();
   final event = jStr(n, ['data.event']).toLowerCase();
   if (kind == 'alumni') {
     return event.startsWith('mentorship')
-        ? (icon: Icons.handshake_outlined, color: const Color(0xFF7A5AF8), label: 'Mentorship')
-        : (icon: Icons.school_outlined, color: const Color(0xFF7A5AF8), label: 'Alumni');
+        ? _style(Area.coral, Icons.volunteer_activism_rounded, 'Mentorship')
+        : _style(Area.indigo, Icons.diversity_3_rounded, 'Alumni');
   }
-  if (kind.startsWith('library')) return (icon: Icons.local_library_outlined, color: const Color(0xFF0BA5EC), label: 'Library');
-  if (kind.startsWith('canteen')) return (icon: Icons.restaurant_outlined, color: AppTheme.warning, label: 'Canteen');
-  if (kind.startsWith('live_class') || kind.startsWith('live-class')) return (icon: Icons.videocam_outlined, color: const Color(0xFFEE46BC), label: 'Online classes');
-  if (kind.startsWith('ptm')) return (icon: Icons.groups_outlined, color: const Color(0xFFEE46BC), label: 'Parent meetings');
+  if (kind.startsWith('library')) return _style(Area.clay, Icons.local_library_rounded, 'Library');
+  if (kind.startsWith('canteen')) return _style(Area.clay, Icons.restaurant_rounded, 'Canteen');
+  if (kind.startsWith('live_class') || kind.startsWith('live-class')) return _style(Area.teal, Icons.videocam_rounded, 'Online classes');
+  if (kind.startsWith('ptm')) return _style(Area.indigo, Icons.handshake_rounded, 'Parent meetings');
   return notificationStyle(jStr(n, ['type']));
 }
 
@@ -133,40 +140,47 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
   void _showDetail(Json n) {
     final st = notificationStyleFor(n);
     final feature = _featureFor(n);
+    final title = jStr(n, ['title']);
+    final body = jStr(n, ['body', 'message']);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (c) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Row(children: [
-              Icon(st.icon, color: st.color),
-              const SizedBox(width: 8),
-              Text(c.tr(st.label), style: Theme.of(c).textTheme.labelLarge?.copyWith(color: st.color)),
-              const Spacer(),
-              Text(fmtDateTime(jDate(n, ['createdAt']), c.lang), style: Theme.of(c).textTheme.bodySmall),
+      builder: (c) {
+        final t = Theme.of(c);
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                AreaIcon.soft(st.area, st.icon, size: 44),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(c.tr(st.label), style: t.textTheme.labelLarge?.copyWith(color: c.area(st.area).text)),
+                    Text(c.dayTimeWords(jDate(n, ['createdAt'])), style: t.textTheme.bodySmall),
+                  ]),
+                ),
+              ]),
+              const SizedBox(height: 14),
+              Text(title, textDirection: textDirectionOf(title), style: writtenStyle(c, t.textTheme.titleLarge, title)),
+              const SizedBox(height: 8),
+              SelectableText(body, textDirection: textDirectionOf(body), style: writtenStyle(c, t.textTheme.bodyLarge, body)),
+              if (feature != null) ...[
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  key: const Key('notification-open-feature'),
+                  onPressed: () {
+                    Navigator.pop(c);
+                    feature.open(context);
+                  },
+                  icon: Icon(feature.icon),
+                  label: Text(c.tr(feature.title)),
+                ),
+              ],
             ]),
-            const SizedBox(height: 12),
-            Text(jStr(n, ['title']), textDirection: textDirectionOf(jStr(n, ['title'])), style: Theme.of(c).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            SelectableText(jStr(n, ['body', 'message']),
-                textDirection: textDirectionOf(jStr(n, ['body', 'message'])), style: Theme.of(c).textTheme.bodyLarge),
-            if (feature != null) ...[
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                key: const Key('notification-open-feature'),
-                onPressed: () {
-                  Navigator.pop(c);
-                  feature.open(context);
-                },
-                icon: Icon(feature.icon),
-                label: Text(c.tr(feature.title)),
-              ),
-            ],
-          ]),
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -177,67 +191,109 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
     ref.read(notificationCenterProvider.notifier).clearNotifications();
   }
 
+  bool _isToday(Json n) {
+    final d = jDate(n, ['createdAt']);
+    return d != null && sameDay(d, DateTime.now());
+  }
+
   @override
   Widget build(BuildContext context) {
     final unreadCount = ref.watch(notificationCenterProvider.select((u) => u.notifications));
+    final t = Theme.of(context);
+    final s = t.colorScheme;
     return PagedList(
       key: _list,
       path: ApiConstants.notifications,
       hints: const ['notifications'],
-      emptyMessage: context.tr('No notifications yet'),
-      emptyIcon: Icons.notifications_none_rounded,
+      emptyBuilder: (context) => Padding(
+        padding: const EdgeInsets.only(top: 40),
+        child: FriendlyEmpty(
+          area: Area.rose,
+          title: context.tr('All quiet'),
+          message: context.tr('No notifications yet. News from the school will appear here.'),
+        ),
+      ),
       header: unreadCount > 0 && !_allRead
-          ? Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton.icon(
+          ? HintStrip(
+              unreadCount == 1 ? context.tr('1 new notification') : context.tr('{n} new notifications', {'n': unreadCount}),
+              icon: Icons.notifications_active_rounded,
+              area: Area.rose,
+              trailing: TextButton.icon(
+                style: TextButton.styleFrom(
+                    minimumSize: const Size(44, 40), padding: const EdgeInsets.symmetric(horizontal: 10), foregroundColor: context.area(Area.rose).text),
                 onPressed: markAllRead,
                 icon: const Icon(Icons.done_all_rounded, size: 18),
                 label: Text(context.tr('Mark all as read')),
               ),
             )
           : null,
+      // Two groups say enough: what came today, and everything before.
+      groupHeader: (context, previous, n) {
+        final today = _isToday(n);
+        if (previous != null && _isToday(previous) == today) return null;
+        return Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(4, previous == null ? 2 : 10, 4, 8),
+          child: Text(context.tr(today ? 'Today' : 'Earlier'),
+              key: Key(today ? 'notifications-today' : 'notifications-earlier'),
+              style: t.textTheme.labelLarge?.copyWith(color: s.onSurfaceVariant)),
+        );
+      },
       itemBuilder: (context, n, _) {
         final st = notificationStyleFor(n);
         final read = _allRead || jBool(n, ['isRead', 'read']) || _readLocally.contains(jId(n));
-        final s = Theme.of(context).colorScheme;
+        final tone = context.area(st.area);
+        final title = jStr(n, ['title']);
+        final body = jStr(n, ['body', 'message']);
+        final at = jDate(n, ['createdAt']);
         return AppCard(
           onTap: () => _open(n),
-          color: read ? null : s.primaryContainer.withValues(alpha: 0.35),
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 14, 12),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(color: st.color.withValues(alpha: 0.14), shape: BoxShape.circle),
-              child: Icon(st.icon, color: st.color, size: 20),
-            ),
+            Stack(clipBehavior: Clip.none, children: [
+              AreaIcon(st.area, st.icon, size: 44, solid: !read),
+              if (!read)
+                PositionedDirectional(
+                  top: -3,
+                  end: -3,
+                  child: Container(
+                    key: const Key('notification-unread-dot'),
+                    width: 12,
+                    height: 12,
+                    decoration: BoxDecoration(
+                        color: AppTheme.marigold, shape: BoxShape.circle, border: Border.all(color: AppTheme.cardColor(s), width: 2)),
+                  ),
+                ),
+            ]),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(
-                    child: Text(jStr(n, ['title']), textDirection: textDirectionOf(jStr(n, ['title'])),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleSmall
-                            ?.copyWith(fontWeight: read ? FontWeight.w500 : FontWeight.w700)),
+                    child: Text(context.tr(st.label),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.labelSmall?.copyWith(color: tone.text, fontWeight: FontWeight.w700)),
                   ),
                   const SizedBox(width: 8),
-                  Text(fmtAgo(jDate(n, ['createdAt']), context.lang), style: Theme.of(context).textTheme.labelSmall),
+                  Text(at != null && !sameDay(at, DateTime.now()) && daysFromToday(at) >= -6 ? context.dayWords(at) : fmtAgo(at, context.lang),
+                      style: t.textTheme.labelSmall),
                 ]),
                 const SizedBox(height: 2),
-                Text(jStr(n, ['body', 'message']),
-                    textDirection: textDirectionOf(jStr(n, ['body', 'message'])),
+                Text(title,
+                    textDirection: textDirectionOf(title),
+                    textAlign: appStart(context),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant)),
+                    style: writtenStyle(context, t.textTheme.titleSmall?.copyWith(fontWeight: read ? FontWeight.w500 : FontWeight.w700), title)),
+                if (body.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(body,
+                      textDirection: textDirectionOf(body),
+                      textAlign: appStart(context),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: writtenStyle(context, t.textTheme.bodyMedium?.copyWith(color: s.onSurfaceVariant), body)),
+                ],
               ]),
             ),
-            if (!read)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(start: 8, top: 6),
-                child: CircleAvatar(radius: 4, backgroundColor: s.primary),
-              ),
           ]),
         );
       },

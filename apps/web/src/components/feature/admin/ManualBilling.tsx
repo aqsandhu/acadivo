@@ -8,19 +8,24 @@
  *  - StudentAiPlans: list / grant / extend / end Student AI plans
  *  - PaymentsLedger: every payment for Acadivo plans (offline and online)
  */
-import { useState } from "react";
-import { CheckCircle2, Plus, Receipt, Search, Sparkles, XCircle } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Banknote, Building2, CheckCircle2, ChevronRight, Plus, Receipt, Search, Sparkles, XCircle } from "lucide-react";
 import { ApiError, api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, fullName, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { AREA } from "@/lib/areas";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { dateInputToISO, todayISODate } from "@/lib/utils";
+import { cn, dateInputToISO, todayISODate } from "@/lib/utils";
+import { AreaIcon } from "@/components/ui/area-icon";
+import { Avatar } from "@/components/ui/avatar";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ChipGroup } from "@/components/ui/chips";
 import { useConfirm } from "@/components/ui/confirm";
 import { DataTable } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/dialog";
@@ -29,8 +34,11 @@ import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { MoreOptions, SchoolMark } from "@/app/(app)/super-admin/_parts";
 
 export const PAYMENT_METHODS = ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA", "CASH", "CHEQUE", "OTHER"] as const;
 
@@ -68,32 +76,39 @@ export function PaymentFields({ value, onChange, errors = {} }: { value: Payment
   const set = (k: keyof PaymentForm) => (e: { target: { value: string } }) => onChange({ ...value, [k]: e.target.value });
   const err = (k: string) => errors[`payment.${k}`] ?? errors[k];
   return (
-    <fieldset className="space-y-3 rounded-xl border p-4" data-testid="payment-fields">
-      <legend className="px-1 text-sm font-semibold">{t("platform.grants.paymentTitle")}</legend>
-      <label className="flex items-start gap-3 text-sm font-medium">
-        <Checkbox checked={value.record} onChange={(e) => onChange({ ...value, record: e.target.checked })} aria-label={t("platform.grants.recordPayment")} />
-        <span>{t("platform.grants.recordPayment")}</span>
+    <fieldset className={cn("rounded-2xl border transition-colors", value.record ? cn("border-area-marigold/35", AREA.marigold.wash) : "bg-card")} data-testid="payment-fields">
+      <legend className="sr-only">{t("platform.grants.paymentTitle")}</legend>
+      <label className="flex cursor-pointer items-start gap-3 p-4">
+        <Checkbox checked={value.record} onChange={(e) => onChange({ ...value, record: e.target.checked })} aria-label={t("platform.grants.recordPayment")} className="mt-0.5" />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2 font-semibold">
+            <Banknote className={cn("h-[18px] w-[18px]", AREA.marigold.text)} aria-hidden /> {t("platform.grants.paymentReceived")}
+          </span>
+          <span className="mt-0.5 block text-[13px] leading-snug text-muted-foreground">{value.record ? t("platform.grants.recordPayment") : t("platform.grants.complimentary")}</span>
+        </span>
       </label>
-      {!value.record ? (
-        <p className="text-xs text-muted-foreground">{t("platform.grants.complimentary")}</p>
-      ) : (
-        <FormGrid cols={2}>
-          <Field label={t("platform.grants.method")} error={err("method")}>
-            <Select value={value.method} onChange={set("method")} options={PAYMENT_METHODS.map((m) => ({ value: m, label: tx(`enums.payment.${m}`) }))} />
-          </Field>
-          <Field label={t("platform.grants.reference")} hint={t("platform.grants.referenceHint")} error={err("reference")}>
-            <Input value={value.reference} onChange={set("reference")} maxLength={100} className="ltr-nums" />
-          </Field>
-          <Field label={t("platform.grants.amount")} error={err("amount")}>
-            <Input type="number" min={0} inputMode="decimal" value={value.amount} onChange={set("amount")} className="ltr-nums" />
-          </Field>
-          <Field label={t("platform.grants.paidAt")} optional error={err("paidAt")}>
-            <Input type="date" value={value.paidAt} max={todayISODate()} onChange={set("paidAt")} />
-          </Field>
-          <Field label={t("platform.grants.paymentNote")} optional error={err("note")} className="sm:col-span-2">
-            <Input value={value.note} onChange={set("note")} maxLength={500} />
-          </Field>
-        </FormGrid>
+      {value.record && (
+        <div className="space-y-4 border-t border-area-marigold/20 p-4">
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium">{t("platform.grants.method")}</p>
+            <ChipGroup single label={t("platform.grants.method")} value={[value.method]} onChange={(v) => onChange({ ...value, method: v[0] ?? value.method })} options={PAYMENT_METHODS.map((m) => ({ value: m as string, label: tx(`enums.payment.${m}`) }))} />
+            {err("method") && <p className="text-[13px] font-medium text-[hsl(var(--destructive-ink))]">{err("method")}</p>}
+          </div>
+          <FormGrid cols={2}>
+            <Field label={t("platform.grants.amount")} error={err("amount")}>
+              <Input type="number" min={0} inputMode="decimal" value={value.amount} onChange={set("amount")} className="ltr-nums" />
+            </Field>
+            <Field label={t("platform.grants.reference")} hint={t("platform.grants.referenceHint")} error={err("reference")}>
+              <Input value={value.reference} onChange={set("reference")} maxLength={100} className="ltr-nums" />
+            </Field>
+            <Field label={t("platform.grants.paidAt")} optional hint={t("platform.grants.paidAtHint")} error={err("paidAt")}>
+              <Input type="date" value={value.paidAt} max={todayISODate()} onChange={set("paidAt")} />
+            </Field>
+            <Field label={t("platform.grants.paymentNote")} optional error={err("note")}>
+              <Input value={value.note} onChange={set("note")} maxLength={500} />
+            </Field>
+          </FormGrid>
+        </div>
       )}
     </fieldset>
   );
@@ -124,7 +139,7 @@ export function GrantWarnings({ warnings }: { warnings: string[] }) {
   const { t } = useI18n();
   if (warnings.length === 0) return null;
   return (
-    <div role="status" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5 text-sm">
+    <div role="status" className="rounded-2xl border border-warning/40 bg-warning/10 px-3.5 py-3 text-sm">
       <p className="font-semibold">{t("platform.grants.warnings")}</p>
       <ul className="mt-1 list-disc ps-5">
         {warnings.map((w) => (
@@ -154,6 +169,7 @@ export function StudentAiPlans() {
   const [grantFor, setGrantFor] = useState<string | null>(null);
   const [revoke, setRevoke] = useState<Rec | null>(null);
   const q = useApi<Rec[]>(E.superAdmin.studentAi, { page, limit: 20, q: qText || undefined, status: status || undefined });
+  const stateOf = (r: Rec) => (r.active ? "ACTIVE" : r.status === "ACTIVE" ? "EXPIRED" : String(r.status));
   return (
     <div className="page-container">
       <PageHeader
@@ -166,18 +182,15 @@ export function StudentAiPlans() {
           </Button>
         }
       />
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row">
-        <SearchInput value={qText} onChange={(v) => { setQ(v); setPage(1); }} placeholder={t("platform.studentAi.search")} />
-        <div className="sm:w-48">
-          <Select
-            aria-label={t("common.status")}
-            value={status}
-            onChange={(e) => { setStatus(e.target.value); setPage(1); }}
-            placeholder={t("platform.studentAi.allStatuses")}
-            options={["ACTIVE", "EXPIRED", "CANCELLED"].map((s) => ({ value: s, label: tx(`platform.studentAi.status.${s}`) }))}
-            className="h-10"
-          />
-        </div>
+      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
+        <SearchInput value={qText} onChange={(v) => { setQ(v); setPage(1); }} placeholder={t("platform.studentAi.search")} className="lg:max-w-sm" />
+        <ChipGroup
+          single
+          label={t("common.status")}
+          value={[status]}
+          onChange={(v) => { setStatus(v[0] ?? ""); setPage(1); }}
+          options={[{ value: "", label: t("platform.studentAi.allStatuses") }, ...["ACTIVE", "EXPIRED", "CANCELLED"].map((s) => ({ value: s, label: tx(`platform.studentAi.status.${s}`) }))]}
+        />
       </div>
       <DataTable
         rows={q.data ? asList<Rec>(q.data) : undefined}
@@ -187,18 +200,43 @@ export function StudentAiPlans() {
         meta={q.meta}
         onPage={setPage}
         rowKey={(r) => String(r.id)}
+        empty={
+          <EmptyState
+            area="violet"
+            title={qText || status ? t("platform.studentAi.noneFound") : t("platform.studentAi.noneYet")}
+            description={qText || status ? undefined : t("platform.studentAi.noneYetHint")}
+            action={
+              <Button onClick={() => setGrantFor("")}>
+                <Plus /> {t("platform.studentAi.grant")}
+              </Button>
+            }
+          />
+        }
         columns={[
-          { key: "student", header: t("platform.studentAi.student"), cell: (r) => <span className="ltr-nums">{studentLabel(r.student as Rec)}</span>, primary: true },
+          {
+            key: "student",
+            header: t("platform.studentAi.student"),
+            primary: true,
+            cell: (r) => (
+              <div className="flex items-center gap-3">
+                <Avatar name={fullName(r.student as Rec)} size={36} />
+                <div className="min-w-0">
+                  <p className="font-medium ltr-nums [overflow-wrap:anywhere]">{studentLabel(r.student as Rec)}</p>
+                  <p className="text-xs font-normal text-muted-foreground md:hidden">{pickStr(r, "school.name")}</p>
+                </div>
+              </div>
+            ),
+          },
           { key: "school", header: t("platform.schools.institute"), cell: (r) => pickStr(r, "school.name") || "—", mobileHidden: true },
-          { key: "status", header: t("common.status"), cell: (r) => <Badge tone={STATUS_TONE[r.active ? "ACTIVE" : String(r.status)] ?? "neutral"}>{tx(`platform.studentAi.status.${r.active ? "ACTIVE" : r.status === "ACTIVE" ? "EXPIRED" : r.status}`)}</Badge> },
-          { key: "period", header: t("platform.studentAi.period"), cell: (r) => <span className="ltr-nums">{f.date(r.periodStart)} – {f.date(r.periodEnd)}</span> },
+          { key: "status", header: t("common.status"), trailing: true, cell: (r) => <Badge tone={STATUS_TONE[stateOf(r)] ?? "neutral"}>{tx(`platform.studentAi.status.${stateOf(r)}`)}</Badge> },
+          { key: "period", header: t("platform.studentAi.period"), meta: true, cell: (r) => <span className="ltr-nums">{f.date(r.periodStart)} – {f.date(r.periodEnd)}</span> },
           { key: "usage", header: t("platform.studentAi.today"), cell: (r) => (r.active ? <span className="ltr-nums">{t("platform.studentAi.usage", { used: f.number(pickNum(r, "usedToday")), limit: f.number(pickNum(r, "dailyLimit")) })}</span> : <span className="text-muted-foreground" aria-label={t("platform.studentAi.noUsageEnded")}>—</span>), mobileHidden: true },
           {
             key: "actions",
             header: "",
             align: "end",
             cell: (r) => (
-              <div className="flex justify-end gap-1">
+              <div className="flex flex-wrap justify-end gap-1.5">
                 <Button size="sm" variant="outline" onClick={() => setGrantFor(pickStr(r, "student.uniqueId", "studentId"))}>
                   {t("platform.studentAi.grant")}
                 </Button>
@@ -227,7 +265,8 @@ export function StudentAiPlans() {
   );
 }
 
-export function GrantStudentAiModal({ initialStudent, onClose, onDone }: { initialStudent: string; onClose: () => void; onDone: (extended: boolean) => void }) {
+/** `payFirst`: opened from "Record a payment", so the payment box starts ticked. */
+export function GrantStudentAiModal({ initialStudent, onClose, onDone, payFirst }: { initialStudent: string; onClose: () => void; onDone: (extended: boolean) => void; payFirst?: boolean }) {
   const { t } = useI18n();
   const f = useFormat();
   const [ref, setRef] = useState(initialStudent);
@@ -236,7 +275,7 @@ export function GrantStudentAiModal({ initialStudent, onClose, onDone }: { initi
   const info = look.data;
   const [months, setMonths] = useState("1");
   const [note, setNote] = useState("");
-  const [payment, setPayment] = useState<PaymentForm>(emptyPayment());
+  const [payment, setPayment] = useState<PaymentForm>({ ...emptyPayment(), record: Boolean(payFirst) });
   const [warnings, setWarnings] = useState<string[]>([]);
   const { send, dialog } = useDuplicateAwareGrant();
   const plan = (info?.plan ?? {}) as Rec;
@@ -306,8 +345,8 @@ export function GrantStudentAiModal({ initialStudent, onClose, onDone }: { initi
           </Button>
         </form>
         {student && (
-          <div className="rounded-xl bg-muted/40 p-4 text-sm" data-testid="grant-student">
-            <p className="font-semibold ltr-nums">{studentLabel(student)}</p>
+          <div className={cn("rounded-2xl border p-4 text-sm", AREA.violet.ring, AREA.violet.wash)} data-testid="grant-student">
+            <p className="font-display text-base font-semibold ltr-nums">{studentLabel(student)}</p>
             <p className="text-muted-foreground">
               {pickStr(info, "school.name")}
               {pickStr(student, "className") ? ` · ${pickStr(student, "className")}${pickStr(student, "sectionName") ? ` – ${pickStr(student, "sectionName")}` : ""}` : ""}
@@ -335,11 +374,15 @@ export function GrantStudentAiModal({ initialStudent, onClose, onDone }: { initi
         )}
         {student && !notCurrent && !done && (
           <>
-            <FormGrid cols={2}>
-              <Field label={t("platform.studentAi.months")} error={m.fieldErrors.months}>
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium">{t("platform.schools.howLong")}</p>
+              <ChipGroup single label={t("platform.schools.howLong")} value={["1", "3", "6", "12"].includes(months) ? [months] : []} onChange={(v) => setMonths(v[0] ?? months)} options={["1", "3", "6", "12"].map((n) => ({ value: n, label: t("platform.schools.monthsN", { n }) }))} />
+            </div>
+            <MoreOptions forceOpen={Boolean(m.fieldErrors.months)} defaultOpen={!["1", "3", "6", "12"].includes(months)}>
+              <Field label={t("platform.studentAi.months")} error={m.fieldErrors.months} className="sm:max-w-xs">
                 <Input type="number" min={1} max={24} value={months} onChange={(e) => setMonths(e.target.value)} />
               </Field>
-            </FormGrid>
+            </MoreOptions>
             {perDay > 0 && (
               <p className="text-sm text-muted-foreground" data-testid="grant-daily-limit">
                 {t("platform.studentAi.dailyLimitInfo", { n: f.number(perDay) })}
@@ -397,59 +440,174 @@ function RevokeModal({ row, onClose }: { row: Rec; onClose: () => void }) {
 
 // ── Payments ledger ──────────────────────────────────────────────────────
 
+type Period = "month" | "last" | "year" | "all" | "custom";
+
+/** First and last day (yyyy-mm-dd, Pakistan time) of a period chip. */
+function periodRange(p: Period): { from: string; to: string } {
+  const today = todayISODate();
+  const [y, m] = today.split("-").map(Number) as [number, number];
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (p === "month") return { from: `${y}-${pad(m)}-01`, to: today };
+  if (p === "last") {
+    const ly = m === 1 ? y - 1 : y;
+    const lm = m === 1 ? 12 : m - 1;
+    return { from: `${ly}-${pad(lm)}-01`, to: `${ly}-${pad(lm)}-${pad(new Date(ly, lm, 0).getDate())}` };
+  }
+  if (p === "year") return { from: `${y}-01-01`, to: today };
+  return { from: "", to: "" };
+}
+
 export function PaymentsLedger() {
   const { t, tx } = useI18n();
   const f = useFormat();
-  const [qText, setQ] = useState("");
+  const toast = useToast();
+  const params = useSearchParams();
+  const urlStatus = (params?.get("status") ?? "").toUpperCase();
+  const [qText, setQ] = useState(params?.get("q") ?? "");
   const [kind, setKind] = useState("");
   const [method, setMethod] = useState("");
+  const [status, setStatus] = useState(["PENDING", "COMPLETED", "FAILED"].includes(urlStatus) ? urlStatus : "");
+  // Opened from a "payments waiting" reminder or a school's page: show every date, not only this month.
+  const [period, setPeriod] = useState<Period>(urlStatus || params?.get("q") ? "all" : "month");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
-  const q = useApi<Rec[]>(E.superAdmin.payments, {
-    page,
-    limit: 25,
+  const [record, setRecord] = useState(params?.get("record") === "1");
+  const range = period === "custom" ? { from, to } : periodRange(period);
+  const filters = {
     q: qText || undefined,
     kind: kind || undefined,
     method: method || undefined,
-    from: from ? dateInputToISO(from) : undefined,
-    to: to ? dateInputToISO(`${to}T23:59:59`) : undefined,
-  });
+    status: status || undefined,
+    from: range.from ? dateInputToISO(range.from) : undefined,
+    to: range.to ? dateInputToISO(`${range.to}T23:59:59`) : undefined,
+  };
+  const q = useApi<Rec[]>(E.superAdmin.payments, { page, limit: 25, ...filters });
+  // The total on top: the same filters, up to the 100 newest payments the API gives in one go.
+  const sumQ = useApi<Rec[]>(E.superAdmin.payments, { page: 1, limit: 100, ...filters });
+  const sum = useMemo(() => {
+    const rows = asList<Rec>(sumQ.data).filter((r) => r.status === "COMPLETED");
+    const add = (k?: string) => rows.filter((r) => !k || r.kind === k).reduce((a, r) => a + pickNum(r, "amount"), 0);
+    return { total: add(), school: add("INSTITUTION"), student: add("STUDENT_AI"), count: rows.length };
+  }, [sumQ.data]);
+  const partial = (sumQ.meta?.total ?? 0) > asList<Rec>(sumQ.data).length;
   const reset = <T,>(fn: (v: T) => void) => (v: T) => {
     fn(v);
     setPage(1);
   };
+  const extra = (method ? 1 : 0) + (status ? 1 : 0) + (period === "custom" && (from || to) ? 1 : 0);
+  const periodLabel: Record<Period, string> = { month: t("platform.payments.thisMonth"), last: t("platform.payments.lastMonth"), year: t("platform.payments.thisYear"), all: t("platform.payments.allTime"), custom: t("platform.payments.custom") };
+  const filtered = Boolean(qText || kind || extra || period !== "month");
+  const clear = () => {
+    setQ("");
+    setKind("");
+    setMethod("");
+    setStatus("");
+    setPeriod("month");
+    setFrom("");
+    setTo("");
+    setPage(1);
+  };
   return (
     <div className="page-container">
-      <PageHeader icon={<Receipt />} title={t("platform.payments.title")} description={t("platform.payments.subtitle")} />
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.5fr)_repeat(4,minmax(0,1fr))]">
-        <SearchInput value={qText} onChange={reset(setQ)} placeholder={t("platform.payments.search")} className="sm:max-w-none" />
-        <Select
-          aria-label={t("platform.payments.for")}
-          value={kind}
-          onChange={(e) => reset(setKind)(e.target.value)}
-          placeholder={t("platform.payments.allKinds")}
-          options={["INSTITUTION", "STUDENT_AI"].map((k) => ({ value: k, label: tx(`platform.payments.kind.${k}`) }))}
-          className="h-10"
-        />
-        <Select
-          aria-label={t("platform.grants.method")}
-          value={method}
-          onChange={(e) => reset(setMethod)(e.target.value)}
-          placeholder={t("platform.payments.allMethods")}
-          options={PAYMENT_METHODS.map((m) => ({ value: m, label: tx(`enums.payment.${m}`) }))}
-          className="h-10"
-        />
-        {/* A date box shows only "mm/dd/yyyy" until filled: keep From / To visible beside it. */}
-        <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          <span className="shrink-0">{t("platform.payments.from")}</span>
-          <Input type="date" value={from} max={to || undefined} onChange={(e) => reset(setFrom)(e.target.value)} className="h-10 min-w-0 flex-1" />
-        </label>
-        <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          <span className="shrink-0">{t("platform.payments.to")}</span>
-          <Input type="date" value={to} min={from || undefined} onChange={(e) => reset(setTo)(e.target.value)} className="h-10 min-w-0 flex-1" />
-        </label>
+      <PageHeader
+        icon={<Receipt />}
+        title={t("platform.payments.title")}
+        description={t("platform.payments.subtitle")}
+        actions={
+          <Button onClick={() => setRecord(true)} data-testid="record-payment">
+            <Plus /> {t("platform.dash.jobPayment")}
+          </Button>
+        }
+      />
+
+      <section className={cn("surface relative mb-5 overflow-hidden", AREA.marigold.wash)} data-testid="payments-total" aria-label={t("platform.payments.received")}>
+        <span aria-hidden className={cn("absolute inset-y-0 start-0 w-1.5", AREA.marigold.bar)} />
+        <div className="flex flex-col gap-4 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-start gap-3.5">
+            <AreaIcon area="marigold" solid size={48}>
+              <Banknote />
+            </AreaIcon>
+            <div>
+              <p className="text-sm text-muted-foreground">
+                {t("platform.payments.received")} · {periodLabel[period]}
+              </p>
+              {sumQ.initialLoading ? <Skeleton className="mt-1 h-10 w-40" /> : <p className="num-block font-display text-[32px] font-semibold leading-tight tracking-tight sm:text-[38px]">{f.money(sum.total)}</p>}
+              <p className="mt-0.5 text-[13px] text-muted-foreground">{partial ? t("platform.payments.partialTotal", { n: f.number(sum.count) }) : t("platform.payments.countLine", { n: f.number(sum.count) })}</p>
+            </div>
+          </div>
+          {sum.total > 0 && (
+            <dl className="grid grid-cols-2 gap-x-8 gap-y-1 border-t pt-3 lg:border-s lg:border-t-0 lg:ps-8 lg:pt-0">
+              {[
+                { k: "INSTITUTION", v: sum.school },
+                { k: "STUDENT_AI", v: sum.student },
+              ].map((x) => (
+                <div key={x.k}>
+                  <dt className="text-xs text-muted-foreground">{tx(`platform.payments.kind.${x.k}`)}</dt>
+                  <dd className="num-block font-display text-lg font-semibold">{f.money(x.v)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
+        <div className="border-t px-5 py-3 sm:px-6">
+          <ChipGroup
+            single
+            label={t("platform.analytics.period")}
+            value={[period]}
+            onChange={(v) => reset(setPeriod)((v[0] ?? "month") as Period)}
+            options={(["month", "last", "year", "all", "custom"] as Period[]).map((p) => ({ value: p as string, label: periodLabel[p] }))}
+            className="flex-nowrap overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] sm:flex-wrap [&::-webkit-scrollbar]:hidden [&>button]:shrink-0"
+          />
+          {period === "custom" && (
+            <div className="mt-3 grid max-w-md grid-cols-2 gap-3">
+              {/* A date box shows only "mm/dd/yyyy" until filled: keep From / To visible above it. */}
+              <label className="space-y-1 text-sm text-muted-foreground">
+                <span>{t("platform.payments.from")}</span>
+                <Input type="date" value={from} max={to || undefined} onChange={(e) => reset(setFrom)(e.target.value)} className="h-11" />
+              </label>
+              <label className="space-y-1 text-sm text-muted-foreground">
+                <span>{t("platform.payments.to")}</span>
+                <Input type="date" value={to} min={from || undefined} onChange={(e) => reset(setTo)(e.target.value)} className="h-11" />
+              </label>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <div className="mb-4 space-y-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <SearchInput value={qText} onChange={reset(setQ)} placeholder={t("platform.payments.search")} className="lg:max-w-sm" />
+          <ChipGroup
+            single
+            label={t("platform.payments.for")}
+            value={[kind]}
+            onChange={(v) => reset(setKind)(v[0] ?? "")}
+            options={[{ value: "", label: t("platform.payments.allKinds") }, ...["INSTITUTION", "STUDENT_AI"].map((k) => ({ value: k, label: tx(`platform.payments.kind.${k}`) }))]}
+          />
+          <MoreOptions icon="filter" label={t("platform.ui.moreFilters")} count={extra} defaultOpen={Boolean(status)} className="lg:ms-auto [&>div]:lg:absolute [&>div]:lg:end-0 [&>div]:lg:z-20 [&>div]:lg:w-[26rem] lg:relative">
+            <div className="surface grid gap-3 p-4 sm:grid-cols-2">
+              <Select
+                aria-label={t("platform.grants.method")}
+                value={method}
+                onChange={(e) => reset(setMethod)(e.target.value)}
+                placeholder={t("platform.payments.allMethods")}
+                options={PAYMENT_METHODS.map((m) => ({ value: m, label: tx(`enums.payment.${m}`) }))}
+                className="h-11"
+              />
+              <Select
+                aria-label={t("common.status")}
+                value={status}
+                onChange={(e) => reset(setStatus)(e.target.value)}
+                placeholder={t("platform.payments.anyStatus")}
+                options={["COMPLETED", "PENDING", "FAILED"].map((x) => ({ value: x, label: tx(`platform.payments.status.${x}`) }))}
+                className="h-11"
+              />
+            </div>
+          </MoreOptions>
+        </div>
       </div>
+
       <DataTable
         rows={q.data ? asList<Rec>(q.data) : undefined}
         loading={q.loading}
@@ -458,32 +616,150 @@ export function PaymentsLedger() {
         meta={q.meta}
         onPage={setPage}
         rowKey={(r) => String(r.id)}
+        empty={
+          <EmptyState
+            area="marigold"
+            title={filtered ? t("platform.payments.noneFound") : t("platform.payments.noneThisMonth")}
+            description={filtered ? undefined : t("platform.payments.noneHint")}
+            action={
+              filtered ? (
+                <Button variant="outline" onClick={clear}>
+                  {t("platform.ui.clearFilters")}
+                </Button>
+              ) : (
+                <Button onClick={() => setRecord(true)}>
+                  <Plus /> {t("platform.dash.jobPayment")}
+                </Button>
+              )
+            }
+          />
+        }
         columns={[
-          { key: "when", header: t("platform.grants.paidAt"), cell: (r) => f.date(r.paidAt ?? r.createdAt), primary: true },
           {
             key: "for",
             header: t("platform.payments.for"),
+            primary: true,
             cell: (r) => (
-              <div className="min-w-0">
-                <p className="font-medium">{tx(`platform.payments.kind.${r.kind}`)}{r.tier ? ` · ${tx(`enums.plan.${r.tier}`)}` : ""}</p>
-                <p className="text-xs text-muted-foreground ltr-nums">
-                  {pickStr(r, "school.name")}
-                  {r.student ? ` · ${studentLabel(r.student as Rec)}` : ""}
-                </p>
+              <div className="flex items-center gap-3">
+                <AreaIcon area={r.kind === "STUDENT_AI" ? "violet" : "marigold"} size={38}>
+                  {r.kind === "STUDENT_AI" ? <Sparkles /> : <Building2 />}
+                </AreaIcon>
+                <div className="min-w-0">
+                  <p className="font-medium [overflow-wrap:anywhere]">{pickStr(r, "school.name") || tx(`platform.payments.kind.${r.kind}`)}</p>
+                  <p className="text-xs font-normal text-muted-foreground">
+                    {tx(`platform.payments.kind.${r.kind}`)}
+                    {r.tier ? ` · ${tx(`enums.plan.${r.tier}`)}` : ""}
+                    {r.student ? <span className="ltr-nums"> · {studentLabel(r.student as Rec)}</span> : null}
+                  </p>
+                </div>
               </div>
             ),
           },
-          { key: "amount", header: t("platform.grants.amount"), cell: (r) => <b className="ltr-nums">{f.money(pickNum(r, "amount"))}</b>, align: "end" },
+          { key: "when", header: t("platform.grants.paidAt"), meta: true, cell: (r) => f.date(r.paidAt ?? r.createdAt) },
           {
             key: "method",
             header: t("platform.grants.method"),
+            meta: true,
             cell: (r) => (r.gateway === "OFFLINE" ? tx(`enums.payment.${r.method}`) : <Badge tone="info">{t("platform.payments.online")}</Badge>),
           },
           { key: "ref", header: t("platform.grants.reference"), cell: (r) => <span className="font-mono text-xs ltr-nums">{pickStr(r, "reference") || "—"}</span>, mobileHidden: true },
-          { key: "status", header: t("common.status"), cell: (r) => <Badge tone={r.status === "COMPLETED" ? "success" : r.status === "FAILED" ? "danger" : "warning"}>{tx(`platform.payments.status.${r.status}`, String(r.status))}</Badge> },
           { key: "by", header: t("platform.payments.recordedBy"), cell: (r) => (r.recordedBy ? fullName(r.recordedBy as Rec) : "—"), mobileHidden: true },
+          {
+            key: "amount",
+            header: t("platform.grants.amount"),
+            trailing: true,
+            align: "end",
+            cell: (r) => (
+              <span className="inline-flex flex-col items-end gap-0.5">
+                <b className="font-display ltr-nums">{f.money(pickNum(r, "amount"))}</b>
+                {r.status !== "COMPLETED" && <Badge tone={r.status === "FAILED" ? "danger" : "warning"}>{tx(`platform.payments.status.${r.status}`, String(r.status))}</Badge>}
+              </span>
+            ),
+          },
+          // Shown on its own only on wide screens: the everyday state stays a quiet tick.
+          { key: "status", header: t("common.status"), mobileHidden: true, cell: (r) => (r.status === "COMPLETED" ? <Badge tone="quiet">{tx("platform.payments.status.COMPLETED")}</Badge> : <span className="text-muted-foreground">—</span>) },
         ]}
       />
+      {record && (
+        <RecordPaymentModal
+          onClose={() => setRecord(false)}
+          onStudentDone={(extended) => {
+            toast.success(extended ? t("platform.studentAi.extended") : t("platform.studentAi.granted"));
+            invalidate(E.superAdmin.studentAi, E.superAdmin.payments);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+/**
+ * "Record a payment": first say what the money is for. A school's plan opens that school's
+ * payment form; a student's AI plan opens the grant form.
+ */
+function RecordPaymentModal({ onClose, onStudentDone }: { onClose: () => void; onStudentDone: (extended: boolean) => void }) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const [kind, setKind] = useState<"" | "INSTITUTION" | "STUDENT_AI">("");
+  const [search, setSearch] = useState("");
+  const schools = useApi<unknown>(kind === "INSTITUTION" ? E.superAdmin.schools : null, { limit: 8, search: search || undefined });
+  const found = asList<Rec>(schools.data, "schools");
+  if (kind === "STUDENT_AI") return <GrantStudentAiModal initialStudent="" payFirst onClose={onClose} onDone={onStudentDone} />;
+  return (
+    <Modal open onOpenChange={(o) => !o && onClose()} title={t("platform.dash.jobPayment")} description={kind ? t("platform.payments.whichSchool") : t("platform.payments.whatFor")}>
+      {kind === "" ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(
+            [
+              { k: "INSTITUTION", icon: <Building2 />, area: "marigold", title: t("platform.payments.forSchool"), body: t("platform.payments.forSchoolHint") },
+              { k: "STUDENT_AI", icon: <Sparkles />, area: "violet", title: t("platform.payments.forStudent"), body: t("platform.payments.forStudentHint") },
+            ] as const
+          ).map((x) => (
+            <button
+              key={x.k}
+              type="button"
+              data-testid={`pay-for-${x.k}`}
+              onClick={() => setKind(x.k)}
+              className="surface flex flex-col items-start gap-3 p-4 text-start transition duration-200 hover:-translate-y-0.5 hover:shadow-lift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
+            >
+              <AreaIcon area={x.area} solid size={46}>
+                {x.icon}
+              </AreaIcon>
+              <span>
+                <span className="font-display block font-semibold">{x.title}</span>
+                <span className="mt-0.5 block text-[13px] leading-snug text-muted-foreground">{x.body}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <SearchInput value={search} onChange={setSearch} placeholder={t("platform.broadcast.schoolsSearch")} className="max-w-none" />
+          {schools.initialLoading ? (
+            <Skeleton className="h-40" />
+          ) : found.length === 0 ? (
+            <EmptyState compact illustration="search" title={t("platform.schools.noneFound")} />
+          ) : (
+            <ul className="divide-y overflow-hidden rounded-2xl border" data-testid="pay-schools">
+              {found.map((s) => (
+                <li key={String(s.id)}>
+                  <button type="button" onClick={() => router.push(`/super-admin/schools/${s.id}?pay=1`)} className="flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2.5 text-start transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none">
+                    <SchoolMark name={s.name} code={s.code} logoUrl={s.logoUrl} size={38} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium [overflow-wrap:anywhere]">{String(s.name)}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        <span className="ltr-nums">{String(s.code ?? "")}</span>
+                        {s.city ? ` · ${String(s.city)}` : ""}
+                      </span>
+                    </span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </Modal>
   );
 }

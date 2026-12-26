@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Archive, Megaphone, Pencil, Pin, PinOff, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Archive, CalendarDays, ChevronDown, GraduationCap, Megaphone, PartyPopper, Pencil, Pin, PinOff, Plus, Trash2, TreePalm, Users, type LucideIcon } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -13,7 +13,8 @@ import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { SOCKET_EVENTS, useSocketEvent } from "@/lib/realtime/RealtimeProvider";
 import { cn, dateInputToISO, isoToDateInput } from "@/lib/utils";
-import { Badge, toneFor } from "@/components/ui/badge";
+import { AREA, type Area } from "@/lib/areas";
+import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useConfirm } from "@/components/ui/confirm";
@@ -30,6 +31,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 
 const CATEGORIES = ["GENERAL", "EXAM", "HOLIDAY", "EVENT"] as const;
+
+/** Each kind of notice keeps one colour and one picture, so the board can be read at a glance. */
+const KIND: Record<string, { area: Area; icon: LucideIcon }> = {
+  GENERAL: { area: "rose", icon: Megaphone },
+  EXAM: { area: "violet", icon: GraduationCap },
+  HOLIDAY: { area: "leaf", icon: TreePalm },
+  EVENT: { area: "indigo", icon: PartyPopper },
+  FEE: { area: "marigold", icon: Megaphone },
+};
 
 type Tab = "current" | "pinned" | "archived";
 
@@ -114,6 +124,121 @@ export default function NoticesPage() {
 
   const mine = (n: Rec) => user && (String(n.postedBy ?? n.author?.id ?? n.poster?.id ?? "") === user.id || canPin);
 
+  const card = (n: Rec, i: number, onBoard: boolean) => {
+    const poster = (n.author ?? n.poster ?? n.postedByUser ?? n.user) as Rec | undefined;
+    const pinned = Boolean(n.isPinned);
+    const kind = KIND[String(n.category ?? "GENERAL")] ?? KIND.GENERAL!;
+    const area = AREA[kind.area];
+    const Icon = kind.icon;
+    const urgent = n.priority === "HIGH" || n.priority === "URGENT";
+    return (
+      <article
+        key={String(n.id)}
+        data-testid="notice"
+        data-pinned={pinned || undefined}
+        className={cn(
+          "relative flex flex-col overflow-hidden rounded-[20px] border bg-card p-5 shadow-soft transition-transform duration-200 dark:shadow-none",
+          onBoard
+            ? cn("notice-paper border-marigold/40 bg-marigold/[.08] pt-7 dark:bg-marigold/[.07]", board.length > 1 ? cn("hover:rotate-0", i % 2 ? "rotate-[0.5deg]" : "-rotate-[0.6deg]") : "max-sm:-rotate-[0.5deg]")
+            : "ps-6"
+        )}
+      >
+        {onBoard ? (
+          <span aria-hidden className="absolute start-1/2 top-2 flex h-6 w-6 -translate-x-1/2 items-center justify-center rounded-full bg-area-rose text-area-on shadow-tile rtl:translate-x-1/2">
+            <Pin className="h-3.5 w-3.5" />
+          </span>
+        ) : (
+          <span aria-hidden className={cn("absolute inset-y-0 start-0 w-1.5", area.bar)} />
+        )}
+        <div className="flex items-start gap-3">
+          <span aria-hidden className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px]", area.soft, area.text)}>
+            <Icon className="h-5 w-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] font-medium">
+              <span className={area.text}>{tx(`enums.noticeCategory.${n.category ?? "GENERAL"}`)}</span>
+              {urgent && (
+                <span className="inline-flex items-center gap-1 text-[hsl(var(--destructive-ink))]">
+                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden /> {n.priority === "URGENT" ? tx("enums.priority.URGENT") : t("comms.notices.important")}
+                </span>
+              )}
+              {pinned && !onBoard && (
+                <span className="inline-flex items-center gap-1 text-area-rose">
+                  <Pin className="h-3.5 w-3.5" aria-hidden /> {t("common.pinned")}
+                </span>
+              )}
+            </p>
+            <h2 dir="auto" className="mt-0.5 text-start font-display text-[17px] font-semibold leading-snug sm:text-lg">
+              {String(n.title ?? "")}
+            </h2>
+          </div>
+        </div>
+        <p className="mt-3 whitespace-pre-line text-start text-[15px] leading-relaxed text-foreground/90">{String(n.content ?? "")}</p>
+        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <CalendarDays className="h-3.5 w-3.5" aria-hidden />
+            <span>{f.longDay(n.createdAt)}</span>
+          </span>
+          {poster && (
+            <span className="inline-flex items-center gap-1.5">
+              <Avatar name={fullName(poster)} src={poster.avatar as string | undefined} size={20} />
+              <bdi>{fullName(poster)}</bdi>
+            </span>
+          )}
+          {n.targetAudience && n.targetAudience !== "ALL" && (
+            <span className="inline-flex items-center gap-1.5">
+              <Users className="h-3.5 w-3.5" aria-hidden /> {t("comms.notices.forWhom", { who: tx(`enums.audience.${n.targetAudience}`) })}
+            </span>
+          )}
+          {n.expiresAt && (
+            <span>
+              {t("comms.notices.expiresAt")}: {f.date(n.expiresAt)}
+            </span>
+          )}
+        </div>
+        {mine(n) && (
+          <div className="-mx-2 -mb-2 mt-3 flex flex-wrap items-center gap-0.5 border-t pt-2">
+            <Button variant="ghost" size="sm" onClick={() => setEditing(n)} aria-label={t("common.edit")}>
+              <Pencil /> {t("common.edit")}
+            </Button>
+            {canPin && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={pinned ? t("comms.notices.unpin") : t("comms.notices.pin")}
+                onClick={() => void act(() => nApi.pin(String(n.id), !pinned), pinned ? t("comms.notices.unpinnedOk") : t("comms.notices.pinnedOk"))}
+              >
+                {pinned ? <PinOff /> : <Pin />} {pinned ? t("comms.notices.unpin") : t("comms.notices.pin")}
+              </Button>
+            )}
+            {tab !== "archived" && (
+              <Button variant="ghost" size="sm" aria-label={t("comms.notices.archive")} title={t("comms.notices.archive")} onClick={() => void act(() => nApi.archive(String(n.id)), t("comms.notices.archivedOk"))}>
+                <Archive /> <span className="max-sm:sr-only">{t("comms.notices.archiveShort")}</span>
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ms-auto text-[hsl(var(--destructive-ink))] hover:bg-destructive/10 hover:text-[hsl(var(--destructive-ink))]"
+              aria-label={t("common.delete")}
+              onClick={async () => {
+                if (await confirm({ title: t("common.confirmDelete"), danger: true, confirmLabel: t("common.delete") }))
+                  void act(() => nApi.remove(String(n.id)), t("common.deletedOk"));
+              }}
+            >
+              <Trash2 /> <span className="max-sm:sr-only">{t("common.delete")}</span>
+            </Button>
+          </div>
+        )}
+      </article>
+    );
+  };
+
+  // On the "Current" board the pinned notices hang on top like paper notes; the rest follow by date.
+  const board = tab === "current" && !search ? notices.filter((n) => n.isPinned) : [];
+  const rest = board.length ? notices.filter((n) => !n.isPinned) : notices;
+  const filtered = Boolean(search || category);
+
   return (
     <div className="page-container max-w-5xl">
       <PageHeader
@@ -122,13 +247,13 @@ export default function NoticesPage() {
         description={t("comms.notices.subtitle")}
         actions={
           canPost && (
-            <Button onClick={() => setEditing(null)}>
+            <Button onClick={() => setEditing(null)} className="max-sm:h-12 max-sm:w-full">
               <Plus /> {t("comms.notices.newNotice")}
             </Button>
           )
         }
       />
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <Tabs
           value={tab}
           onChange={(v) => {
@@ -141,20 +266,30 @@ export default function NoticesPage() {
             { value: "archived", label: t("comms.notices.archived") },
           ]}
         />
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          {/* Exams, holidays, events: readers filter the board by kind of notice. */}
-          <div className="sm:w-40">
-            <Select
-              aria-label={t("comms.notices.category")}
-              value={category}
-              onChange={(e) => { setCategory(e.target.value); setPage(1); }}
-              options={CATEGORIES.map((c) => ({ value: c, label: tx(`enums.noticeCategory.${c}`) }))}
-              placeholder={t("comms.notices.allCategories")}
-              className="h-10"
-            />
-          </div>
-          <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("common.search")} />
-        </div>
+        <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("comms.notices.searchPh")} />
+      </div>
+      {/* Exams, holidays, events: readers filter the board by kind of notice. */}
+      <div role="group" aria-label={t("comms.notices.category")} className="-mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+        {["", ...CATEGORIES].map((c) => {
+          const on = category === c;
+          const kind = c ? KIND[c]! : null;
+          const Icon = kind?.icon;
+          return (
+            <button
+              key={c || "all"}
+              type="button"
+              aria-pressed={on}
+              onClick={() => { setCategory(c); setPage(1); }}
+              className={cn(
+                "inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-medium transition active:scale-[0.97]",
+                on ? (kind ? cn(AREA[kind.area].solid, "border-transparent text-area-on") : "border-primary bg-primary text-primary-foreground") : "bg-card hover:bg-muted"
+              )}
+            >
+              {Icon && <Icon className={cn("h-4 w-4", !on && AREA[kind.area].text)} aria-hidden />}
+              {c ? tx(`enums.noticeCategory.${c}`) : t("comms.notices.allCategories")}
+            </button>
+          );
+        })}
       </div>
 
       {q.initialLoading ? (
@@ -167,80 +302,35 @@ export default function NoticesPage() {
         </div>
       ) : notices.length === 0 ? (
         <div className="surface">
-          <EmptyState icon={<Megaphone className="h-7 w-7" />} title={t("comms.notices.empty")} description={t("comms.notices.emptyBody")} />
+          <EmptyState
+            title={filtered ? t("comms.notices.emptyFiltered") : tab === "archived" ? t("comms.notices.emptyArchive") : tab === "pinned" ? t("comms.notices.emptyPinned") : t("comms.notices.empty")}
+            description={filtered ? undefined : tab === "current" ? t("comms.notices.emptyBody") : undefined}
+            action={
+              filtered ? (
+                <Button variant="outline" onClick={() => { setSearch(""); setCategory(""); setPage(1); }}>
+                  {t("comms.notices.showAll")}
+                </Button>
+              ) : canPost && tab === "current" ? (
+                <Button onClick={() => setEditing(null)}>
+                  <Plus /> {t("comms.notices.newNotice")}
+                </Button>
+              ) : tab !== "current" ? (
+                <Button variant="outline" onClick={() => setTab("current")}>
+                  {t("comms.notices.backToCurrent")}
+                </Button>
+              ) : undefined
+            }
+          />
         </div>
       ) : (
-        <div className="space-y-3">
-          {notices.map((n) => {
-            const poster = (n.author ?? n.poster ?? n.postedByUser ?? n.user) as Rec | undefined;
-            const pinned = Boolean(n.isPinned);
-            return (
-              <article key={String(n.id)} className={cn("surface p-5", pinned && "border-primary/40 ring-1 ring-primary/20")}>
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                      {pinned && (
-                        <Badge tone="primary">
-                          <Pin className="h-3 w-3" /> {t("common.pinned")}
-                        </Badge>
-                      )}
-                      {n.priority && n.priority !== "NORMAL" && <Badge tone={toneFor(String(n.priority))}>{tx(`enums.priority.${n.priority}`)}</Badge>}
-                      {n.category && <Badge tone="info">{tx(`enums.noticeCategory.${n.category}`)}</Badge>}
-                      {n.targetAudience && n.targetAudience !== "ALL" && <Badge tone="neutral">{tx(`enums.audience.${n.targetAudience}`)}</Badge>}
-                    </div>
-                    <h2 className="text-lg font-semibold leading-snug">{String(n.title ?? "")}</h2>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {poster ? t("comms.notices.postedBy", { name: fullName(poster) }) + " · " : ""}
-                      {f.dateTime(n.createdAt)}
-                    </p>
-                  </div>
-                  {mine(n) && (
-                    <div className="flex items-center gap-1">
-                      {canPin && (
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={pinned ? t("comms.notices.unpin") : t("comms.notices.pin")}
-                          title={pinned ? t("comms.notices.unpin") : t("comms.notices.pin")}
-                          onClick={() => void act(() => nApi.pin(String(n.id), !pinned), t("common.savedOk"))}
-                        >
-                          {pinned ? <PinOff /> : <Pin />}
-                        </Button>
-                      )}
-                      {tab !== "archived" && (
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={t("comms.notices.archive")}
-                          title={t("comms.notices.archive")}
-                          onClick={() => void act(() => nApi.archive(String(n.id)), t("common.savedOk"))}
-                        >
-                          <Archive />
-                        </Button>
-                      )}
-                      <Button variant="ghost" size="icon-sm" aria-label={t("common.edit")} onClick={() => setEditing(n)}>
-                        <Pencil />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={t("common.delete")}
-                        onClick={async () => {
-                          if (await confirm({ title: t("common.confirmDelete"), danger: true, confirmLabel: t("common.delete") }))
-                            void act(() => nApi.remove(String(n.id)), t("common.deletedOk"));
-                        }}
-                      >
-                        <Trash2 />
-                      </Button>
-                    </div>
-                  )}
-                </div>
-                <p className="mt-3 whitespace-pre-line text-[15px] leading-relaxed text-foreground/90">{String(n.content ?? "")}</p>
-                {n.expiresAt && <p className="mt-3 text-xs text-muted-foreground">{t("comms.notices.expiresAt")}: {f.date(n.expiresAt)}</p>}
-              </article>
-            );
-          })}
-          {q.meta && (
+        <div className="space-y-4">
+          {board.length > 0 && (
+            <section aria-label={t("comms.notices.pinnedOnly")} className={cn("grid gap-4", board.length > 1 && "sm:grid-cols-2")}>
+              {board.map((n, i) => card(n, i, true))}
+            </section>
+          )}
+          {rest.map((n, i) => card(n, i, false))}
+          {q.meta && q.meta.totalPages > 1 && (
             <div className="surface">
               <Pagination page={q.meta.page} totalPages={q.meta.totalPages} total={q.meta.total} onPage={setPage} />
             </div>
@@ -304,17 +394,39 @@ function NoticeForm({ notice, onClose }: { notice: Rec | null; onClose: () => vo
 
   const audiences = isTeacher ? ["CLASS"] : ["ALL", "TEACHERS", "STUDENTS", "PARENTS", "ADMIN", "CLASS"];
   const fe = save.fieldErrors;
+  const canCategory = user?.role === "PRINCIPAL" || user?.role === "ADMIN";
+  const [missing, setMissing] = useState<{ title?: string; content?: string; targetClassId?: string }>({});
+  const [more, setMore] = useState(Boolean(notice && (notice.expiresAt || (notice.priority && notice.priority !== "NORMAL") || notice.isPinned)));
 
+  // The button stays enabled: a tap with something missing points at the first empty box.
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    const m: typeof missing = {};
+    if (!form.title.trim()) m.title = t("comms.notices.needTitle");
+    if (!form.content.trim()) m.content = t("comms.notices.needContent");
+    if (!notice && isTeacher && form.targetAudience === "CLASS" && !form.targetClassId) m.targetClassId = t("comms.notices.needClass");
+    setMissing(m);
+    const first = Object.keys(m)[0];
+    if (first) {
+      document.getElementById(`notice-${first}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+      document.querySelector<HTMLElement>(`#notice-${first} :is(input, textarea, select)`)?.focus({ preventScroll: true });
+      return;
+    }
     void save.run();
   };
+
+  const chip = (on: boolean) =>
+    cn(
+      "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-medium transition active:scale-[0.97]",
+      on ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"
+    );
 
   return (
     <Modal
       open
       onOpenChange={(o) => !o && onClose()}
       title={notice ? t("comms.notices.editNotice") : t("comms.notices.newNotice")}
+      description={notice ? undefined : t("comms.notices.formHint")}
       size="lg"
       footer={
         <>
@@ -327,54 +439,100 @@ function NoticeForm({ notice, onClose }: { notice: Rec | null; onClose: () => vo
         </>
       }
     >
-      <form id="notice-form" onSubmit={submit} className="space-y-4" noValidate>
+      <form id="notice-form" onSubmit={submit} className="space-y-5" noValidate>
         <FormError message={save.error && Object.keys(fe).length === 0 ? save.error.message : null} />
-        <Field label={t("common.title")} error={fe.title}>
-          <Input value={form.title} onChange={(e) => set("title", e.target.value)} maxLength={200} required />
-        </Field>
-        <Field label={t("comms.notices.content")} error={fe.content}>
-          <Textarea rows={6} value={form.content} onChange={(e) => set("content", e.target.value)} required />
-        </Field>
-        <FormGrid>
-          <Field label={t("comms.notices.category")}>
-            <Select disabled={user?.role !== "PRINCIPAL" && user?.role !== "ADMIN"} value={form.category} onChange={(e) => set("category", e.target.value)} options={CATEGORIES.map((c) => ({ value: c, label: tx(`enums.noticeCategory.${c}`) }))} />
+        <div id="notice-title">
+          <Field label={t("common.title")} error={missing.title ?? fe.title}>
+            <Input value={form.title} onChange={(e) => set("title", e.target.value)} maxLength={200} required placeholder={t("comms.notices.titlePh")} />
           </Field>
-          <Field label={t("comms.notices.priority")}>
-            <Select value={form.priority} onChange={(e) => set("priority", e.target.value)} options={["LOW", "NORMAL", "HIGH", "URGENT"].map((p) => ({ value: p, label: tx(`enums.priority.${p}`) }))} />
+        </div>
+        <div id="notice-content">
+          <Field label={t("comms.notices.content")} error={missing.content ?? fe.content}>
+            <Textarea rows={5} value={form.content} onChange={(e) => set("content", e.target.value)} required placeholder={t("comms.notices.contentPh")} />
           </Field>
-        </FormGrid>
-        {!notice && (
-          <FormGrid>
-            <Field label={t("comms.notices.audience")} error={fe.targetAudience}>
-              <Select value={form.targetAudience} onChange={(e) => set("targetAudience", e.target.value)} options={audiences.map((a) => ({ value: a, label: tx(`enums.audience.${a}`) }))} />
-            </Field>
-            {form.targetAudience === "CLASS" && (
-              <Field label={t("comms.notices.targetClass")} error={fe.targetClassId}>
-                <Select value={form.targetClassId} onChange={(e) => setForm((p) => ({ ...p, targetClassId: e.target.value, targetSectionId: "" }))} options={classOptions} placeholder={t("common.selectClass")} />
-              </Field>
-            )}
-            {form.targetAudience === "CLASS" && form.targetClassId && (
-              <Field label={t("common.section")} optional>
-                <Select value={form.targetSectionId} onChange={(e) => set("targetSectionId", e.target.value)} options={sectionsOf(form.targetClassId)} placeholder={t("comms.compose.allSections")} />
-              </Field>
-            )}
-          </FormGrid>
+        </div>
+        {canCategory && (
+          <div role="group" aria-label={t("comms.notices.category")}>
+            <p className="mb-2 text-sm font-medium">{t("comms.notices.categoryAsk")}</p>
+            <div className="flex flex-wrap gap-2">
+              {CATEGORIES.map((c) => {
+                const on = form.category === c;
+                const kind = KIND[c]!;
+                const Icon = kind.icon;
+                return (
+                  <button key={c} type="button" aria-pressed={on} onClick={() => set("category", c)} className={cn(chip(false), on && cn(AREA[kind.area].solid, "border-transparent text-area-on hover:bg-none"))}>
+                    <Icon className={cn("h-4 w-4", !on && AREA[kind.area].text)} aria-hidden />
+                    {tx(`enums.noticeCategory.${c}`)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         )}
-        <Field label={t("comms.notices.expiresAt")} hint={t("comms.notices.expiresHint")} optional>
-          <Input type="date" value={form.expiresAt} onChange={(e) => set("expiresAt", e.target.value)} />
-        </Field>
-        <div className="flex flex-col gap-3 rounded-lg bg-muted/50 p-3">
-          {user?.role !== "TEACHER" && (
-            <label className="flex items-center gap-3 text-sm font-medium">
-              <Checkbox checked={form.isPinned} onChange={(e) => set("isPinned", e.target.checked)} />
-              {t("comms.notices.pin")}
-            </label>
-          )}
-          {!notice && (
-            <label className="flex items-center gap-3 text-sm font-medium">
-              <Checkbox checked={form.notify} onChange={(e) => set("notify", e.target.checked)} />
-              {t("comms.notices.notify")}
-            </label>
+        {!notice && (
+          <div className="space-y-3">
+            {audiences.length > 1 && (
+              <div role="group" aria-label={t("comms.notices.audience")}>
+                <p className="mb-2 text-sm font-medium">{t("comms.notices.audience")}</p>
+                <div className="flex flex-wrap gap-2">
+                  {audiences.map((a) => (
+                    <button key={a} type="button" aria-pressed={form.targetAudience === a} onClick={() => set("targetAudience", a)} className={chip(form.targetAudience === a)}>
+                      {tx(`enums.audience.${a}`)}
+                    </button>
+                  ))}
+                </div>
+                {fe.targetAudience && <p className="mt-1 text-sm text-destructive">{fe.targetAudience}</p>}
+              </div>
+            )}
+            {form.targetAudience === "CLASS" && (
+              <FormGrid>
+                <div id="notice-targetClassId">
+                  <Field label={isTeacher ? t("comms.notices.whichClass") : t("comms.notices.targetClass")} error={missing.targetClassId ?? fe.targetClassId}>
+                    <Select value={form.targetClassId} onChange={(e) => setForm((p) => ({ ...p, targetClassId: e.target.value, targetSectionId: "" }))} options={classOptions} placeholder={t("common.selectClass")} />
+                  </Field>
+                </div>
+                {form.targetClassId && (
+                  <Field label={t("common.section")} optional>
+                    <Select value={form.targetSectionId} onChange={(e) => set("targetSectionId", e.target.value)} options={sectionsOf(form.targetClassId)} placeholder={t("comms.compose.allSections")} />
+                  </Field>
+                )}
+              </FormGrid>
+            )}
+          </div>
+        )}
+        {!notice && (
+          <label className="flex min-h-11 items-center gap-3 rounded-2xl bg-muted/50 px-3.5 py-2.5 text-sm font-medium">
+            <Checkbox checked={form.notify} onChange={(e) => set("notify", e.target.checked)} />
+            {t("comms.notices.notify")}
+          </label>
+        )}
+        <div className="rounded-2xl border">
+          <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} className="flex min-h-12 w-full items-center justify-between gap-2 rounded-2xl px-3.5 text-sm font-semibold hover:bg-muted/50">
+            {t("comms.notices.moreOptions")}
+            <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", more && "rotate-180")} aria-hidden />
+          </button>
+          {more && (
+            <div className="space-y-4 border-t p-3.5">
+              <div role="group" aria-label={t("comms.notices.priority")}>
+                <p className="mb-2 text-sm font-medium">{t("comms.notices.priority")}</p>
+                <div className="flex flex-wrap gap-2">
+                  {["LOW", "NORMAL", "HIGH", "URGENT"].map((p) => (
+                    <button key={p} type="button" aria-pressed={form.priority === p} onClick={() => set("priority", p)} className={chip(form.priority === p)}>
+                      {tx(`enums.priority.${p}`)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <Field label={t("comms.notices.expiresAt")} hint={t("comms.notices.expiresHint")} optional>
+                <Input type="date" value={form.expiresAt} onChange={(e) => set("expiresAt", e.target.value)} />
+              </Field>
+              {user?.role !== "TEACHER" && (
+                <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+                  <Checkbox checked={form.isPinned} onChange={(e) => set("isPinned", e.target.checked)} />
+                  {t("comms.notices.pin")}
+                </label>
+              )}
+            </div>
           )}
         </div>
       </form>

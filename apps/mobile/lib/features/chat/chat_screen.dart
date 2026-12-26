@@ -33,7 +33,7 @@ String lastSeenText(BuildContext context, DateTime at, {DateTime? now}) {
 /// One-to-one chat: text, photos and files, read receipts (✓ sent, ✓✓ seen),
 /// typing indicator and the other person's online / last-seen state.
 class ChatScreen extends ConsumerStatefulWidget {
-  const ChatScreen({super.key, required this.userId, this.name = '', this.conversationId = ''});
+  const ChatScreen({super.key, required this.userId, this.name = '', this.conversationId = '', this.subtitle = '', this.avatar = ''});
 
   /// The other person.
   final String userId;
@@ -41,6 +41,10 @@ class ChatScreen extends ConsumerStatefulWidget {
 
   /// Known conversation id (otherwise looked up / created from [userId]).
   final String conversationId;
+
+  /// Who the person is, in words ("Class teacher · Maths", "Parent of Ali"): shown under the name.
+  final String subtitle;
+  final String avatar;
   @override
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
 }
@@ -271,17 +275,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   /// "typing…" → "Online" → "Last seen …" under the name.
-  Widget _status(BuildContext context) {
+  Widget _status(BuildContext context, {String fallback = ''}) {
     final s = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.labelSmall;
+    final who = fallback.isEmpty
+        ? const SizedBox.shrink()
+        : Text(fallback, maxLines: 1, overflow: TextOverflow.ellipsis, style: small?.copyWith(color: s.onSurfaceVariant));
     if (_peerTyping) {
-      return Text(context.tr('typing…'), key: const Key('typing-indicator'), style: small?.copyWith(color: s.primary));
+      return Text(context.tr('typing…'),
+          key: const Key('typing-indicator'), style: small?.copyWith(color: context.area(Area.teal).text, fontWeight: FontWeight.w600));
     }
     return ValueListenableBuilder<Map<String, Presence>>(
       valueListenable: _rt.presence,
       builder: (context, all, _) {
         final p = all[widget.userId];
-        if (p == null) return const SizedBox.shrink();
+        if (p == null) return who;
         if (p.online) {
           return Row(key: const Key('presence-online'), mainAxisSize: MainAxisSize.min, children: [
             Container(width: 7, height: 7, decoration: const BoxDecoration(color: AppTheme.success, shape: BoxShape.circle)),
@@ -289,42 +297,60 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             Text(context.tr('Online'), style: small?.copyWith(color: AppTheme.success)),
           ]);
         }
-        if (p.lastSeen == null) return const SizedBox.shrink();
+        if (p.lastSeen == null) return who;
         return Text(lastSeenText(context, p.lastSeen!), key: const Key('presence-last-seen'), style: small);
       },
     );
   }
 
+  /// A greeting chip on an empty chat: one tap writes it into the box.
+  void _suggest(String text) {
+    _input
+      ..text = text
+      ..selection = TextSelection.collapsed(offset: text.length);
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final online = ref.watch(onlineProvider);
+    final t = Theme.of(context);
+    final s = t.colorScheme;
+    final tone = context.area(Area.teal);
+    final hasText = _input.text.trim().isNotEmpty;
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
         title: Row(children: [
-          Avatar(name: widget.name, radius: 18),
+          Avatar(name: widget.name, url: widget.avatar, radius: 20),
           const SizedBox(width: 10),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text(widget.name.isEmpty ? context.tr('Chat') : widget.name,
-                  overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
-              _status(context),
+                  overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
+              // Who this is ("Class teacher · Maths") until we know they are online / typing.
+              _status(context, fallback: widget.subtitle),
             ]),
           ),
         ]),
       ),
       body: Column(children: [
         if (_fromCache) const SavedDataStrip(),
-        if (_uploading) const LinearProgressIndicator(minHeight: 3),
+        if (_uploading) LinearProgressIndicator(minHeight: 3, color: tone.solid, backgroundColor: tone.soft),
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : _error != null && _messages.isEmpty
                   ? ErrorState(error: _error!, onRetry: _load)
                   : _messages.isEmpty
-                      ? EmptyState(
+                      ? FriendlyEmpty(
+                          area: Area.teal,
+                          title: context.tr('Say salam'),
                           message: context.tr('Say salam and start the conversation'),
-                          icon: Icons.waving_hand_outlined)
+                          actionLabel: online ? context.tr('Assalam-o-Alaikum') : null,
+                          actionIcon: Icons.waving_hand_rounded,
+                          onAction: online ? () => _suggest(context.tr('Assalam-o-Alaikum')) : null,
+                        )
                       : ListView.builder(
                           controller: _scroll,
                           reverse: true,
@@ -333,51 +359,94 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                           itemBuilder: (context, i) {
                             final m = _messages[i];
                             final older = i + 1 < _messages.length ? _messages[i + 1] : null;
-                            final newDay = older == null || !_sameDay(older.createdAt, m.createdAt);
+                            final newer = i > 0 ? _messages[i - 1] : null;
+                            final newDay = older == null || !sameDay(older.createdAt, m.createdAt);
+                            // Messages of one person in a row sit close together; only the last has the tail.
+                            final first = newDay || older.senderId != m.senderId;
+                            final last = newer == null || newer.senderId != m.senderId || !sameDay(newer.createdAt, m.createdAt);
                             return Column(children: [
-                              if (newDay)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 10),
-                                  child: Text(fmtDate(m.createdAt, context.lang),
-                                      style: Theme.of(context).textTheme.labelSmall),
-                                ),
-                              _Bubble(message: m, mine: m.senderId == _me),
+                              if (newDay) DayDivider(context.dayWords(m.createdAt), key: Key('chat-day-${fmtApiDate(m.createdAt)}')),
+                              _Bubble(message: m, mine: m.senderId == _me, first: first, last: last),
                             ]);
                           },
                         ),
         ),
+        if (!online)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            child: HintStrip(context.tr('You are offline. Messages can be sent when the internet is back.'),
+                icon: Icons.wifi_off_rounded, tone: Tone.warn),
+          ),
+        // Composer: one soft capsule with the paper clip inside and a round send button beside it.
         SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              IconButton(
-                key: const Key('chat-attach'),
-                tooltip: context.tr('Attach a photo or file'),
-                onPressed: online && !_uploading ? _attach : null,
-                icon: const Icon(Icons.attach_file_rounded),
-              ),
               Expanded(
-                child: TextField(
-                  key: const Key('chat-input'),
-                  controller: _input,
-                  minLines: 1,
-                  maxLines: 4,
-                  enabled: online,
-                  textCapitalization: TextCapitalization.sentences,
-                  onChanged: _onChanged,
-                  decoration: InputDecoration(
-                    hintText: context.tr(online ? 'Write a message' : 'You are offline'),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 52),
+                  decoration: BoxDecoration(
+                    color: AppTheme.cardColor(s),
+                    borderRadius: BorderRadius.circular(26),
+                    border: Border.all(color: s.outlineVariant),
+                    boxShadow: AppTheme.cardShadow(s),
                   ),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: IconButton(
+                        key: const Key('chat-attach'),
+                        tooltip: context.tr('Attach a photo or file'),
+                        onPressed: online && !_uploading ? _attach : null,
+                        icon: const Icon(Icons.attach_file_rounded),
+                      ),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        key: const Key('chat-input'),
+                        controller: _input,
+                        minLines: 1,
+                        maxLines: 5,
+                        enabled: online,
+                        textCapitalization: TextCapitalization.sentences,
+                        onChanged: (v) {
+                          _onChanged(v);
+                          if (hasText != v.trim().isNotEmpty) setState(() {});
+                        },
+                        style: t.textTheme.bodyLarge,
+                        decoration: InputDecoration(
+                          hintText: context.tr(online ? 'Write a message' : 'You are offline'),
+                          filled: false,
+                          isDense: true,
+                          contentPadding: const EdgeInsetsDirectional.fromSTEB(0, 14, 16, 14),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                        ),
+                      ),
+                    ),
+                  ]),
                 ),
               ),
               const SizedBox(width: 8),
-              IconButton.filled(
-                key: const Key('chat-send'),
-                tooltip: context.tr('Send'),
-                onPressed: online ? _send : null,
-                icon: const Icon(Icons.send_rounded),
+              PressScale(
+                enabled: online,
+                child: SizedBox(
+                  width: 52,
+                  height: 52,
+                  child: IconButton.filled(
+                    key: const Key('chat-send'),
+                    tooltip: context.tr('Send'),
+                    style: IconButton.styleFrom(
+                      backgroundColor: hasText ? tone.solid : Color.alphaBlend(tone.solid.withValues(alpha: 0.55), AppTheme.cardColor(s)),
+                      foregroundColor: tone.on,
+                    ),
+                    onPressed: online ? _send : null,
+                    icon: const Icon(Icons.send_rounded, size: 24),
+                  ),
+                ),
               ),
             ]),
           ),
@@ -385,38 +454,51 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ]),
     );
   }
-
-  bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 }
 
+/// One message. Mine: a soft teal bubble on the end side with the time and the
+/// ticks; theirs: a white bubble on the start side. The tail (the one square
+/// corner) is only on the last bubble of a run.
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.message, required this.mine});
+  const _Bubble({required this.message, required this.mine, this.first = true, this.last = true});
   final ChatMessage message;
   final bool mine;
+  final bool first;
+  final bool last;
 
   @override
   Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
-    final bg = mine ? s.primary : s.surfaceContainerHigh;
-    final fg = mine ? s.onPrimary : s.onSurface;
+    final t = Theme.of(context);
+    final s = t.colorScheme;
+    final dark = s.brightness == Brightness.dark;
+    final tone = context.area(Area.teal);
+    final card = AppTheme.cardColor(s);
+    final bg = mine ? Color.alphaBlend(tone.solid.withValues(alpha: dark ? 0.30 : 0.16), card) : card;
+    final fg = s.onSurface;
+    final quiet = s.onSurfaceVariant;
     final (icon, tip) = switch (message.state) {
       MessageState.pending => (Icons.schedule_rounded, 'Sending'),
       MessageState.sent => (Icons.done_rounded, 'Sent'),
       MessageState.read => (Icons.done_all_rounded, 'Seen'),
     };
+    const big = Radius.circular(20);
+    const small = Radius.circular(6);
+    final hasCaption = message.attachments.isEmpty || message.content != jStr(message.attachments.first, ['name']);
     return Align(
       alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
       child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 3),
-        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+        margin: EdgeInsets.only(top: first ? 8 : 2, bottom: 1),
+        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.8),
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 9, 12, 7),
         decoration: BoxDecoration(
           color: bg,
+          border: mine ? null : Border.all(color: s.outlineVariant),
+          boxShadow: mine || dark ? null : [BoxShadow(color: s.shadow.withValues(alpha: 0.04), blurRadius: 6, offset: const Offset(0, 1))],
           borderRadius: BorderRadiusDirectional.only(
-            topStart: const Radius.circular(18),
-            topEnd: const Radius.circular(18),
-            bottomStart: Radius.circular(mine ? 18 : 4),
-            bottomEnd: Radius.circular(mine ? 4 : 18),
+            topStart: big,
+            topEnd: big,
+            bottomStart: mine || !last ? big : small,
+            bottomEnd: !mine || !last ? big : small,
           ),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
@@ -426,27 +508,28 @@ class _Bubble extends StatelessWidget {
               child: message.isImage ? _ImageAttachment(url: jStr(a, ['url'])) : _FileAttachment(attachment: a, color: fg),
             ),
           // An attachment sent without a caption carries its file name as content.
-          if (message.attachments.isEmpty || message.content != jStr(message.attachments.first, ['name']))
+          if (hasCaption)
             Align(
               alignment: AlignmentDirectional.centerStart,
               widthFactor: 1,
               child: SelectableText(message.content,
                   // English inside an Urdu app (and the reverse) keeps its own direction.
                   textDirection: textDirectionOf(message.content),
-                  style: TextStyle(color: fg, fontSize: 15)),
+                  style: writtenStyle(context, t.textTheme.bodyLarge?.copyWith(color: fg), message.content)),
             ),
           const SizedBox(height: 2),
           Row(mainAxisSize: MainAxisSize.min, children: [
             Text(fmtTime(message.createdAt),
-                textDirection: TextDirection.ltr, style: TextStyle(color: fg.withValues(alpha: 0.7), fontSize: 11, height: 1.2)),
+                textDirection: TextDirection.ltr,
+                style: TextStyle(fontFamily: AppTheme.bodyFont, color: quiet, fontSize: 11.5, height: 1.2)),
             if (mine) ...[
               const SizedBox(width: 4),
               Tooltip(
                 message: context.tr(tip),
                 child: Icon(icon,
                     key: Key('receipt-${message.state.name}'),
-                    size: 15,
-                    color: message.state == MessageState.read ? const Color(0xFF7DD3FC) : fg.withValues(alpha: 0.7)),
+                    size: 16,
+                    color: message.state == MessageState.read ? Tone.info.color(s) : quiet),
               ),
             ],
           ]),

@@ -1,7 +1,7 @@
 "use client";
 /** Library desk for the principal, administration and librarian teachers. */
 import { useRef, useState } from "react";
-import { AlertTriangle, BarChart3, BookOpen, BookPlus, Clock, Download, FileSpreadsheet, Library as LibraryIcon, Plus, RotateCcw, Trash2, Undo2, UserPlus } from "lucide-react";
+import { AlertTriangle, BarChart3, Check, ChevronRight, BookOpen, BookPlus, Clock, Download, FileSpreadsheet, Library as LibraryIcon, Plus, RotateCcw, Trash2, Undo2, UserPlus } from "lucide-react";
 import { api, downloadFile } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { useApi, useMutation } from "@/lib/api/hooks";
@@ -9,6 +9,7 @@ import { asList, num } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
@@ -67,32 +68,96 @@ export function LibraryDesk({ canAdminister }: { canAdminister: boolean }) {
   });
 
   const rows = asList<Rec>(loans.data);
+  // Late books first: the desk says how many are late and opens them in one tap.
+  const late = useApi<Rec[]>(E.library.loans, { status: "OVERDUE", page: 1, limit: 1 });
+  const lateCount = num(late.meta?.total);
+  const [missing, setMissing] = useState<"copy" | "reader" | null>(null);
+  const [moreDue, setMoreDue] = useState(false);
+  const readerRef = useRef<HTMLInputElement>(null);
+  const step = (n: number, done: boolean) => (
+    <span aria-hidden className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-full font-display text-sm font-semibold ltr-nums", done ? "bg-area-clay text-area-on" : "bg-area-clay/[.14] text-area-clay")}>
+      {done ? <Check className="h-4 w-4" strokeWidth={3} /> : n}
+    </span>
+  );
   return (
-    <div className="space-y-6">
-      <Panel title={t("library.desk.issueTitle")}>
+    <div className="grid gap-6 lg:grid-cols-[minmax(320px,380px)_1fr] lg:items-start">
+      <Panel title={t("library.desk.issueTitle")} className="lg:sticky lg:top-24">
         <form
-          className="grid gap-3 md:grid-cols-[1fr_1fr_180px_auto] md:items-end"
+          className="space-y-4"
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
+            // The button is always enabled: it points at the box that is still empty.
+            if (!copyCode.trim()) {
+              setMissing("copy");
+              copyRef.current?.focus();
+              return;
+            }
+            if (!borrowerCode.trim()) {
+              setMissing("reader");
+              readerRef.current?.focus();
+              return;
+            }
+            setMissing(null);
             void issue.run();
           }}
         >
-          <Field label={t("library.desk.copyCode")}>
-            <Input ref={copyRef} value={copyCode} onChange={(e) => setCopyCode(e.target.value)} autoComplete="off" required />
-          </Field>
-          <Field label={t("library.desk.borrower")} hint={t("library.desk.borrowerHint", { a: "STD-LHR001-0123", b: "TCH-LHR001-0045" })}>
-            <Input value={borrowerCode} onChange={(e) => setBorrowerCode(e.target.value)} autoComplete="off" className="uppercase" dir="ltr" required />
-          </Field>
-          <Field label={t("library.desk.dueDate")} hint={t("library.desk.dueDefault")} optional>
-            <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
-          </Field>
-          <Button type="submit" loading={issue.pending} disabled={!copyCode.trim() || !borrowerCode.trim()} className="md:mb-6">
+          <div className="flex gap-3">
+            {step(1, !!copyCode.trim())}
+            <div className="min-w-0 flex-1">
+              <Field label={t("library.desk.copyCode")} hint={t("library.desk.copyHint")} error={missing === "copy" ? t("library.desk.needCopy") : undefined}>
+                <Input ref={copyRef} value={copyCode} onChange={(e) => setCopyCode(e.target.value)} autoComplete="off" required className="h-12 text-base" dir="ltr" />
+              </Field>
+            </div>
+          </div>
+          <div className="flex gap-3">
+            {step(2, !!borrowerCode.trim())}
+            <div className="min-w-0 flex-1">
+              <Field label={t("library.desk.borrower")} hint={t("library.desk.borrowerHint", { a: "STD-LHR001-0123", b: "TCH-LHR001-0045" })} error={missing === "reader" ? t("library.desk.needReader") : undefined}>
+                <Input ref={readerRef} value={borrowerCode} onChange={(e) => setBorrowerCode(e.target.value)} autoComplete="off" className="h-12 text-base uppercase" dir="ltr" required />
+              </Field>
+            </div>
+          </div>
+          {moreDue || dueDate ? (
+            <Field label={t("library.desk.dueDate")} hint={t("library.desk.dueDefault")} optional>
+              <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+            </Field>
+          ) : (
+            <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+              <Clock className="h-4 w-4" aria-hidden /> {t("library.desk.usualPeriod")}
+              <button type="button" className="font-semibold text-primary underline-offset-4 hover:underline" onClick={() => setMoreDue(true)}>
+                {t("library.desk.changeDue")}
+              </button>
+            </p>
+          )}
+          <FormError message={issue.error?.message} />
+          <Button type="submit" size="lg" loading={issue.pending} className="w-full">
             <BookPlus /> {t("library.desk.issue")}
           </Button>
         </form>
-        <FormError message={issue.error?.message} />
       </Panel>
 
+      <div className="min-w-0 space-y-4">
+      {lateCount > 0 && !(status === "OVERDUE" && !fineFilter) && (
+        <button
+          type="button"
+          onClick={() => {
+            setFineFilter(false);
+            setStatus("OVERDUE");
+            setPage(1);
+          }}
+          className="flex w-full items-center gap-3 rounded-2xl border border-destructive/30 bg-destructive/[.07] p-3.5 text-start transition hover:bg-destructive/[.11] active:scale-[0.995]"
+        >
+          <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-destructive/[.14] text-[hsl(var(--destructive-ink))]">
+            <AlertTriangle className="h-5 w-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold text-[hsl(var(--destructive-ink))]">{t("library.desk.lateBanner", { n: f.number(lateCount) })}</span>
+            <span className="block text-sm text-muted-foreground">{t("library.desk.lateBannerHint")}</span>
+          </span>
+          <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden />
+        </button>
+      )}
       <Panel
         title={t("library.desk.loans")}
         bodyClassName="p-0"
@@ -110,7 +175,7 @@ export function LibraryDesk({ canAdminister }: { canAdminister: boolean }) {
             }}
             items={[
               { value: "ACTIVE", label: t("library.loanStatus.ACTIVE") },
-              { value: "OVERDUE", label: t("library.loanStatus.OVERDUE") },
+              { value: "OVERDUE", label: t("library.loanStatus.OVERDUE"), count: lateCount || undefined },
               { value: "FINES", label: t("library.fineStatus.UNPAID") },
               { value: "RETURNED", label: t("library.loanStatus.RETURNED") },
               { value: "LOST", label: t("library.loanStatus.LOST") },
@@ -128,7 +193,7 @@ export function LibraryDesk({ canAdminister }: { canAdminister: boolean }) {
             <ListSkeleton rows={4} />
           </div>
         ) : rows.length === 0 ? (
-          <EmptyState compact title={t("library.desk.noLoans")} />
+          <EmptyState compact area="clay" title={status === "OVERDUE" && !fineFilter ? t("library.desk.noLate") : t("library.desk.noLoans")} />
         ) : (
           <ul className="divide-y">
             {rows.map((l) => (
@@ -188,6 +253,7 @@ export function LibraryDesk({ canAdminister }: { canAdminister: boolean }) {
           </div>
         )}
       </Panel>
+      </div>
       {returning && <ReturnModal loan={returning} onClose={() => setReturning(null)} />}
       {dialog}
     </div>
@@ -232,7 +298,24 @@ function ReturnModal({ loan, onClose }: { loan: Rec; onClose: () => void }) {
           </p>
         )}
         <Field label={t("library.desk.condition")}>
-          <Select value={condition} onChange={(e) => setCondition(e.target.value as "GOOD" | "DAMAGED")} options={[{ value: "GOOD", label: t("library.desk.good") }, { value: "DAMAGED", label: t("library.desk.damagedOpt") }]} />
+          <div role="radiogroup" className="grid grid-cols-2 gap-2">
+            {(["GOOD", "DAMAGED"] as const).map((c) => (
+              <button
+                key={c}
+                type="button"
+                role="radio"
+                aria-checked={condition === c}
+                onClick={() => setCondition(c)}
+                className={cn(
+                  "flex min-h-12 items-center justify-center gap-2 rounded-2xl border px-3 text-sm font-semibold transition active:scale-[0.98]",
+                  condition === c ? (c === "GOOD" ? "border-success/50 bg-success/10 text-[hsl(var(--success-ink))]" : "border-warning/60 bg-warning/15 text-[hsl(var(--warning-ink))]") : "bg-card hover:bg-muted"
+                )}
+              >
+                {condition === c && <Check className="h-4 w-4" aria-hidden />}
+                {c === "GOOD" ? t("library.desk.good") : t("library.desk.damagedOpt")}
+              </button>
+            ))}
+          </div>
         </Field>
         <Field label={t("common.remarks")} optional>
           <Textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} maxLength={500} rows={2} />

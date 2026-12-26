@@ -261,7 +261,10 @@
      of the layout (the right side in Urdu). dir="ltr" alone glued it to the left edge. */
   .num-block {
     unicode-bidi: plaintext;
-    text-align: start;
+    text-align: left;
+  }
+  [dir="rtl"] .num-block {
+    text-align: right;
   }
   .bg-hero {
     background-image: radial-gradient(1200px 400px at 0% 0%, hsl(var(--primary) / 0.14), transparent 60%),

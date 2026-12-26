@@ -54,6 +54,101 @@ String locationProblem(LocationAccess a) => switch (a) {
       LocationAccess.granted => '',
     };
 
+/// The trip a driver most likely wants at [hour] (0–23): the morning pickup before 11, else the afternoon drop.
+String tripForHour(int hour) => hour < 11 ? 'PICKUP' : 'DROP';
+
+/// "07:10" (24 h, as the school office typed it) → "7:10 AM"; anything else is returned as it is.
+String stopTimeWords(String hhmm) {
+  final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(hhmm.trim());
+  if (m == null) return hhmm;
+  final h = int.parse(m.group(1)!), min = m.group(2)!;
+  if (h > 23) return hhmm;
+  return ltrIsolate('${h % 12 == 0 ? 12 : h % 12}:$min ${h < 12 ? 'AM' : 'PM'}');
+}
+
+/// A route as a line of stops: numbered dots joined by a rail, the name, the time and
+/// whatever [detail] says about the stop. The viewer's own stop is filled and labelled.
+class StopTimeline extends StatelessWidget {
+  const StopTimeline({super.key, required this.stops, this.highlightStopId = '', this.timeKey = 'pickupTime', this.detail, this.passedUpTo = 0});
+  final List<Json> stops;
+  final String highlightStopId;
+
+  /// 'pickupTime' or 'dropTime'.
+  final String timeKey;
+  final String Function(Json stop)? detail;
+
+  /// Stops with a sequence up to this number are drawn as done.
+  final int passedUpTo;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final s = t.colorScheme;
+    final tone = context.area(Area.marigold);
+    return Column(children: [
+      for (var i = 0; i < stops.length; i++)
+        Builder(builder: (context) {
+          final stop = stops[i];
+          final mine = highlightStopId.isNotEmpty && jId(stop) == highlightStopId;
+          final done = jInt(stop, ['sequence']) <= passedUpTo;
+          final time = stopTimeWords(jStr(stop, [timeKey], jStr(stop, ['pickupTime'])));
+          final more = detail?.call(stop) ?? '';
+          return IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SizedBox(
+                width: 34,
+                child: Column(children: [
+                  Container(width: 2, height: 8, color: i == 0 ? Colors.transparent : s.outlineVariant),
+                  Container(
+                    width: mine ? 30 : 26,
+                    height: mine ? 30 : 26,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: mine ? tone.solid : (done ? Tone.good.soft(s) : AppTheme.cardColor(s)),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: mine ? tone.solid : (done ? Tone.good.color(s) : s.outline), width: 2),
+                    ),
+                    child: done && !mine
+                        ? Icon(Icons.check_rounded, size: 15, color: Tone.good.color(s))
+                        : Text('${jInt(stop, ['sequence'], i + 1)}',
+                            textDirection: TextDirection.ltr,
+                            style: TextStyle(
+                                fontFamily: AppTheme.headingFont, fontSize: 12, height: 1, fontWeight: FontWeight.w600, color: mine ? tone.on : s.onSurface)),
+                  ),
+                  Expanded(child: Container(width: 2, color: i == stops.length - 1 ? Colors.transparent : s.outlineVariant)),
+                ]),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8, bottom: 10),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Row(children: [
+                      Flexible(
+                        child: Text(jStr(stop, ['name']),
+                            style: t.textTheme.titleSmall?.copyWith(fontWeight: mine ? FontWeight.w700 : FontWeight.w500)),
+                      ),
+                      if (mine) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: EdgeInsets.symmetric(horizontal: 8, vertical: context.isUrdu ? 0 : 2),
+                          decoration: BoxDecoration(color: tone.soft, borderRadius: BorderRadius.circular(999)),
+                          child: Text(context.tr('Your stop'), style: t.textTheme.labelSmall?.copyWith(color: tone.text, fontWeight: FontWeight.w700)),
+                        ),
+                      ],
+                    ]),
+                    if (time.isNotEmpty) Text(time, style: t.textTheme.bodySmall),
+                    if (more.isNotEmpty) Text(more, style: t.textTheme.bodySmall),
+                  ]),
+                ),
+              ),
+            ]),
+          );
+        }),
+    ]);
+  }
+}
+
 // ── Driver ─────────────────────────────────────────────────────────────────
 
 /// The driver's whole app: no trip → start one; trip running → riders, GPS state, delay, end.
@@ -149,7 +244,13 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
 
   Future<void> _end() async {
     final done = context.tr('Trip ended');
-    if (!await confirm(context, context.tr('End this trip?'), message: context.tr('Parents will stop seeing the van.'), yes: context.tr('End trip'), danger: true)) return;
+    // Safe wording: say who is still in the van before the driver ends the trip.
+    final onBoard = jList(_trip['riders']).where((r) => jStr(r, ['status']) == 'BOARDED').length;
+    final message = onBoard == 0
+        ? context.tr('Parents will stop seeing the van.')
+        : '${onBoard == 1 ? context.tr('1 student is still marked on board.') : context.tr('{n} students are still marked on board.', {'n': onBoard})} '
+            '${context.tr('End the trip only when everyone has got off. Parents will stop seeing the van.')}';
+    if (!await confirm(context, context.tr('End this trip?'), message: message, yes: context.tr('End trip'), danger: true)) return;
     final id = jStr(_trip, ['id']);
     await _run(() async {
       await ref.read(actionsProvider).endTrip(id);
@@ -198,19 +299,112 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
     }
     final vehicles = jList(home['vehicles']);
     final trip = _trip;
-    return RefreshIndicator(
+    final list = RefreshIndicator(
       onRefresh: _load,
       child: ListView(padding: kPagePadding, children: [
         if (vehicles.isEmpty && trip.isEmpty)
           SizedBox(
-            height: 420,
-            child: EmptyState(message: context.tr('No vehicle is assigned to you yet. Ask the school office.'), icon: Icons.directions_bus_outlined),
+            height: 460,
+            child: FriendlyEmpty(
+                area: Area.marigold,
+                title: context.tr('No van yet'),
+                message: context.tr('No vehicle is assigned to you yet. Ask the school office.')),
           )
         else if (trip.isEmpty)
           ..._idle(context, vehicles)
         else
           ..._running(context, trip),
       ]),
+    );
+    if (trip.isEmpty) return list;
+    // While driving, the two trip actions stay under the thumb.
+    return Column(children: [
+      Expanded(child: list),
+      StickyBar(
+        child: Row(children: [
+          Expanded(
+            child: FilledButton.tonalIcon(
+                key: const Key('report-delay'),
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 54), padding: const EdgeInsets.symmetric(horizontal: 8)),
+                onPressed: _busy ? null : _delay,
+                icon: const Icon(Icons.schedule_rounded),
+                label: Text(context.tr('Report a delay'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: FilledButton.icon(
+                key: const Key('end-trip'),
+                style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 54), backgroundColor: AppTheme.danger, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 8)),
+                onPressed: _busy ? null : _end,
+                icon: const Icon(Icons.stop_circle_rounded),
+                label: Text(context.tr('End trip'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+          ),
+        ]),
+      ),
+    ]);
+  }
+
+  /// The one giant button of the idle screen: what the driver does right now.
+  Widget _startButton(BuildContext context, String type, List<Json> routes, {required bool primary}) {
+    final t = Theme.of(context);
+    final s = t.colorScheme;
+    final pickup = type == 'PICKUP';
+    final label = context.tr(pickup ? 'Start morning pickup' : 'Start afternoon drop');
+    final icon = pickup ? Icons.wb_sunny_rounded : Icons.home_rounded;
+    final key = Key(pickup ? 'start-pickup' : 'start-drop');
+    if (!primary) {
+      return OutlinedButton.icon(
+        key: key,
+        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+        onPressed: _busy ? null : () => _start(type, routes),
+        icon: Icon(icon),
+        label: Text(label),
+      );
+    }
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: PressScale(
+        enabled: !_busy,
+        child: Material(
+          key: key,
+          color: s.primary,
+          borderRadius: BorderRadius.circular(24),
+          elevation: s.brightness == Brightness.dark ? 0 : 6,
+          shadowColor: s.primary.withValues(alpha: 0.5),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(24),
+            onTap: _busy ? null : () => _start(type, routes),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 132),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+                child: Row(children: [
+                  Container(
+                    width: 68,
+                    height: 68,
+                    decoration: BoxDecoration(color: s.onPrimary.withValues(alpha: 0.16), shape: BoxShape.circle),
+                    child: _busy
+                        ? Padding(padding: const EdgeInsets.all(20), child: CircularProgressIndicator(strokeWidth: 3, color: s.onPrimary))
+                        : Icon(icon, size: 38, color: pickup ? AppTheme.marigold : s.onPrimary),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Text(label, style: t.textTheme.headlineSmall?.copyWith(color: s.onPrimary, fontSize: context.isUrdu ? 23 : 22)),
+                      const SizedBox(height: 2),
+                      Text(context.tr('Tap once. Parents are told the van has started.'),
+                          style: t.textTheme.bodyMedium?.copyWith(color: s.onPrimary.withValues(alpha: 0.92))),
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -220,72 +414,80 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
     final routes = jList(v['routes']);
     final route = routes.isEmpty ? const <String, dynamic>{} : routes.firstWhere((r) => jId(r) == _routeId, orElse: () => routes.first);
     final students = jList(route['students']);
+    final now = tripForHour(DateTime.now().hour);
+    final other = now == 'PICKUP' ? 'DROP' : 'PICKUP';
     return [
       AppCard(
         child: Row(children: [
-          Icon(Icons.directions_bus_rounded, size: 36, color: t.colorScheme.primary),
-          const SizedBox(width: 12),
+          const AreaIcon(Area.marigold, Icons.directions_bus_rounded, size: 56),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(jStr(v, ['name'], jStr(v, ['plateNumber'])), style: t.textTheme.titleMedium),
-              Text(jStr(v, ['plateNumber']), textDirection: TextDirection.ltr, style: t.textTheme.bodySmall),
-              if (routes.isNotEmpty) Text('${jStr(route, ['name'])} · ${context.tr('{n} students', {'n': students.length})}', style: t.textTheme.bodySmall),
+              Text(jStr(v, ['plateNumber']), textDirection: TextDirection.ltr, style: t.textTheme.bodyMedium),
+              if (routes.isNotEmpty)
+                Text('${jStr(route, ['name'])} · ${context.tr('{n} students', {'n': students.length})}', style: t.textTheme.bodySmall),
             ]),
           ),
         ]),
       ),
       if (routes.length > 1) ...[
-        const SizedBox(height: 10),
-        AppDropdown<String>(
-          decoration: InputDecoration(labelText: context.tr('Route')),
-          value: jId(route),
-          items: [for (final r in routes) DropdownMenuItem(value: jId(r), child: Text(jStr(r, ['name'])))],
-          onChanged: (x) => setState(() => _routeId = x ?? ''),
-        ),
-      ],
-      const SizedBox(height: 14),
-      if (routes.isEmpty)
-        AppCard(child: Text(context.tr('Your vehicle has no route yet. Ask the school office.')))
-      else ...[
-        BusyButton(
-            key: const Key('start-pickup'),
-            label: context.tr('Start morning pickup'),
-            icon: Icons.wb_sunny_outlined,
-            busy: _busy,
-            onPressed: () => _start('PICKUP', routes)),
-        const SizedBox(height: 10),
-        BusyButton(
-            key: const Key('start-drop'),
-            label: context.tr('Start afternoon drop'),
-            icon: Icons.home_outlined,
-            busy: _busy,
-            onPressed: () => _start('DROP', routes)),
-        const SizedBox(height: 10),
-        Text(context.tr('While a trip is running, this phone shares the van location with parents and the school. Sharing stops when you end the trip.'),
-            style: t.textTheme.bodySmall),
-        SectionTitle(context.tr('Stops')),
-        for (final s in jList(route['stops']))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: AppCard(
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                CircleAvatar(radius: 14, child: Text('${jInt(s, ['sequence'])}', style: const TextStyle(fontSize: 12, height: 1))),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text([jStr(s, ['name']), jStr(s, ['pickupTime'])].where((x) => x.isNotEmpty).join(' · '), style: t.textTheme.titleSmall),
-                    Text(students.where((x) => jStr(x, ['stopId']) == jId(s)).map((x) => jStr(x, ['name'])).join(', '), style: t.textTheme.bodySmall),
-                  ]),
-                ),
-              ]),
-            ),
+        const SizedBox(height: 14),
+        Text(context.tr('Route'), style: t.textTheme.labelLarge?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+        const SizedBox(height: 6),
+        // A few routes: big chips, not a drop-down.
+        if (routes.length <= 8)
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final r in routes)
+              ChoiceChip(
+                key: Key('route-${jId(r)}'),
+                showCheckmark: false,
+                label: Text(jStr(r, ['name'])),
+                selected: jId(r) == jId(route),
+                onSelected: (_) => setState(() => _routeId = jId(r)),
+              ),
+          ])
+        else
+          AppDropdown<String>(
+            decoration: InputDecoration(labelText: context.tr('Route')),
+            value: jId(route),
+            items: [for (final r in routes) DropdownMenuItem(value: jId(r), child: Text(jStr(r, ['name'])))],
+            onChanged: (x) => setState(() => _routeId = x ?? ''),
           ),
+      ],
+      const SizedBox(height: 16),
+      if (routes.isEmpty)
+        HintStrip(context.tr('Your vehicle has no route yet. Ask the school office.'), tone: Tone.warn)
+      else ...[
+        _startButton(context, now, routes, primary: true),
+        const SizedBox(height: 12),
+        _startButton(context, other, routes, primary: false),
+        const SizedBox(height: 12),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.my_location_rounded, size: 18, color: t.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+                context.tr('While a trip is running, this phone shares the van location with parents and the school. Sharing stops when you end the trip.'),
+                style: t.textTheme.bodySmall),
+          ),
+        ]),
+        SectionTitle(context.tr('Stops'), icon: Icons.route_rounded, area: Area.marigold),
+        AppCard(
+          padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 14, 6),
+          child: StopTimeline(
+            stops: jList(route['stops']),
+            detail: (stop) => students.where((x) => jStr(x, ['stopId']) == jId(stop)).map((x) => jStr(x, ['name'])).join(context.isUrdu ? '، ' : ', '),
+          ),
+        ),
       ],
     ];
   }
 
   List<Widget> _running(BuildContext context, Json trip) {
     final t = Theme.of(context);
+    final s = t.colorScheme;
+    final dark = s.brightness == Brightness.dark;
     final type = jStr(trip, ['type'], 'PICKUP');
     final track = _tracker.state.value;
     final riders = jList(trip['riders']);
@@ -293,26 +495,38 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
     final problem = track.sharing && track.access == LocationAccess.granted ? '' : locationProblem(track.access == LocationAccess.granted ? LocationAccess.denied : track.access);
     int count(String st) => riders.where((r) => jStr(r, ['status'], 'WAITING') == st).length;
     final boarded = count('BOARDED');
+    // High contrast: white on deep pine by day, a bordered card at night.
+    final bg = dark ? AppTheme.cardColor(s) : const Color(0xFF0D5441);
+    final on = dark ? s.onSurface : Colors.white;
+    final quiet = on.withValues(alpha: 0.86);
     return [
-      AppCard(
-        color: t.colorScheme.primaryContainer.withValues(alpha: 0.45),
+      Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+          border: dark ? Border.all(color: s.outlineVariant) : null,
+          boxShadow: dark ? null : [BoxShadow(color: bg.withValues(alpha: 0.35), blurRadius: 16, offset: const Offset(0, 6))],
+        ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Icon(Icons.sensors_rounded, color: problem.isEmpty ? AppTheme.success : AppTheme.danger),
-            const SizedBox(width: 8),
-            Expanded(child: Text(context.tr(tripTypeLabel(type)), style: t.textTheme.titleMedium)),
+            Icon(type == 'DROP' ? Icons.home_rounded : Icons.wb_sunny_rounded, color: AppTheme.marigold, size: 28),
+            const SizedBox(width: 10),
+            Expanded(child: Text(context.tr(tripTypeLabel(type)), style: t.textTheme.titleLarge?.copyWith(color: on))),
             // "On board" is what a driver counts with their eyes; the breakdown below says the rest.
             Semantics(
               key: const Key('riders-on-board'),
               label: context.tr('{n} of {total} on board', {'n': boarded, 'total': riders.length}),
               excludeSemantics: true,
               child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Text('$boarded / ${riders.length}', textDirection: TextDirection.ltr, style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-                Text(context.tr('on board'), style: t.textTheme.labelSmall),
+                Text('$boarded / ${riders.length}',
+                    textDirection: TextDirection.ltr,
+                    style: TextStyle(fontFamily: AppTheme.headingFont, fontSize: 30, height: 1.1, fontWeight: FontWeight.w600, color: on)),
+                Text(context.tr('on board'), style: t.textTheme.labelMedium?.copyWith(color: quiet)),
               ]),
             ),
           ]),
-          const SizedBox(height: 2),
+          const SizedBox(height: 6),
           Text(
             context.tr('{boarded} on board · {waiting} waiting · {dropped} dropped · {absent} absent', {
               'boarded': boarded,
@@ -321,94 +535,163 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
               'absent': count('ABSENT'),
             }),
             key: const Key('riders-breakdown'),
-            style: t.textTheme.bodySmall,
+            style: t.textTheme.bodyMedium?.copyWith(color: quiet),
           ),
-          const SizedBox(height: 4),
-          Text('${jStr(trip, ['vehicle.plateNumber'])} · ${jStr(trip, ['route.name'])} · ${fmtTime(jDate(trip, ['startedAt']))}', style: t.textTheme.bodySmall),
-          const SizedBox(height: 8),
-          if (problem.isEmpty)
-            Text(
-                key: const Key('gps-ok'),
-                track.last == null
-                    ? context.tr('Waiting for GPS…')
-                    : track.queued > 0
-                        ? context.tr('No internet: {n} positions will be sent when it is back', {'n': track.queued})
-                        : context.tr('Sharing the van location with parents'),
-                style: t.textTheme.bodyMedium)
-          else ...[
-            Text(context.tr(problem), key: const Key('gps-problem'), style: t.textTheme.bodyMedium?.copyWith(color: AppTheme.danger)),
-            const SizedBox(height: 6),
-            Wrap(spacing: 8, children: [
-              OutlinedButton(
-                  onPressed: () async {
-                    await ref.read(locationSourceProvider).openSettings(track.access);
-                  },
-                  child: Text(context.tr('Open settings'))),
-              OutlinedButton(
-                  onPressed: () async {
-                    await _tracker.stop();
-                    await _syncTracker();
-                  },
-                  child: Text(context.tr('Try again'))),
-            ]),
-          ],
+          const SizedBox(height: 2),
+          Text('${ltrIsolate(jStr(trip, ['vehicle.plateNumber']))} · ${jStr(trip, ['route.name'])} · ${fmtTime(jDate(trip, ['startedAt']))}',
+              style: t.textTheme.bodySmall?.copyWith(color: quiet)),
           if (jInt(trip, ['delayMinutes']) > 0)
             Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: StatusChip(context.tr('Running {n} min late', {'n': jInt(trip, ['delayMinutes'])}), tone: Tone.warn),
+              padding: const EdgeInsets.only(top: 8),
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: 10, vertical: context.isUrdu ? 0 : 3),
+                decoration: BoxDecoration(color: AppTheme.marigold, borderRadius: BorderRadius.circular(999)),
+                child: Text(context.tr('Running {n} min late', {'n': jInt(trip, ['delayMinutes'])}),
+                    style: t.textTheme.labelSmall?.copyWith(color: const Color(0xFF3B2503), fontWeight: FontWeight.w700)),
+              ),
             ),
         ]),
       ),
       const SizedBox(height: 10),
-      Row(children: [
-        Expanded(
-          child: OutlinedButton.icon(
-              key: const Key('report-delay'), onPressed: _busy ? null : _delay, icon: const Icon(Icons.schedule_rounded), label: Text(context.tr('Report a delay'))),
+      if (problem.isEmpty)
+        HintStrip(
+            key: const Key('gps-ok'),
+            track.last == null
+                ? context.tr('Waiting for GPS…')
+                : track.queued > 0
+                    ? context.tr('No internet: {n} positions will be sent when it is back', {'n': track.queued})
+                    : context.tr('Sharing the van location with parents'),
+            icon: track.last == null ? Icons.gps_not_fixed_rounded : (track.queued > 0 ? Icons.cloud_off_rounded : Icons.my_location_rounded),
+            tone: track.last == null || track.queued > 0 ? Tone.warn : Tone.good)
+      else
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: Tone.bad.soft(s), borderRadius: BorderRadius.circular(14)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.location_off_rounded, color: Tone.bad.color(s)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(context.tr(problem),
+                    key: const Key('gps-problem'), style: t.textTheme.bodyMedium?.copyWith(color: Tone.bad.color(s), fontWeight: FontWeight.w600)),
+              ),
+            ]),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(
+                child: FilledButton(
+                    style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                    onPressed: () async {
+                      await ref.read(locationSourceProvider).openSettings(track.access);
+                    },
+                    child: Text(context.tr('Open settings'))),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+                    onPressed: () async {
+                      await _tracker.stop();
+                      await _syncTracker();
+                    },
+                    child: Text(context.tr('Try again'))),
+              ),
+            ]),
+          ]),
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: FilledButton.icon(
-              key: const Key('end-trip'),
-              style: FilledButton.styleFrom(backgroundColor: AppTheme.danger),
-              onPressed: _busy ? null : _end,
-              icon: const Icon(Icons.stop_circle_outlined),
-              label: Text(context.tr('End trip'))),
-        ),
-      ]),
-      for (final s in stops)
-        if (riders.any((r) => jStr(r, ['stopId']) == jId(s))) ...[
-          SectionTitle('${jInt(s, ['sequence'])}. ${jStr(s, ['name'])}${jStr(s, [type == 'DROP' ? 'dropTime' : 'pickupTime']).isEmpty ? '' : ' · ${jStr(s, [type == 'DROP' ? 'dropTime' : 'pickupTime'])}'}'),
-          for (final r in riders.where((r) => jStr(r, ['stopId']) == jId(s))) _riderCard(context, r, type),
+      for (final st in stops)
+        if (riders.any((r) => jStr(r, ['stopId']) == jId(st))) ...[
+          _stopHeading(context, st, type),
+          for (final r in riders.where((r) => jStr(r, ['stopId']) == jId(st))) _riderCard(context, r, type),
         ],
       // Riders whose stop was removed after the trip started.
-      for (final r in riders.where((r) => !stops.any((s) => jId(s) == jStr(r, ['stopId'])))) _riderCard(context, r, type),
+      for (final r in riders.where((r) => !stops.any((st) => jId(st) == jStr(r, ['stopId'])))) _riderCard(context, r, type),
     ];
   }
 
+  Widget _stopHeading(BuildContext context, Json stop, String type) {
+    final t = Theme.of(context);
+    final tone = context.area(Area.marigold);
+    final time = stopTimeWords(jStr(stop, [type == 'DROP' ? 'dropTime' : 'pickupTime']));
+    return Padding(
+      padding: const EdgeInsets.only(top: 18, bottom: 8),
+      child: Row(children: [
+        Container(
+          width: 30,
+          height: 30,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: tone.solid, shape: BoxShape.circle),
+          child: Text('${jInt(stop, ['sequence'])}',
+              textDirection: TextDirection.ltr,
+              style: TextStyle(fontFamily: AppTheme.headingFont, fontSize: 14, height: 1, fontWeight: FontWeight.w600, color: tone.on)),
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: Semantics(header: true, child: Text(jStr(stop, ['name']), style: t.textTheme.titleMedium))),
+        if (time.isNotEmpty) Text(time, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+      ]),
+    );
+  }
+
+  /// One child: a large name and, under it, the one or two things that can happen next as wide buttons.
   Widget _riderCard(BuildContext context, Json r, String type) {
+    final t = Theme.of(context);
+    final s = t.colorScheme;
     final id = jStr(r, ['studentId']);
     final status = jStr(r, ['status'], 'WAITING');
-    Widget btn(String label, String next, {bool primary = false, IconData? icon}) => primary
-        ? FilledButton.icon(
-            key: Key('rider-$id-$next'), onPressed: _busy ? null : () => _mark(id, next), icon: Icon(icon ?? Icons.check_rounded, size: 18), label: Text(context.tr(label)))
-        : OutlinedButton(key: Key('rider-$id-$next'), onPressed: _busy ? null : () => _mark(id, next), child: Text(context.tr(label)));
+    Widget main(String label, String next, IconData icon) => FilledButton.icon(
+        key: Key('rider-$id-$next'),
+        style: FilledButton.styleFrom(minimumSize: const Size(0, 54), padding: const EdgeInsets.symmetric(horizontal: 8), textStyle: t.textTheme.titleSmall),
+        onPressed: _busy ? null : () => _mark(id, next),
+        icon: Icon(icon, size: 22),
+        label: Text(context.tr(label), maxLines: 1, overflow: TextOverflow.ellipsis));
+    Widget side(String label, String next, {IconData? icon, bool danger = false}) => OutlinedButton.icon(
+        key: Key('rider-$id-$next'),
+        style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 54),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            foregroundColor: danger ? Tone.bad.color(s) : null,
+            side: danger ? BorderSide(color: Tone.bad.color(s).withValues(alpha: 0.6)) : null),
+        onPressed: _busy ? null : () => _mark(id, next),
+        icon: Icon(icon ?? Icons.undo_rounded, size: 20),
+        label: Text(context.tr(label), maxLines: 1, overflow: TextOverflow.ellipsis));
     final actions = switch (status) {
-      'WAITING' => [btn('Boarded', 'BOARDED', primary: true, icon: Icons.login_rounded), btn('Absent', 'ABSENT')],
-      'BOARDED' => [btn(type == 'PICKUP' ? 'Reached school' : 'Dropped', 'DROPPED', primary: true, icon: Icons.logout_rounded), btn('Undo', 'WAITING')],
-      _ => [btn('Undo', status == 'DROPPED' ? 'BOARDED' : 'WAITING')],
+      'WAITING' => [
+          Expanded(flex: 3, child: main('Boarded', 'BOARDED', Icons.login_rounded)),
+          const SizedBox(width: 8),
+          Expanded(flex: 2, child: side('Absent', 'ABSENT', icon: Icons.person_off_rounded, danger: true)),
+        ],
+      'BOARDED' => [
+          Expanded(flex: 3, child: main(type == 'PICKUP' ? 'Reached school' : 'Dropped', 'DROPPED', Icons.logout_rounded)),
+          const SizedBox(width: 8),
+          Expanded(flex: 2, child: side('Undo', 'WAITING')),
+        ],
+      _ => [Expanded(child: side('Undo', status == 'DROPPED' ? 'BOARDED' : 'WAITING'))],
     };
+    final settled = status == 'DROPPED' || status == 'ABSENT';
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 10),
       child: AppCard(
+        color: settled ? s.surfaceContainerHighest.withValues(alpha: 0.6) : null,
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Avatar(name: jStr(r, ['name']), url: jStr(r, ['avatar']), radius: 18),
-            const SizedBox(width: 10),
-            Expanded(child: Text(jStr(r, ['name']), style: Theme.of(context).textTheme.titleSmall)),
-            StatusChip(riderLabel(status), tone: riderTone(status)),
+            Avatar(name: jStr(r, ['name']), url: jStr(r, ['avatar']), radius: 24),
+            const SizedBox(width: 12),
+            Expanded(
+                child: Text(jStr(r, ['name']),
+                    maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium?.copyWith(fontSize: context.isUrdu ? 19 : 18))),
+            const SizedBox(width: 8),
+            StatusChip(riderLabel(status),
+                tone: riderTone(status),
+                icon: switch (status) {
+                  'BOARDED' => Icons.airline_seat_recline_normal_rounded,
+                  'DROPPED' => Icons.check_circle_rounded,
+                  'ABSENT' => Icons.person_off_rounded,
+                  _ => Icons.hourglass_empty_rounded,
+                }),
           ]),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: actions),
+          const SizedBox(height: 10),
+          Row(children: actions),
         ]),
       ),
     );
@@ -537,16 +820,17 @@ class _FamilyVanScreenState extends ConsumerState<FamilyVanScreen> with VanWatch
           if (rows.isEmpty) {
             return ListView(children: [
               SizedBox(
-                height: 420,
-                child: EmptyState(
-                    message: context.tr('No school van is set up for this student. If they use the van, ask the school office to add them to a route.'),
-                    icon: Icons.directions_bus_outlined),
+                height: 480,
+                child: FriendlyEmpty(
+                    area: Area.marigold,
+                    title: context.tr('No school van'),
+                    message: context.tr('No school van is set up for this student. If they use the van, ask the school office to add them to a route.')),
               ),
             ]);
           }
           return ListView(padding: kPagePadding, children: [
             for (final r in rows) _VanCard(row: r, live: positions[jStr(r, ['vehicle.id'])]),
-            SectionTitle(context.tr('Recent trips')),
+            SectionTitle(context.tr('Recent trips'), icon: Icons.history_rounded, area: Area.marigold),
             _History(studentId: widget.studentId),
           ]);
         },
@@ -555,6 +839,8 @@ class _FamilyVanScreenState extends ConsumerState<FamilyVanScreen> with VanWatch
   }
 }
 
+/// One child's van: the headline ("About 8 minutes away"), the map while a trip runs,
+/// the stops as a line with their own stop marked, and the driver with a call button.
 class _VanCard extends StatelessWidget {
   const _VanCard({required this.row, this.live});
   final Json row;
@@ -563,102 +849,253 @@ class _VanCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final s = t.colorScheme;
+    final dark = s.brightness == Brightness.dark;
+    final tone = context.area(Area.marigold);
     final trip = asJson(row['activeTrip']);
     final stop = asJson(row['stop']);
     final phone = jStr(row, ['driver.phone']);
+    final driver = jStr(row, ['driver.name']);
     final livePos = live != null && jStr(live, ['tripId']) == jStr(trip, ['tripId']) ? live! : asJson(trip['last']);
     final minutes = etaMinutes(jNum(trip, ['eta.etaSeconds']));
     final van = jStr(row, ['vehicle.name'], jStr(row, ['vehicle.plateNumber']));
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: AppCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text(jStr(row, ['route.name']), style: t.textTheme.titleMedium)),
-            if (trip.isNotEmpty) StatusChip(context.tr('Live'), tone: Tone.good),
-          ]),
-          InfoRow(context.tr('Your stop'), jStr(stop, ['name'])),
-          if (jStr(stop, ['pickupTime']).isNotEmpty) InfoRow(context.tr('Pickup time'), jStr(stop, ['pickupTime'])),
-          if (jStr(stop, ['dropTime']).isNotEmpty) InfoRow(context.tr('Drop time'), jStr(stop, ['dropTime'])),
-          if (van.isNotEmpty) InfoRow(context.tr('Van'), '$van · ${jStr(row, ['vehicle.plateNumber'])}'),
-          if (jStr(row, ['driver.name']).isNotEmpty) InfoRow(context.tr('Driver'), jStr(row, ['driver.name'])),
-          if (phone.isNotEmpty)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                  key: const Key('call-driver'),
-                  onPressed: () => launchUrl(Uri(scheme: 'tel', path: phone)),
-                  icon: const Icon(Icons.call_outlined),
-                  label: Text(context.tr('Call the driver'))),
-            ),
-          const Divider(height: 22),
-          if (trip.isEmpty) ...[
-            Row(children: [
-              Icon(Icons.location_off_outlined, color: t.colorScheme.onSurfaceVariant),
-              const SizedBox(width: 8),
-              Expanded(child: Text(context.tr('The van is not on a trip right now'), style: t.textTheme.titleSmall)),
-            ]),
-            const SizedBox(height: 4),
-            Text(context.tr('You will get a notification when the trip starts. The map shows the van only during a trip.'), style: t.textTheme.bodySmall),
-          ] else ...[
-            Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              StatusChip(context.tr(tripTypeLabel(jStr(trip, ['type']))), tone: Tone.info),
-              if (jStr(trip, ['riderStatus']).isNotEmpty) StatusChip(riderLabel(jStr(trip, ['riderStatus'])), tone: riderTone(jStr(trip, ['riderStatus']))),
-              if (jInt(trip, ['delayMinutes']) > 0) StatusChip(context.tr('Running {n} min late', {'n': jInt(trip, ['delayMinutes'])}), tone: Tone.warn),
-            ]),
-            if (minutes != null) ...[
-              const SizedBox(height: 8),
-              Text(context.tr('About {n} min to your stop', {'n': minutes}), key: const Key('eta'), style: t.textTheme.titleMedium),
-              Text(context.tr('{km} km away', {'km': kmLabel(jNum(trip, ['eta.distanceMeters']))}), style: t.textTheme.bodySmall),
-            ],
-            if (jStr(trip, ['delayNote']).isNotEmpty) Text(jStr(trip, ['delayNote']), style: t.textTheme.bodySmall),
-            const SizedBox(height: 10),
-            VanMap(
-              stops: jList(row['route'], ['stops']),
-              highlightStopId: jId(stop),
-              vans: [
-                if (livePos.isNotEmpty)
-                  VanMarker(id: jStr(row, ['vehicle.id']), label: van, lat: (jNum(livePos, ['lat']) ?? 0).toDouble(), lng: (jNum(livePos, ['lng']) ?? 0).toDouble()),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-                livePos.isEmpty
-                    ? context.tr('Waiting for the first GPS position…')
-                    : context.tr('Updated {when}', {'when': fmtAgo(jDate(livePos, ['recordedAt']), context.lang)}),
-                style: t.textTheme.bodySmall),
-          ],
-        ]),
+    final stops = jList(row['route'], ['stops']);
+    final drop = jStr(trip, ['type']) == 'DROP';
+    final riderStatus = jStr(trip, ['riderStatus']);
+    final pickup = stopTimeWords(jStr(stop, ['pickupTime']));
+    final dropTime = stopTimeWords(jStr(stop, ['dropTime']));
+
+    // The headline: one sentence that answers "where is the van?".
+    final String headline;
+    if (trip.isEmpty) {
+      headline = context.tr('The van is not on a trip right now');
+    } else if (riderStatus == 'DROPPED') {
+      headline = context.tr(drop ? 'Dropped at the stop' : 'Reached school');
+    } else if (riderStatus == 'BOARDED') {
+      headline = context.tr(drop ? 'On the van, coming home' : 'On the van, going to school');
+    } else if (minutes != null) {
+      headline = minutesWordsFor(context.lang, minutes);
+    } else {
+      headline = context.tr('The van is on its way');
+    }
+    final on = dark ? s.onSurface : Colors.white;
+    final hero = Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+        color: trip.isEmpty ? AppTheme.cardColor(s) : null,
+        gradient: trip.isEmpty
+            ? null
+            : dark
+                ? LinearGradient(colors: [
+                    Color.alphaBlend(tone.solid.withValues(alpha: 0.28), AppTheme.cardColor(s)),
+                    Color.alphaBlend(tone.solid.withValues(alpha: 0.12), AppTheme.cardColor(s)),
+                  ])
+                : LinearGradient(
+                    begin: AlignmentDirectional.topStart,
+                    end: AlignmentDirectional.bottomEnd,
+                    colors: [Color.lerp(tone.solid, Colors.white, 0.10)!, Color.lerp(tone.solid, Colors.black, 0.14)!]),
+        border: trip.isEmpty || dark ? Border.all(color: s.outlineVariant) : null,
+        boxShadow: trip.isEmpty
+            ? AppTheme.cardShadow(s)
+            : (dark ? null : [BoxShadow(color: tone.solid.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 6))]),
       ),
+      child: Stack(children: [
+        if (trip.isNotEmpty)
+          PositionedDirectional(end: -14, bottom: -18, child: Icon(Icons.directions_bus_rounded, size: 120, color: on.withValues(alpha: 0.12))),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: trip.isEmpty
+              ? Row(children: [
+                  const AreaIcon.soft(Area.marigold, Icons.directions_bus_rounded, size: 48),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(headline, style: t.textTheme.titleMedium),
+                      const SizedBox(height: 2),
+                      Text(context.tr('You will get a notification when the trip starts. The map shows the van only during a trip.'),
+                          style: t.textTheme.bodySmall),
+                    ]),
+                  ),
+                ])
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Container(width: 8, height: 8, decoration: BoxDecoration(color: on, shape: BoxShape.circle)),
+                    const SizedBox(width: 6),
+                    Text('${context.tr('Live')} · ${context.tr(tripTypeLabel(jStr(trip, ['type'])))}',
+                        style: t.textTheme.labelMedium?.copyWith(color: on.withValues(alpha: 0.92), fontWeight: FontWeight.w600)),
+                  ]),
+                  const SizedBox(height: 6),
+                  Text(headline,
+                      key: const Key('eta'),
+                      style: t.textTheme.headlineSmall?.copyWith(color: on, fontSize: context.isUrdu ? 25 : 24, height: context.isUrdu ? 1.8 : 1.2)),
+                  if (minutes != null && riderStatus != 'DROPPED')
+                    Text(
+                        '${context.tr('{km} km away', {'km': kmLabel(jNum(trip, ['eta.distanceMeters']))})}'
+                        '${jStr(stop, ['name']).isEmpty ? '' : ' · ${context.tr('Your stop')}: ${jStr(stop, ['name'])}'}',
+                        style: t.textTheme.bodyMedium?.copyWith(color: on.withValues(alpha: 0.92))),
+                  if (jInt(trip, ['delayMinutes']) > 0 || riderStatus.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Wrap(spacing: 8, runSpacing: 6, children: [
+                      if (riderStatus.isNotEmpty) _pill(context, context.tr(riderLabel(riderStatus)), on),
+                      if (jInt(trip, ['delayMinutes']) > 0)
+                        _pill(context, context.tr('Running {n} min late', {'n': jInt(trip, ['delayMinutes'])}), on, strong: true),
+                    ]),
+                  ],
+                  if (jStr(trip, ['delayNote']).isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(jStr(trip, ['delayNote']), style: t.textTheme.bodySmall?.copyWith(color: on.withValues(alpha: 0.92))),
+                    ),
+                ]),
+        ),
+      ]),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        hero,
+        if (trip.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          VanMap(
+            stops: stops,
+            highlightStopId: jId(stop),
+            vans: [
+              if (livePos.isNotEmpty)
+                VanMarker(id: jStr(row, ['vehicle.id']), label: van, lat: (jNum(livePos, ['lat']) ?? 0).toDouble(), lng: (jNum(livePos, ['lng']) ?? 0).toDouble()),
+            ],
+          ),
+          const SizedBox(height: 6),
+          IconWords(
+              Icons.update_rounded,
+              livePos.isEmpty
+                  ? context.tr('Waiting for the first GPS position…')
+                  : context.tr('Updated {when}', {'when': fmtAgo(jDate(livePos, ['recordedAt']), context.lang)})),
+        ],
+        const SizedBox(height: 10),
+        // Driver and van, with the call button where the school shares the number.
+        AppCard(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 10),
+          child: Row(children: [
+            Avatar(name: driver.isEmpty ? van : driver, radius: 22),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(driver.isEmpty ? van : driver, style: t.textTheme.titleSmall),
+                Text(
+                    [if (driver.isNotEmpty) context.tr('Driver'), if (van.isNotEmpty) van, ltrIsolate(jStr(row, ['vehicle.plateNumber']))]
+                        .where((e) => e.isNotEmpty)
+                        .toSet()
+                        .join(' · '),
+                    style: t.textTheme.bodySmall),
+              ]),
+            ),
+            if (phone.isNotEmpty)
+              FilledButton.tonalIcon(
+                  key: const Key('call-driver'),
+                  style: FilledButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 14)),
+                  onPressed: () => launchUrl(Uri(scheme: 'tel', path: phone)),
+                  icon: const Icon(Icons.call_rounded, size: 20),
+                  label: Text(context.tr('Call the driver'))),
+          ]),
+        ),
+        const SizedBox(height: 10),
+        AppCard(
+          padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 14, 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 6, bottom: 4),
+              child: Row(children: [
+                Expanded(child: Text(jStr(row, ['route.name']), style: t.textTheme.titleSmall)),
+                if (trip.isNotEmpty) StatusChip(context.tr('Live'), tone: Tone.good, icon: Icons.sensors_rounded),
+              ]),
+            ),
+            if (stops.isNotEmpty)
+              StopTimeline(stops: stops, highlightStopId: jId(stop), timeKey: drop ? 'dropTime' : 'pickupTime')
+            else
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 6),
+                child: InfoRow(context.tr('Your stop'), jStr(stop, ['name'])),
+              ),
+            if (pickup.isNotEmpty || dropTime.isNotEmpty)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 6, top: 4, bottom: 4),
+                child: Wrap(spacing: 16, runSpacing: 4, children: [
+                  if (pickup.isNotEmpty) IconWords(Icons.wb_sunny_rounded, '${context.tr('Pickup time')}: $pickup'),
+                  if (dropTime.isNotEmpty) IconWords(Icons.home_rounded, '${context.tr('Drop time')}: $dropTime'),
+                ]),
+              ),
+          ]),
+        ),
+      ]),
     );
   }
+
+  Widget _pill(BuildContext context, String text, Color on, {bool strong = false}) => Container(
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: context.isUrdu ? 0 : 3),
+        decoration: BoxDecoration(
+          color: strong ? on : on.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(text,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: strong ? (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF0C1D19) : const Color(0xFF5C3A05)) : on,
+                fontWeight: FontWeight.w700)),
+      );
 }
 
-class _History extends StatelessWidget {
+/// The last 30 days of rides as plain rows (part of the page's own scroll).
+class _History extends ConsumerStatefulWidget {
   const _History({required this.studentId});
   final String studentId;
   @override
-  Widget build(BuildContext context) => SizedBox(
-        height: 360,
-        child: ResourceView(
-          path: ApiConstants.transportMyHistory,
-          query: {'days': 30, if (studentId.isNotEmpty) 'studentId': studentId},
-          builder: (context, data, _) {
-            final rows = data.list();
-            if (rows.isEmpty) return ListView(children: [EmptyState(message: context.tr('No trips in the last 30 days'), icon: Icons.history_rounded)]);
-            return ListView(children: [
-              for (final r in rows)
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('${fmtDate(jDate(r, ['date']), context.lang)} · ${context.tr(tripTypeLabel(jStr(r, ['type'])))}'),
-                  subtitle: Text([jStr(r, ['stop']), fmtTime(jDate(r, ['boardedAt'])), fmtTime(jDate(r, ['droppedAt']))].where((x) => x.isNotEmpty).join(' · ')),
-                  trailing: StatusChip(riderLabel(jStr(r, ['status'])), tone: riderTone(jStr(r, ['status']))),
-                ),
-            ]);
-          },
-        ),
-      );
+  ConsumerState<_History> createState() => _HistoryState();
+}
+
+class _HistoryState extends ConsumerState<_History> {
+  List<Json>? _rows;
+  bool _all = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final d = await ref
+          .read(repoProvider)
+          .fetch(ApiConstants.transportMyHistory, query: {'days': 30, if (widget.studentId.isNotEmpty) 'studentId': widget.studentId});
+      if (mounted) setState(() => _rows = d.list());
+    } catch (_) {
+      if (mounted) setState(() => _rows = const []);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows;
+    if (rows == null) return const Shimmer(child: SkeletonBox(height: 120, radius: 20));
+    if (rows.isEmpty) return FriendlyEmpty(compact: true, area: Area.marigold, message: context.tr('No trips in the last 30 days'));
+    final shown = _all ? rows : rows.take(6).toList();
+    return Column(children: [
+      RowGroup(children: [
+        for (final r in shown)
+          ListRow(
+            area: Area.marigold,
+            icon: jStr(r, ['type']) == 'DROP' ? Icons.home_rounded : Icons.wb_sunny_rounded,
+            title: '${context.dayWords(jDate(r, ['date']))} · ${context.tr(tripTypeLabel(jStr(r, ['type'])))}',
+            subtitle: [jStr(r, ['stop']), fmtTime(jDate(r, ['boardedAt'])), fmtTime(jDate(r, ['droppedAt']))].where((x) => x.isNotEmpty).join(' · '),
+            chevron: false,
+            trailing: StatusChip(riderLabel(jStr(r, ['status'])), tone: riderTone(jStr(r, ['status']))),
+          ),
+      ]),
+      if (rows.length > shown.length)
+        TextButton(onPressed: () => setState(() => _all = true), child: Text(context.tr('Show all {n}', {'n': rows.length}))),
+    ]);
+  }
 }
 
 // ── Staff: live fleet ──────────────────────────────────────────────────────
@@ -707,14 +1144,22 @@ class _FleetScreenState extends ConsumerState<FleetScreen> with VanWatcher {
             if (mounted) watchVehicles(trips.map((x) => jStr(x, ['vehicleId'])));
           });
           return ListView(padding: kPagePadding, children: [
-            Row(children: [
-              Expanded(child: StatTile(label: context.tr('On a trip now'), value: '${jInt(data.map, ['onTrip'])}', icon: Icons.sensors_rounded, color: AppTheme.success)),
-              const SizedBox(width: 10),
-              Expanded(child: StatTile(label: context.tr('Vehicles'), value: '${jInt(data.map, ['vehiclesTotal'])}', icon: Icons.directions_bus_outlined, color: AppTheme.info)),
+            StatGrid([
+              StatTile(
+                  label: context.tr('On a trip now'),
+                  value: '${jInt(data.map, ['onTrip'])}',
+                  icon: Icons.sensors_rounded,
+                  color: Tone.good.color(t.colorScheme)),
+              StatTile(label: context.tr('Vehicles'), value: '${jInt(data.map, ['vehiclesTotal'])}', icon: Icons.directions_bus_rounded, area: Area.marigold),
             ]),
             const SizedBox(height: 12),
             if (trips.isEmpty)
-              SizedBox(height: 320, child: EmptyState(message: context.tr('No van is on a trip right now'), icon: Icons.directions_bus_outlined))
+              SizedBox(
+                  height: 360,
+                  child: FriendlyEmpty(
+                      area: Area.marigold,
+                      title: context.tr('No van is on a trip right now'),
+                      message: context.tr('When a driver starts a trip, the van appears here on the map.')))
             else ...[
               VanMap(
                 height: 300,
@@ -737,17 +1182,25 @@ class _FleetScreenState extends ConsumerState<FleetScreen> with VanWatcher {
                   child: AppCard(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Row(children: [
-                        Expanded(child: Text(jStr(x, ['vehicle.name'], jStr(x, ['vehicle.plateNumber'])), style: t.textTheme.titleSmall)),
+                        const AreaIcon.soft(Area.marigold, Icons.directions_bus_rounded, size: 44),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(jStr(x, ['vehicle.name'], jStr(x, ['vehicle.plateNumber'])), style: t.textTheme.titleSmall),
+                            Text([jStr(x, ['route.name']), jStr(x, ['driver.name'])].where((e) => e.isNotEmpty).join(' · '), style: t.textTheme.bodySmall),
+                          ]),
+                        ),
                         StatusChip(context.tr(tripTypeLabel(jStr(x, ['type']))), tone: Tone.info),
                       ]),
-                      Text([jStr(x, ['route.name']), jStr(x, ['driver.name'])].where((e) => e.isNotEmpty).join(' · '), style: t.textTheme.bodySmall),
-                      const SizedBox(height: 4),
-                      Text(context.tr('{boarded} on board · {waiting} waiting · {dropped} dropped · {absent} absent', {
-                        'boarded': jInt(x, ['counts.boarded']),
-                        'waiting': jInt(x, ['counts.waiting']),
-                        'dropped': jInt(x, ['counts.dropped']),
-                        'absent': jInt(x, ['counts.absent']),
-                      })),
+                      const SizedBox(height: 10),
+                      Text(
+                          context.tr('{boarded} on board · {waiting} waiting · {dropped} dropped · {absent} absent', {
+                            'boarded': jInt(x, ['counts.boarded']),
+                            'waiting': jInt(x, ['counts.waiting']),
+                            'dropped': jInt(x, ['counts.dropped']),
+                            'absent': jInt(x, ['counts.absent']),
+                          }),
+                          style: t.textTheme.bodyMedium),
                       if (jInt(x, ['delayMinutes']) > 0)
                         Padding(
                             padding: const EdgeInsets.only(top: 4),
@@ -760,6 +1213,7 @@ class _FleetScreenState extends ConsumerState<FleetScreen> with VanWatcher {
                       Align(
                         alignment: AlignmentDirectional.centerEnd,
                         child: TextButton(
+                          style: TextButton.styleFrom(foregroundColor: Tone.bad.color(t.colorScheme), minimumSize: const Size(96, 44)),
                           onPressed: () async {
                             if (!await confirm(context, context.tr('End this trip?'),
                                 message: context.tr('Parents will stop seeing the van.'), yes: context.tr('End trip'), danger: true)) {

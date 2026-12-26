@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../core/json.dart';
 import '../../core/theme.dart';
@@ -41,44 +41,48 @@ class _AttendanceViewScreenState extends State<AttendanceViewScreen> {
           }
           final pct = jNum(summary, ['percentage']) ?? 0;
           final t = Theme.of(context);
+          final monthName = DateFormat('MMMM yyyy', context.lang).format(_month);
           return ListView(padding: kPagePadding, children: [
-            Row(children: [
-              IconButton(onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left_rounded), tooltip: context.tr('Previous month')),
-              Expanded(
-                child: Text(DateFormat('MMMM yyyy', context.lang).format(_month),
-                    textAlign: TextAlign.center, style: t.textTheme.titleMedium),
-              ),
-              IconButton(
-                  onPressed: isCurrent ? null : () => _shift(1),
-                  icon: const Icon(Icons.chevron_right_rounded),
-                  tooltip: context.tr('Next month')),
-            ]),
-            const SizedBox(height: 8),
-            AppCard(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Text(fmtPercent(pct), style: t.textTheme.headlineSmall?.copyWith(height: 1.2)),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(context.tr('attendance this month'), style: t.textTheme.bodyMedium)),
-                ]),
-                const SizedBox(height: 10),
-                PercentBar(percent: pct),
-                const SizedBox(height: 14),
-                Row(children: [
-                  _Count(label: context.tr('Present'), value: jInt(summary, ['present']), color: AppTheme.success),
-                  _Count(label: context.tr('Absent'), value: jInt(summary, ['absent']), color: AppTheme.danger),
-                  _Count(label: context.tr('Late'), value: jInt(summary, ['late']), color: AppTheme.warning),
-                  _Count(label: context.tr('Leave'), value: jInt(summary, ['leave']), color: AppTheme.info),
-                ]),
-              ]),
+            _Headline(
+              today: isCurrent ? (byDay[now.day] ?? '') : null,
+              monthName: monthName,
+              percent: pct,
+              hasRecords: records.isNotEmpty,
+              counts: {
+                'PRESENT': jInt(summary, ['present']),
+                'ABSENT': jInt(summary, ['absent']),
+                'LATE': jInt(summary, ['late']),
+                'LEAVE': jInt(summary, ['leave']),
+              },
             ),
             const SizedBox(height: 14),
-            AppCard(child: _MonthGrid(month: _month, byDay: byDay)),
+            AppCard(
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 14),
+              child: Column(children: [
+                Row(children: [
+                  IconButton(
+                      key: const Key('att-prev-month'),
+                      onPressed: () => _shift(-1),
+                      icon: const _MonthArrow(back: true),
+                      tooltip: context.tr('Previous month')),
+                  Expanded(child: Text(monthName, textAlign: TextAlign.center, style: t.textTheme.titleMedium)),
+                  IconButton(
+                      key: const Key('att-next-month'),
+                      onPressed: isCurrent ? null : () => _shift(1),
+                      icon: const _MonthArrow(back: false),
+                      tooltip: context.tr('Next month')),
+                ]),
+                const SizedBox(height: 4),
+                _MonthGrid(month: _month, byDay: byDay),
+                const SizedBox(height: 12),
+                const _Legend(),
+              ]),
+            ),
             if (records.isEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 20),
                 child: Text(context.tr('No attendance has been marked for this month'),
-                    textAlign: TextAlign.center, style: t.textTheme.bodyMedium),
+                    textAlign: TextAlign.center, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
               ),
           ]);
         },
@@ -87,19 +91,146 @@ class _AttendanceViewScreenState extends State<AttendanceViewScreen> {
   }
 }
 
+/// "Previous" points against the reading direction, "next" along it.
+class _MonthArrow extends StatelessWidget {
+  const _MonthArrow({required this.back});
+  final bool back;
+  @override
+  Widget build(BuildContext context) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return Icon(back != rtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded);
+  }
+}
+
+/// What a parent wants first: "Today: Present", then the month as a ring.
+class _Headline extends StatelessWidget {
+  const _Headline({required this.today, required this.monthName, required this.percent, required this.counts, required this.hasRecords});
+
+  /// Today's status ('' = not marked yet); null when another month is shown.
+  final String? today;
+  final String monthName;
+  final num percent;
+  final Map<String, int> counts;
+  final bool hasRecords;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final s = t.colorScheme;
+    final st = (today ?? '').toUpperCase();
+    final marked = st.isNotEmpty;
+    final tone = today == null
+        ? Tone.neutral
+        : !marked
+            ? Tone.neutral
+            : st == 'LEAVE' || st == 'EXCUSED'
+                ? Tone.info
+                : toneForStatus(st);
+    final word = today == null
+        ? monthName
+        : marked
+            ? context.tr(statusLabel(st))
+            : context.tr('Not marked yet');
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          if (today != null) ...[
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: marked ? attendanceColor(st) : s.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Icon(marked ? _icon(st) : Icons.hourglass_empty_rounded, color: marked ? Colors.white : s.onSurfaceVariant, size: 28),
+            ),
+            const SizedBox(width: 12),
+          ],
+          Expanded(
+            child: Semantics(
+              label: today == null ? word : '${context.tr('Today')}: $word',
+              excludeSemantics: true,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(context.tr(today == null ? 'Attendance' : 'Today'), style: t.textTheme.bodySmall),
+                Text(word,
+                    key: const Key('att-today'),
+                    style: t.textTheme.headlineSmall?.copyWith(color: tone == Tone.neutral ? s.onSurface : tone.color(s), height: context.isUrdu ? 1.7 : 1.2)),
+              ]),
+            ),
+          ),
+          if (hasRecords) ...[
+            const SizedBox(width: 12),
+            Column(mainAxisSize: MainAxisSize.min, children: [
+              ProgressRing(percent: percent, size: 68, label: fmtPercent(percent)),
+              const SizedBox(height: 4),
+              Text(context.tr('this month'), style: t.textTheme.labelSmall?.copyWith(color: s.onSurfaceVariant, fontWeight: FontWeight.w500)),
+            ]),
+          ],
+        ]),
+        if (hasRecords) ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(color: s.surfaceContainerHighest.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(14)),
+            child: Row(children: [
+              for (final c in const ['PRESENT', 'ABSENT', 'LATE', 'LEAVE']) _Count(label: context.tr(statusLabel(c)), value: counts[c] ?? 0, color: attendanceColor(c)),
+            ]),
+          ),
+        ],
+      ]),
+    );
+  }
+
+  static IconData _icon(String st) => switch (st) {
+        'PRESENT' => Icons.check_rounded,
+        'ABSENT' => Icons.close_rounded,
+        'LATE' || 'HALF_DAY' => Icons.schedule_rounded,
+        _ => Icons.event_busy_rounded,
+      };
+}
+
 class _Count extends StatelessWidget {
   const _Count({required this.label, required this.value, required this.color});
   final String label;
   final int value;
   final Color color;
   @override
-  Widget build(BuildContext context) => Expanded(
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Expanded(
+      child: Semantics(
+        label: '$value $label',
+        excludeSemantics: true,
         child: Column(children: [
           Text('$value',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(color: color, height: 1.2)),
-          Text(label, style: Theme.of(context).textTheme.labelSmall, textAlign: TextAlign.center),
+              textDirection: TextDirection.ltr,
+              style: TextStyle(fontFamily: AppTheme.headingFont, fontSize: 20, height: 1.2, fontWeight: FontWeight.w600, color: t.colorScheme.onSurface)),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+            const SizedBox(width: 5),
+            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w500))),
+          ]),
         ]),
-      );
+      ),
+    );
+  }
+}
+
+class _Legend extends StatelessWidget {
+  const _Legend();
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Wrap(alignment: WrapAlignment.center, spacing: 14, runSpacing: 4, children: [
+      for (final c in const ['PRESENT', 'ABSENT', 'LATE', 'LEAVE'])
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 10, height: 10, decoration: BoxDecoration(color: attendanceColor(c).withValues(alpha: 0.85), shape: BoxShape.circle)),
+          const SizedBox(width: 5),
+          Text(context.tr(statusLabel(c)), style: t.textTheme.labelSmall?.copyWith(color: t.colorScheme.onSurfaceVariant, fontWeight: FontWeight.w500)),
+        ]),
+    ]);
+  }
 }
 
 Color attendanceColor(String status) => switch (status.toUpperCase()) {
@@ -139,26 +270,40 @@ class _MonthGrid extends StatelessWidget {
         crossAxisCount: 7,
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        mainAxisSpacing: 6,
-        crossAxisSpacing: 6,
+        mainAxisSpacing: 4,
+        crossAxisSpacing: 4,
         children: [
           for (var i = 0; i < lead; i++) const SizedBox.shrink(),
           for (var day = 1; day <= days; day++)
             Builder(builder: (context) {
               final st = byDay[day];
               final c = st == null ? null : attendanceColor(st);
+              final now = DateTime.now();
+              final isToday = now.year == month.year && now.month == month.month && now.day == day;
+              final future = DateTime(month.year, month.month, day).isAfter(now);
+              final tone = st == null ? null : (st.toUpperCase() == 'LEAVE' || st.toUpperCase() == 'EXCUSED' ? Tone.info : toneForStatus(st));
               return Tooltip(
                 message: st == null ? '' : context.tr(statusLabel(st)),
-                child: Container(
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: c?.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(10),
-                    border: c == null ? Border.all(color: t.colorScheme.outlineVariant.withValues(alpha: 0.4)) : null,
+                child: Semantics(
+                  label: st == null ? '$day' : '$day ${context.tr(statusLabel(st))}',
+                  excludeSemantics: true,
+                  child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: c?.withValues(alpha: t.brightness == Brightness.dark ? 0.26 : 0.16),
+                      shape: BoxShape.circle,
+                      border: isToday ? Border.all(color: t.colorScheme.primary, width: 2) : null,
+                    ),
+                    child: Text('$day',
+                        textDirection: TextDirection.ltr,
+                        style: TextStyle(
+                            fontFamily: AppTheme.bodyFont,
+                            fontSize: 14,
+                            height: 1.1,
+                            fontWeight: c != null || isToday ? FontWeight.w700 : FontWeight.w500,
+                            color: tone?.color(t.colorScheme) ??
+                                (future ? t.colorScheme.onSurfaceVariant.withValues(alpha: 0.45) : t.colorScheme.onSurfaceVariant))),
                   ),
-                  child: Text('$day',
-                      style: TextStyle(
-                          fontSize: 13, height: 1.1, fontWeight: FontWeight.w600, color: c ?? t.colorScheme.onSurfaceVariant)),
                 ),
               );
             }),

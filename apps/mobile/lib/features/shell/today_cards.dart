@@ -96,7 +96,7 @@ class _TodayCardsState extends ConsumerState<TodayCards> {
         onTap: () => _open(feature),
         padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 10),
         child: Row(children: [
-          AreaIcon.soft(st.area, st.icon),
+          AreaIcon(st.area, st.icon, size: 44),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -127,11 +127,14 @@ class _TodayCardsState extends ConsumerState<TodayCards> {
                 textDirection: textDirectionOf(jStr(_live, ['title'])),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: t.textTheme.titleSmall),
+                style: writtenStyle(context, t.textTheme.titleSmall, jStr(_live, ['title']))),
             if (jStr(_live, ['status']) == 'LIVE')
               StatusChip(context.tr('Live now'), tone: Tone.bad, icon: Icons.sensors_rounded)
             else
-              Text('${fmtDate(liveAt, context.lang)} · ${fmtTime(liveAt)}',
+              // "Starts in 20 minutes" / "Tomorrow, 4:00 PM": one sentence with the time isolated,
+              // so the Urdu order is always day → time.
+              Text(context.startsInWords(liveAt),
+                  key: const Key('today-live-when'),
                   style: t.textTheme.bodySmall?.copyWith(color: context.area(Area.teal).text, fontWeight: FontWeight.w600)),
           ]),
         ),

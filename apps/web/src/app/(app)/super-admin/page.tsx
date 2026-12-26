@@ -1,47 +1,106 @@
 "use client";
 
 import Link from "next/link";
-import { Activity, Building2, CalendarClock, MessageCircle, Plus, ShieldAlert, Users } from "lucide-react";
+import { Activity, BadgeCheck, Ban, Bot, Building2, CalendarClock, ChevronRight, CreditCard, Hourglass, Megaphone, MessageCircle, Plus, Receipt, Search, Send, ShieldAlert, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
 import { asList, pickNum } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { AREA } from "@/lib/areas";
 import { useAuth } from "@/lib/auth/AuthProvider";
-import { hasPermission } from "@/lib/auth/roles";
+import { hasPermission, type SuperAdminPermission } from "@/lib/auth/roles";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { BarChart, DonutChart } from "@/components/charts/charts";
+import { cn } from "@/lib/utils";
+import { AreaChart } from "@/components/charts/charts";
 import { Hero } from "@/components/feature/Hero";
-import { Badge, toneFor } from "@/components/ui/badge";
+import { NeedsYou, type NeedItem } from "@/components/feature/dashboard/NeedsYou";
+import { ActionTile, TileGrid, type ActionTileProps } from "@/components/ui/action-tile";
+import { AreaIcon } from "@/components/ui/area-icon";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Panel } from "@/components/ui/card";
-import { StatCard, StatGrid } from "@/components/ui/stat-card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
+import { PlanPill, SchoolMark, SectionTitle, TIERS, tierArea } from "./_parts";
+
+const ROLE_ORDER = ["STUDENT", "PARENT", "TEACHER", "ADMIN", "PRINCIPAL", "DRIVER", "ALUMNI"];
+const roleRank = (role: string) => {
+  const i = ROLE_ORDER.indexOf(role);
+  return i < 0 ? ROLE_ORDER.length : i;
+};
 
 export default function SuperAdminDashboard() {
   const { t, tx } = useI18n();
   const f = useFormat();
   const { user } = useAuth();
-  const canView = hasPermission(user?.permissions, "ANALYTICS_VIEW");
+  const can = (p: SuperAdminPermission) => hasPermission(user?.permissions, p);
+  const canView = can("ANALYTICS_VIEW");
+  const canBill = can("SUBSCRIPTIONS_MANAGE");
+  const canSchools = can("SCHOOLS_MANAGE");
   const q = useApi<Rec>(canView ? E.superAdmin.dashboard : null);
+  const growth = useApi<Rec>(canView ? E.superAdmin.analytics : null, { period: "30d" });
+  // Payments that a gateway started and never finished: someone has to look at them.
+  const waitingPay = useApi<unknown>(canBill ? E.superAdmin.payments : null, { status: "PENDING", limit: 1 });
   const d = q.data;
   const loading = q.initialLoading;
 
-  const byRole = Object.entries((d?.users?.byRole ?? {}) as Record<string, number>).map(([k, v]) => ({ label: tx(`enums.role.${k}`), value: v }));
-  const byPlan = ["FREE", "BASIC", "STANDARD", "PREMIUM"].map((p) => ({ label: tx(`enums.plan.${p}`), value: pickNum(d?.schools?.byPlan as Rec, p) }));
-  const status = [
-    { label: tx("enums.tenantStatus.ACTIVE"), value: pickNum(d?.schools, "active"), color: "hsl(var(--success))" },
-    { label: tx("enums.tenantStatus.PENDING"), value: pickNum(d?.schools, "pending"), color: "hsl(var(--warning))" },
-    { label: tx("enums.tenantStatus.SUSPENDED"), value: pickNum(d?.schools, "suspended"), color: "hsl(var(--destructive))" },
-    { label: t("common.inactive"), value: pickNum(d?.schools, "inactive"), color: "hsl(var(--muted-foreground))" },
+  const pending = pickNum(d, "schools.pending");
+  const suspended = pickNum(d, "schools.suspended");
+  const inactive = pickNum(d, "schools.inactive");
+  const expiring = pickNum(d, "subscriptionsExpiringIn30Days");
+  const payWaiting = waitingPay.meta?.total ?? 0;
+  const totalSchools = pickNum(d, "schools.total");
+
+  const needs: NeedItem[] = [];
+  if (pending > 0 && canSchools)
+    needs.push({ key: "pending", area: "pine", icon: <Hourglass />, title: t("platform.dash.needPending", { n: f.number(pending) }), hint: t("platform.dash.needPendingHint"), href: "/super-admin/schools?status=PENDING", action: t("platform.dash.review") });
+  if (expiring > 0 && canBill)
+    needs.push({ key: "expiring", area: "marigold", icon: <CalendarClock />, title: t("platform.dash.needExpiring", { n: f.number(expiring) }), hint: t("platform.dash.needExpiringHint"), href: "/super-admin/subscriptions?tab=subs&expiring=1", action: t("platform.dash.see") });
+  if (payWaiting > 0 && canBill)
+    needs.push({ key: "pay", area: "marigold", icon: <Receipt />, title: t("platform.dash.needPayments", { n: f.number(payWaiting) }), hint: t("platform.dash.needPaymentsHint"), href: "/super-admin/payments?status=PENDING" });
+  if (suspended > 0 && canSchools)
+    needs.push({ key: "suspended", area: "rose", icon: <Ban />, title: t("platform.dash.needSuspended", { n: f.number(suspended) }), hint: t("platform.dash.needSuspendedHint"), href: "/super-admin/schools?status=SUSPENDED" });
+  if (inactive > 0 && canSchools)
+    needs.push({ key: "inactive", area: "slate", icon: <Building2 />, title: t("platform.dash.needInactive", { n: f.number(inactive) }), hint: t("platform.dash.needInactiveHint"), href: "/super-admin/schools?status=INACTIVE" });
+
+  const tiles: (ActionTileProps & { need: SuperAdminPermission })[] = [
+    { need: "SCHOOLS_MANAGE", area: "pine", icon: <Plus />, label: t("platform.dash.jobAddSchool"), href: "/super-admin/schools?onboard=1", testId: "tile-onboard" },
+    { need: "SUBSCRIPTIONS_MANAGE", area: "marigold", icon: <Receipt />, label: t("platform.dash.jobPayment"), href: "/super-admin/payments?record=1", testId: "tile-payment" },
+    { need: "ANNOUNCEMENTS_SEND", area: "coral", icon: <Send className="rtl:-scale-x-100" />, label: t("platform.dash.jobAnnounce"), href: "/super-admin/broadcast" },
+    { need: "ADS_MANAGE", area: "rose", icon: <Megaphone />, label: t("platform.dash.jobAds"), href: "/super-admin/ads" },
+    { need: "SUBSCRIPTIONS_MANAGE", area: "marigold", icon: <CreditCard />, label: t("platform.dash.jobPlans"), href: "/super-admin/subscriptions" },
+    { need: "USERS_DATA_VIEW", area: "slate", icon: <Search />, label: t("platform.dash.jobPeople"), href: "/super-admin/users" },
+    { need: "SUBSCRIPTIONS_MANAGE", area: "violet", icon: <Sparkles />, label: t("platform.dash.jobStudentAi"), href: "/super-admin/student-ai" },
+    { need: "SUBSCRIPTIONS_MANAGE", area: "violet", icon: <Bot />, label: t("platform.dash.jobAi"), href: "/super-admin/ai" },
+    { need: "SUPER_ADMINS_MANAGE", area: "slate", icon: <ShieldCheck />, label: t("platform.dash.jobTeam"), href: "/super-admin/team" },
   ];
+  const jobs = tiles.filter((x) => can(x.need)).slice(0, 8);
+
+  const roleCounts = (d?.users?.byRole ?? {}) as Record<string, number>;
+  const roles = Object.keys(roleCounts)
+    .sort((a, b) => roleRank(a) - roleRank(b))
+    .map((k) => ({ key: k, label: tx(`enums.role.${k}`), value: Number(roleCounts[k]) || 0 }));
+  const maxRole = Math.max(1, ...roles.map((r) => r.value));
+  const totalUsers = pickNum(d, "users.total");
+  const plans = TIERS.map((p) => ({ tier: p, value: pickNum(d?.schools?.byPlan as Rec, p) }));
+  const series = asList<Rec>(growth.data?.growth?.users).map((p) => ({ label: f.dayMonth(p.date), value: Number(p.count) || 0 }));
+  const newUsers = pickNum(growth.data, "users.newInRange");
+  const recent = asList<Rec>(d?.recentSchools);
 
   return (
     <div className="page-container">
       <Hero
         subtitle={t("platform.dash.subtitle")}
+        context={
+          canView && d ? (
+            <>
+              <Building2 className="h-3.5 w-3.5" aria-hidden />
+              <span>{t("platform.dash.heroContext", { schools: f.number(totalSchools), users: f.number(totalUsers) })}</span>
+            </>
+          ) : undefined
+        }
         actions={
-          hasPermission(user?.permissions, "SCHOOLS_MANAGE") && (
+          canSchools && (
             <Button asChild>
               <Link href="/super-admin/schools?onboard=1">
                 <Plus /> {t("platform.schools.onboard")}
@@ -50,71 +109,217 @@ export default function SuperAdminDashboard() {
           )
         }
       />
-      {!canView ? (
-        <div className="surface">
-          <EmptyState icon={<ShieldAlert className="h-7 w-7" />} title={t("platform.dash.limitedAccess")} description={t("platform.dash.limitedAccessBody")} />
-        </div>
-      ) : q.error && !d ? (
-        <div className="surface">
-          <ErrorState error={q.error} onRetry={() => void q.reload()} />
-        </div>
-      ) : (
-        <div className="space-y-6">
-          <StatGrid>
-            <StatCard loading={loading} icon={<Building2 />} label={t("platform.dash.totalSchools")} value={f.number(pickNum(d, "schools.total"))} hint={t("platform.dash.activeSchools", { n: f.number(pickNum(d, "schools.active")) })} href="/super-admin/schools" />
-            <StatCard loading={loading} tone="blue" icon={<Users />} label={t("platform.dash.totalUsers")} value={f.number(pickNum(d, "users.total"))} hint={t("platform.dash.monthlyActive", { n: f.number(pickNum(d, "users.mau")) })} href="/super-admin/users" />
-            <StatCard loading={loading} tone="violet" icon={<Activity />} label={t("platform.dash.dailyActive")} value={f.number(pickNum(d, "users.dau"))} hint={t("platform.dash.notificationsToday", { n: f.number(pickNum(d, "activityToday.notifications")) })} />
-            <StatCard loading={loading} tone="amber" icon={<CalendarClock />} label={t("platform.dash.expiring")} value={f.number(pickNum(d, "subscriptionsExpiringIn30Days"))} href="/super-admin/subscriptions" />
-          </StatGrid>
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <Panel title={t("platform.dash.usersByRole")} className="lg:col-span-2">
-              {byRole.length ? <BarChart data={byRole} format={f.number} label={t("platform.dash.usersByRole")} /> : <EmptyState compact />}
-            </Panel>
-            <Panel title={t("platform.dash.schoolStatus")}>
-              <DonutChart data={status} center={f.number(pickNum(d, "schools.total"))} centerLabel={t("platform.dash.totalSchools")} format={f.number} />
-            </Panel>
+      <div className="space-y-6">
+        {canView && (q.error && !d ? null : <NeedsYou items={needs} loading={loading} allDone={t("platform.dash.allDone")} />)}
+
+        {jobs.length > 0 && (
+          <section aria-labelledby="sa-jobs">
+            <SectionTitle id="sa-jobs">{t("dash.dailyJobs")}</SectionTitle>
+            <TileGrid className="xl:grid-cols-8">
+              {jobs.map(({ need: _need, ...tile }) => (
+                <ActionTile key={String(tile.href)} {...tile} />
+              ))}
+            </TileGrid>
+          </section>
+        )}
+
+        {!canView ? (
+          <div className="surface">
+            <EmptyState icon={<ShieldAlert className="h-7 w-7" />} title={t("platform.dash.limitedAccess")} description={t("platform.dash.limitedAccessBody")} />
           </div>
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <Panel title={t("platform.dash.schoolsByPlan")}>
-              <DonutChart data={byPlan} format={f.number} />
-            </Panel>
-            <Panel
-              title={t("platform.dash.recentSchools")}
-              className="lg:col-span-2"
+        ) : q.error && !d ? (
+          <div className="surface">
+            <ErrorState error={q.error} onRetry={() => void q.reload()} />
+          </div>
+        ) : (
+          <section aria-labelledby="sa-pulse" className="space-y-4">
+            <SectionTitle
+              id="sa-pulse"
+              className="mb-0"
               action={
                 <Button asChild variant="ghost" size="sm">
-                  <Link href="/super-admin/schools">{t("common.viewAll")}</Link>
+                  <Link href="/super-admin/analytics">
+                    {t("platform.dash.fullAnalytics")} <ChevronRight className="rtl:rotate-180" />
+                  </Link>
                 </Button>
               }
             >
-              {asList<Rec>(d?.recentSchools).length === 0 ? (
-                <EmptyState compact />
-              ) : (
-                <ul className="divide-y">
-                  {asList<Rec>(d?.recentSchools).map((s) => (
-                    <li key={String(s.id)}>
-                      <Link href={`/super-admin/schools/${s.id}`} className="flex items-center gap-3 py-3 hover:opacity-80">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-sm font-bold text-primary ltr-nums">{String(s.code ?? "").slice(0, 3)}</span>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium">{String(s.name)}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {tx(`enums.tenantType.${s.type}`)} · {String(s.city ?? "")} · <span className="ltr-nums">{String(s.code ?? "")}</span>
-                          </p>
-                        </div>
-                        <Badge tone="outline">{tx(`enums.plan.${s.subscriptionPlan}`)}</Badge>
-                        <Badge tone={toneFor(String(s.status))}>{tx(`enums.tenantStatus.${s.status}`)}</Badge>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Panel>
-          </div>
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <MessageCircle className="h-4 w-4" aria-hidden /> {t("platform.dash.messagesToday")}: <span className="font-semibold ltr-nums">{f.number(pickNum(d, "activityToday.messages"))}</span>
-          </p>
-        </div>
-      )}
+              {t("platform.dash.pulse")}
+            </SectionTitle>
+
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              {/* Lead card: the people on the platform and how they grow. */}
+              <div className="surface flex flex-col overflow-hidden lg:col-span-2" data-testid="sa-lead">
+                <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 p-5 pb-2">
+                  <div className="flex items-start gap-3.5">
+                    <AreaIcon area="slate" solid size={48}>
+                      <Users />
+                    </AreaIcon>
+                    <div>
+                      <p className="text-sm text-muted-foreground">{t("platform.dash.peopleOn")}</p>
+                      {loading ? <Skeleton className="mt-1 h-9 w-28" /> : <p className="num-block font-display text-[34px] font-semibold leading-none tracking-tight sm:text-[40px]">{f.number(totalUsers)}</p>}
+                    </div>
+                  </div>
+                  <dl className="grid grid-cols-3 gap-x-5 gap-y-1 text-start sm:gap-x-8">
+                    {[
+                      { k: "dau", label: t("platform.dash.dailyActive"), v: pickNum(d, "users.dau"), cls: "text-[hsl(var(--success-ink))]" },
+                      { k: "mau", label: t("platform.dash.activeMonth"), v: pickNum(d, "users.mau"), cls: "" },
+                      { k: "new", label: t("platform.dash.new30"), v: newUsers, cls: "" },
+                    ].map((s) => (
+                      <div key={s.k}>
+                        <dt className="text-xs text-muted-foreground">{s.label}</dt>
+                        <dd className={cn("num-block font-display text-xl font-semibold", s.cls)}>{loading ? "–" : f.number(s.v)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+                <div className="px-3 pb-1 pt-2 sm:px-4">
+                  {growth.initialLoading ? (
+                    <Skeleton className="mx-2 mb-3 h-[168px]" />
+                  ) : series.length ? (
+                    <AreaChart data={series} area="slate" format={f.number} label={t("platform.dash.growthTitle")} height={176} />
+                  ) : (
+                    <p className="px-2 py-10 text-center text-sm text-muted-foreground">{t("platform.dash.noGrowth")}</p>
+                  )}
+                </div>
+                <Link href="/super-admin/analytics" className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-1 border-t px-5 py-3 text-[13px] text-muted-foreground transition-colors hover:bg-muted/40">
+                  <span className="font-medium text-foreground/80">{t("platform.dash.todayLine")}</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Activity className={cn("h-4 w-4", AREA.rose.text)} aria-hidden />
+                    {t("platform.dash.notificationsToday", { n: f.number(pickNum(d, "activityToday.notifications")) })}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <MessageCircle className={cn("h-4 w-4", AREA.teal.text)} aria-hidden />
+                    {t("platform.dash.messagesN", { n: f.number(pickNum(d, "activityToday.messages")) })}
+                  </span>
+                </Link>
+              </div>
+
+              {/* Schools: how many, in what state, on which plan. */}
+              <div className="surface flex flex-col p-5" data-testid="sa-schools">
+                <Link href="/super-admin/schools" className="group flex items-start gap-3.5">
+                  <AreaIcon area="pine" solid size={48}>
+                    <Building2 />
+                  </AreaIcon>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm text-muted-foreground">{t("platform.dash.totalSchools")}</p>
+                    {loading ? <Skeleton className="mt-1 h-9 w-16" /> : <p className="num-block font-display text-[34px] font-semibold leading-none tracking-tight sm:text-[40px]">{f.number(totalSchools)}</p>}
+                  </div>
+                  <ChevronRight className="mt-1 h-5 w-5 text-muted-foreground transition-transform group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" aria-hidden />
+                </Link>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {pending + suspended + inactive === 0 ? (
+                    !loading && (
+                      <Badge tone="success">
+                        <BadgeCheck className="h-3.5 w-3.5" aria-hidden /> {t("platform.dash.allActive")}
+                      </Badge>
+                    )
+                  ) : (
+                    <>
+                      <Badge tone="quiet">{t("platform.dash.activeSchools", { n: f.number(pickNum(d, "schools.active")) })}</Badge>
+                      {pending > 0 && <Badge tone="warning">{t("platform.dash.nPending", { n: f.number(pending) })}</Badge>}
+                      {suspended > 0 && <Badge tone="danger">{t("platform.dash.nSuspended", { n: f.number(suspended) })}</Badge>}
+                      {inactive > 0 && <Badge tone="neutral">{t("platform.dash.nInactive", { n: f.number(inactive) })}</Badge>}
+                    </>
+                  )}
+                </div>
+                <div className="mt-5">
+                  <p className="mb-2 text-sm font-medium">{t("platform.dash.schoolsByPlan")}</p>
+                  <div className="flex h-3 overflow-hidden rounded-full bg-muted" role="img" aria-label={plans.map((p) => `${tx(`enums.plan.${p.tier}`)} ${p.value}`).join(", ")}>
+                    {plans.map((p) => (p.value > 0 ? <span key={p.tier} className={cn("h-full border-e-2 border-card last:border-e-0", AREA[tierArea(p.tier)].bar)} style={{ width: `${(p.value / Math.max(1, totalSchools)) * 100}%` }} /> : null))}
+                  </div>
+                  <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
+                    {plans.map((p) => (
+                      <li key={p.tier} className={cn("flex items-center justify-between gap-2 text-sm", p.value === 0 && "opacity-55")}>
+                        <span className="inline-flex min-w-0 items-center gap-2">
+                          <span aria-hidden className={cn("h-2.5 w-2.5 shrink-0 rounded-full", AREA[tierArea(p.tier)].bar)} />
+                          <span className="truncate">{tx(`enums.plan.${p.tier}`)}</span>
+                        </span>
+                        <span className="font-display font-semibold ltr-nums">{f.number(p.value)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              <div className="surface p-5">
+                <h3 className="mb-4 text-[15px] font-semibold">{t("platform.dash.usersByRole")}</h3>
+                {loading ? (
+                  <Skeleton className="h-48" />
+                ) : roles.length === 0 ? (
+                  <EmptyState compact />
+                ) : (
+                  <ul className="space-y-3">
+                    {roles.map((r) => (
+                      <li key={r.key} className="grid grid-cols-[minmax(0,6.5rem)_1fr_auto] items-center gap-3 text-sm">
+                        <span className="truncate text-muted-foreground">{r.label}</span>
+                        <span className="h-2.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+                          <span className={cn("block h-full rounded-full", AREA.slate.bar)} style={{ width: `${Math.max(3, (r.value / maxRole) * 100)}%`, opacity: 0.45 + 0.55 * (r.value / maxRole) }} />
+                        </span>
+                        <span className="font-display min-w-[2ch] text-end font-semibold ltr-nums">{f.number(r.value)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="surface overflow-hidden lg:col-span-2">
+                <div className="flex items-center justify-between gap-3 p-5 pb-2">
+                  <h3 className="text-[15px] font-semibold">{t("platform.dash.recentSchools")}</h3>
+                  <Button asChild variant="ghost" size="sm">
+                    <Link href="/super-admin/schools">{t("common.viewAll")}</Link>
+                  </Button>
+                </div>
+                {loading ? (
+                  <div className="space-y-3 p-5 pt-2">
+                    <Skeleton className="h-12" />
+                    <Skeleton className="h-12" />
+                    <Skeleton className="h-12" />
+                  </div>
+                ) : recent.length === 0 ? (
+                  <EmptyState
+                    compact
+                    className="pb-6"
+                    title={t("platform.dash.noSchoolsYet")}
+                    action={
+                      canSchools ? (
+                        <Button asChild size="sm">
+                          <Link href="/super-admin/schools?onboard=1">
+                            <Plus /> {t("platform.schools.onboard")}
+                          </Link>
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                ) : (
+                  <ul className="divide-y">
+                    {recent.map((s) => (
+                      <li key={String(s.id)}>
+                        <Link href={`/super-admin/schools/${s.id}`} className="group flex min-h-[64px] items-center gap-3 px-5 py-3 transition-colors hover:bg-muted/50">
+                          <SchoolMark name={s.name} code={s.code} size={42} />
+                          <div className="min-w-0 flex-1">
+                            <p className="font-medium leading-snug [overflow-wrap:anywhere]">{String(s.name)}</p>
+                            <p className="mt-0.5 text-[13px] text-muted-foreground">
+                              {[tx(`enums.tenantType.${s.type}`), String(s.city ?? "")].filter(Boolean).join(" · ")} · {t("platform.dash.joinedAgo", { when: f.relative(s.createdAt) })}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
+                            <PlanPill tier={s.subscriptionPlan} />
+                            {s.status !== "ACTIVE" && <Badge tone={s.status === "PENDING" ? "warning" : s.status === "SUSPENDED" ? "danger" : "neutral"}>{s.status === "INACTIVE" ? t("common.inactive") : tx(`enums.tenantStatus.${s.status}`)}</Badge>}
+                          </div>
+                          <ChevronRight className="hidden h-4 w-4 shrink-0 text-muted-foreground/60 rtl:rotate-180 sm:block" aria-hidden />
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
     </div>
   );
 }

@@ -77,7 +77,7 @@ class _VanMapState extends State<VanMap> {
     final t = Theme.of(context);
     final pts = _points;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(AppTheme.cardRadius),
       child: SizedBox(
         height: widget.height,
         // Maps are always left-to-right, also in Urdu.
@@ -107,7 +107,7 @@ class _VanMapState extends State<VanMap> {
                         child: Container(
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: jId(s) == widget.highlightStopId ? AppTheme.success : const Color(0xFF475569),
+                            color: jId(s) == widget.highlightStopId ? AppTheme.seed : const Color(0xFF4B6C6B),
                             shape: BoxShape.circle,
                             border: Border.all(color: Colors.white, width: 2),
                           ),
@@ -127,7 +127,7 @@ class _VanMapState extends State<VanMap> {
                         message: v.label,
                         child: Container(
                           decoration: BoxDecoration(
-                            color: AppTheme.warning,
+                            color: const Color(0xFFC26F0A), // marigold: the van's area colour
                             shape: BoxShape.circle,
                             border: Border.all(color: Colors.white, width: 3),
                             boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 6, offset: Offset(0, 2))],

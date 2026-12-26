@@ -1,5 +1,10 @@
 /// A small declarative form: describe the fields, get a validated value map.
 /// Keeps the many "create / send" screens consistent and short.
+///
+/// What every form gets for free: choices of a few options as chips (long
+/// lists open a sheet with search), the main button fixed at the bottom,
+/// errors that name the field and scroll to it, rare fields under
+/// "More options", and optional steps for longer forms.
 library;
 
 import 'package:flutter/material.dart';
@@ -8,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/json.dart';
 import '../../core/repo.dart';
+import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import 'widgets.dart';
 
@@ -36,8 +42,12 @@ class FieldSpec {
     this.optionsBuilder,
     this.initial,
     this.hint,
+    this.help,
     this.minLength = 0,
     this.translateOptions = true,
+    this.section,
+    this.advanced = false,
+    this.step = 0,
   });
 
   final String key;
@@ -57,10 +67,27 @@ class FieldSpec {
   /// Builds all options from the loaded rows (when one row gives several options).
   final List<Choice> Function(List<Json> rows)? optionsBuilder;
   final dynamic initial;
+
+  /// Example inside an empty text field ("03001234567"); the second line of a toggle.
   final String? hint;
+
+  /// English sentence under the field that says what it is for (translated).
+  final String? help;
   final int minLength;
   final bool translateOptions;
+
+  /// English heading shown above this field: starts a new group of fields.
+  final String? section;
+
+  /// Rarely needed: the field waits under "More options" at the end of its step.
+  final bool advanced;
+
+  /// Which step of a multi-step form shows the field (see [FormPage.steps]).
+  final int step;
 }
+
+/// A label without its example: "Class name (e.g. Class 6)" → "Class name".
+String plainLabel(String label) => label.replaceAll(RegExp(r'\s*\([^)]*\)\s*$'), '');
 
 /// Password rule shared with the API: at least 8 characters with a letter
 /// and a number. Returns the (English) problem, or null when it is fine.
@@ -70,6 +97,9 @@ String? passwordProblem(String v) {
   if (!RegExp(r'[0-9]').hasMatch(v)) return 'Add a number (0-9)';
   return null;
 }
+
+/// Choices up to this many are shown as chips; longer lists open a sheet with search.
+const kChipChoiceLimit = 8;
 
 class FormPage extends ConsumerStatefulWidget {
   const FormPage({
@@ -82,10 +112,12 @@ class FormPage extends ConsumerStatefulWidget {
     this.intro,
     this.successMessage,
     this.extra,
+    this.steps,
   });
 
   /// Extra controls shown between the fields and the submit button
-  /// (e.g. an image picker); the caller keeps their state.
+  /// (e.g. an image picker); the caller keeps their state. On the last step
+  /// of a multi-step form.
   final Widget? extra;
 
   /// Already-translated title.
@@ -97,8 +129,15 @@ class FormPage extends ConsumerStatefulWidget {
   final Future<void> Function(Map<String, dynamic> values, Map<String, Choice> picked) onSubmit;
   final String submitLabel;
   final IconData submitIcon;
+
+  /// Already-translated sentence on top that says what this form does.
   final String? intro;
   final String? successMessage;
+
+  /// English titles of the steps of a longer form ("The student", "The
+  /// parent"). Each [FieldSpec.step] picks its step; "Next" checks only the
+  /// fields of the step on screen. Null = one page.
+  final List<String>? steps;
 
   @override
   ConsumerState<FormPage> createState() => _FormPageState();
@@ -106,16 +145,23 @@ class FormPage extends ConsumerStatefulWidget {
 
 class _FormPageState extends ConsumerState<FormPage> {
   final _form = GlobalKey<FormState>();
+  final _scroll = ScrollController();
   final _text = <String, TextEditingController>{};
+  final _fieldKeys = <String, GlobalKey<FormFieldState<dynamic>>>{};
   final _values = <String, dynamic>{};
   final _asyncOptions = <String, List<Choice>>{};
   final _loadingOptions = <String>{};
   bool _busy = false;
+  bool _showAdvanced = false;
+  int _step = 0;
+
+  int get _lastStep => (widget.steps?.length ?? 1) - 1;
 
   @override
   void initState() {
     super.initState();
     for (final f in widget.fields) {
+      _fieldKeys[f.key] = GlobalKey<FormFieldState<dynamic>>();
       switch (f.type) {
         case FieldType.toggle:
           _values[f.key] = f.initial == true;
@@ -157,14 +203,44 @@ class _FormPageState extends ConsumerState<FormPage> {
     for (final c in _text.values) {
       c.dispose();
     }
+    _scroll.dispose();
     super.dispose();
   }
 
   List<Choice> _optionsOf(FieldSpec f) => f.optionsPath != null ? (_asyncOptions[f.key] ?? const []) : f.options;
 
-  Future<void> _submit() async {
+  String _optionLabel(FieldSpec f, Choice c) => f.translateOptions && f.optionsPath == null ? context.tr(c.label) : c.label;
+
+  /// Checks the fields on screen; on a problem opens "More options" when the
+  /// problem hides there and scrolls to the first field that needs attention.
+  bool _validate() {
     FocusScope.of(context).unfocus();
-    if (!(_form.currentState?.validate() ?? false)) return;
+    if (_form.currentState?.validate() ?? false) return true;
+    bool bad(FieldSpec f) => _fieldKeys[f.key]?.currentState?.hasError ?? false;
+    final first = widget.fields.where(bad).firstOrNull;
+    if (first == null) return false;
+    if (first.advanced && !_showAdvanced) setState(() => _showAdvanced = true);
+    final reduced = Motion.reduced(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _fieldKeys[first.key]?.currentContext;
+      if (target != null) Scrollable.ensureVisible(target, alignment: 0.15, duration: reduced ? Duration.zero : Motion.fast);
+    });
+    return false;
+  }
+
+  void _next() {
+    if (!_validate()) return;
+    setState(() => _step++);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  void _back() {
+    setState(() => _step--);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  Future<void> _submit() async {
+    if (!_validate()) return;
     final out = <String, dynamic>{};
     final picked = <String, Choice>{};
     for (final f in widget.fields) {
@@ -172,14 +248,7 @@ class _FormPageState extends ConsumerState<FormPage> {
         case FieldType.toggle:
           out[f.key] = _values[f.key] == true;
         case FieldType.date:
-          if (_values[f.key] == null) {
-            if (f.required) {
-              showToast(context, context.tr('Please choose: {field}', {'field': context.tr(f.label)}), error: true);
-              return;
-            }
-          } else {
-            out[f.key] = _values[f.key];
-          }
+          if (_values[f.key] != null) out[f.key] = _values[f.key];
         case FieldType.choice:
           final v = _values[f.key];
           if (v != null) {
@@ -202,12 +271,104 @@ class _FormPageState extends ConsumerState<FormPage> {
     if (ok) Navigator.of(context).pop(true);
   }
 
+  String _labelOf(FieldSpec f) => context.tr(f.label) + (f.required ? '' : ' (${context.tr('optional')})');
+
+  /// "Please enter: Class name" — the error names the field, so it still makes
+  /// sense when the field has scrolled away.
+  String _missing(FieldSpec f, {bool choose = false}) =>
+      context.tr(choose ? 'Please choose: {field}' : 'Please enter: {field}', {'field': context.tr(plainLabel(f.label))});
+
+  Widget _caption(FieldSpec f, {String? error}) {
+    final t = Theme.of(context);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Text(_labelOf(f), style: t.textTheme.labelLarge),
+      if (f.help != null) Text(context.tr(f.help!), style: t.textTheme.bodySmall),
+      const SizedBox(height: 8),
+      if (error != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(error, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.error)),
+        ),
+    ]);
+  }
+
+  Widget _choice(FieldSpec f) {
+    final opts = _optionsOf(f);
+    final t = Theme.of(context);
+    if (_loadingOptions.contains(f.key)) {
+      return InputDecorator(
+        decoration: InputDecoration(labelText: _labelOf(f)),
+        child: const LinearProgressIndicator(minHeight: 3),
+      );
+    }
+    final current = opts.any((c) => c.value == _values[f.key]) ? _values[f.key] as String? : null;
+    return FormField<String>(
+      key: _fieldKeys[f.key],
+      initialValue: current,
+      validator: (_) {
+        final v = _values[f.key];
+        return f.required && (v == null || '$v'.isEmpty || !opts.any((c) => c.value == v)) ? _missing(f, choose: true) : null;
+      },
+      builder: (state) {
+        void set(String? v) {
+          setState(() => _values[f.key] = v);
+          state.didChange(v);
+        }
+
+        if (opts.isEmpty) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _caption(f, error: state.errorText),
+            Text(context.tr('No options available'), style: t.textTheme.bodySmall),
+          ]);
+        }
+        if (opts.length <= kChipChoiceLimit) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _caption(f, error: state.errorText),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final c in opts)
+                ChoiceChip(
+                  key: Key('field-${f.key}-${c.value}'),
+                  label: Text(_optionLabel(f, c)),
+                  selected: current == c.value,
+                  onSelected: (on) => set(on || f.required ? c.value : null),
+                ),
+            ]),
+          ]);
+        }
+        // A long list (students, teachers): a field that opens a sheet with search.
+        final picked = current == null ? null : opts.firstWhere((c) => c.value == current);
+        return InkWell(
+          key: Key('field-${f.key}'),
+          borderRadius: BorderRadius.circular(AppTheme.fieldRadius),
+          onTap: () async {
+            final v = await showChoiceSheet(context, title: context.tr(plainLabel(f.label)), options: [for (final c in opts) Choice(c.value, _optionLabel(f, c))], selected: current);
+            if (v != null) set(v);
+          },
+          child: InputDecorator(
+            isEmpty: picked == null,
+            decoration: InputDecoration(
+              labelText: _labelOf(f),
+              helperText: f.help == null ? null : context.tr(f.help!),
+              helperMaxLines: 2,
+              errorText: state.errorText,
+              errorMaxLines: 2,
+              suffixIcon: const Icon(Icons.search_rounded),
+            ),
+            child: picked == null ? null : Text(_optionLabel(f, picked), maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _field(FieldSpec f) {
-    final label = context.tr(f.label) + (f.required ? '' : ' (${context.tr('optional')})');
-    String? req(String? v) {
+    final label = _labelOf(f);
+    String? check(String? v) {
       final t = (v ?? '').trim();
-      if (t.isEmpty) return f.required ? context.tr('Required') : null;
-      if (t.length < f.minLength) return context.tr('Too short');
+      if (t.isEmpty) return f.required ? _missing(f) : null;
+      if (t.length < f.minLength) {
+        return context.tr('{field} needs at least {n} letters', {'field': context.tr(plainLabel(f.label)), 'n': f.minLength});
+      }
       if (f.type == FieldType.number && num.tryParse(t) == null) return context.tr('Enter a number');
       if (f.type == FieldType.password) {
         final p = passwordProblem(v ?? '');
@@ -218,61 +379,58 @@ class _FormPageState extends ConsumerState<FormPage> {
 
     switch (f.type) {
       case FieldType.toggle:
-        return SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(context.tr(f.label)),
-          subtitle: f.hint == null ? null : Text(context.tr(f.hint!)),
-          value: _values[f.key] == true,
-          onChanged: (v) => setState(() => _values[f.key] = v),
+        return AppCard(
+          padding: EdgeInsets.zero,
+          child: SwitchListTile(
+            key: Key('field-${f.key}'),
+            contentPadding: const EdgeInsetsDirectional.fromSTEB(14, 2, 8, 2),
+            title: Text(context.tr(f.label), style: Theme.of(context).textTheme.titleSmall),
+            subtitle: f.hint == null && f.help == null ? null : Text(context.tr(f.help ?? f.hint!)),
+            value: _values[f.key] == true,
+            onChanged: (v) => setState(() => _values[f.key] = v),
+          ),
         );
       case FieldType.date:
         final d = _values[f.key] as DateTime?;
-        return InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () async {
-            final now = DateTime.now();
-            final picked = await showDatePicker(
-              context: context,
-              initialDate: d ?? now,
-              firstDate: DateTime(now.year - 80),
-              lastDate: DateTime(now.year + 5),
-            );
-            if (picked != null) setState(() => _values[f.key] = picked);
-          },
-          child: InputDecorator(
-            decoration: InputDecoration(labelText: label, suffixIcon: const Icon(Icons.calendar_today_rounded)),
-            child: Text(d == null ? context.tr('Tap to choose') : fmtDate(d, context.lang)),
+        return FormField<DateTime>(
+          key: _fieldKeys[f.key],
+          validator: (_) => f.required && _values[f.key] == null ? _missing(f, choose: true) : null,
+          builder: (state) => InkWell(
+            borderRadius: BorderRadius.circular(AppTheme.fieldRadius),
+            onTap: () async {
+              final now = DateTime.now();
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: d ?? now,
+                firstDate: DateTime(now.year - 80),
+                lastDate: DateTime(now.year + 5),
+              );
+              if (picked != null) {
+                setState(() => _values[f.key] = picked);
+                state.didChange(picked);
+              }
+            },
+            child: InputDecorator(
+              isEmpty: d == null,
+              decoration: InputDecoration(
+                labelText: label,
+                helperText: f.help == null ? null : context.tr(f.help!),
+                errorText: state.errorText,
+                errorMaxLines: 2,
+                suffixIcon: const Icon(Icons.calendar_today_rounded),
+              ),
+              child: d == null ? null : Text(fmtDate(d, context.lang)),
+            ),
           ),
         );
       case FieldType.choice:
-        final opts = _optionsOf(f);
-        if (_loadingOptions.contains(f.key)) {
-          return InputDecorator(
-            decoration: InputDecoration(labelText: label),
-            child: const LinearProgressIndicator(minHeight: 3),
-          );
-        }
-        final current = opts.any((c) => c.value == _values[f.key]) ? _values[f.key] as String? : null;
-        return AppDropdown<String>(
-          value: current,
-          isExpanded: true,
-          decoration: InputDecoration(labelText: label, helperText: opts.isEmpty ? context.tr('No options available') : null),
-          items: [
-            for (final c in opts)
-              DropdownMenuItem(
-                value: c.value,
-                child: Text(f.translateOptions && f.optionsPath == null ? context.tr(c.label) : c.label,
-                    overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          validator: (v) => f.required && (v == null || v.isEmpty) ? context.tr('Required') : null,
-          onChanged: (v) => setState(() => _values[f.key] = v),
-        );
+        return _choice(f);
       default:
         final multi = f.type == FieldType.multiline;
         return TextFormField(
+          key: _fieldKeys[f.key],
           controller: _text[f.key],
-          validator: req,
+          validator: check,
           obscureText: f.type == FieldType.password,
           maxLines: multi ? 5 : 1,
           minLines: multi ? 3 : 1,
@@ -283,44 +441,198 @@ class _FormPageState extends ConsumerState<FormPage> {
             FieldType.multiline => TextInputType.multiline,
             _ => TextInputType.text,
           },
-          inputFormatters: f.type == FieldType.number
-              ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))]
-              : null,
-          decoration: InputDecoration(labelText: label, hintText: f.hint == null ? null : context.tr(f.hint!)),
+          textDirection: f.type == FieldType.number || f.type == FieldType.phone ? TextDirection.ltr : null,
+          inputFormatters: f.type == FieldType.number ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))] : null,
+          decoration: InputDecoration(
+            labelText: label,
+            hintText: f.hint == null ? null : context.tr(f.hint!),
+            helperText: f.help == null ? null : context.tr(f.help!),
+            helperMaxLines: 2,
+            errorMaxLines: 2,
+          ),
         );
     }
   }
 
+  List<Widget> _fields(Iterable<FieldSpec> fields) => [
+        for (final f in fields) ...[
+          if (f.section != null) SectionTitle(context.tr(f.section!)),
+          Padding(padding: const EdgeInsets.only(bottom: 14), child: _field(f)),
+        ],
+      ];
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
-      body: SafeArea(
-        child: Form(
-          key: _form,
-          child: ListView(
-            padding: kPagePadding,
-            children: [
-              if (widget.intro != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: Text(widget.intro!,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodyMedium
-                          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                ),
-              for (final f in widget.fields) Padding(padding: const EdgeInsets.only(bottom: 14), child: _field(f)),
-              if (widget.extra != null) Padding(padding: const EdgeInsets.only(bottom: 14), child: widget.extra),
-              const SizedBox(height: 6),
-              BusyButton(
-                label: context.tr(widget.submitLabel),
-                icon: widget.submitIcon,
-                busy: _busy,
-                onPressed: _submit,
+    final t = Theme.of(context);
+    final steps = widget.steps;
+    final here = widget.fields.where((f) => steps == null || f.step == _step).toList();
+    final main = here.where((f) => !f.advanced);
+    final advanced = here.where((f) => f.advanced).toList();
+    final last = _step >= _lastStep;
+    return PopScope(
+      // The phone's back button goes one step back before it leaves the form.
+      canPop: _step == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _step > 0) _back();
+      },
+      child: Scaffold(
+        appBar: AppBar(title: Text(widget.title)),
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 12 + MediaQuery.viewInsetsOf(context).bottom),
+            child: Row(children: [
+              if (_step > 0) ...[
+                OutlinedButton(key: const Key('form-back'), onPressed: _busy ? null : _back, child: Text(context.tr('Back'))),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: last
+                    ? BusyButton(key: const Key('form-submit'), label: context.tr(widget.submitLabel), icon: widget.submitIcon, busy: _busy, onPressed: _submit)
+                    : BusyButton(key: const Key('form-next'), label: context.tr('Next'), icon: Icons.arrow_forward_rounded, onPressed: _next),
               ),
-            ],
+            ]),
           ),
+        ),
+        body: SafeArea(
+          child: Form(
+            key: _form,
+            child: ListView(
+              controller: _scroll,
+              padding: kPagePadding,
+              children: [
+                if (steps != null) _StepHeader(titles: steps, current: _step),
+                if (widget.intro != null && _step == 0)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Text(widget.intro!, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+                  ),
+                ..._fields(main),
+                if (widget.extra != null && last) Padding(padding: const EdgeInsets.only(bottom: 14), child: widget.extra),
+                if (advanced.isNotEmpty && !_showAdvanced)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      key: const Key('form-more'),
+                      onPressed: () => setState(() => _showAdvanced = true),
+                      icon: const Icon(Icons.expand_more_rounded, size: 20),
+                      label: Text(context.tr('More options')),
+                    ),
+                  ),
+                // Kept in the tree while hidden, so a problem in one of them is still found.
+                if (advanced.isNotEmpty)
+                  Offstage(
+                    offstage: !_showAdvanced,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _fields(advanced)),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Step 1 of 2 · The student" with a bar per step.
+class _StepHeader extends StatelessWidget {
+  const _StepHeader({required this.titles, required this.current});
+  final List<String> titles;
+  final int current;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final s = t.colorScheme;
+    return Padding(
+      key: const Key('form-steps'),
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          for (var i = 0; i < titles.length; i++) ...[
+            if (i > 0) const SizedBox(width: 6),
+            Expanded(
+              child: AnimatedContainer(
+                duration: Motion.fast,
+                height: 6,
+                decoration: BoxDecoration(color: i <= current ? s.primary : s.surfaceContainerHighest, borderRadius: BorderRadius.circular(3)),
+              ),
+            ),
+          ],
+        ]),
+        const SizedBox(height: 12),
+        Text(context.tr('Step {n} of {total}', {'n': current + 1, 'total': titles.length}), style: t.textTheme.labelMedium?.copyWith(color: s.primary)),
+        Semantics(header: true, child: Text(context.tr(titles[current]), style: t.textTheme.titleLarge)),
+      ]),
+    );
+  }
+}
+
+/// Bottom sheet to pick one of many [options] (already translated labels),
+/// with a search box. Returns the picked value, or null when closed.
+Future<String?> showChoiceSheet(BuildContext context, {required String title, required List<Choice> options, String? selected}) =>
+    showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => _ChoiceSheet(title: title, options: options, selected: selected),
+    );
+
+class _ChoiceSheet extends StatefulWidget {
+  const _ChoiceSheet({required this.title, required this.options, this.selected});
+  final String title;
+  final List<Choice> options;
+  final String? selected;
+  @override
+  State<_ChoiceSheet> createState() => _ChoiceSheetState();
+}
+
+class _ChoiceSheetState extends State<_ChoiceSheet> {
+  String _q = '';
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final words = _q.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final shown = [
+      for (final c in widget.options)
+        if (words.every(c.label.toLowerCase().contains)) c,
+    ];
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.7,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+              child: Text(widget.title, style: t.textTheme.titleLarge),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextField(
+                key: const Key('choice-search'),
+                decoration: InputDecoration(hintText: context.tr('Search'), prefixIcon: const Icon(Icons.search_rounded)),
+                onChanged: (v) => setState(() => _q = v.trim()),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: shown.isEmpty
+                  ? Center(child: Text(context.tr('No one found'), style: t.textTheme.bodyMedium))
+                  : ListView.builder(
+                      itemCount: shown.length,
+                      itemBuilder: (_, i) {
+                        final c = shown[i];
+                        final on = c.value == widget.selected;
+                        return ListTile(
+                          key: Key('choice-${c.value}'),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                          title: Text(c.label, style: on ? t.textTheme.titleSmall?.copyWith(color: t.colorScheme.primary) : t.textTheme.bodyLarge),
+                          trailing: on ? Icon(Icons.check_rounded, color: t.colorScheme.primary) : null,
+                          onTap: () => Navigator.pop(context, c.value),
+                        );
+                      },
+                    ),
+            ),
+          ]),
         ),
       ),
     );

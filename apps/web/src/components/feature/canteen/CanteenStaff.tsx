@@ -1,7 +1,7 @@
 "use client";
 /** Canteen counter for the principal, administration and canteen-manager staff. */
 import { useState } from "react";
-import { BarChart3, ChefHat, CheckCheck, Pencil, Plus, Receipt, Trash2, UtensilsCrossed, Wallet } from "lucide-react";
+import { BarChart3, ChefHat, CheckCheck, ChevronDown, Pencil, Plus, Receipt, Trash2, UtensilsCrossed, Wallet } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { useApi, useMutation } from "@/lib/api/hooks";
@@ -20,6 +20,9 @@ import { Input } from "@/components/ui/input";
 import { Pagination } from "@/components/ui/pagination";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
+import { Avatar } from "@/components/ui/avatar";
+import { DrawnTick } from "@/components/ui/drawn-tick";
+import { cn } from "@/lib/utils";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Switch } from "@/components/ui/switch";
@@ -62,13 +65,46 @@ export function CanteenOrdersDesk() {
     PREPARING: { to: "READY", label: t("canteen.order.markReady") },
     READY: { to: "COLLECTED", label: t("canteen.order.markCollected") },
   };
+  const orderActions = (o: Rec) => (
+    <div className="flex flex-wrap justify-end gap-2">
+      {next[String(o.status)] && (
+        <Button size="sm" onClick={() => void move.run(String(o.id), next[String(o.status)]!.to)}>
+          {next[String(o.status)]!.label}
+        </Button>
+      )}
+      {["PLACED", "PREPARING", "READY"].includes(String(o.status)) && (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={async () => {
+            if (await confirm({ title: t("canteen.order.cancel"), body: t("canteen.order.cancelBody"), danger: true })) void cancel.run(String(o.id));
+          }}
+        >
+          {t("canteen.order.cancel")}
+        </Button>
+      )}
+    </div>
+  );
+  // The board: one column per step of an order, the next step is the big button on each card.
+  const COLUMNS = [
+    { key: "PLACED", bar: "bg-info", wash: "bg-info/[.06]" },
+    { key: "PREPARING", bar: "bg-warning", wash: "bg-warning/[.08]" },
+    { key: "READY", bar: "bg-success", wash: "bg-success/[.07]" },
+  ] as const;
+  const done = rows.filter((o) => o.status === "COLLECTED" || o.status === "CANCELLED");
+  const isToday = date === pkDateKey();
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end gap-3">
         <Field label={t("canteen.menu.date")} className="w-48">
           <Input type="date" value={date} onChange={(e) => { setDate(e.target.value || pkDateKey()); setPage(1); }} />
         </Field>
-        <div className="flex flex-wrap gap-2 pb-0.5">
+        {!isToday && (
+          <Button variant="outline" className="mb-0.5" onClick={() => { setDate(pkDateKey()); setPage(1); }}>
+            {t("canteen.order.backToday")}
+          </Button>
+        )}
+        <div className="flex flex-wrap gap-2 pb-0.5 sm:ms-auto">
           <Button variant="outline" loading={bulk.pending} disabled={openIds(["PLACED", "PREPARING"]).length === 0} onClick={() => void bulk.run(openIds(["PLACED", "PREPARING"]), "READY")}>
             <ChefHat /> {t("canteen.order.allReady")}
           </Button>
@@ -78,16 +114,101 @@ export function CanteenOrdersDesk() {
         </div>
       </div>
       <StatGrid cols={4}>
-        <StatCard loading={prep.initialLoading} icon={<Receipt />} label={t("canteen.reports.orders")} value={f.number(num(totals.orders))} />
+        <StatCard loading={prep.initialLoading} area="clay" icon={<Receipt />} label={t("canteen.reports.orders")} value={f.number(num(totals.orders))} />
         <StatCard loading={prep.initialLoading} tone="amber" icon={<ChefHat />} label={tx("canteen.status.PREPARING")} value={f.number(num(totals.PREPARING) + num(totals.PLACED))} />
         <StatCard loading={prep.initialLoading} tone="blue" icon={<UtensilsCrossed />} label={tx("canteen.status.READY")} value={f.number(num(totals.READY))} />
         <StatCard loading={prep.initialLoading} tone="violet" icon={<Wallet />} label={t("canteen.reports.revenue")} value={f.money(num(totals.revenue))} />
       </StatGrid>
       {prep.error && !prep.data && <ErrorState error={prep.error} onRetry={() => void prep.reload()} className="surface" />}
+
+      <section aria-label={t("canteen.tabs.today")} className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-[17px] font-semibold">{isToday ? t("canteen.order.boardToday") : t("canteen.tabs.today")}</h2>
+          <div role="group" aria-label={t("common.status")} className="-mx-4 flex max-w-[100vw] gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+            {(["", "PLACED", "PREPARING", "READY", "COLLECTED", "CANCELLED"] as const).map((st) => (
+              <button
+                key={st || "all"}
+                type="button"
+                aria-pressed={status === st}
+                onClick={() => { setStatus(st); setPage(1); }}
+                className={cn("min-h-9 shrink-0 rounded-full border px-3.5 py-1 text-[13px] font-medium transition active:scale-[0.97]", status === st ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted")}
+              >
+                {st ? tx(`canteen.status.${st}`) : t("canteen.order.board")}
+              </button>
+            ))}
+          </div>
+        </div>
+        {orders.error && !orders.data ? (
+          <ErrorState error={orders.error} onRetry={() => void orders.reload()} className="surface" />
+        ) : orders.initialLoading ? (
+          <div className="surface p-4">
+            <ListSkeleton rows={4} />
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="surface">
+            <EmptyState compact area="clay" title={t("canteen.order.none")} description={status ? undefined : t("canteen.order.noneDesk")} />
+          </div>
+        ) : status ? (
+          <ul className="surface divide-y">
+            {rows.map((o) => (
+              <OrderCard key={String(o.id)} order={o} actions={orderActions(o)} />
+            ))}
+          </ul>
+        ) : (
+          <>
+            <div className="grid gap-4 lg:grid-cols-3" data-testid="orders-board">
+              {COLUMNS.map((col) => {
+                const list = rows.filter((o) => o.status === col.key);
+                return (
+                  <section key={col.key} aria-label={tx(`canteen.status.${col.key}`)} className={cn("overflow-hidden rounded-[20px] border", col.wash)}>
+                    <h3 className="flex items-center gap-2 px-4 pb-2 pt-3 font-display text-[15px] font-semibold">
+                      <span aria-hidden className={cn("h-2.5 w-2.5 rounded-full", col.bar)} />
+                      {tx(`canteen.status.${col.key}`)}
+                      <span className="ms-auto rounded-full bg-card px-2 py-0.5 text-xs ltr-nums">{f.number(list.length)}</span>
+                    </h3>
+                    {list.length === 0 ? (
+                      <p className="px-4 pb-4 text-sm text-muted-foreground">{t("canteen.order.columnEmpty")}</p>
+                    ) : (
+                      <ul className="space-y-2 px-2 pb-2">
+                        {list.map((o) => (
+                          <li key={String(o.id)} className="surface">
+                            <ul>
+                              <OrderCard order={o} actions={orderActions(o)} />
+                            </ul>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+            {done.length > 0 && (
+              <details className="surface group overflow-hidden">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-5 text-sm font-semibold hover:bg-muted/50 [&::-webkit-details-marker]:hidden">
+                  {t("canteen.order.doneCount", { n: f.number(done.length) })}
+                  <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
+                </summary>
+                <ul className="divide-y border-t">
+                  {done.map((o) => (
+                    <OrderCard key={String(o.id)} order={o} />
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>
+        )}
+        {orders.meta && orders.meta.totalPages > 1 && (
+          <div className="surface p-3">
+            <Pagination page={page} totalPages={orders.meta.totalPages} total={orders.meta.total} onPage={setPage} />
+          </div>
+        )}
+      </section>
+
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel title={t("canteen.order.byItem")} bodyClassName="p-0">
           {asList<Rec>(p.byItem).length === 0 ? (
-            <EmptyState compact title={t("canteen.order.none")} />
+            <EmptyState compact area="clay" title={t("canteen.order.none")} />
           ) : (
             <ul className="divide-y">
               {asList<Rec>(p.byItem).map((i) => (
@@ -96,7 +217,7 @@ export function CanteenOrdersDesk() {
                     <span className="font-semibold" dir="auto">
                       {name(i)}
                     </span>
-                    <span className="text-lg font-bold ltr-nums">{f.number(num(i.quantity))}</span>
+                    <span className="font-display text-xl font-semibold ltr-nums">{f.number(num(i.quantity))}</span>
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {Object.entries((i.byClass ?? {}) as Record<string, number>)
@@ -111,12 +232,14 @@ export function CanteenOrdersDesk() {
         </Panel>
         <Panel title={t("canteen.order.byClass")} bodyClassName="p-0">
           {asList<Rec>(p.byClass).length === 0 ? (
-            <EmptyState compact title={t("canteen.order.none")} />
+            <EmptyState compact area="clay" title={t("canteen.order.none")} />
           ) : (
             <ul className="divide-y">
               {asList<Rec>(p.byClass).map((c) => (
                 <li key={String(c.className)} className="px-5 py-3 text-sm">
-                  <p className="font-semibold">{String(c.className)}</p>
+                  <p className="font-semibold">
+                    <bdi>{String(c.className)}</bdi>
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     {asList<Rec>(c.orders)
                       .map((o) => `${o.student?.name ?? ""} (${tx(`canteen.status.${o.status}`)})`)
@@ -128,63 +251,6 @@ export function CanteenOrdersDesk() {
           )}
         </Panel>
       </div>
-      <Panel
-        title={t("canteen.tabs.today")}
-        bodyClassName="p-0"
-        action={
-          <Select
-            aria-label={t("common.status")}
-            value={status}
-            onChange={(e) => { setStatus(e.target.value as typeof status); setPage(1); }}
-            placeholder={t("common.all")}
-            options={["PLACED", "PREPARING", "READY", "COLLECTED", "CANCELLED"].map((s) => ({ value: s, label: tx(`canteen.status.${s}`) }))}
-          />
-        }
-      >
-        {orders.error && !orders.data ? (
-          <ErrorState error={orders.error} onRetry={() => void orders.reload()} />
-        ) : orders.initialLoading ? (
-          <div className="p-4">
-            <ListSkeleton rows={4} />
-          </div>
-        ) : rows.length === 0 ? (
-          <EmptyState compact title={t("canteen.order.none")} />
-        ) : (
-          <ul className="divide-y">
-            {rows.map((o) => (
-              <OrderCard
-                key={String(o.id)}
-                order={o}
-                actions={
-                  <div className="flex flex-wrap justify-end gap-2">
-                    {next[String(o.status)] && (
-                      <Button size="sm" onClick={() => void move.run(String(o.id), next[String(o.status)]!.to)}>
-                        {next[String(o.status)]!.label}
-                      </Button>
-                    )}
-                    {["PLACED", "PREPARING", "READY"].includes(String(o.status)) && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={async () => {
-                          if (await confirm({ title: t("canteen.order.cancel"), body: t("canteen.order.cancelBody"), danger: true })) void cancel.run(String(o.id));
-                        }}
-                      >
-                        {t("canteen.order.cancel")}
-                      </Button>
-                    )}
-                  </div>
-                }
-              />
-            ))}
-          </ul>
-        )}
-        {orders.meta && orders.meta.totalPages > 1 && (
-          <div className="border-t p-3">
-            <Pagination page={page} totalPages={orders.meta.totalPages} total={orders.meta.total} onPage={setPage} />
-          </div>
-        )}
-      </Panel>
       {dialog}
     </div>
   );
@@ -234,7 +300,7 @@ export function CanteenMenuManager() {
           <ul className="divide-y">
             {list.map((i) => (
               <li key={String(i.id)} className="flex flex-wrap items-center gap-3 p-4">
-                <DishImage url={i.imageUrl} className="h-12 w-12" />
+                <DishImage url={i.imageUrl} category={i.category} className="h-12 w-12 rounded-xl" />
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold" dir="auto">
                     {name(i)} {i.nameUr && <span className="text-sm font-normal text-muted-foreground">· {String(locale === "ur" ? i.nameEn : i.nameUr)}</span>}
@@ -404,20 +470,25 @@ export function CanteenWallets() {
           <ListSkeleton rows={5} />
         </div>
       ) : rows.length === 0 ? (
-        <EmptyState compact title={t("common.noResults")} />
+        <EmptyState compact area="clay" title={t("common.noResults")} />
       ) : (
         <ul className="divide-y">
           {rows.map((w) => (
-            <li key={String(w.studentId)} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
-              <div className="min-w-0 flex-1">
-                <p className="font-medium">{String(w.name)}</p>
+            <li key={String(w.studentId)} className={cn("flex flex-wrap items-center gap-3 px-5 py-3", w.lowBalance && "bg-destructive/[.04]")}>
+              <Avatar name={String(w.name)} size={40} />
+              <div className="min-w-0 flex-1 basis-40">
+                <p className="font-semibold">
+                  <bdi>{String(w.name)}</bdi>
+                </p>
                 <p className="text-xs text-muted-foreground">
-                  <span className="ltr-nums">{String(w.uniqueId)}</span> · {String(w.className)}
+                  <bdi>{String(w.className)}</bdi> · <span className="ltr-nums">{String(w.uniqueId)}</span>
                 </p>
               </div>
-              {w.lowBalance && <Badge tone="danger">{t("canteen.wallet.low")}</Badge>}
-              <b className="ltr-nums">{f.money(num(w.balance))}</b>
-              <Button size="sm" variant="outline" onClick={() => setTopping(w)}>
+              <div className="text-end">
+                <b className="font-display text-base ltr-nums">{f.money(num(w.balance))}</b>
+                {w.lowBalance && <p className="text-xs font-semibold text-[hsl(var(--destructive-ink))]">{t("canteen.wallet.low")}</p>}
+              </div>
+              <Button size="sm" variant={w.lowBalance ? "default" : "outline"} onClick={() => setTopping(w)}>
                 <Wallet /> {t("canteen.wallet.topUp")}
               </Button>
             </li>
@@ -436,44 +507,107 @@ export function CanteenWallets() {
 
 function CashTopUp({ wallet, onClose }: { wallet: Rec; onClose: () => void }) {
   const { t, tx } = useI18n();
-  const toast = useToast();
+  const f = useFormat();
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<(typeof CASH)[number]>("CASH");
   const [reference, setReference] = useState("");
-  const m = useMutation(() => api.post(E.canteen.topUp(String(wallet.studentId)), { amount: Number(amount), method, reference: reference.trim() || undefined }), {
-    onSuccess: () => {
-      toast.success(t("canteen.wallet.toppedUp"));
+  const [more, setMore] = useState(false);
+  const [need, setNeed] = useState(false);
+  const [done, setDone] = useState<{ amount: number; balance: number | null } | null>(null);
+  const m = useMutation(() => api.post<Rec>(E.canteen.topUp(String(wallet.studentId)), { amount: Number(amount), method, reference: reference.trim() || undefined }), {
+    onSuccess: (r) => {
+      const d = (r.data ?? {}) as Rec;
+      const after = d.balance ?? (d.wallet as Rec | undefined)?.balance;
+      // Say what was saved, with the new balance, before closing.
+      setDone({ amount: Number(amount), balance: after == null ? num(wallet.balance) + Number(amount) : num(after) });
       refreshCanteen();
-      onClose();
     },
   });
+  if (done) {
+    return (
+      <Modal
+        open
+        size="sm"
+        onOpenChange={(o) => !o && onClose()}
+        title={t("canteen.wallet.toppedUp")}
+        footer={
+          <Button onClick={onClose} className="w-full sm:w-auto">
+            {t("common.close")}
+          </Button>
+        }
+      >
+        <div className="flex flex-col items-center gap-3 py-2 text-center" role="status" data-testid="topup-done">
+          <DrawnTick size={64} />
+          <p className="font-display text-2xl font-semibold ltr-nums">+{f.money(done.amount)}</p>
+          <p className="text-[15px]">
+            <bdi className="font-semibold">{String(wallet.name)}</bdi>
+            <span className="text-muted-foreground"> · {tx(`enums.payment.${method}`)}</span>
+          </p>
+          {done.balance != null && (
+            <p className="rounded-2xl bg-muted px-4 py-2 text-sm">
+              {t("canteen.wallet.newBalance")}: <b className="ltr-nums">{f.money(done.balance)}</b>
+            </p>
+          )}
+        </div>
+      </Modal>
+    );
+  }
+  const submit = () => {
+    if (!(Number(amount) > 0)) {
+      setNeed(true);
+      document.getElementById("cash-topup-amount")?.focus();
+      return;
+    }
+    setNeed(false);
+    void m.run();
+  };
   return (
     <Modal
       open
       onOpenChange={(o) => !o && onClose()}
       title={t("canteen.wallet.topUpCash")}
-      description={`${wallet.name} · ${wallet.uniqueId}`}
+      description={
+        <>
+          <bdi>{String(wallet.name)}</bdi> · <span className="ltr-nums">{String(wallet.uniqueId)}</span> · {t("canteen.wallet.balance")}: <span className="ltr-nums">{f.money(num(wallet.balance))}</span>
+        </>
+      }
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button onClick={() => void m.run()} loading={m.pending} disabled={!(Number(amount) > 0)}>
-            {t("common.save")}
+          <Button onClick={submit} loading={m.pending}>
+            {Number(amount) > 0 ? t("canteen.wallet.addAmount", { amount: f.money(Number(amount)) }) : t("common.save")}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
-        <Field label={t("canteen.wallet.amount")} error={m.fieldErrors.amount}>
-          <Input type="number" min={1} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus />
+        <Field label={t("canteen.wallet.amount")} error={need ? t("canteen.wallet.needAmount") : m.fieldErrors.amount}>
+          <Input id="cash-topup-amount" type="number" min={1} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus className="h-12 text-lg" />
         </Field>
-        <Field label={t("canteen.wallet.method")}>
-          <Select value={method} onChange={(e) => setMethod(e.target.value as (typeof CASH)[number])} options={CASH.map((c) => ({ value: c, label: tx(`enums.payment.${c}`) }))} />
-        </Field>
-        <Field label={t("canteen.wallet.reference")} optional>
-          <Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={100} />
-        </Field>
+        <div className="flex flex-wrap gap-2">
+          {[200, 500, 1000, 2000].map((a) => (
+            <button key={a} type="button" onClick={() => setAmount(String(a))} aria-pressed={amount === String(a)} className={cn("min-h-10 rounded-full border px-4 text-sm font-semibold ltr-nums transition active:scale-[0.97]", amount === String(a) ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted")}>
+              {f.money(a)}
+            </button>
+          ))}
+        </div>
+        <ChipGroup label={t("canteen.wallet.method")} single options={CASH.slice(0, 3).map((c) => ({ value: c, label: tx(`enums.payment.${c}`) }))} value={CASH.slice(0, 3).includes(method as "CASH") ? [method] : []} onChange={(v) => v[0] && setMethod(v[0] as (typeof CASH)[number])} />
+        {more || !CASH.slice(0, 3).includes(method as "CASH") || reference ? (
+          <>
+            <Field label={t("canteen.wallet.method")}>
+              <Select value={method} onChange={(e) => setMethod(e.target.value as (typeof CASH)[number])} options={CASH.map((c) => ({ value: c, label: tx(`enums.payment.${c}`) }))} />
+            </Field>
+            <Field label={t("canteen.wallet.reference")} optional>
+              <Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={100} />
+            </Field>
+          </>
+        ) : (
+          <button type="button" className="text-sm font-semibold text-primary underline-offset-4 hover:underline" onClick={() => setMore(true)}>
+            {t("canteen.wallet.moreOptions")}
+          </button>
+        )}
         <FormError message={m.error && !Object.keys(m.fieldErrors).length ? m.error.message : undefined} />
       </div>
     </Modal>

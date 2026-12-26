@@ -1,0 +1,61 @@
+"use client";
+/** Small pieces shared by the teacher pages. */
+import type { ReactNode } from "react";
+import { shortClassLabel } from "@/components/feature/ClassSectionPicker";
+import type { Rec } from "@/lib/api/types";
+import { cn } from "@/lib/utils";
+
+/** "Class 5" + "A" → "5-A" from any record that carries class and section (nested or flat). */
+export function pairLabel(r?: Rec | null): string {
+  if (!r) return "";
+  const cls = String((r.class as Rec | undefined)?.name ?? r.className ?? "");
+  const sec = String((r.section as Rec | undefined)?.name ?? r.sectionName ?? "");
+  return cls ? shortClassLabel(cls, sec || undefined) : sec;
+}
+
+/** Heading of a block on a page. */
+export function SectionTitle({ children, hint, action, className }: { children: ReactNode; hint?: ReactNode; action?: ReactNode; className?: string }) {
+  return (
+    <div className={cn("mb-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-1", className)}>
+      <div className="min-w-0">
+        <h2 className="font-display text-[17px] font-semibold leading-tight">{children}</h2>
+        {hint && <p className="mt-0.5 text-[13px] text-muted-foreground">{hint}</p>}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+/** A thin bar made of coloured parts (present / late / absent, handed in / not …). */
+export function SplitBar({ parts, className, label }: { parts: { key: string; value: number; className: string }[]; className?: string; label?: string }) {
+  const total = parts.reduce((n, p) => n + p.value, 0);
+  return (
+    <div role="img" aria-label={label} className={cn("flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-muted", className)}>
+      {total > 0 &&
+        parts
+          .filter((p) => p.value > 0)
+          .map((p) => <span key={p.key} className={cn("h-full rounded-full transition-[flex-grow] duration-300 ease-out", p.className)} style={{ flexGrow: p.value, flexBasis: 0 }} />)}
+    </div>
+  );
+}
+
+/**
+ * "Anaya Iqbal · 5-A · 1 h ago": each part is its own direction island, so English names and
+ * numbers inside an Urdu line stay in the order they were written.
+ */
+export function Dots({ parts, className }: { parts: ReactNode[]; className?: string }) {
+  const shown = parts.filter((p) => p !== "" && p !== null && p !== undefined && p !== false);
+  return (
+    <span className={cn("block", className)}>
+      {shown.map((p, i) => (
+        <span key={i}>
+          {i > 0 && <span aria-hidden> · </span>}
+          <bdi className="[&>span]:align-baseline">{p}</bdi>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Wrap a name or class label so it keeps its own direction inside a translated sentence. */
+export const iso = (s: unknown) => `\u2068${String(s ?? "")}\u2069`;

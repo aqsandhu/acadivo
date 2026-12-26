@@ -9,10 +9,56 @@ import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
 import '../ai/ai_models.dart';
 import '../ai/ai_widgets.dart';
+import '../attendance/class_life.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
 
-/// One question with its answer (used in every Q&A list).
+/// A speech bubble: the asker's on the start side, the answer on the end side.
+class _Bubble extends StatelessWidget {
+  const _Bubble({required this.text, required this.mine, required this.area, this.label, this.footer});
+  final String text;
+
+  /// false = start side (question), true = end side (answer).
+  final bool mine;
+  final Area area;
+  final String? label;
+  final Widget? footer;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final tone = context.area(area);
+    const r = Radius.circular(18), tail = Radius.circular(5);
+    return Align(
+      alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+      child: FractionallySizedBox(
+        widthFactor: 0.9,
+        alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+        child: Align(
+          alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 9),
+            decoration: BoxDecoration(
+              color: tone.soft,
+              borderRadius: BorderRadiusDirectional.only(
+                topStart: r,
+                topEnd: r,
+                bottomStart: mine ? r : tail,
+                bottomEnd: mine ? tail : r,
+              ),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              if (label != null) Text(label!, style: t.textTheme.labelSmall?.copyWith(color: tone.text)),
+              Text(text, textDirection: textDirectionOf(text), style: t.textTheme.bodyLarge),
+              if (footer != null) ...[const SizedBox(height: 6), footer!],
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One question with its answer, shown as a small conversation (used in every Q&A list).
 class QuestionCard extends StatelessWidget {
   const QuestionCard({super.key, required this.q, this.onTap, this.showStudent = false, this.studentAi = false});
   final Json q;
@@ -25,57 +71,66 @@ class QuestionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final s = t.colorScheme;
     final answer = jStr(q, ['answer']);
-    final who = showStudent ? jName(q['student']) : jName(q['teacher']);
+    final student = jName(q['student']);
+    final teacher = jName(q['teacher']);
+    final subject = jStr(q, ['subject.name']);
+    final who = showStudent ? student : teacher;
+    final text = jStr(q, ['content', 'question', 'title']);
+    final open = answer.isEmpty;
     return AppCard(
       onTap: onTap,
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
+          if (showStudent) Avatar(name: student, url: jStr(q, ['student.avatar']), radius: 16) else SubjectIcon(subject, size: 32),
+          const SizedBox(width: 10),
           Expanded(
-            child: Text(
-                [jStr(q, ['subject.name']), who].where((e) => e.isNotEmpty).join(' · '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.textTheme.labelMedium?.copyWith(color: t.colorScheme.primary)),
-          ),
-          if (jBool(q, ['isSharedWithClass'])) ...[
-            StatusChip(context.tr('Shared with class'), tone: Tone.info),
-            const SizedBox(width: 6),
-          ],
-          StatusChip(jStr(q, ['status'], answer.isEmpty ? 'OPEN' : 'ANSWERED')),
-        ]),
-        const SizedBox(height: 6),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(Icons.help_outline_rounded, size: 18, color: t.colorScheme.onSurfaceVariant),
-          const SizedBox(width: 8),
-          Expanded(child: Text(jStr(q, ['content', 'question', 'title']), textDirection: textDirectionOf(jStr(q, ['content', 'question', 'title'])), style: t.textTheme.bodyLarge)),
-        ]),
-        if (answer.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppTheme.success.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Icon(Icons.check_circle_outline_rounded, size: 18, color: AppTheme.success),
-              const SizedBox(width: 8),
-              Expanded(child: Text(answer, textDirection: textDirectionOf(answer))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(who.isEmpty ? subject : who, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
+              Text([if (who.isNotEmpty) subject, fmtAgo(jDate(q, ['createdAt']), context.lang)].where((e) => e.isNotEmpty).join(' · '),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
             ]),
           ),
-          if (isAiAssisted(q)) ...[
-            const SizedBox(height: 6),
-            const Align(alignment: AlignmentDirectional.centerStart, child: AiAssistedBadge()),
-          ],
-          if (studentAi && jId(q).isNotEmpty) ...[
-            const SizedBox(height: 8),
-            StudentAiCheck(questionId: jId(q)),
-          ],
+          const SizedBox(width: 6),
+          StatusChip(context.tr(open ? 'Waiting' : 'Answered'),
+              tone: open ? Tone.warn : Tone.good, icon: open ? Icons.schedule_rounded : Icons.check_rounded),
+        ]),
+        const SizedBox(height: 10),
+        _Bubble(text: text, mine: false, area: Area.coral, label: showStudent ? null : context.tr('Question')),
+        if (!open) ...[
+          const SizedBox(height: 6),
+          _Bubble(
+            text: answer,
+            mine: true,
+            area: Area.leaf,
+            label: showStudent ? context.tr('Your answer') : context.tr("Teacher's answer"),
+            footer: isAiAssisted(q) ? const AiAssistedBadge() : null,
+          ),
+        ] else if (onTap != null) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(14, 7, 8, 7),
+              decoration: BoxDecoration(color: s.primary, borderRadius: BorderRadius.circular(999)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(context.tr('Write an answer'), style: t.textTheme.labelMedium?.copyWith(color: s.onPrimary)),
+                const SizedBox(width: 2),
+                Chevron(color: s.onPrimary, size: 18),
+              ]),
+            ),
+          ),
         ],
-        const SizedBox(height: 4),
-        Text(fmtAgo(jDate(q, ['createdAt']), context.lang), style: t.textTheme.labelSmall),
+        if (jBool(q, ['isSharedWithClass'])) ...[
+          const SizedBox(height: 8),
+          StatusChip(context.tr('Shared with class'), tone: Tone.info, icon: Icons.groups_rounded),
+        ],
+        if (!open && studentAi && jId(q).isNotEmpty) ...[
+          const SizedBox(height: 8),
+          StudentAiCheck(questionId: jId(q)),
+        ],
       ]),
     );
   }
@@ -206,6 +261,11 @@ class _AskQuestionScreenState extends ConsumerState<AskQuestionScreen> {
       setState(() {
         _teachers = d.list(const ['teachers']);
         _error = null;
+        if (_teachers!.length == 1) {
+          _teacherId = jId(_teachers!.first);
+          final subs = _subjects;
+          _subjectId = subs.length == 1 ? jId(subs.first) : null;
+        }
       });
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -237,72 +297,88 @@ class _AskQuestionScreenState extends ConsumerState<AskQuestionScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (!ok) return;
-    showToast(
-        context,
-        queued
-            ? context.tr('You are offline. Your question will be sent automatically.')
-            : context.tr('Question sent to your teacher'));
-    Navigator.of(context).pop(true);
+    await showSuccessSheet(
+      context,
+      title: context.tr(queued ? 'Question saved' : 'Question sent to your teacher'),
+      message: context.tr(queued
+          ? 'You are offline. Your question will be sent automatically.'
+          : 'You will get a notification when the teacher answers.'),
+      area: Area.coral,
+    );
+    if (mounted) Navigator.of(context).pop(true);
   }
+
+  void _pickTeacher(String id) => setState(() {
+        _teacherId = id;
+        final subs = _subjects;
+        _subjectId = subs.length == 1 ? jId(subs.first) : null;
+      });
 
   @override
   Widget build(BuildContext context) {
     final teachers = _teachers;
+    final t = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('Ask a question'))),
+      bottomNavigationBar: teachers == null || teachers.isEmpty
+          ? null
+          : Padding(
+              padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+              child: StickyActionBar(
+                child: BusyButton(key: const Key('qa-send'), label: context.tr('Send question'), icon: Icons.send_rounded, busy: _busy, onPressed: _send),
+              ),
+            ),
       body: teachers == null
           ? (_error != null ? ErrorState(error: _error!, onRetry: _load) : const SkeletonList(rows: 3))
-          : ListView(padding: kPagePadding, children: [
-              AppDropdown<String>(
-                key: const Key('qa-teacher'),
-                value: _teacherId,
-                isExpanded: true,
-                decoration: InputDecoration(labelText: context.tr('Teacher')),
-                items: [
-                  for (final t in teachers)
-                    DropdownMenuItem(
-                      value: jId(t),
-                      child: Text(
-                        [jName(t), jList(t['subjects']).map((s) => jStr(s, ['name'])).join(', ')]
-                            .where((e) => e.isNotEmpty)
-                            .join(' — '),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (v) => setState(() {
-                  _teacherId = v;
-                  final subs = _subjects;
-                  _subjectId = subs.length == 1 ? jId(subs.first) : null;
-                }),
-              ),
-              if (_subjects.length > 1) ...[
-                const SizedBox(height: 14),
-                AppDropdown<String>(
-                  value: _subjectId,
-                  isExpanded: true,
-                  decoration: InputDecoration(labelText: '${context.tr('Subject')} (${context.tr('optional')})'),
-                  items: [for (final s in _subjects) DropdownMenuItem(value: jId(s), child: Text(jStr(s, ['name'])))],
-                  onChanged: (v) => setState(() => _subjectId = v),
-                ),
-              ],
-              const SizedBox(height: 14),
-              TextField(
-                key: const Key('qa-text'),
-                controller: _text,
-                minLines: 4,
-                maxLines: 10,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(labelText: context.tr('Your question')),
-              ),
-              const SizedBox(height: 20),
-              BusyButton(
-                  key: const Key('qa-send'),
-                  label: context.tr('Send question'),
-                  icon: Icons.send_rounded,
-                  busy: _busy,
-                  onPressed: _send),
-            ]),
+          : teachers.isEmpty
+              ? FriendlyEmpty(area: Area.coral, message: context.tr('No teacher has been assigned to your class yet. Please ask the school office.'))
+              : ListView(padding: kPagePadding, children: [
+                  StepTitle(1, context.tr('Who do you want to ask?'), area: Area.coral),
+                  RowGroup(key: const Key('qa-teacher'), indent: 66, children: [
+                    for (final tch in teachers)
+                      Builder(builder: (context) {
+                        final subjects = jList(tch['subjects']).map((s) => jStr(s, ['name'])).where((e) => e.isNotEmpty).toList();
+                        final selected = jId(tch) == _teacherId;
+                        return Semantics(
+                          selected: selected,
+                          child: ListRow(
+                            key: Key('qa-teacher-${jId(tch)}'),
+                            leading: subjects.isEmpty ? Avatar(name: jName(tch), url: jStr(tch, ['avatar']), radius: 20) : SubjectIcon(subjects.first),
+                            title: subjects.isEmpty ? jName(tch) : subjects.join(', '),
+                            subtitle: subjects.isEmpty ? null : jName(tch),
+                            onTap: () {
+                              Haptics.tick();
+                              _pickTeacher(jId(tch));
+                            },
+                            trailing: Icon(selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                                color: selected ? t.colorScheme.primary : t.colorScheme.outline),
+                          ),
+                        );
+                      }),
+                  ]),
+                  if (_subjects.length > 1) ...[
+                    const SizedBox(height: 14),
+                    FieldLabel('${context.tr('Subject')} (${context.tr('optional')})'),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final sub in _subjects)
+                        PickChip(
+                          label: jStr(sub, ['name']),
+                          area: subjectArea(jStr(sub, ['name'])),
+                          selected: _subjectId == jId(sub),
+                          onTap: () => setState(() => _subjectId = _subjectId == jId(sub) ? null : jId(sub)),
+                        ),
+                    ]),
+                  ],
+                  StepTitle(2, context.tr('Your question'), area: Area.coral),
+                  TextField(
+                    key: const Key('qa-text'),
+                    controller: _text,
+                    minLines: 4,
+                    maxLines: 10,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(hintText: context.tr('Write what you did not understand. Short is fine.')),
+                  ),
+                ]),
     );
   }
 }
@@ -333,14 +409,25 @@ class _TeacherQaScreenState extends ConsumerState<TeacherQaScreen> {
     final done = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      showDragHandle: true,
       builder: (c) => StatefulBuilder(
         builder: (c, setS) => Padding(
           padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(c).bottom + 20),
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('${jName(q['student'])} · ${jStr(q, ['subject.name'])}', style: Theme.of(c).textTheme.labelLarge),
-              const SizedBox(height: 6),
-              Text(jStr(q, ['content', 'question']), textDirection: textDirectionOf(jStr(q, ['content', 'question'])), style: Theme.of(c).textTheme.titleMedium),
+              Row(children: [
+                Avatar(name: jName(q['student']), url: jStr(q, ['student.avatar']), radius: 18),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(jName(q['student']), style: Theme.of(c).textTheme.titleSmall),
+                    Text([jStr(q, ['subject.name']), fmtAgo(jDate(q, ['createdAt']), c.lang)].where((e) => e.isNotEmpty).join(' · '),
+                        style: Theme.of(c).textTheme.bodySmall),
+                  ]),
+                ),
+              ]),
+              const SizedBox(height: 10),
+              _Bubble(text: jStr(q, ['content', 'question']), mine: false, area: Area.coral),
               const SizedBox(height: 14),
               TextField(
                 key: const Key('qa-answer'),
@@ -384,6 +471,7 @@ class _TeacherQaScreenState extends ConsumerState<TeacherQaScreen> {
       ),
     );
     if (done == true && mounted) {
+      Haptics.saved();
       showToast(context, context.tr('Answer sent'));
       _reload();
     }

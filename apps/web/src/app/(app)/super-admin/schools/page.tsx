@@ -1,8 +1,9 @@
 "use client";
 
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Building2, Plus, Wand2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, KeyRound, Plus, Users, Wand2 } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -12,21 +13,27 @@ import { useAuth } from "@/lib/auth/AuthProvider";
 import { hasPermission } from "@/lib/auth/roles";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { compact } from "@/lib/utils";
+import { planName } from "@/lib/planText";
+import { cn, compact } from "@/lib/utils";
 import { PK_PROVINCES, provinceKey } from "@/lib/pakistan";
 import { CredentialsCard } from "@/components/feature/CredentialsCard";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ChipGroup } from "@/components/ui/chips";
 import { DataTable } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/dialog";
+import { DrawnTick } from "@/components/ui/drawn-tick";
 import { Field, FieldGroup, FormError, FormGrid } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
-import { useToast } from "@/components/ui/toaster";
+import { EmptyState } from "@/components/ui/states";
+import { ChoiceCard, MoreOptions, PlanPill, SchoolMark, Steps, TIERS } from "../_parts";
+
+const STATUSES = ["ACTIVE", "PENDING", "SUSPENDED", "INACTIVE"] as const;
 
 function SchoolsInner() {
   const { t, tx } = useI18n();
@@ -34,7 +41,8 @@ function SchoolsInner() {
   const router = useRouter();
   const params = useSearchParams();
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
+  const initialStatus = (params?.get("status") ?? "").toUpperCase();
+  const [status, setStatus] = useState((STATUSES as readonly string[]).includes(initialStatus) ? initialStatus : "");
   const [type, setType] = useState("");
   const [plan, setPlan] = useState("");
   const [deleted, setDeleted] = useState(false);
@@ -44,6 +52,17 @@ function SchoolsInner() {
   const [onboard, setOnboard] = useState(params?.get("onboard") === "1");
   const q = useApi<unknown>(E.superAdmin.schools, { page, limit: 20, search: search || undefined, status: status || undefined, type: type || undefined, plan: plan || undefined, includeDeleted: deleted || undefined });
   const rows = asList<Rec>(q.data, "schools");
+  const statusLabel = (s: string) => (s === "INACTIVE" ? t("common.inactive") : tx(`enums.tenantStatus.${s}`));
+  const extra = (type ? 1 : 0) + (plan ? 1 : 0) + (deleted ? 1 : 0);
+  const filtered = Boolean(search || status || extra);
+  const clear = () => {
+    setSearch("");
+    setStatus("");
+    setType("");
+    setPlan("");
+    setDeleted(false);
+    setPage(1);
+  };
 
   return (
     <div className="page-container">
@@ -59,16 +78,27 @@ function SchoolsInner() {
           )
         }
       />
-      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
-        <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
-        <div className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-3 lg:max-w-xl">
-          <Select aria-label={t("common.status")} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} placeholder={t("platform.schools.allStatuses")} options={["ACTIVE", "PENDING", "SUSPENDED", "INACTIVE"].map((s) => ({ value: s, label: s === "INACTIVE" ? t("common.inactive") : tx(`enums.tenantStatus.${s}`) }))} className="h-10" />
-          <Select aria-label={t("platform.schools.type")} value={type} onChange={(e) => { setType(e.target.value); setPage(1); }} placeholder={t("platform.schools.allTypes")} options={["SCHOOL", "COLLEGE", "UNIVERSITY"].map((s) => ({ value: s, label: tx(`enums.tenantType.${s}`) }))} className="h-10" />
-          <Select aria-label={t("platform.schools.plan")} value={plan} onChange={(e) => { setPlan(e.target.value); setPage(1); }} placeholder={t("platform.schools.allPlans")} options={["FREE", "BASIC", "STANDARD", "PREMIUM"].map((s) => ({ value: s, label: tx(`enums.plan.${s}`) }))} className="h-10" />
+      <div className="mb-4 space-y-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("platform.schools.searchPh")} className="lg:max-w-sm" />
+          <ChipGroup
+            single
+            label={t("common.status")}
+            value={[status]}
+            onChange={(v) => { setStatus(v[0] ?? ""); setPage(1); }}
+            options={[{ value: "", label: t("platform.schools.all") }, ...STATUSES.map((s) => ({ value: s as string, label: statusLabel(s) }))]}
+            className="flex-nowrap overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] sm:flex-wrap sm:overflow-visible sm:pb-0 [&::-webkit-scrollbar]:hidden [&>button]:shrink-0"
+          />
         </div>
-        <label className="flex items-center gap-2 text-sm">
-          <Checkbox checked={deleted} onChange={(e) => setDeleted(e.target.checked)} /> {t("platform.schools.showDeleted")}
-        </label>
+        <MoreOptions icon="filter" label={t("platform.ui.moreFilters")} count={extra} testId="school-filters">
+          <div className="surface grid gap-3 p-4 sm:grid-cols-3 sm:items-center">
+            <Select aria-label={t("platform.schools.type")} value={type} onChange={(e) => { setType(e.target.value); setPage(1); }} placeholder={t("platform.schools.allTypes")} options={["SCHOOL", "COLLEGE", "UNIVERSITY"].map((s) => ({ value: s, label: tx(`enums.tenantType.${s}`) }))} className="h-11" />
+            <Select aria-label={t("platform.schools.plan")} value={plan} onChange={(e) => { setPlan(e.target.value); setPage(1); }} placeholder={t("platform.schools.allPlans")} options={TIERS.map((s) => ({ value: s, label: tx(`enums.plan.${s}`) }))} className="h-11" />
+            <label className="flex min-h-11 items-center gap-2.5 text-sm font-medium">
+              <Checkbox checked={deleted} onChange={(e) => { setDeleted(e.target.checked); setPage(1); }} /> {t("platform.schools.showDeleted")}
+            </label>
+          </div>
+        </MoreOptions>
       </div>
       <DataTable
         rows={q.data ? rows : undefined}
@@ -78,7 +108,14 @@ function SchoolsInner() {
         meta={q.meta}
         onPage={setPage}
         rowKey={(r) => String(r.id)}
-        onRowClick={(r) => router.push(`/super-admin/schools/${r.id}`)}
+        rowHref={(r) => `/super-admin/schools/${r.id}`}
+        empty={
+          filtered ? (
+            <EmptyState illustration="search" title={t("platform.schools.noneFound")} description={t("platform.schools.noneFoundHint")} action={<Button variant="outline" onClick={clear}>{t("platform.ui.clearFilters")}</Button>} />
+          ) : (
+            <EmptyState title={t("platform.dash.noSchoolsYet")} description={t("platform.schools.emptyHint")} action={canManage ? <Button onClick={() => setOnboard(true)}><Plus /> {t("platform.schools.onboard")}</Button> : undefined} />
+          )
+        }
         columns={[
           {
             key: "name",
@@ -86,22 +123,37 @@ function SchoolsInner() {
             primary: true,
             cell: (r) => (
               <div className="flex items-center gap-3">
-                <span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary sm:flex ltr-nums">{String(r.code ?? "").slice(0, 3)}</span>
+                <SchoolMark name={r.name} code={r.code} logoUrl={r.logoUrl} size={40} />
                 <div className="min-w-0">
-                  <p className="truncate font-medium">{String(r.name)}</p>
-                  <p className="text-xs text-muted-foreground ltr-nums">{String(r.code ?? "")}</p>
+                  <p className="font-medium leading-snug [overflow-wrap:anywhere]">{String(r.name)}</p>
+                  <p className="text-xs font-normal text-muted-foreground">
+                    <span className="ltr-nums">{String(r.code ?? "")}</span> · {tx(`enums.tenantType.${r.type}`)}
+                  </p>
                 </div>
               </div>
             ),
           },
-          { key: "type", header: t("platform.schools.type"), cell: (r) => tx(`enums.tenantType.${r.type}`) },
-          { key: "city", header: t("platform.schools.location"), cell: (r) => [r.city, r.province ? tx(provinceKey(String(r.province))) : ""].filter(Boolean).join(", ") },
-          { key: "users", header: t("platform.schools.students"), cell: (r) => <span className="ltr-nums">{f.number(pickNum(r, "_count.students"))}</span>, align: "end" },
-          { key: "plan", header: t("platform.schools.plan"), cell: (r) => <Badge tone="outline">{tx(`enums.plan.${r.subscriptionPlan}`)}</Badge> },
+          { key: "city", header: t("platform.schools.location"), meta: true, cell: (r) => [r.city, r.province ? tx(provinceKey(String(r.province))) : ""].filter(Boolean).join(", ") },
+          {
+            key: "users",
+            header: t("platform.schools.students"),
+            meta: true,
+            cell: (r) => (
+              <span className="inline-flex items-center gap-1.5">
+                <Users className="h-3.5 w-3.5 text-muted-foreground md:hidden" aria-hidden />
+                <span className="ltr-nums">{f.number(pickNum(r, "_count.students"))}</span>
+                <span className="md:hidden">{t("platform.schools.students")}</span>
+              </span>
+            ),
+            align: "end",
+          },
+          { key: "plan", header: t("platform.schools.plan"), trailing: true, cell: (r) => <PlanPill tier={r.subscriptionPlan} /> },
           {
             key: "status",
             header: t("common.status"),
-            cell: (r) => (r.isDeleted ? <Badge tone="danger">{t("platform.schools.deletedBadge")}</Badge> : <Badge tone={toneFor(String(r.status))}>{r.status === "INACTIVE" ? t("common.inactive") : tx(`enums.tenantStatus.${r.status}`)}</Badge>),
+            meta: true,
+            // The everyday state stays quiet: only a school that needs a look gets a coloured word.
+            cell: (r) => (r.isDeleted ? <Badge tone="danger">{t("platform.schools.deletedBadge")}</Badge> : r.status === "ACTIVE" ? <span className="hidden md:inline"><Badge tone="quiet">{statusLabel("ACTIVE")}</Badge></span> : <Badge tone={r.status === "INACTIVE" ? "neutral" : toneFor(String(r.status))}>{statusLabel(String(r.status))}</Badge>),
           },
           { key: "joined", header: t("platform.schools.joined"), cell: (r) => f.date(r.createdAt), mobileHidden: true },
         ]}
@@ -126,11 +178,21 @@ export default function SchoolsPage() {
   );
 }
 
+/** Which wizard step holds a field, so an error can take the user straight to it. */
+const STEP_OF: Record<string, number> = { name: 0, type: 0, city: 0, province: 0, address: 0, phone: 0, email: 0, contactPerson: 0, code: 0, plan: 1, planId: 1, billingCycle: 1, trialDays: 1 };
+
+/**
+ * Add a school in three short steps: the school, its plan, and the first person who logs in.
+ * Only what is needed is on screen; rare details sit under "More options".
+ */
 function OnboardModal({ onClose }: { onClose: () => void }) {
-  const { t, tx } = useI18n();
-  const toast = useToast();
+  const { t, tx, locale } = useI18n();
+  const f = useFormat();
   const plans = useApi<unknown>(E.superAdmin.plans);
   const [created, setCreated] = useState<Rec | null>(null);
+  const [step, setStep] = useState(0);
+  const [missing, setMissing] = useState<Record<string, string>>({});
+  const body = useRef<HTMLFormElement | null>(null);
   const [form, setForm] = useState({
     name: "",
     type: "SCHOOL",
@@ -152,17 +214,33 @@ function OnboardModal({ onClose }: { onClose: () => void }) {
     cnic: "",
     password: "",
   });
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+  // The code the user did not type: it follows the city until they write their own.
+  const [autoCode, setAutoCode] = useState(true);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => {
+    setForm((p) => ({ ...p, [k]: e.target.value }));
+    setMissing((m) => (m[k] ? { ...m, [k]: "" } : m));
+  };
 
-  const suggest = async () => {
+  const suggest = async (force = false) => {
     if (form.city.trim().length < 2) return;
     try {
       const { data } = await api.get<Rec>(E.superAdmin.suggestCode, { city: form.city.trim() });
-      if (data?.code) setForm((p) => ({ ...p, code: String(data.code) }));
+      if (data?.code) {
+        setCodeError(null);
+        setForm((p) => (force || autoCode || !p.code ? { ...p, code: String(data.code) } : p));
+        if (force) setAutoCode(true);
+      }
     } catch (e) {
-      toast.error((e as Error).message);
+      setCodeError((e as Error).message);
     }
   };
+  // Live preview: a moment after the city is typed, the code (and so the login IDs) appears.
+  useEffect(() => {
+    if (!autoCode || form.city.trim().length < 2) return;
+    const h = setTimeout(() => void suggest(), 450);
+    return () => clearTimeout(h);
+  }, [form.city]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = useMutation(
     () =>
@@ -175,7 +253,8 @@ function OnboardModal({ onClose }: { onClose: () => void }) {
           province: form.province,
           address: form.address,
           phone: form.phone,
-          email: form.email,
+          // A small school often has one email only: the first person's serves as the school's too.
+          email: form.email.trim() || form.adminEmail,
           contactPerson: form.contactPerson,
           code: form.code.toUpperCase(),
           plan: form.plan,
@@ -186,125 +265,290 @@ function OnboardModal({ onClose }: { onClose: () => void }) {
       ),
     {
       onSuccess: ({ data }) => {
-        toast.success(t("platform.schools.onboarded"));
         invalidate(E.superAdmin.schools, E.superAdmin.dashboard);
         setCreated(data);
       },
+      onError: (e) => {
+        const first = Object.keys(e.fieldErrors ?? {})[0];
+        if (first && !first.startsWith("admin.")) setStep(STEP_OF[first] ?? 0);
+      },
     }
   );
-  const fe = save.fieldErrors;
+  const fe = { ...save.fieldErrors };
+  // The school's email was left to follow the person's: show its error where the user can fix it.
+  if (fe.email && !form.email.trim() && !fe["admin.email"]) fe["admin.email"] = fe.email;
+  const err = (k: string) => missing[k] || fe[k] || undefined;
+
+  const REQUIRED: [keyof typeof form, string][][] = [
+    [
+      ["name", t("platform.schools.schoolName")],
+      ["city", t("common.city")],
+      ["address", t("common.address")],
+      ["phone", t("common.phone")],
+    ],
+    [],
+    [
+      ["firstName", t("common.firstName")],
+      ["lastName", t("common.lastName")],
+      ["adminPhone", t("common.phone")],
+      ["adminEmail", t("common.email")],
+    ],
+  ];
+  /** True when the step is complete; otherwise marks what is missing and puts the cursor there. */
+  const check = (i: number) => {
+    const miss = REQUIRED[i]!.filter(([k]) => !form[k].trim());
+    if (miss.length === 0) return true;
+    setMissing(Object.fromEntries(miss.map(([k, label]) => [k, t("platform.schools.fillIn", { field: label })])));
+    requestAnimationFrame(() => body.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
+    return false;
+  };
+  const next = () => {
+    if (check(step)) setStep(step + 1);
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void save.run();
+    if (step < 2) return next();
+    if (check(2)) void save.run();
   };
-  const planOptions = asList<Rec>(plans.data, "plans").length
-    ? Array.from(new Set(asList<Rec>(plans.data, "plans").map((p) => String(p.tier)))).map((tier) => ({ value: tier, label: tx(`enums.plan.${tier}`) }))
-    : ["FREE", "BASIC", "STANDARD", "PREMIUM"].map((p) => ({ value: p, label: tx(`enums.plan.${p}`) }));
+
+  const planList = asList<Rec>(plans.data, "plans").filter((p) => p.isActive !== false);
+  const planCards = planList.length
+    ? TIERS.filter((tier) => planList.some((p) => p.tier === tier)).map((tier) => ({ tier: tier as string, plan: planList.find((p) => p.tier === tier) as Rec | undefined }))
+    : TIERS.map((tier) => ({ tier: tier as string, plan: undefined as Rec | undefined }));
+  const code = form.code.trim().toUpperCase();
+  const roleCode = form.role === "ADMIN" ? "ADM" : "PRN";
 
   if (created) {
     const acc = (created.account ?? {}) as Rec;
     const school = (created.school ?? {}) as Rec;
+    const who = `${acc.firstName ?? form.firstName} ${acc.lastName ?? form.lastName}`;
     return (
-      <Modal open onOpenChange={(o) => !o && onClose()} title={t("platform.schools.onboarded")} description={`${school.name ?? ""} · ${school.code ?? ""}`} footer={<Button onClick={onClose}>{t("common.close")}</Button>}>
-        <CredentialsCard items={[{ label: `${tx(`enums.role.${acc.role ?? form.role}`)} — ${acc.firstName ?? form.firstName} ${acc.lastName ?? form.lastName}`, uniqueId: String(acc.uniqueId ?? ""), password: (acc.temporaryPassword as string) ?? null }]} />
+      <Modal
+        open
+        onOpenChange={(o) => !o && onClose()}
+        title={t("platform.schools.onboarded")}
+        footer={
+          <>
+            <Button variant="outline" onClick={onClose}>
+              {t("platform.ui.done")}
+            </Button>
+            {school.id ? (
+              <Button asChild>
+                <Link href={`/super-admin/schools/${school.id}`}>
+                  {t("platform.schools.openSchool")} <ArrowRight className="rtl:rotate-180" />
+                </Link>
+              </Button>
+            ) : null}
+          </>
+        }
+      >
+        <div className="space-y-4" data-testid="onboard-done">
+          <div className="flex items-center gap-3.5">
+            <DrawnTick size={52} />
+            <div className="min-w-0">
+              <p className="font-display text-lg font-semibold leading-snug [overflow-wrap:anywhere]">{String(school.name ?? form.name)}</p>
+              <p className="text-sm text-muted-foreground">
+                {t("platform.schools.readyLine")} · <span className="font-mono ltr-nums">{String(school.code ?? code)}</span>
+              </p>
+            </div>
+          </div>
+          <p className="text-sm leading-relaxed">{t("platform.schools.handOver", { name: who })}</p>
+          <CredentialsCard hideTitle phone={String(acc.phone ?? form.adminPhone)} items={[{ label: `${tx(`enums.role.${acc.role ?? form.role}`)} — ${who}`, uniqueId: String(acc.uniqueId ?? ""), password: (acc.temporaryPassword as string) ?? null }]} />
+        </div>
       </Modal>
     );
   }
 
+  const labels = [t("platform.schools.stepSchool"), t("platform.schools.stepPlan"), t("platform.schools.stepPerson")];
   return (
     <Modal
       open
       onOpenChange={(o) => !o && onClose()}
       title={t("platform.schools.onboard")}
-      size="xl"
+      size="lg"
       footer={
         <>
-          <Button variant="outline" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          <Button type="submit" form="onboard-form" loading={save.pending}>
-            {t("platform.schools.onboard")}
-          </Button>
+          {step === 0 ? (
+            <Button variant="outline" onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
+          ) : (
+            <Button variant="outline" onClick={() => setStep(step - 1)}>
+              <ArrowLeft className="rtl:rotate-180" /> {t("common.back")}
+            </Button>
+          )}
+          {step < 2 ? (
+            <Button type="submit" form="onboard-form" data-testid="onboard-next">
+              {t("common.next")} <ArrowRight className="rtl:rotate-180" />
+            </Button>
+          ) : (
+            <Button type="submit" form="onboard-form" loading={save.pending}>
+              {t("platform.schools.onboard")}
+            </Button>
+          )}
         </>
       }
     >
-      <form id="onboard-form" onSubmit={submit} className="space-y-6" noValidate>
-        <FormError message={save.error && Object.keys(fe).length === 0 ? save.error.message : save.error ? save.error.message : null} />
-        <section className="space-y-4">
-          <FormGrid cols={3}>
-            <Field label={t("platform.schools.schoolName")} error={fe.name} className="sm:col-span-2">
-              <Input value={form.name} onChange={set("name")} required />
+      <form id="onboard-form" ref={body} onSubmit={submit} className="space-y-5" noValidate>
+        <Steps step={step} labels={labels} />
+        <FormError message={save.error ? save.error.message : null} />
+
+        {step === 0 && (
+          <section className="space-y-4" aria-label={labels[0]}>
+            <Field label={t("platform.schools.schoolName")} error={err("name")}>
+              <Input value={form.name} onChange={set("name")} required autoFocus placeholder={t("platform.schools.namePh")} />
             </Field>
-            <Field label={t("platform.schools.type")} error={fe.type}>
-              <Select value={form.type} onChange={set("type")} options={["SCHOOL", "COLLEGE", "UNIVERSITY"].map((s) => ({ value: s, label: tx(`enums.tenantType.${s}`) }))} />
-            </Field>
-            <Field label={t("common.city")} error={fe.city}>
-              <Input value={form.city} onChange={set("city")} onBlur={() => !form.code && void suggest()} placeholder="Lahore" required />
-            </Field>
-            <Field label={t("common.province")} error={fe.province}>
-              <Select value={form.province} onChange={set("province")} options={PK_PROVINCES.map((p: string) => ({ value: p, label: tx(provinceKey(p)) }))} />
-            </Field>
-            <Field id="onboard-school-code" label={t("platform.schools.code")} hint={t("platform.schools.codeHint")} error={fe.code}>
-              <FieldGroup>
-                <Input id="onboard-school-code" aria-invalid={fe.code ? true : undefined} value={form.code} onChange={set("code")} className="uppercase ltr-nums" maxLength={12} placeholder="LHR001" />
-                <Button type="button" variant="outline" size="icon" onClick={() => void suggest()} aria-label={t("platform.schools.suggest")} title={t("platform.schools.suggest")}>
-                  <Wand2 />
-                </Button>
-              </FieldGroup>
-            </Field>
-            <Field label={t("common.address")} error={fe.address} className="sm:col-span-2 lg:col-span-3">
-              <Input value={form.address} onChange={set("address")} required />
-            </Field>
-            <Field label={t("common.phone")} error={fe.phone}>
-              <Input type="tel" value={form.phone} onChange={set("phone")} placeholder="042-35761234" required />
-            </Field>
-            <Field label={t("common.email")} error={fe.email}>
-              <Input type="email" value={form.email} onChange={set("email")} required />
-            </Field>
-            <Field label={t("platform.schools.contactPerson")} optional error={fe.contactPerson}>
-              <Input value={form.contactPerson} onChange={set("contactPerson")} />
-            </Field>
-          </FormGrid>
-        </section>
-        <section className="space-y-4 rounded-xl bg-muted/40 p-4">
-          <FormGrid cols={3}>
-            <Field label={t("platform.schools.plan")} error={fe.plan ?? fe.planId}>
-              <Select value={form.plan} onChange={set("plan")} options={planOptions} />
-            </Field>
-            <Field label={t("platform.schools.billingCycle")}>
-              <Select value={form.billingCycle} onChange={set("billingCycle")} options={[{ value: "YEARLY", label: t("platform.schools.yearly") }, { value: "MONTHLY", label: t("platform.schools.monthly") }]} />
-            </Field>
-            <Field label={t("platform.schools.trialDays")} optional error={fe.trialDays}>
-              <Input type="number" min={0} max={90} value={form.trialDays} onChange={set("trialDays")} />
-            </Field>
-          </FormGrid>
-        </section>
-        <section className="space-y-4">
-          <h3 className="font-semibold">{t("platform.schools.firstAccount")}</h3>
-          <FormGrid cols={3}>
-            <Field label={t("platform.schools.accountRole")}>
-              <Select value={form.role} onChange={set("role")} options={["PRINCIPAL", "ADMIN"].map((r) => ({ value: r, label: tx(`enums.role.${r}`) }))} />
-            </Field>
-            <Field label={t("common.firstName")} error={fe["admin.firstName"]}>
-              <Input value={form.firstName} onChange={set("firstName")} required />
-            </Field>
-            <Field label={t("common.lastName")} error={fe["admin.lastName"]}>
-              <Input value={form.lastName} onChange={set("lastName")} required />
-            </Field>
-            <Field label={t("common.email")} error={fe["admin.email"]}>
-              <Input type="email" value={form.adminEmail} onChange={set("adminEmail")} required />
-            </Field>
-            <Field label={t("common.phone")} error={fe["admin.phone"]}>
-              <Input type="tel" value={form.adminPhone} onChange={set("adminPhone")} placeholder="0300-1234567" required />
-            </Field>
-            <Field label={t("common.cnic")} optional error={fe["admin.cnic"]}>
-              <Input value={form.cnic} onChange={set("cnic")} placeholder="35202-1234567-1" className="ltr-nums" />
-            </Field>
-            <Field label={t("auth.password")} optional hint={t("platform.schools.passwordHint")} error={fe["admin.password"]} className="sm:col-span-2 lg:col-span-1">
-              <PasswordInput value={form.password} onChange={set("password")} autoComplete="new-password" />
-            </Field>
-          </FormGrid>
-        </section>
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium">{t("platform.schools.type")}</p>
+              <ChipGroup single label={t("platform.schools.type")} value={[form.type]} onChange={(v) => setForm((p) => ({ ...p, type: v[0] ?? p.type }))} options={["SCHOOL", "COLLEGE", "UNIVERSITY"].map((s) => ({ value: s, label: tx(`enums.tenantType.${s}`) }))} />
+            </div>
+            <FormGrid>
+              <Field label={t("common.city")} error={err("city")}>
+                <Input value={form.city} onChange={set("city")} onBlur={() => (autoCode || !form.code) && void suggest()} placeholder="Lahore" required />
+              </Field>
+              <Field label={t("common.province")} error={err("province")}>
+                <Select value={form.province} onChange={set("province")} options={PK_PROVINCES.map((p: string) => ({ value: p, label: tx(provinceKey(p)) }))} />
+              </Field>
+              <Field label={t("common.address")} error={err("address")} className="sm:col-span-2">
+                <Input value={form.address} onChange={set("address")} required />
+              </Field>
+              <Field label={t("common.phone")} error={err("phone")}>
+                <Input type="tel" value={form.phone} onChange={set("phone")} placeholder="042-35761234" required />
+              </Field>
+              <Field id="onboard-school-code" label={t("platform.schools.code")} hint={t("platform.schools.codeHint")} error={err("code") ?? codeError ?? undefined}>
+                <FieldGroup>
+                  <Input
+                    id="onboard-school-code"
+                    aria-invalid={fe.code ? true : undefined}
+                    value={form.code}
+                    onChange={(e) => {
+                      setAutoCode(false);
+                      set("code")(e);
+                    }}
+                    className="uppercase ltr-nums"
+                    maxLength={12}
+                    placeholder="LHR001"
+                  />
+                  <Button type="button" variant="outline" size="icon" onClick={() => void suggest(true)} aria-label={t("platform.schools.suggest")} title={t("platform.schools.suggest")}>
+                    <Wand2 />
+                  </Button>
+                </FieldGroup>
+              </Field>
+            </FormGrid>
+            {code.length >= 3 && (
+              <div className="flex items-center gap-3 rounded-2xl border border-primary/20 bg-primary/[.05] px-3.5 py-3" data-testid="code-preview" aria-live="polite">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-primary/[.12] text-primary" aria-hidden>
+                  <KeyRound className="h-[18px] w-[18px]" />
+                </span>
+                <p className="min-w-0 text-sm leading-snug">
+                  {t("platform.schools.codePreview")} <bdi className="font-mono font-semibold ltr-nums">PRN-{code}-0001</bdi>, <bdi className="font-mono font-semibold ltr-nums">STD-{code}-0001</bdi>
+                </p>
+              </div>
+            )}
+            <MoreOptions forceOpen={Boolean(err("email") || err("contactPerson"))}>
+              <FormGrid>
+                <Field label={t("platform.schools.schoolEmail")} optional hint={t("platform.schools.schoolEmailHint")} error={form.email.trim() ? err("email") : undefined}>
+                  <Input type="email" value={form.email} onChange={set("email")} />
+                </Field>
+                <Field label={t("platform.schools.contactPerson")} optional error={err("contactPerson")}>
+                  <Input value={form.contactPerson} onChange={set("contactPerson")} />
+                </Field>
+              </FormGrid>
+            </MoreOptions>
+          </section>
+        )}
+
+        {step === 1 && (
+          <section className="space-y-4" aria-label={labels[1]}>
+            <p className="text-sm text-muted-foreground">{t("platform.schools.planStepHint")}</p>
+            <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label={t("platform.schools.plan")}>
+              {planCards.map(({ tier, plan }) => (
+                <ChoiceCard key={tier} checked={form.plan === tier} onSelect={() => setForm((p) => ({ ...p, plan: tier }))} testId={`onboard-plan-${tier}`}>
+                  <PlanPill tier={tier} />
+                  <p className="font-display mt-2 text-[17px] font-semibold">{plan ? planName(plan.name, locale) : tx(`enums.plan.${tier}`)}</p>
+                  {plan && (
+                    <p className="mt-0.5 text-sm text-muted-foreground">
+                      {Number(plan.priceMonthly) > 0 ? (
+                        <>
+                          <span className="font-semibold text-foreground">{f.money(form.billingCycle === "YEARLY" ? plan.priceYearly : plan.priceMonthly)}</span> {form.billingCycle === "YEARLY" ? t("platform.plans.perYear") : t("platform.plans.perMonth")}
+                        </>
+                      ) : (
+                        t("platform.schools.freeForever")
+                      )}
+                    </p>
+                  )}
+                </ChoiceCard>
+              ))}
+            </div>
+            {(fe.plan ?? fe.planId) && <p className="text-[13px] font-medium text-[hsl(var(--destructive-ink))]">{fe.plan ?? fe.planId}</p>}
+            {form.plan !== "FREE" && (
+              <div className="space-y-1.5">
+                <p className="text-sm font-medium">{t("platform.schools.billingCycle")}</p>
+                <ChipGroup
+                  single
+                  label={t("platform.schools.billingCycle")}
+                  value={[form.billingCycle]}
+                  onChange={(v) => setForm((p) => ({ ...p, billingCycle: v[0] ?? p.billingCycle }))}
+                  options={[
+                    { value: "YEARLY", label: t("platform.schools.yearly") },
+                    { value: "MONTHLY", label: t("platform.schools.monthly") },
+                  ]}
+                />
+              </div>
+            )}
+            <MoreOptions forceOpen={Boolean(fe.trialDays)} defaultOpen={Boolean(form.trialDays)}>
+              <Field label={t("platform.schools.trialDays")} optional hint={t("platform.schools.trialHint")} error={fe.trialDays} className="sm:max-w-xs">
+                <Input type="number" min={0} max={90} value={form.trialDays} onChange={set("trialDays")} />
+              </Field>
+            </MoreOptions>
+          </section>
+        )}
+
+        {step === 2 && (
+          <section className="space-y-4" aria-label={labels[2]}>
+            <p className="text-sm text-muted-foreground">{t("platform.schools.personStepHint")}</p>
+            <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label={t("platform.schools.accountRole")}>
+              {(["PRINCIPAL", "ADMIN"] as const).map((r) => (
+                <ChoiceCard key={r} checked={form.role === r} onSelect={() => setForm((p) => ({ ...p, role: r }))} className="p-3.5">
+                  <p className="font-display font-semibold">{tx(`enums.role.${r}`)}</p>
+                  <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">{t(r === "PRINCIPAL" ? "platform.schools.rolePrincipalHint" : "platform.schools.roleAdminHint")}</p>
+                </ChoiceCard>
+              ))}
+            </div>
+            <FormGrid>
+              <Field label={t("common.firstName")} error={err("firstName") ?? fe["admin.firstName"]}>
+                <Input value={form.firstName} onChange={set("firstName")} required autoFocus />
+              </Field>
+              <Field label={t("common.lastName")} error={err("lastName") ?? fe["admin.lastName"]}>
+                <Input value={form.lastName} onChange={set("lastName")} required />
+              </Field>
+              <Field label={t("common.phone")} hint={t("platform.schools.personPhoneHint")} error={err("adminPhone") ?? fe["admin.phone"]}>
+                <Input type="tel" value={form.adminPhone} onChange={set("adminPhone")} placeholder="0300-1234567" required />
+              </Field>
+              <Field label={t("common.email")} error={err("adminEmail") ?? fe["admin.email"]}>
+                <Input type="email" value={form.adminEmail} onChange={set("adminEmail")} required />
+              </Field>
+            </FormGrid>
+            {code.length >= 3 && (
+              <p className={cn("flex items-center gap-2 rounded-xl bg-muted/60 px-3.5 py-2.5 text-sm")}>
+                <KeyRound className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+                <span>
+                  {t("platform.schools.idWillBe")} <bdi className="font-mono font-semibold ltr-nums">{roleCode}-{code}-0001</bdi>
+                </span>
+              </p>
+            )}
+            <MoreOptions forceOpen={Boolean(fe["admin.cnic"] || fe["admin.password"])}>
+              <FormGrid>
+                <Field label={t("common.cnic")} optional error={fe["admin.cnic"]}>
+                  <Input value={form.cnic} onChange={set("cnic")} placeholder="35202-1234567-1" className="ltr-nums" />
+                </Field>
+                <Field label={t("auth.password")} optional hint={t("platform.schools.passwordHint")} error={fe["admin.password"]}>
+                  <PasswordInput value={form.password} onChange={set("password")} autoComplete="new-password" />
+                </Field>
+              </FormGrid>
+            </MoreOptions>
+          </section>
+        )}
       </form>
     </Modal>
   );

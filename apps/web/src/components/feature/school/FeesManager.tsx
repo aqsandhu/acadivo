@@ -1,17 +1,21 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { BellRing, Download, FilePlus2, HandCoins, Layers, Pencil, Percent, Plus, Receipt, Trash2, Users, Wallet } from "lucide-react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { BellRing, Download, FilePlus2, HandCoins, Layers, MoreHorizontal, Pencil, Percent, Plus, Trash2, Users, Wallet } from "lucide-react";
 import { api, downloadFile } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, fullName, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useClasses } from "@/lib/hooks/school";
-import { useI18n, type TKey } from "@/lib/i18n/I18nProvider";
+import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { compact, currentAcademicYear, dateInputToISO, isoToDateInput, todayISODate } from "@/lib/utils";
-import { AreaChart, BarChart, DonutChart, ProgressBar, monthLabel, statusColor } from "@/components/charts/charts";
+import { cn, compact, currentAcademicYear, dateInputToISO, isoToDateInput, todayISODate } from "@/lib/utils";
+import { AreaChart, BarChart, ChartEmpty, DonutChart, monthLabel, statusColor } from "@/components/charts/charts";
+import { shortClassLabel } from "@/components/feature/ClassSectionPicker";
+import { CollectFee, PaymentModal, usePeriodLabel } from "@/components/feature/school/CollectFee";
 import { FeeDefaulters } from "@/components/feature/SchoolReports";
 import { ExportMenu } from "@/components/feature/admin/PeopleImportExport";
 import { Badge, toneFor } from "@/components/ui/badge";
@@ -31,38 +35,76 @@ import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toaster";
 
-type Tab = "overview" | "records" | "structures" | "discounts" | "payments" | "defaulters";
+type Tab = "collect" | "defaulters" | "records" | "structures" | "discounts" | "payments" | "overview";
+const TABS: Tab[] = ["collect", "defaulters", "records", "structures", "discounts", "payments", "overview"];
 const FEE_TYPES = ["TUITION", "ADMISSION", "EXAM", "LAB", "SPORTS", "LIBRARY", "TRANSPORT", "MISC"];
 const FREQ = ["MONTHLY", "QUARTERLY", "SEMESTERLY", "YEARLY", "ONE_TIME"];
-const METHODS = ["CASH", "BANK_TRANSFER", "JAZZCASH", "EASYPAYSA", "CHEQUE", "CARD"];
 
+/** Fees for administration and principal. Tabs are in the order of daily use; `?tab=` and `?q=` open the right one. */
 export function FeesManager() {
+  return (
+    <Suspense>
+      <Inner />
+    </Suspense>
+  );
+}
+
+function Inner() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<Tab>("overview");
+  const router = useRouter();
+  const pathname = usePathname();
+  const sp = useSearchParams();
+  const wanted = sp?.get("tab") as Tab | null;
+  const q = sp?.get("q") ?? "";
+  const status = sp?.get("status") ?? "";
+  const [tab, setTab] = useState<Tab>(wanted && TABS.includes(wanted) ? wanted : "collect");
+  // A link to another tab of this same page (home shortcuts, the person sheet) switches the tab too.
+  useEffect(() => {
+    if (wanted && TABS.includes(wanted)) setTab(wanted);
+  }, [wanted]);
+  const go = (v: Tab) => {
+    setTab(v);
+    router.replace(`${pathname}?tab=${v}`);
+  };
   return (
     <div className="page-container">
-      <PageHeader icon={<Wallet />} title={t("school.fees.title")} description={t("school.fees.subtitle")} />
+      <PageHeader
+        icon={<Wallet />}
+        title={t("school.fees.title")}
+        description={t("school.fees.subtitle")}
+        actions={
+          tab !== "collect" ? (
+            <Button onClick={() => go("collect")}>
+              <HandCoins /> {t("school.fees.collect")}
+            </Button>
+          ) : undefined
+        }
+      />
       <Tabs
-        className="mb-6"
+        className="mb-5"
+        label={t("school.fees.title")}
         value={tab}
-        onChange={setTab}
+        onChange={go}
         items={[
-          { value: "overview", label: t("school.fees.overview") },
+          { value: "collect", label: t("school.fees.collect"), icon: <HandCoins /> },
+          { value: "defaulters", label: t("school.fees.defaulters") },
           { value: "records", label: t("school.fees.records") },
           { value: "structures", label: t("school.fees.structures") },
           { value: "discounts", label: t("school.fees.discounts") },
           { value: "payments", label: t("school.fees.payments") },
-          { value: "defaulters", label: t("school.fees.defaulters") },
+          { value: "overview", label: t("school.fees.overview") },
         ]}
       />
+      {tab === "collect" && <CollectFee initialQuery={q} />}
       {tab === "overview" && <Overview />}
-      {tab === "records" && <Records />}
+      {tab === "records" && <Records initialQuery={q} initialStatus={status} />}
       {tab === "structures" && <Structures />}
       {tab === "discounts" && <Discounts />}
       {tab === "payments" && <Payments />}
       {tab === "defaulters" && (
         <FeeDefaulters
           path={E.fee.defaulters}
+          collectHref={(uniqueId) => `${pathname}?tab=collect&q=${encodeURIComponent(uniqueId)}`}
           remind={async (studentIds, classId, message, sms) => {
             if (studentIds?.length) {
               for (const sid of studentIds) await api.post(E.schoolAdmin.feeNotices, compact({ studentId: sid, message, notifyParents: true, notifyStudent: true, sms }));
@@ -84,43 +126,62 @@ function Overview() {
   const months = asList<Rec>(d.collectionsByMonth).map((m) => ({ label: monthLabel(String(m.month ?? ""), locale), value: pickNum(m, "amount") }));
   const classes = asList<Rec>(d.byClass).map((c) => ({ label: String(c.className ?? ""), value: pickNum(c, "outstanding", "balance") }));
   const status = Object.entries((d.byStatus ?? {}) as Record<string, number | Rec>).map(([k, v]) => ({ label: tx(`enums.feeStatus.${k}`), value: typeof v === "number" ? v : pickNum(v, "count", "records"), color: statusColor(k) }));
+  const rate = pickNum(d, "collectionRate");
   return (
     <div className="space-y-6">
+      <section className="surface p-5 sm:p-6" data-testid="fees-headline">
+        <p className="font-display text-lg font-semibold leading-snug sm:text-xl">
+          {t("school.fees.headline", { collected: f.money(pickNum(d, "collected")), billed: f.money(pickNum(d, "billed")), rate: f.percent(rate) })}
+        </p>
+        <div role="progressbar" aria-valuenow={Math.round(rate)} aria-valuemin={0} aria-valuemax={100} aria-label={t("school.fees.collectionRate")} className="mt-4 flex h-4 w-full overflow-hidden rounded-full bg-warning/25">
+          <div className="h-full rounded-full bg-success transition-[width] duration-700" style={{ width: `${Math.min(100, Math.max(0, rate))}%` }} />
+        </div>
+        <div className="mt-2.5 flex flex-wrap justify-between gap-x-6 gap-y-1 text-sm">
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-success" aria-hidden /> {t("school.fees.collected")} <b className="num-block font-semibold">{f.money(pickNum(d, "collected"))}</b>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-warning/60" aria-hidden /> {t("school.fees.outstanding")} <b className="num-block font-semibold">{f.money(pickNum(d, "outstanding"))}</b>
+          </span>
+        </div>
+      </section>
       <StatGrid>
-        <StatCard icon={<Wallet />} label={t("school.fees.billed")} value={f.money(pickNum(d, "billed"))} />
-        <StatCard tone="blue" icon={<HandCoins />} label={t("school.fees.collected")} value={f.money(pickNum(d, "collected"))} hint={`${t("school.fees.collectionRate")}: ${f.percent(pickNum(d, "collectionRate"))}`} />
-        <StatCard tone="rose" icon={<Wallet />} label={t("school.fees.outstanding")} value={f.money(pickNum(d, "outstanding"))} hint={`${t("school.fees.overdue")}: ${f.money(pickNum(d, "overdue"))}`} />
-        <StatCard tone="amber" icon={<Users />} label={t("school.fees.defaulters")} value={f.number(pickNum(d, "defaulters"))} />
+        <StatCard area="marigold" icon={<Wallet />} label={t("school.fees.billed")} value={f.money(pickNum(d, "billed"))} />
+        <StatCard area="marigold" icon={<HandCoins />} label={t("school.fees.collected")} value={f.money(pickNum(d, "collected"))} hint={`${t("school.fees.collectionRate")}: ${f.percent(rate)}`} />
+        <StatCard area="marigold" icon={<Wallet />} label={t("school.fees.outstanding")} value={f.money(pickNum(d, "outstanding"))} hint={`${t("school.fees.overdue")}: ${f.money(pickNum(d, "overdue"))}`} />
+        <StatCard area="marigold" icon={<Users />} label={t("school.fees.defaulters")} value={f.number(pickNum(d, "defaulters"))} />
       </StatGrid>
-      <Panel title={t("school.fees.collectionRate")}>
-        <ProgressBar value={pickNum(d, "collectionRate")} tone="success" label={t("school.fees.collectionRate")} />
-      </Panel>
       <div className="grid gap-6 lg:grid-cols-3">
         <Panel title={t("school.fees.byMonth")} className="lg:col-span-2">
-          {months.length ? <AreaChart data={months} format={(n) => f.money(n)} /> : <EmptyState compact />}
+          {months.length >= 4 ? <AreaChart data={months} format={(n) => f.money(n)} /> : months.length ? <BarChart data={months} format={(n) => f.money(n)} label={t("school.fees.byMonth")} color="hsl(var(--success))" /> : <ChartEmpty />}
         </Panel>
-        <Panel title={t("common.status")}>{status.length ? <DonutChart data={status} format={f.number} /> : <EmptyState compact />}</Panel>
+        <Panel title={t("school.fees.billsByStatus")}>{status.length ? <DonutChart data={status} format={f.number} /> : <ChartEmpty />}</Panel>
       </div>
-      <Panel title={`${t("school.fees.byClass")} — ${t("school.fees.outstanding")}`}>{classes.length ? <BarChart data={classes} format={(n) => f.money(n)} /> : <EmptyState compact />}</Panel>
+      {classes.some((c) => c.value > 0) && (
+        <Panel title={t("school.fees.outstandingByClass")}>
+          <BarChart data={classes} format={(n) => f.money(n)} label={t("school.fees.outstandingByClass")} color="hsl(var(--warning))" />
+        </Panel>
+      )}
     </div>
   );
 }
 
-function Records() {
+function Records({ initialQuery = "", initialStatus = "" }: { initialQuery?: string; initialStatus?: string }) {
   const { t, tx } = useI18n();
   const f = useFormat();
   const toast = useToast();
+  const periodLabel = usePeriodLabel();
   const { classOptions } = useClasses();
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(["UNPAID", "PARTIAL", "OVERDUE", "PAID", "WAIVED"].includes(initialStatus.toUpperCase()) ? initialStatus.toUpperCase() : "");
   const [classId, setClassId] = useState("");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialQuery);
   const [page, setPage] = useState(1);
   const [pay, setPay] = useState<Rec | null>(null);
   const [plan, setPlan] = useState<Rec | null>(null);
   const [waive, setWaive] = useState<Rec | null>(null);
   const [generate, setGenerate] = useState(false);
   const q = useApi<unknown>(E.fee.records, { page, limit: 25, status: status || undefined, classId: classId || undefined, search: search.trim() || undefined });
-  const raw = q.data as Rec | undefined;
+  const totals = ((q.meta as unknown as Rec | undefined)?.totals ?? (q.data as Rec | undefined)?.totals) as Rec | undefined;
   const remind = async (r: Rec) => {
     try {
       await api.post(E.fee.remind(String(r.id)), {});
@@ -129,32 +190,28 @@ function Records() {
       toast.error((e as Error).message);
     }
   };
+  const open = (r: Rec) => pickNum(r, "balance") > 0 && r.status !== "WAIVED";
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-end gap-3">
-        <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("school.fees.searchStudent")} className="w-full sm:w-64" />
-        <div className="w-44">
+        <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("school.fees.searchStudent")} className="w-full sm:w-72" />
+        <div className="min-w-0 flex-1 basis-36 sm:w-44 sm:flex-none">
           <Select aria-label={t("common.status")} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} options={["UNPAID", "PARTIAL", "OVERDUE", "PAID", "WAIVED"].map((s) => ({ value: s, label: tx(`enums.feeStatus.${s}`) }))} placeholder={t("platform.schools.allStatuses")} className="h-10" />
         </div>
-        <div className="w-44">
+        <div className="min-w-0 flex-1 basis-36 sm:w-44 sm:flex-none">
           <Select aria-label={t("common.class")} value={classId} onChange={(e) => { setClassId(e.target.value); setPage(1); }} options={classOptions} placeholder={t("school.people.allClasses")} className="h-10" />
         </div>
-        <div className="ms-auto flex gap-2">
+        <div className="flex w-full gap-2 sm:ms-auto sm:w-auto">
           <ExportMenu path={E.export.fee} name="fees" query={{ classId: classId || undefined, status: status || undefined }} />
-          <Button onClick={() => setGenerate(true)}>
+          <Button variant="outline" className="flex-1 sm:flex-none" onClick={() => setGenerate(true)}>
             <FilePlus2 /> {t("school.fees.generate")}
           </Button>
         </div>
       </div>
-      {raw?.totals && (
-        <div className="mb-4 grid grid-cols-3 gap-3 text-center">
-          {(["billed", "paid", "balance"] as const).map((k) => (
-            <div key={k} className="surface p-3">
-              <p className="text-xs text-muted-foreground">{t(`school.fees.${k === "paid" ? "collected" : k === "balance" ? "outstanding" : "billed"}` as TKey)}</p>
-              <p className="font-bold">{f.money(pickNum(raw.totals as Rec, k))}</p>
-            </div>
-          ))}
-        </div>
+      {totals && (
+        <p className="mb-3 px-1 text-sm text-muted-foreground" data-testid="fee-totals">
+          {t("school.fees.totalsLine", { billed: f.money(pickNum(totals, "billed")), paid: f.money(pickNum(totals, "paid")), balance: f.money(pickNum(totals, "balance")) })}
+        </p>
       )}
       <DataTable
         rows={q.data ? asList<Rec>(q.data, "records") : undefined}
@@ -164,44 +221,49 @@ function Records() {
         meta={q.meta}
         onPage={setPage}
         rowKey={(r) => String(r.id)}
+        onRowClick={(r) => (open(r) ? setPay(r) : undefined)}
+        empty={<EmptyState title={t("school.fees.noRecords")} description={t("school.fees.noRecordsHint")} action={<Button onClick={() => setGenerate(true)}><FilePlus2 /> {t("school.fees.generate")}</Button>} />}
         columns={[
           {
             key: "student",
             header: t("common.student"),
             primary: true,
             cell: (r) => (
-              <div>
-                <p className="font-medium">{fullName(r.student?.user as Rec)}</p>
-                <p className="text-xs text-muted-foreground">
-                  <span className="font-mono ltr-nums">{pickStr(r, "student.user.uniqueId")}</span> · {pickStr(r, "student.class.name")} {pickStr(r, "student.section.name")}
+              <div className="min-w-0">
+                <p className="truncate font-medium">{fullName(r.student?.user as Rec)}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  <bdi className="ltr-nums">{shortClassLabel(pickStr(r, "student.class.name"), pickStr(r, "student.section.name") || undefined)}</bdi> · <bdi className="ltr-nums">{pickStr(r, "student.user.uniqueId")}</bdi>
                 </p>
               </div>
             ),
           },
-          { key: "fee", header: t("school.fees.feeName"), cell: (r) => `${pickStr(r, "feeStructure.name")}${r.period ? ` · ${r.period}` : ""}` },
+          { key: "feeName", header: t("school.fees.feeName"), meta: true, cell: (r) => <span className="line-clamp-1">{pickStr(r, "feeStructure.name")}</span> },
+          { key: "period", header: t("school.fees.period"), meta: true, cell: (r) => (r.period ? periodLabel(r.period) : "—") },
           { key: "due", header: t("common.dueDate"), cell: (r) => f.date(r.dueDate), mobileHidden: true },
-          { key: "final", header: t("school.fees.final"), cell: (r) => f.money(r.finalAmount), align: "end" },
-          { key: "balance", header: t("school.fees.balance"), cell: (r) => <span className={pickNum(r, "balance") > 0 ? "font-semibold text-destructive" : ""}>{f.money(r.balance)}</span>, align: "end" },
-          { key: "status", header: t("common.status"), cell: (r) => <Badge tone={toneFor(r.isOverdue ? "OVERDUE" : String(r.status))}>{tx(`enums.feeStatus.${r.isOverdue && r.status !== "PAID" ? "OVERDUE" : r.status}`)}</Badge> },
+          { key: "final", header: t("school.fees.final"), cell: (r) => f.money(r.finalAmount), align: "end", mobileHidden: true },
+          { key: "balance", header: t("school.fees.balance"), trailing: true, cell: (r) => <span className={pickNum(r, "balance") > 0 ? "font-semibold text-destructive" : "text-muted-foreground"}>{f.money(r.balance)}</span>, align: "end" },
+          { key: "status", header: t("common.status"), meta: true, cell: (r) => <Badge tone={toneFor(r.isOverdue ? "OVERDUE" : String(r.status))}>{tx(`enums.feeStatus.${r.isOverdue && r.status !== "PAID" ? "OVERDUE" : r.status}`)}</Badge> },
           {
             key: "actions",
             header: "",
             align: "end",
             cell: (r) =>
-              pickNum(r, "balance") > 0 && r.status !== "WAIVED" ? (
-                <div className="flex justify-end gap-1">
+              open(r) ? (
+                <div className="flex items-center justify-end gap-1.5">
                   <Button size="sm" onClick={() => setPay(r)}>
                     <HandCoins /> {t("school.fees.recordPayment")}
                   </Button>
-                  <Button size="icon-sm" variant="ghost" aria-label={t("school.fees.installments")} title={t("school.fees.installments")} onClick={() => setPlan(r)}>
-                    <Layers />
-                  </Button>
-                  <Button size="icon-sm" variant="ghost" aria-label={t("school.fees.remind")} title={t("school.fees.remind")} onClick={() => void remind(r)}>
-                    <BellRing />
-                  </Button>
-                  <Button size="icon-sm" variant="ghost" aria-label={t("school.fees.waive")} title={t("school.fees.waive")} onClick={() => setWaive(r)}>
-                    <Percent />
-                  </Button>
+                  <RowMenu label={`${t("common.more")} — ${fullName(r.student?.user as Rec)}`}>
+                    <MenuItem icon={<Layers />} onSelect={() => setPlan(r)}>
+                      {t("school.fees.installments")}
+                    </MenuItem>
+                    <MenuItem icon={<BellRing />} onSelect={() => void remind(r)}>
+                      {t("school.fees.remindParents")}
+                    </MenuItem>
+                    <MenuItem icon={<Percent />} danger onSelect={() => setWaive(r)}>
+                      {t("school.fees.waiveFee")}
+                    </MenuItem>
+                  </RowMenu>
                 </div>
               ) : null,
           },
@@ -215,62 +277,30 @@ function Records() {
   );
 }
 
-function PaymentModal({ record, installment, onClose }: { record: Rec; installment?: Rec; onClose: () => void }) {
-  const { t, tx } = useI18n();
-  const f = useFormat();
-  const toast = useToast();
-  const [form, setForm] = useState({ amount: String(installment ? pickNum(installment, "amount") - pickNum(installment, "paidAmount") : pickNum(record, "balance")), method: "CASH", transactionId: "", paidAt: todayISODate(), remarks: "" });
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
-  const m = useMutation(
-    () => api.post<Rec>(E.fee.pay(String(record.id)), compact({ amount: Number(form.amount), method: form.method, transactionId: form.transactionId, paidAt: dateInputToISO(form.paidAt), remarks: form.remarks, installmentId: installment?.id })),
-    {
-      onSuccess: ({ data }) => {
-        const p = (data?.payment ?? data) as Rec;
-        toast.success(t("school.fees.paymentRecorded", { no: String(p?.receiptNumber ?? "") }));
-        invalidate(E.fee.records, E.fee.summary, E.fee.payments, E.fee.defaulters);
-        if (p?.id) void downloadFile(E.fee.receiptPdf(String(p.id)), `receipt-${p.receiptNumber ?? p.id}.pdf`).catch(() => undefined);
-        onClose();
-      },
-    }
-  );
+/** "More" on a row: every choice has words, the risky one is last and red. */
+function RowMenu({ label, children }: { label: string; children: ReactNode }) {
+  const { t } = useI18n();
   return (
-    <Modal
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={t("school.fees.recordPayment")}
-      description={`${fullName(record.student?.user as Rec)} · ${pickStr(record, "feeStructure.name")} · ${t("school.fees.balance")}: ${f.money(record.balance)}`}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          <Button loading={m.pending} onClick={() => void m.run()}>
-            <Receipt /> {t("school.fees.recordPayment")}
-          </Button>
-        </>
-      }
-    >
-      <form className="space-y-4" onSubmit={(e: FormEvent) => { e.preventDefault(); void m.run(); }}>
-        <FormError message={m.error?.message} />
-        <FormGrid>
-          <Field label={t("common.amount")} error={m.fieldErrors.amount}>
-            <Input type="number" min={1} value={form.amount} onChange={set("amount")} />
-          </Field>
-          <Field label={t("school.fees.method")}>
-            <Select value={form.method} onChange={set("method")} options={METHODS.map((x) => ({ value: x, label: tx(`enums.payment.${x}`) }))} />
-          </Field>
-          <Field label={t("school.fees.transactionId")} optional>
-            <Input value={form.transactionId} onChange={set("transactionId")} />
-          </Field>
-          <Field label={t("school.fees.paidAt")}>
-            <Input type="date" value={form.paidAt} onChange={set("paidAt")} />
-          </Field>
-        </FormGrid>
-        <Field label={t("common.remarks")} optional>
-          <Input value={form.remarks} onChange={set("remarks")} />
-        </Field>
-      </form>
-    </Modal>
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <Button size="sm" variant="ghost" aria-label={label}>
+          <MoreHorizontal /> <span className="hidden xl:inline">{t("common.more")}</span>
+        </Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="end" className="z-50 min-w-[220px] rounded-xl border bg-popover p-1.5 shadow-lift">
+          {children}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+function MenuItem({ children, icon, onSelect, danger }: { children: ReactNode; icon: ReactNode; onSelect: () => void; danger?: boolean }) {
+  return (
+    <DropdownMenu.Item onSelect={onSelect} className={cn("flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm outline-none [&_svg]:h-4 [&_svg]:w-4", danger ? "text-destructive data-[highlighted]:bg-destructive/10" : "data-[highlighted]:bg-muted")}>
+      {icon} {children}
+    </DropdownMenu.Item>
   );
 }
 
@@ -440,12 +470,15 @@ function Structures() {
   const [edit, setEdit] = useState<Rec | null | undefined>(undefined);
   return (
     <div>
-      <div className="mb-4 flex justify-end">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-xl text-sm text-muted-foreground">{t("school.fees.structuresHint")}</p>
         <Button onClick={() => setEdit(null)}>
           <Plus /> {t("school.fees.newStructure")}
         </Button>
       </div>
       <DataTable
+        onRowClick={(r) => setEdit(r)}
+        empty={<EmptyState title={t("school.fees.noStructures")} description={t("school.fees.structuresHint")} action={<Button onClick={() => setEdit(null)}><Plus /> {t("school.fees.newStructure")}</Button>} />}
         rows={q.data ? asList<Rec>(q.data, "structures") : undefined}
         loading={q.loading}
         error={q.error}
@@ -463,27 +496,28 @@ function Structures() {
             header: "",
             align: "end",
             cell: (r) => (
-              <div className="flex justify-end">
-                <Button size="icon-sm" variant="ghost" aria-label={t("common.edit")} onClick={() => setEdit(r)}>
-                  <Pencil />
+              <div className="flex items-center justify-end gap-1.5">
+                <Button size="sm" variant="outline" onClick={() => setEdit(r)}>
+                  <Pencil /> {t("common.edit")}
                 </Button>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={t("common.delete")}
-                  onClick={async () => {
-                    if (!(await confirm({ title: t("common.confirmDelete"), body: String(r.name), danger: true, confirmLabel: t("common.delete") }))) return;
-                    try {
-                      await api.delete(E.fee.structure(String(r.id)));
-                      invalidate(E.fee.structures);
-                      toast.success(t("common.deletedOk"));
-                    } catch (e) {
-                      toast.error((e as Error).message);
-                    }
-                  }}
-                >
-                  <Trash2 />
-                </Button>
+                <RowMenu label={`${t("common.more")} — ${String(r.name)}`}>
+                  <MenuItem
+                    danger
+                    icon={<Trash2 />}
+                    onSelect={async () => {
+                      if (!(await confirm({ title: t("common.confirmDelete"), body: String(r.name), danger: true, confirmLabel: t("common.delete") }))) return;
+                      try {
+                        await api.delete(E.fee.structure(String(r.id)));
+                        invalidate(E.fee.structures);
+                        toast.success(t("common.deletedOk"));
+                      } catch (e) {
+                        toast.error((e as Error).message);
+                      }
+                    }}
+                  >
+                    {t("common.delete")}
+                  </MenuItem>
+                </RowMenu>
               </div>
             ),
           },
@@ -629,7 +663,8 @@ function Discounts() {
   const [mode, setMode] = useState<"student" | "sibling" | null>(null);
   return (
     <div>
-      <div className="mb-4 flex justify-end gap-2">
+      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+        <p className="me-auto max-w-xl text-sm text-muted-foreground">{t("school.fees.discountsHint")}</p>
         <Button variant="outline" onClick={() => setMode("sibling")}>
           <Users /> {t("school.fees.siblingDiscount")}
         </Button>
@@ -638,6 +673,7 @@ function Discounts() {
         </Button>
       </div>
       <DataTable
+        empty={<EmptyState title={t("school.fees.noDiscounts")} description={t("school.fees.discountsHint")} />}
         rows={q.data ? asList<Rec>(q.data, "discounts") : undefined}
         loading={q.loading}
         error={q.error}
@@ -655,11 +691,11 @@ function Discounts() {
             align: "end",
             cell: (r) => (
               <Button
-                size="icon-sm"
+                size="sm"
                 variant="ghost"
-                aria-label={t("common.delete")}
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                 onClick={async () => {
-                  if (!(await confirm({ title: t("common.confirmDelete"), danger: true, confirmLabel: t("common.delete") }))) return;
+                  if (!(await confirm({ title: t("school.fees.removeDiscountAsk"), danger: true, confirmLabel: t("school.fees.removeDiscount") }))) return;
                   try {
                     await api.delete(E.fee.discount(String(r.id)));
                     invalidate(E.fee.discounts);
@@ -669,7 +705,7 @@ function Discounts() {
                   }
                 }}
               >
-                <Trash2 />
+                <Trash2 /> {t("school.fees.removeDiscount")}
               </Button>
             ),
           },
@@ -765,48 +801,68 @@ function Payments() {
   const f = useFormat();
   const toast = useToast();
   const [page, setPage] = useState(1);
-  const q = useApi<unknown>(E.fee.payments, { page, limit: 25 });
+  const [search, setSearch] = useState("");
+  // The payments list has no search of its own: while searching, look through the latest 100.
+  const term = search.trim().toLowerCase();
+  const q = useApi<unknown>(E.fee.payments, term ? { page: 1, limit: 100 } : { page, limit: 25 });
+  const all = asList<Rec>(q.data, "payments");
+  const rows = term
+    ? all.filter((r) => {
+        const st = (r.student ?? r.feeRecord?.student) as Rec | undefined;
+        return [fullName((st?.user ?? st) as Rec), pickStr(st, "user.uniqueId"), String(r.receiptNumber ?? "")].join(" ").toLowerCase().includes(term);
+      })
+    : all;
+  const total = pickNum(q.meta as unknown as Rec, "totalAmount");
+  const count = pickNum(q.meta as unknown as Rec, "total");
   return (
-    <DataTable
-      rows={q.data ? asList<Rec>(q.data, "payments") : undefined}
-      loading={q.loading}
-      error={q.error}
-      onRetry={() => void q.reload()}
-      meta={q.meta}
-      onPage={setPage}
-      rowKey={(r) => String(r.id)}
-      columns={[
-        { key: "receipt", header: t("school.fees.receipt"), primary: true, cell: (r) => <span className="font-mono ltr-nums">{String(r.receiptNumber ?? "—")}</span> },
-        {
-          key: "student",
-          header: t("common.student"),
-          // The API nests the student under the fee record: payment.feeRecord.student.user.
-          cell: (r) => {
-            const st = (r.student ?? r.feeRecord?.student) as Rec | undefined;
-            const name = fullName((st?.user ?? st) as Rec);
-            if (!name) return "—";
-            return (
-              <div className="min-w-0">
-                <p className="truncate font-medium">{name}</p>
-                <p className="truncate text-xs text-muted-foreground ltr-nums">{[pickStr(st, "user.uniqueId"), pickStr(r, "feeRecord.feeStructure.name")].filter(Boolean).join(" · ")}</p>
-              </div>
-            );
+    <div>
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("school.fees.searchPayments")} className="w-full sm:w-80" />
+        {count > 0 && !term && <p className="text-sm text-muted-foreground">{t("school.fees.paymentsLine", { n: count, amount: f.money(total) })}</p>}
+      </div>
+      <DataTable
+        rows={q.data ? rows : undefined}
+        loading={q.loading}
+        error={q.error}
+        onRetry={() => void q.reload()}
+        meta={term ? undefined : q.meta}
+        onPage={setPage}
+        rowKey={(r) => String(r.id)}
+        empty={<EmptyState title={t("school.fees.noPayments")} description={t("school.fees.noPaymentsHint")} />}
+        columns={[
+          {
+            key: "student",
+            header: t("common.student"),
+            primary: true,
+            // The API nests the student under the fee record: payment.feeRecord.student.user.
+            cell: (r) => {
+              const st = (r.student ?? r.feeRecord?.student) as Rec | undefined;
+              const name = fullName((st?.user ?? st) as Rec);
+              if (!name) return "—";
+              return (
+                <div className="min-w-0">
+                  <p className="truncate font-medium">{name}</p>
+                  <p className="truncate text-xs text-muted-foreground">{[pickStr(st, "user.uniqueId"), pickStr(r, "feeRecord.feeStructure.name")].filter(Boolean).join(" · ")}</p>
+                </div>
+              );
+            },
           },
-        },
-        { key: "amount", header: t("common.amount"), cell: (r) => <span className="font-semibold">{f.money(r.amount)}</span>, align: "end" },
-        { key: "method", header: t("school.fees.method"), cell: (r) => tx(`enums.payment.${r.method}`) },
-        { key: "date", header: t("school.fees.paidAt"), cell: (r) => f.date(r.paidAt ?? r.createdAt) },
-        {
-          key: "actions",
-          header: "",
-          align: "end",
-          cell: (r) => (
-            <Button size="sm" variant="outline" onClick={() => void downloadFile(E.fee.receiptPdf(String(r.id)), `receipt-${r.receiptNumber ?? r.id}.pdf`).catch((e: Error) => toast.error(e.message))}>
-              <Download /> {t("school.fees.receipt")}
-            </Button>
-          ),
-        },
-      ]}
-    />
+          { key: "receipt", header: t("school.fees.receipt"), mobileHidden: true, cell: (r) => <bdi dir="ltr" className="whitespace-nowrap font-mono text-[13px]">{String(r.receiptNumber ?? "—")}</bdi> },
+          { key: "amount", header: t("common.amount"), trailing: true, cell: (r) => <span className="font-semibold">{f.money(r.amount)}</span>, align: "end" },
+          { key: "method", header: t("school.fees.method"), meta: true, cell: (r) => tx(`enums.payment.${r.method}`) },
+          { key: "date", header: t("school.fees.paidAt"), meta: true, cell: (r) => f.date(r.paidAt ?? r.createdAt) },
+          {
+            key: "actions",
+            header: "",
+            align: "end",
+            cell: (r) => (
+              <Button size="sm" variant="outline" onClick={() => void downloadFile(E.fee.receiptPdf(String(r.id)), `receipt-${r.receiptNumber ?? r.id}.pdf`).catch((e: Error) => toast.error(e.message))}>
+                <Download /> {t("school.fees.receipt")}
+              </Button>
+            ),
+          },
+        ]}
+      />
+    </div>
   );
 }

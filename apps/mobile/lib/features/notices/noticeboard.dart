@@ -15,6 +15,8 @@ import '../common/widgets.dart';
 
 Tone _priorityTone(String p) => switch (p) { 'URGENT' => Tone.bad, 'HIGH' => Tone.warn, _ => Tone.neutral };
 
+/// One sheet of paper on the noticeboard. A pinned notice is tinted in the
+/// notices' rose with a push pin; the date is said in words ("Today", "Monday").
 class NoticeCard extends StatelessWidget {
   const NoticeCard({super.key, required this.notice, this.onTap, this.compact = false});
   final Json notice;
@@ -24,35 +26,67 @@ class NoticeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final n = notice;
     final t = Theme.of(context);
+    final s = t.colorScheme;
+    final tone = context.area(Area.rose);
     final priority = jStr(n, ['priority'], 'NORMAL');
     final category = jStr(n, ['category']);
+    final pinned = jBool(n, ['isPinned']);
+    final title = jStr(n, ['title']);
+    final body = jStr(n, ['content', 'body']);
+    final poster = jName(n['postedByUser'] ?? n['postedBy']);
+    final files = n['attachments'] is List ? (n['attachments'] as List).length : 0;
     return AppCard(
       onTap: onTap,
+      color: pinned ? Color.alphaBlend(tone.soft, AppTheme.cardColor(s)) : null,
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          if (jBool(n, ['isPinned'])) ...[
-            Icon(Icons.push_pin_rounded, size: 16, color: t.colorScheme.primary),
-            const SizedBox(width: 6),
+          if (pinned) ...[
+            Container(
+              key: const Key('notice-pinned'),
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(gradient: tone.gradient, shape: BoxShape.circle),
+              child: Transform.rotate(angle: 0.5, child: Icon(Icons.push_pin_rounded, size: 15, color: tone.on)),
+            ),
+            const SizedBox(width: 8),
+            Text(context.tr('Pinned'), style: t.textTheme.labelSmall?.copyWith(color: tone.text, fontWeight: FontWeight.w700)),
+            const SizedBox(width: 8),
           ],
-          Expanded(child: Text(jStr(n, ['title']), textDirection: textDirectionOf(jStr(n, ['title'])), maxLines: compact ? 1 : 3, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall)),
-          if (priority == 'URGENT' || priority == 'HIGH') StatusChip(priority, tone: _priorityTone(priority)),
+          if (priority == 'URGENT' || priority == 'HIGH') ...[
+            StatusChip(priority == 'HIGH' ? 'Important' : 'Urgent', tone: _priorityTone(priority)),
+            const SizedBox(width: 8),
+          ],
+          if (!pinned && category.isNotEmpty && category != 'GENERAL') Flexible(child: StatusChip(category, tone: Tone.info)),
+          const Spacer(),
+          Text(context.dayWords(jDate(n, ['createdAt'])), style: t.textTheme.labelSmall),
         ]),
-        const SizedBox(height: 4),
-        Text(jStr(n, ['content', 'body']), textDirection: textDirectionOf(jStr(n, ['content', 'body'])),
-            maxLines: compact ? 2 : 4,
+        const SizedBox(height: 8),
+        Text(title,
+            textDirection: textDirectionOf(title),
+            textAlign: appStart(context),
+            maxLines: compact ? 1 : 3,
             overflow: TextOverflow.ellipsis,
-            style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-        const SizedBox(height: 6),
-        Row(children: [
-          if (category.isNotEmpty && category != 'GENERAL') ...[StatusChip(category, tone: Tone.info), const SizedBox(width: 8)],
-          Expanded(
-            child: Text(
-                [jName(n['postedByUser'] ?? n['postedBy']), fmtDate(jDate(n, ['createdAt']), context.lang)]
-                    .where((e) => e.isNotEmpty)
-                    .join(' · '),
-                style: t.textTheme.labelSmall),
-          ),
-        ]),
+            style: writtenStyle(context, t.textTheme.titleMedium, title)),
+        const SizedBox(height: 2),
+        Text(body,
+            textDirection: textDirectionOf(body),
+            textAlign: appStart(context),
+            maxLines: compact ? 2 : 3,
+            overflow: TextOverflow.ellipsis,
+            style: writtenStyle(context, t.textTheme.bodyMedium?.copyWith(color: s.onSurfaceVariant), body)),
+        if (!compact && (poster.isNotEmpty || files > 0)) ...[
+          const SizedBox(height: 10),
+          Row(children: [
+            if (poster.isNotEmpty) ...[
+              Avatar(name: poster, radius: 11),
+              const SizedBox(width: 6),
+              Expanded(child: Text(poster, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.labelSmall)),
+            ] else
+              const Spacer(),
+            if (files > 0) IconWords(Icons.attach_file_rounded, files == 1 ? context.tr('1 file') : context.tr('{n} files', {'n': files})),
+          ]),
+        ],
       ]),
     );
   }
@@ -79,6 +113,10 @@ class _NoticeboardScreenState extends ConsumerState<NoticeboardScreen> {
   }
 
   void _open(Json n, bool canManage) {
+    final title = jStr(n, ['title']);
+    final body = jStr(n, ['content', 'body']);
+    final poster = jName(n['postedByUser'] ?? n['postedBy']);
+    final pinned = jBool(n, ['isPinned']);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -86,57 +124,62 @@ class _NoticeboardScreenState extends ConsumerState<NoticeboardScreen> {
         expand: false,
         initialChildSize: 0.6,
         maxChildSize: 0.92,
-        builder: (c, scroll) => ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [
-          Text(jStr(n, ['title']), textDirection: textDirectionOf(jStr(n, ['title'])), style: Theme.of(c).textTheme.titleLarge),
-          const SizedBox(height: 4),
-          Text(
-              [jName(n['postedByUser'] ?? n['postedBy']), fmtDateTime(jDate(n, ['createdAt']), c.lang)]
-                  .where((e) => e.isNotEmpty)
-                  .join(' · '),
-              style: Theme.of(c).textTheme.bodySmall),
-          const SizedBox(height: 14),
-          SelectableText(jStr(n, ['content', 'body']), textDirection: textDirectionOf(jStr(n, ['content', 'body'])), style: Theme.of(c).textTheme.bodyLarge),
-          const SizedBox(height: 10),
-          AttachmentChips(attachments: attachmentsOf(n['attachments'])),
-          if (canManage) ...[
-            const Divider(height: 28),
+        builder: (c, scroll) {
+          final t = Theme.of(c);
+          return ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [
             Row(children: [
+              AreaIcon.soft(Area.rose, pinned ? Icons.push_pin_rounded : Icons.campaign_rounded, size: 44),
+              const SizedBox(width: 12),
               Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(c);
-                    final pinned = jBool(n, ['isPinned']);
-                    final ok = await guard(
-                        context,
-                        () => ref.read(actionsProvider).pinAnnouncement(jId(n), !pinned),
-                        success: context.tr(pinned ? 'Unpinned' : 'Pinned to the top'));
-                    if (ok) _reload();
-                  },
-                  icon: Icon(jBool(n, ['isPinned']) ? Icons.push_pin_outlined : Icons.push_pin_rounded, size: 18),
-                  label: Text(c.tr(jBool(n, ['isPinned']) ? 'Unpin' : 'Pin')),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(foregroundColor: AppTheme.danger),
-                  onPressed: () async {
-                    Navigator.pop(c);
-                    if (!await confirm(context, context.tr('Delete this notice?'), danger: true, yes: context.tr('Delete'))) return;
-                    if (!mounted) return;
-                    final ok = await guard(context, () => ref.read(actionsProvider).deleteAnnouncement(jId(n)),
-                        success: context.tr('Notice deleted'));
-                    if (ok) _reload();
-                  },
-                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                  label: Text(c.tr('Delete')),
-                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (poster.isNotEmpty) Text(poster, style: t.textTheme.labelLarge),
+                  Text(c.fullDateWords(jDate(n, ['createdAt'])), style: t.textTheme.bodySmall),
+                ]),
               ),
             ]),
-          ],
-        ]),
+            const SizedBox(height: 14),
+            Text(title, textDirection: textDirectionOf(title), style: writtenStyle(c, t.textTheme.titleLarge, title)),
+            const SizedBox(height: 10),
+            SelectableText(body, textDirection: textDirectionOf(body), style: writtenStyle(c, t.textTheme.bodyLarge, body)),
+            const SizedBox(height: 10),
+            AttachmentChips(attachments: attachmentsOf(n['attachments'])),
+            if (canManage) ...[
+              const Divider(height: 28),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  Navigator.pop(c);
+                  final ok = await guard(context, () => ref.read(actionsProvider).pinAnnouncement(jId(n), !pinned),
+                      success: context.tr(pinned ? 'Unpinned' : 'Pinned to the top'));
+                  if (ok) _reload();
+                },
+                icon: Icon(pinned ? Icons.push_pin_outlined : Icons.push_pin_rounded, size: 18),
+                label: Text(c.tr(pinned ? 'Unpin' : 'Pin to the top')),
+              ),
+              const SizedBox(height: 8),
+              // The dangerous action sits last and asks first.
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: Tone.bad.color(t.colorScheme), minimumSize: const Size.fromHeight(48)),
+                onPressed: () async {
+                  Navigator.pop(c);
+                  if (!await confirm(context, context.tr('Delete this notice?'), danger: true, yes: context.tr('Delete'))) return;
+                  if (!mounted) return;
+                  final ok =
+                      await guard(context, () => ref.read(actionsProvider).deleteAnnouncement(jId(n)), success: context.tr('Notice deleted'));
+                  if (ok) _reload();
+                },
+                icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                label: Text(c.tr('Delete')),
+              ),
+            ],
+          ]);
+        },
       ),
     );
+  }
+
+  Future<void> _create() async {
+    final ok = await push<bool>(context, const CreateNoticeScreen());
+    if (ok == true) _reload();
   }
 
   @override
@@ -149,8 +192,16 @@ class _NoticeboardScreenState extends ConsumerState<NoticeboardScreen> {
           query: {'archived': archived ? 'true' : 'false', 'studentId': widget.studentId},
           hints: const ['announcements', 'notices'],
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-          emptyMessage: context.tr(archived ? 'The archive is empty' : 'No notices right now'),
-          emptyIcon: Icons.campaign_outlined,
+          emptyBuilder: (context) => Padding(
+            padding: const EdgeInsets.only(top: 40),
+            child: FriendlyEmpty(
+              area: Area.rose,
+              title: context.tr(archived ? 'The archive is empty' : 'No notices right now'),
+              message: context.tr(archived ? 'Old notices are kept here.' : 'New notices from the school will be pinned up here.'),
+              actionLabel: canPost && !archived ? context.tr('New notice') : null,
+              onAction: canPost && !archived ? _create : null,
+            ),
+          ),
           sort: (a, b) => (jBool(b, ['isPinned']) ? 1 : 0) - (jBool(a, ['isPinned']) ? 1 : 0),
           itemBuilder: (context, n, _) => NoticeCard(notice: n, onTap: () => _open(n, canPost)),
         );
@@ -163,10 +214,7 @@ class _NoticeboardScreenState extends ConsumerState<NoticeboardScreen> {
         ),
         floatingActionButton: canPost
             ? FloatingActionButton.extended(
-                onPressed: () async {
-                  final ok = await push<bool>(context, const CreateNoticeScreen());
-                  if (ok == true) _reload();
-                },
+                onPressed: _create,
                 icon: const Icon(Icons.add_rounded),
                 label: Text(context.tr('New notice')),
               )

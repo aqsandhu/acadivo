@@ -110,6 +110,8 @@ class PagedList extends ConsumerStatefulWidget {
     this.padding = kPagePadding,
     this.filter,
     this.sort,
+    this.emptyBuilder,
+    this.groupHeader,
   });
 
   final String path;
@@ -127,6 +129,13 @@ class PagedList extends ConsumerStatefulWidget {
   /// Optional client-side filter (e.g. quick search on loaded rows).
   final bool Function(Json item)? filter;
   final int Function(Json a, Json b)? sort;
+
+  /// Replaces the default empty state (e.g. a `FriendlyEmpty` with a first step).
+  final WidgetBuilder? emptyBuilder;
+
+  /// A heading above [item] when it starts a new group ("Today", "Teachers");
+  /// [previous] is the row before it (null for the first). Return null for none.
+  final Widget? Function(BuildContext context, Json? previous, Json item)? groupHeader;
 
   @override
   ConsumerState<PagedList> createState() => PagedListState();
@@ -236,6 +245,7 @@ class PagedListState extends ConsumerState<PagedList> {
             itemBuilder: (context, i) {
               if (head == 1 && i == 0) return widget.header!;
               final idx = i - head;
+              if (empty && widget.emptyBuilder != null) return widget.emptyBuilder!(context);
               if (empty) {
                 return Padding(
                   padding: const EdgeInsets.only(top: 48),
@@ -251,7 +261,10 @@ class PagedListState extends ConsumerState<PagedList> {
                   child: Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.4))),
                 );
               }
-              return widget.itemBuilder(context, rows[idx], reload);
+              final item = widget.itemBuilder(context, rows[idx], reload);
+              final group = widget.groupHeader?.call(context, idx == 0 ? null : rows[idx - 1], rows[idx]);
+              if (group == null) return item;
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [group, item]);
             },
           ),
         ),

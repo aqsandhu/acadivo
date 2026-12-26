@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { MessagesSquare, Share2 } from "lucide-react";
+import { ChevronDown, ChevronRight, MessagesSquare, Paperclip, Send, Share2 } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -24,7 +24,8 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
-import { fieldErrorUnder } from "@/lib/utils";
+import { cn, fieldErrorUnder } from "@/lib/utils";
+import { Dots, iso, pairLabel } from "../_lib/parts";
 import { AiAssistedBadge, isAiAssisted } from "@/components/feature/ai/AiNotice";
 import { TeacherAiAssist } from "@/components/feature/ai/TeacherAiAssist";
 
@@ -53,14 +54,14 @@ export default function TeacherQuestions() {
             setPage(1);
           }}
           items={[
-            { value: "OPEN", label: tx("enums.question.OPEN") },
+            { value: "OPEN", label: t("classroom.qa.tabWaiting"), count: tab === "OPEN" && q.meta ? q.meta.total : undefined },
             { value: "ANSWERED", label: tx("enums.question.ANSWERED") },
             { value: "CLOSED", label: tx("enums.question.CLOSED") },
             { value: "ALL", label: t("common.all") },
           ]}
         />
         <div className="sm:w-72">
-          <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
+          <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("classroom.qa.searchPh")} />
         </div>
       </div>
       {q.initialLoading ? (
@@ -73,38 +74,63 @@ export default function TeacherQuestions() {
         </div>
       ) : items.length === 0 ? (
         <div className="surface">
-          <EmptyState icon={<MessagesSquare className="h-7 w-7" />} title={t("classroom.qa.empty")} />
+          {tab === "OPEN" && !search ? (
+            <EmptyState
+              illustration="done"
+              title={t("classroom.qa.noneWaiting")}
+              description={t("classroom.qa.noneWaitingSub")}
+              action={
+                <Button variant="soft" onClick={() => setTab("ANSWERED")}>
+                  {t("classroom.qa.seeAnswered")}
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState title={t("classroom.qa.empty")} />
+          )}
         </div>
       ) : (
-        <ul className="surface divide-y">
-          {items.map((it) => (
-            <li key={String(it.id)}>
-              <button type="button" onClick={() => setOpenId(String(it.id))} className="flex w-full items-start gap-3 p-4 text-start hover:bg-muted/40">
-                <Avatar name={fullName(it.student as Rec)} src={pickStr(it, "student.avatar") || undefined} size={38} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-semibold">{fullName(it.student as Rec)}</p>
-                    <span className="text-xs text-muted-foreground">
-                      {pickStr(it, "class.name")} – {pickStr(it, "section.name")}
-                      {it.subject ? ` · ${pickStr(it, "subject.name")}` : ""}
+        <ul className="surface divide-y overflow-hidden" data-testid="question-list">
+          {items.map((it) => {
+            const waiting = it.status === "OPEN";
+            return (
+              <li key={String(it.id)}>
+                <button type="button" onClick={() => setOpenId(String(it.id))} className="group flex w-full items-start gap-3 p-4 text-start transition-colors hover:bg-muted/50">
+                  <Avatar name={fullName(it.student as Rec)} src={pickStr(it, "student.avatar") || undefined} size={40} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold leading-snug">
+                      <bdi>{fullName(it.student as Rec)}</bdi>
                     </span>
-                  </div>
-                  {it.title && <p className="mt-0.5 font-medium">{String(it.title)}</p>}
-                  <p className="line-clamp-2 text-sm text-muted-foreground">{String(it.content ?? "")}</p>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-1.5">
-                  <Badge tone={toneFor(String(it.status))}>{tx(`enums.question.${it.status}`)}</Badge>
-                  {it.isSharedWithClass && (
-                    <Badge tone="info">
-                      <Share2 className="h-3 w-3" /> {t("classroom.qa.shared")}
-                    </Badge>
+                    <Dots className="text-[13px] text-muted-foreground" parts={[pairLabel(it), it.subject ? pickStr(it, "subject.name") : "", f.relative(it.createdAt)]} />
+                    {it.title && (
+                      <span className="mt-1.5 block font-medium" dir="auto">
+                        {String(it.title)}
+                      </span>
+                    )}
+                    <span className={cn("line-clamp-2 block text-[15px]", it.title ? "text-muted-foreground" : "mt-1.5")} dir="auto">
+                      {String(it.content ?? "")}
+                    </span>
+                    {(it.isSharedWithClass || isAiAssisted(it) || (!waiting && tab === "ALL")) && (
+                      <span className="mt-2 flex flex-wrap gap-1.5">
+                        {!waiting && tab === "ALL" && <Badge tone={toneFor(String(it.status))}>{tx(`enums.question.${it.status}`)}</Badge>}
+                        {it.isSharedWithClass && (
+                          <Badge tone="info">
+                            <Share2 className="h-3 w-3" /> {t("classroom.qa.shared")}
+                          </Badge>
+                        )}
+                        {isAiAssisted(it) && <AiAssistedBadge />}
+                      </span>
+                    )}
+                  </span>
+                  {waiting ? (
+                    <span className="mt-1 shrink-0 rounded-full bg-primary px-3.5 py-1.5 text-[13px] font-semibold text-primary-foreground transition-transform group-active:scale-95">{t("classroom.tdash.answer")}</span>
+                  ) : (
+                    <ChevronRight className="mt-2 h-5 w-5 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden />
                   )}
-                  {isAiAssisted(it) && <AiAssistedBadge />}
-                  <span className="text-xs text-muted-foreground">{f.relative(it.createdAt)}</span>
-                </div>
-              </button>
-            </li>
-          ))}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
       {q.meta && q.meta.totalPages > 1 && <Pagination page={q.meta.page} totalPages={q.meta.totalPages} total={q.meta.total} onPage={setPage} />}
@@ -124,13 +150,16 @@ function QuestionModal({ id, onClose }: { id: string; onClose: () => void }) {
   const [share, setShare] = useState(false);
   // True while the text in the box came from the AI helper (sent as aiAssisted, shown as a badge).
   const [aiUsed, setAiUsed] = useState(false);
+  const [needAnswer, setNeedAnswer] = useState(false);
+  const [attach, setAttach] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
   const refresh = () => {
     invalidate(E.qa.questions, E.teacher.dashboard);
     void q.reload();
   };
   const send = useMutation(() => api.post(E.qa.answer(id), { answer: answer.trim(), attachments: files, shareWithClass: share, ...(aiUsed ? { aiAssisted: true } : {}) }), {
     onSuccess: () => {
-      toast.success(t("common.sentOk"));
+      toast.success(t("classroom.qa.answerSent", { name: iso(it ? fullName(it.student as Rec) : "") }), share ? t("classroom.qa.answerSentShared") : undefined);
       refresh();
       onClose();
     },
@@ -151,15 +180,26 @@ function QuestionModal({ id, onClose }: { id: string; onClose: () => void }) {
       onOpenChange={(o) => !o && onClose()}
       size="lg"
       title={it ? fullName(it.student as Rec) : t("common.loading")}
-      description={it ? `${pickStr(it, "class.name")} – ${pickStr(it, "section.name")}${it.subject ? ` · ${pickStr(it, "subject.name")}` : ""} · ${f.dateTime(it.createdAt)}` : undefined}
+      description={it ? <Dots parts={[pairLabel(it), it.subject ? pickStr(it, "subject.name") : "", f.dateTime(it.createdAt)]} /> : undefined}
       footer={
         it && open ? (
           <>
             <Button variant="ghost" onClick={() => void close.run()} loading={close.pending}>
               {t("classroom.qa.close")}
             </Button>
-            <Button onClick={() => void send.run()} loading={send.pending} disabled={answer.trim().length < 1}>
-              {t("classroom.qa.sendAnswer")}
+            <Button
+              onClick={() => {
+                if (answer.trim().length < 1) {
+                  setNeedAnswer(true);
+                  box.current?.focus();
+                  return;
+                }
+                void send.run();
+              }}
+              loading={send.pending}
+              data-testid="answer-send"
+            >
+              <Send className="rtl:-scale-x-100" /> {t("classroom.qa.sendAnswer")}
             </Button>
           </>
         ) : it && it.status === "ANSWERED" ? (
@@ -178,33 +218,39 @@ function QuestionModal({ id, onClose }: { id: string; onClose: () => void }) {
         q.error ? <ErrorState error={q.error} onRetry={() => void q.reload()} /> : <ListSkeleton rows={2} />
       ) : (
         <div className="space-y-4">
-          <div className="rounded-xl border bg-muted/30 p-4">
+          <div className="rounded-2xl rounded-ss-md border border-area-coral/25 bg-area-coral/[.06] p-4">
             <div className="mb-2 flex items-center justify-between gap-2">
               <Badge tone={toneFor(String(it.status))}>{tx(`enums.question.${it.status}`)}</Badge>
               {it.isSharedWithClass && <Badge tone="info">{t("classroom.qa.shared")}</Badge>}
             </div>
-            {it.title && <p className="font-semibold">{String(it.title)}</p>}
-            <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{String(it.content ?? "")}</p>
+            {it.title && <p className="font-semibold" dir="auto">{String(it.title)}</p>}
+            <p className="whitespace-pre-wrap text-[15px] leading-relaxed" dir="auto">{String(it.content ?? "")}</p>
             <AttachmentList value={it.attachments} className="mt-3 flex flex-wrap gap-2" />
           </div>
           {it.answer ? (
-            <div className="rounded-xl border border-primary/30 bg-primary/5 p-4">
-              <p className="mb-1 flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary">
+            <div className="rounded-2xl rounded-se-md border border-primary/30 bg-primary/5 p-4">
+              <p className="mb-1 flex flex-wrap items-center gap-2 text-[13px] font-semibold text-[hsl(var(--primary-ink))]">
                 {t("classroom.qa.answer")} · {f.relative(it.answeredAt)}
-                {isAiAssisted(it) && <AiAssistedBadge className="normal-case tracking-normal" />}
+                {isAiAssisted(it) && <AiAssistedBadge />}
               </p>
-              <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{String(it.answer)}</p>
+              <p className="whitespace-pre-wrap text-[15px] leading-relaxed" dir="auto">{String(it.answer)}</p>
               <AttachmentList value={it.answerAttachments} className="mt-3 flex flex-wrap gap-2" />
             </div>
           ) : open ? (
             <>
-              <Field label={t("classroom.qa.yourAnswer")} error={send.fieldErrors.answer}>
-                <Textarea rows={7} maxLength={10000} value={answer} onChange={(e) => setAnswer(e.target.value)} autoFocus />
+              <Field label={t("classroom.qa.yourAnswer")} error={send.fieldErrors.answer ?? (needAnswer && !answer.trim() ? t("classroom.qa.needAnswer") : undefined)}>
+                <Textarea ref={box} rows={6} maxLength={10000} value={answer} placeholder={t("classroom.qa.answerPh")} onChange={(e) => setAnswer(e.target.value)} autoFocus />
               </Field>
               <TeacherAiAssist questionId={id} value={answer} onChange={setAnswer} onAiUsed={setAiUsed} />
-              <FilePicker value={files} onChange={setFiles} max={3} />
+              {attach || files.length > 0 || fieldErrorUnder(send.fieldErrors, "attachments") ? (
+                <FilePicker value={files} onChange={setFiles} max={3} />
+              ) : (
+                <Button type="button" variant="ghost" size="sm" className="-ms-2" onClick={() => setAttach(true)}>
+                  <Paperclip /> {t("classroom.qa.attach")} <ChevronDown />
+                </Button>
+              )}
               {fieldErrorUnder(send.fieldErrors, "attachments") && <p role="alert" className="text-xs font-medium text-destructive">{fieldErrorUnder(send.fieldErrors, "attachments")}</p>}
-              <label className="flex items-start gap-3 rounded-xl border p-3">
+              <label className="flex items-start gap-3 rounded-2xl border p-3.5">
                 <Switch checked={share} onCheckedChange={setShare} aria-label={t("classroom.qa.shareWithClass")} />
                 <span>
                   <span className="block text-sm font-medium">{t("classroom.qa.shareWithClass")}</span>

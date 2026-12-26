@@ -1,7 +1,7 @@
 "use client";
 /** Library building blocks shared by the staff desk, the reader view and the parent view. */
 import { useState } from "react";
-import { BookOpen, BookmarkPlus, Clock, Library as LibraryIcon, RotateCcw, Search, X } from "lucide-react";
+import { BookOpen, BookmarkPlus, Check, Clock, RotateCcw, X } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -10,13 +10,14 @@ import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
+import { AREA, type Area } from "@/lib/areas";
+import { AreaIcon } from "@/components/ui/area-icon";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
 import { Pagination } from "@/components/ui/pagination";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
-import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
 
@@ -26,48 +27,127 @@ export const fineTone = (s?: string): Tone => (s === "UNPAID" ? "danger" : s ===
 /** Refresh every library list after a write. */
 export const refreshLibrary = () => invalidate("/library");
 
-/** Book cover (or a calm placeholder). Only http(s) images are shown. */
-export function Cover({ url, title, className }: { url?: string | null; title?: string; className?: string }) {
+const COVER_AREAS: Area[] = ["clay", "pine", "indigo", "teal", "violet", "rose", "sky", "coral", "leaf", "slate"];
+const hashOf = (s: string) => {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return Math.abs(h);
+};
+
+/**
+ * Book cover. With no picture the cover is drawn from the title: a cloth-bound book in one of the
+ * area colours (the same book always gets the same colour), with a spine, two gilt rules and the
+ * title, or its first letter on small covers. Only http(s) images are shown.
+ */
+export function Cover({ url, title, className, size = "md" }: { url?: string | null; title?: string; className?: string; size?: "sm" | "md" | "lg" }) {
   const safe = typeof url === "string" && /^https?:\/\//i.test(url) ? url : null;
-  return (
-    <div className={cn("flex h-20 w-14 shrink-0 items-center justify-center overflow-hidden rounded-md bg-primary/10 text-primary", className)}>
-      {safe ? (
-        // eslint-disable-next-line @next/next/no-img-element
+  const name = String(title ?? "").trim();
+  const h = hashOf(name || "book");
+  const area = COVER_AREAS[h % COVER_AREAS.length]!;
+  const dims = size === "lg" ? "h-[132px] w-[92px] rounded-[10px]" : size === "sm" ? "h-14 w-10 rounded-md" : "h-20 w-14 rounded-lg";
+  if (safe) {
+    return (
+      <div className={cn("shrink-0 overflow-hidden bg-muted shadow-soft ring-1 ring-border/60 dark:shadow-none", dims, className)}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={safe} alt={title ?? ""} loading="lazy" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+      </div>
+    );
+  }
+  const first = Array.from(name)[0] ?? "";
+  return (
+    <div
+      aria-hidden
+      data-testid="book-cover"
+      className={cn("relative flex shrink-0 select-none flex-col overflow-hidden text-area-on shadow-soft dark:shadow-none", AREA[area].solid, dims, className)}
+    >
+      {/* light from the top corner, a darker spine on the binding side */}
+      <span className="absolute inset-0 bg-gradient-to-br from-white/25 via-transparent to-black/20" />
+      <span className="absolute inset-y-0 start-0 w-[11%] bg-black/20" />
+      <span className="absolute inset-y-0 start-[11%] w-px bg-white/25" />
+      {size === "lg" ? (
+        <span className="relative flex h-full flex-col justify-between py-2.5 pe-2 ps-[calc(11%+8px)]">
+          <span className="h-px w-full bg-white/55" />
+          {/* Drawn with CSS so the title is on the page once (reading aloud, find-in-page). */}
+          <span dir="auto" data-title={name} className="line-clamp-4 text-center font-display text-[11px] [overflow-wrap:anywhere] font-semibold leading-[1.35] before:content-[attr(data-title)] rtl:leading-[1.9]" />
+          <span className="flex flex-col items-center gap-1">
+            <span className={cn("h-1.5 w-1.5 rotate-45 bg-white/70", h % 2 && "rounded-full")} />
+            <span className="h-px w-full bg-white/55" />
+          </span>
+        </span>
       ) : (
-        <BookOpen className="h-6 w-6" aria-hidden />
+        <span className="relative flex h-full flex-col items-center justify-center gap-1 ps-[11%]">
+          <span className="h-px w-1/2 bg-white/55" />
+          <span className={cn("font-display font-semibold leading-none", size === "sm" ? "text-base" : "text-xl")}>{first}</span>
+          <span className="h-px w-1/2 bg-white/55" />
+        </span>
       )}
     </div>
   );
 }
 
-/** One loan row: book, reader, due date, overdue / fine state; actions come from the caller. */
+/** Whole days from today to a date (negative when it has passed). */
+export function daysUntil(v: unknown): number | null {
+  const d = v ? new Date(String(v)) : null;
+  if (!d || Number.isNaN(d.getTime())) return null;
+  const day = (x: Date) => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate());
+  return Math.round((day(d) - day(new Date())) / 86400000);
+}
+
+/** One loan row: book, reader, due date in words, overdue / fine state; actions come from the caller. */
 export function LoanRow({ loan, showReader, actions }: { loan: Rec; showReader?: boolean; actions?: React.ReactNode }) {
   const { t, tx } = useI18n();
   const f = useFormat();
   const overdue = !!loan.isOverdue;
   const status = overdue ? "OVERDUE" : String(loan.status);
+  const left = loan.status === "ACTIVE" ? daysUntil(loan.dueDate) : null;
+  const soon = !overdue && left !== null && left <= 2;
+  const dueWords =
+    left === null
+      ? ""
+      : overdue
+        ? t("library.desk.daysLate", { n: f.number(num(loan.overdueDays) || Math.abs(left)) })
+        : left <= 0
+          ? t("library.mine.dueToday")
+          : left === 1
+            ? t("library.mine.dueTomorrow")
+            : t("library.mine.dueIn", { n: f.number(left) });
   return (
-    <li className="flex flex-wrap items-start gap-3 p-4">
-      <Cover url={loan.book?.coverImageUrl} title={loan.book?.title} className="h-16 w-12" />
+    <li className={cn("flex flex-wrap items-start gap-3.5 p-4", overdue && "bg-destructive/[.04]")}>
+      <Cover url={loan.book?.coverImageUrl} title={loan.book?.title} />
       {/* basis-48: on a phone the buttons wrap under the text instead of squeezing it to a few pixels */}
       <div className="min-w-0 flex-1 basis-48">
-        <p className="font-semibold leading-snug" dir="auto">
+        <p className="text-start font-display text-[15px] font-semibold leading-snug" dir="auto">
           {String(loan.book?.title ?? "")}
         </p>
-        <p className="text-xs text-muted-foreground">
-          {loan.copy?.accessionNumber ? `${t("library.book.accession")}: ${loan.copy.accessionNumber}` : ""}
-          {showReader && loan.borrower ? ` · ${loan.borrower.name} (${loan.borrower.uniqueId ?? ""})${loan.borrower.className ? ` · ${loan.borrower.className}` : ""}` : ""}
-        </p>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          <span className={cn("inline-flex items-center gap-1", overdue ? "font-semibold text-destructive" : "text-muted-foreground")}>
-            <Clock className="h-3.5 w-3.5" aria-hidden />
-            {loan.status === "ACTIVE" ? `${t("library.desk.due")}: ${f.date(loan.dueDate)}` : loan.returnedAt ? t("library.mine.returnedOn", { date: f.date(loan.returnedAt) }) : ""}
-            {overdue ? ` · ${t("library.desk.daysLate", { n: f.number(num(loan.overdueDays)) })}` : ""}
-          </span>
-          {num(loan.renewCount) > 0 && <span className="text-muted-foreground">{t("library.desk.renewals", { n: f.number(num(loan.renewCount)) })}</span>}
+        {showReader && loan.borrower && (
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm">
+            <bdi className="font-medium">{String(loan.borrower.name ?? "")}</bdi>
+            {loan.borrower.className ? <bdi className="text-muted-foreground">{String(loan.borrower.className)}</bdi> : null}
+            <span className="ltr-nums text-xs text-muted-foreground">{String(loan.borrower.uniqueId ?? "")}</span>
+          </p>
+        )}
+        {loan.status === "ACTIVE" ? (
+          <p className={cn("mt-1.5 inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm", overdue ? "font-semibold text-[hsl(var(--destructive-ink))]" : soon ? "font-semibold text-[hsl(var(--warning-ink))]" : "text-foreground/80")}>
+            <span className="inline-flex items-center gap-1.5">
+              <Clock className="h-4 w-4" aria-hidden />
+              {dueWords}
+            </span>
+            <span className="text-xs font-normal text-muted-foreground">
+              {t("library.desk.due")}: {f.date(loan.dueDate)}
+            </span>
+          </p>
+        ) : (
+          loan.returnedAt && <p className="mt-1 text-sm text-muted-foreground">{t("library.mine.returnedOn", { date: f.date(loan.returnedAt) })}</p>
+        )}
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          {loan.copy?.accessionNumber ? (
+            <span>
+              {t("library.book.accession")}: <span className="ltr-nums">{String(loan.copy.accessionNumber)}</span>
+            </span>
+          ) : null}
+          {num(loan.renewCount) > 0 && <span>{t("library.desk.renewals", { n: f.number(num(loan.renewCount)) })}</span>}
           {num(loan.accruingFine) > 0 && (
-            <span className="text-destructive">
+            <span className="text-[hsl(var(--destructive-ink))]">
               {t("library.stats.accruing")}: <b className="ltr-nums">{f.money(num(loan.accruingFine))}</b>
             </span>
           )}
@@ -78,12 +158,12 @@ export function LoanRow({ loan, showReader, actions }: { loan: Rec; showReader?:
           )}
         </div>
       </div>
-      <div className="flex max-w-full flex-col items-end gap-2">
-        <div className="flex flex-wrap justify-end gap-1.5">
-          <Badge tone={overdue ? "danger" : loan.status === "ACTIVE" ? "info" : loan.status === "LOST" ? "danger" : "success"}>{tx(`library.loanStatus.${status}`)}</Badge>
+      <div className="flex max-w-full flex-col items-end gap-2 max-sm:w-full max-sm:items-stretch">
+        <div className="flex flex-wrap justify-end gap-1.5 max-sm:justify-start">
+          {(overdue || loan.status !== "ACTIVE") && <Badge tone={overdue ? "danger" : loan.status === "LOST" ? "danger" : "success"}>{tx(`library.loanStatus.${status}`)}</Badge>}
           {loan.fineStatus && loan.fineStatus !== "NONE" && <Badge tone={fineTone(loan.fineStatus)}>{tx(`library.fineStatus.${loan.fineStatus}`)}</Badge>}
         </div>
-        {actions && <div className="flex flex-wrap justify-end gap-2">{actions}</div>}
+        {actions && <div className="flex flex-wrap justify-end gap-2 max-sm:justify-start">{actions}</div>}
       </div>
     </li>
   );
@@ -95,7 +175,7 @@ export function HoldRow({ hold, showReader, onCancel }: { hold: Rec; showReader?
   const f = useFormat();
   return (
     <li className="flex flex-wrap items-center gap-3 p-4">
-      <Cover url={hold.book?.coverImageUrl} title={hold.book?.title} className="h-14 w-10" />
+      <Cover url={hold.book?.coverImageUrl} title={hold.book?.title} size="sm" />
       <div className="min-w-0 flex-1">
         <p className="font-semibold" dir="auto">
           {String(hold.book?.title ?? "")}
@@ -140,19 +220,50 @@ export function ReaderSummary({ path, canRenew }: { path: string; canRenew?: boo
   const loading = q.initialLoading;
   return (
     <div className="space-y-6">
-      <StatGrid cols={4}>
-        <StatCard loading={loading} icon={<BookOpen />} label={t("library.stats.onLoan")} value={`${f.number(num(totals.onLoan))} / ${f.number(num(totals.limit))}`} hint={t("library.stats.limit")} />
-        <StatCard loading={loading} tone="rose" icon={<Clock />} label={t("library.stats.overdue")} value={f.number(num(totals.overdue))} />
-        <StatCard loading={loading} tone="amber" icon={<LibraryIcon />} label={t("library.stats.accruing")} value={f.money(num(totals.accruingFines))} />
-        <StatCard loading={loading} tone="violet" icon={<LibraryIcon />} label={t("library.stats.unpaidFines")} value={f.money(num(totals.unpaidFines))} />
-      </StatGrid>
+      <section className="surface relative overflow-hidden p-4 sm:p-5" aria-label={t("library.stats.onLoan")}>
+        <span aria-hidden className="absolute inset-y-0 start-0 w-1.5 bg-area-clay" />
+        {loading ? (
+          <ListSkeleton rows={1} />
+        ) : (
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3 ps-2">
+            <div className="flex items-center gap-3.5">
+              <AreaIcon area="clay" solid size={48}>
+                <BookOpen />
+              </AreaIcon>
+              <div>
+                <p className="font-display text-lg font-semibold leading-snug">{t("library.mine.haveWords", { n: f.number(num(totals.onLoan)), limit: f.number(num(totals.limit)) })}</p>
+                <p className="text-sm text-muted-foreground">
+                  {num(totals.overdue) > 0 ? t("library.mine.lateWords", { n: f.number(num(totals.overdue)) }) : num(totals.onLoan) > 0 ? t("library.mine.allOnTime") : t("library.mine.canBorrow", { n: f.number(Math.max(0, num(totals.limit) - num(totals.onLoan))) })}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 sm:ms-auto">
+              {num(totals.overdue) > 0 && (
+                <Badge tone="danger" className="px-3 py-1 text-[13px]">
+                  <Clock className="h-3.5 w-3.5" aria-hidden /> {t("library.stats.overdue")}: <b className="ltr-nums">{f.number(num(totals.overdue))}</b>
+                </Badge>
+              )}
+              {num(totals.accruingFines) > 0 && (
+                <Badge tone="warning" className="px-3 py-1 text-[13px]">
+                  {t("library.stats.accruing")}: <b className="ltr-nums">{f.money(num(totals.accruingFines))}</b>
+                </Badge>
+              )}
+              {num(totals.unpaidFines) > 0 && (
+                <Badge tone="danger" className="px-3 py-1 text-[13px]">
+                  {t("library.stats.unpaidFines")}: <b className="ltr-nums">{f.money(num(totals.unpaidFines))}</b>
+                </Badge>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
       <Panel title={t("library.mine.current")} bodyClassName="p-0">
         {loading ? (
           <div className="p-4">
             <ListSkeleton rows={3} />
           </div>
         ) : active.length === 0 ? (
-          <EmptyState compact icon={<BookOpen className="h-7 w-7" />} title={t("library.mine.noCurrent")} />
+          <EmptyState compact area="clay" title={t("library.mine.noCurrent")} description={t("library.mine.noCurrentBody")} />
         ) : (
           <ul className="divide-y">
             {active.map((l) => (
@@ -180,17 +291,15 @@ export function ReaderSummary({ path, canRenew }: { path: string; canRenew?: boo
           </ul>
         </Panel>
       )}
-      <Panel title={t("library.mine.history")} bodyClassName="p-0">
-        {history.length === 0 ? (
-          <EmptyState compact title={t("library.mine.noHistory")} />
-        ) : (
+      {history.length > 0 && (
+        <Panel title={t("library.mine.history")} bodyClassName="p-0">
           <ul className="divide-y">
             {history.map((l) => (
               <LoanRow key={String(l.id)} loan={l} />
             ))}
           </ul>
-        )}
-      </Panel>
+        </Panel>
+      )}
     </div>
   );
 }
@@ -228,18 +337,50 @@ export function CatalogueBrowser({ reserveFor, manage, onOpenBook }: { reserveFo
       onError: (e) => toast.error(e.message),
     }
   );
-  const opt = (rows: unknown) => asList<Rec>(rows).map((r) => ({ value: String(r.name), label: `${r.name} (${f.number(num(r.count))})` }));
+  const opt = (rows: Rec[]) => rows.map((r) => ({ value: String(r.name), label: `${r.name} (${f.number(num(r.count))})` }));
+  const categories = asList<Rec>(cats.data?.categories);
+  const languages = asList<Rec>(cats.data?.languages);
+  const chip = (on: boolean) =>
+    cn(
+      "inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-medium transition active:scale-[0.97]",
+      on ? "border-transparent bg-area-clay text-area-on" : "bg-card hover:bg-muted"
+    );
+  const filtered = Boolean(qText || category || language || availableOnly);
+  const clear = () => {
+    setQ("");
+    setCategory("");
+    setLanguage("");
+    setAvailableOnly(false);
+    setPage(1);
+  };
   return (
     <div className="space-y-4">
-      <div className="surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-        <SearchInput value={qText} onChange={(v) => { setQ(v); setPage(1); }} placeholder={t("library.book.search")} className="flex-1" />
-        <div className="grid grid-cols-2 gap-2 sm:flex">
-          <Select aria-label={t("library.book.category")} value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }} options={opt(cats.data?.categories)} placeholder={t("library.book.category")} />
-          <Select aria-label={t("library.book.language")} value={language} onChange={(e) => { setLanguage(e.target.value); setPage(1); }} options={opt(cats.data?.languages)} placeholder={t("library.book.language")} />
+      <div className="space-y-3">
+        <SearchInput value={qText} onChange={(v) => { setQ(v); setPage(1); }} placeholder={t("library.book.search")} className="sm:max-w-none [&_input]:h-12 [&_input]:text-base" />
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+          <button type="button" className={chip(availableOnly)} onClick={() => { setAvailableOnly((v) => !v); setPage(1); }} aria-pressed={availableOnly}>
+            {availableOnly ? <Check className="h-4 w-4" aria-hidden /> : <BookOpen className="h-4 w-4 text-area-clay" aria-hidden />} {t("library.book.availableOnly")}
+          </button>
+          {categories.length > 0 && categories.length <= 8 ? (
+            categories.map((c) => {
+              const on = category === String(c.name);
+              return (
+                <button key={String(c.name)} type="button" aria-pressed={on} className={chip(on)} onClick={() => { setCategory(on ? "" : String(c.name)); setPage(1); }}>
+                  <bdi>{String(c.name)}</bdi> <span className={cn("ltr-nums text-xs", on ? "opacity-80" : "text-muted-foreground")}>{f.number(num(c.count))}</span>
+                </button>
+              );
+            })
+          ) : categories.length > 8 ? (
+            <div className="w-44 shrink-0">
+              <Select aria-label={t("library.book.category")} value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }} options={opt(categories)} placeholder={t("library.book.category")} className="h-10 rounded-full" />
+            </div>
+          ) : null}
+          {languages.length > 1 && (
+            <div className="w-40 shrink-0">
+              <Select aria-label={t("library.book.language")} value={language} onChange={(e) => { setLanguage(e.target.value); setPage(1); }} options={opt(languages)} placeholder={t("library.book.language")} className="h-10 rounded-full" />
+            </div>
+          )}
         </div>
-        <Button variant={availableOnly ? "default" : "outline"} size="sm" onClick={() => { setAvailableOnly((v) => !v); setPage(1); }} aria-pressed={availableOnly}>
-          <Search /> {t("library.book.availableOnly")}
-        </Button>
       </div>
       {list.error && !list.data ? (
         <ErrorState error={list.error} onRetry={() => void list.reload()} className="surface" />
@@ -249,50 +390,67 @@ export function CatalogueBrowser({ reserveFor, manage, onOpenBook }: { reserveFo
         </div>
       ) : books.length === 0 ? (
         <div className="surface">
-          <EmptyState icon={<BookOpen className="h-7 w-7" />} title={t("library.book.empty")} description={manage ? t("library.book.emptyHint") : undefined} />
+          <EmptyState
+            area="clay"
+            title={t("library.book.empty")}
+            description={manage && !filtered ? t("library.book.emptyHint") : filtered ? t("library.book.emptyFiltered") : undefined}
+            action={
+              filtered ? (
+                <Button variant="outline" onClick={clear}>
+                  {t("library.book.showAll")}
+                </Button>
+              ) : undefined
+            }
+          />
         </div>
       ) : (
-        <ul className="grid gap-3 md:grid-cols-2">
+        <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {books.map((b) => {
             const available = num(b.available);
+            const mineNow = reserveFor && onLoanIds.has(String(b.id));
+            const held = reserveFor && heldIds.has(String(b.id));
             return (
-              <li key={String(b.id)} className="surface flex gap-3 p-4">
-                <Cover url={b.coverImageUrl} title={b.title} />
-                <div className="min-w-0 flex-1">
-                  <button type="button" className="text-start font-semibold leading-snug hover:underline disabled:no-underline" onClick={() => onOpenBook?.(b)} disabled={!onOpenBook} dir="auto">
+              <li key={String(b.id)} className="surface flex gap-4 p-4">
+                <Cover url={b.coverImageUrl} title={b.title} size="lg" />
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <button type="button" className="text-start font-display text-[15px] font-semibold leading-snug hover:underline disabled:no-underline" onClick={() => onOpenBook?.(b)} disabled={!onOpenBook} dir="auto">
                     {String(b.title)}
                   </button>
-                  <p className="truncate text-sm text-muted-foreground" dir="auto">
+                  <p className="truncate text-start text-sm text-muted-foreground" dir="auto">
                     {[b.author, b.publishYear].filter(Boolean).join(" · ")}
                   </p>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {b.category && <Badge tone="outline">{String(b.category)}</Badge>}
-                    <Badge tone="neutral">{String(b.language ?? "")}</Badge>
-                    <Badge tone={available > 0 ? "success" : "warning"}>{available > 0 ? t("library.book.available", { n: f.number(available), total: f.number(num(b.total)) }) : t("library.book.none")}</Badge>
-                    {num(b.waitingHolds) > 0 && <Badge tone="warning">{t("library.book.waiting", { n: f.number(num(b.waitingHolds)) })}</Badge>}
-                  </div>
-                  {b.shelfLocation && (
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {t("library.book.shelf")}: {String(b.shelfLocation)}
-                    </p>
-                  )}
-                </div>
-                <div className="flex flex-col items-end justify-between gap-2">
-                  {reserveFor && num(b.total) > 0 &&
-                    (onLoanIds.has(String(b.id)) ? (
-                      <Badge tone="success">{reserveFor !== "self" && reserveFor.name ? t("library.book.childHasIt", { name: String(reserveFor.name).split(" ")[0] ?? "" }) : t("library.book.haveIt")}</Badge>
-                    ) : heldIds.has(String(b.id)) ? (
-                      <Badge tone="info">{t("library.book.alreadyReserved")}</Badge>
-                    ) : (
-                      <Button size="sm" variant="outline" loading={reservingId === String(b.id)} disabled={reserve.pending && reservingId !== String(b.id)} onClick={() => void reserve.run(String(b.id))} title={reserveFor !== "self" && reserveFor.name ? t("library.holds.forChild", { name: reserveFor.name }) : undefined}>
-                        <BookmarkPlus /> {t("library.book.reserve")}
+                  <p className="mt-1 truncate text-xs text-muted-foreground">
+                    {[b.category, b.language].filter(Boolean).map(String).join(" · ")}
+                    {b.shelfLocation ? ` · ${t("library.book.shelf")}: ${String(b.shelfLocation)}` : ""}
+                  </p>
+                  <p className={cn("mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] font-medium", available > 0 ? "text-[hsl(var(--success-ink))]" : "text-[hsl(var(--warning-ink))]")}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span aria-hidden className={cn("h-2 w-2 rounded-full", available > 0 ? "bg-success" : "bg-warning")} />
+                      {available > 0 ? t("library.book.available", { n: f.number(available), total: f.number(num(b.total)) }) : t("library.book.none")}
+                    </span>
+                    {num(b.waitingHolds) > 0 && <span className="font-normal text-muted-foreground">{t("library.book.waiting", { n: f.number(num(b.waitingHolds)) })}</span>}
+                  </p>
+                  <div className="mt-auto flex flex-wrap items-center gap-2 pt-2.5">
+                    {reserveFor && num(b.total) > 0 &&
+                      (mineNow ? (
+                        <Badge tone="success" className="px-3 py-1">
+                          <Check className="h-3.5 w-3.5" aria-hidden /> {reserveFor !== "self" && reserveFor.name ? t("library.book.childHasIt", { name: String(reserveFor.name).split(" ")[0] ?? "" }) : t("library.book.haveIt")}
+                        </Badge>
+                      ) : held ? (
+                        <Badge tone="info" className="px-3 py-1">
+                          <Check className="h-3.5 w-3.5" aria-hidden /> {t("library.book.alreadyReserved")}
+                        </Badge>
+                      ) : (
+                        <Button size="sm" variant={available > 0 ? "default" : "outline"} loading={reservingId === String(b.id)} disabled={reserve.pending && reservingId !== String(b.id)} onClick={() => void reserve.run(String(b.id))} title={reserveFor !== "self" && reserveFor.name ? t("library.holds.forChild", { name: reserveFor.name }) : undefined}>
+                          <BookmarkPlus /> {t("library.book.reserve")}
+                        </Button>
+                      ))}
+                    {manage && onOpenBook && (
+                      <Button size="sm" variant="outline" onClick={() => onOpenBook(b)}>
+                        {tx("common.details")}
                       </Button>
-                    ))}
-                  {manage && onOpenBook && (
-                    <Button size="sm" variant="ghost" onClick={() => onOpenBook(b)}>
-                      {tx("common.details")}
-                    </Button>
-                  )}
+                    )}
+                  </div>
                 </div>
               </li>
             );

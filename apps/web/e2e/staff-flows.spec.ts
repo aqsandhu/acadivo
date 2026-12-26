@@ -55,12 +55,14 @@ test("super admin onboards a school and gets the principal's PRN- login", async 
   await expect(d.getByPlaceholder("LHR001")).toHaveValue(/^[A-Z]{3}\d{3}$/);
   const code = await d.getByPlaceholder("LHR001").inputValue();
   await field(d, "Address").fill("22 Jail Road, Faisalabad");
-  await field(d, "Phone", 0).fill("041-2654321");
-  await field(d, "Email", 0).fill(`office.${RUN}@iqra.edu.pk`);
+  await field(d, "Phone").fill("041-2654321");
+  // Three short steps: the school, its plan, the first person. The school's email follows the person's unless typed.
+  await d.getByRole("button", { name: "Next" }).click();
+  await d.getByRole("button", { name: "Next" }).click();
   await field(d, "First name").fill("Samina");
   await field(d, "Last name").fill("Tariq");
-  await field(d, "Email", 1).fill(`principal.${RUN}@iqra.edu.pk`);
-  await field(d, "Phone", 1).fill("0301-5556677");
+  await field(d, "Email").fill(`principal.${RUN}@iqra.edu.pk`);
+  await field(d, "Phone").fill("0301-5556677");
   await d.getByRole("button", { name: "Onboard a school" }).click();
   await expect(page.getByRole("dialog")).toContainText(`PRN-${code}-0001`);
   const list = await apiAs(SA, "GET", `/super-admin/schools?search=${code}`);

@@ -1,22 +1,59 @@
 "use client";
 /** Published results (with result card PDF) and test marks for one student. */
 import { useState } from "react";
-import { Download, FileText, Medal, Trophy } from "lucide-react";
+import { Download, Medal, Printer, Trophy } from "lucide-react";
 import { downloadFile } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
-import { asList, pickNum, pickStr } from "@/lib/api/normalize";
+import { asList, num, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { ltrIsolate, useFormat } from "@/lib/i18n/format";
-import { AreaChart, ProgressBar } from "@/components/charts/charts";
+import { cn } from "@/lib/utils";
+import { AreaChart, ProgressRing } from "@/components/charts/charts";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
-import { DataTable } from "@/components/ui/data-table";
-import { Modal } from "@/components/ui/dialog";
+import { Pagination } from "@/components/ui/pagination";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
+import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toaster";
+
+/** A kind sentence for a percentage: praise at the top, a next step lower down, never blame. */
+export function cheerKey(pct: number) {
+  return pct >= 80 ? "family.res.cheerTop" : pct >= 60 ? "family.res.cheerGood" : pct >= 40 ? "family.res.cheerOk" : "family.res.cheerLow";
+}
+
+/** One subject on one line: name, marks, grade, and a bar that shows how far it went. */
+export function SubjectBar({ name, got, total, grade, sub }: { name: string; got: unknown; total: unknown; grade?: unknown; sub?: string }) {
+  const { t } = useI18n();
+  const has = got != null && total != null && num(total) > 0;
+  const pct = has ? Math.max(0, Math.min(100, (num(got) / num(total)) * 100)) : 0;
+  // Under 40% is "needs practice": a warm amber, not an alarming red.
+  const low = has && pct < 40;
+  return (
+    <li data-testid="subject-bar">
+      <div className="flex items-baseline gap-2">
+        <span className="min-w-0 flex-1 truncate font-medium" dir="auto">
+          {name}
+        </span>
+        {low && <span className="shrink-0 text-xs font-medium text-[hsl(var(--warning-ink))]">{t("family.res.practice")}</span>}
+        <span className="font-display shrink-0 text-sm font-semibold ltr-nums">
+          {`${got ?? "—"} / ${total ?? "—"}`}
+        </span>
+        {grade ? (
+          <span className={cn("inline-flex min-w-8 shrink-0 justify-center rounded-full px-2 py-0.5 text-xs font-semibold", low ? "bg-warning/15 text-[hsl(var(--warning-ink))]" : "bg-area-violet/[.12] text-area-violet")}>
+            <bdi dir="ltr">{String(grade)}</bdi>
+          </span>
+        ) : null}
+      </div>
+      {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
+      <div role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={name} className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-muted">
+        <div className={cn("h-full rounded-full transition-[width] duration-700 ease-out motion-reduce:transition-none", low ? "bg-warning" : "bg-area-violet")} style={{ width: `${pct}%` }} />
+      </div>
+    </li>
+  );
+}
 
 export function ResultsView({ resultsPath, resultPath, marksPath }: { resultsPath: string; resultPath: (id: string) => string; marksPath: string }) {
   const { t, tx } = useI18n();
@@ -25,9 +62,20 @@ export function ResultsView({ resultsPath, resultPath, marksPath }: { resultsPat
   const list = asList<Rec>(results.data);
   const [page, setPage] = useState(1);
   const marks = useApi<unknown>(marksPath, { page, limit: 10 });
-  const [open, setOpen] = useState<Rec | null>(null);
+  const markRows = asList<Rec>(marks.data);
+  const [picked, setPicked] = useState<string | null>(null);
+  const open = list.find((r) => String(r.id) === picked) ?? list[0];
   const termLabel = (r: Rec) => `${r.term ? tx(`classroom.terms.${r.term}`) : ""} ${ltrIsolate(r.academicYear)}`.trim();
   const trend = [...list].reverse().map((r) => ({ label: termLabel(r), value: pickNum(r, "percentage") }));
+
+  // Test marks under one heading per kind of test ("Mid-term"), newest first as the API sends them.
+  const groups: { key: string; rows: Rec[] }[] = [];
+  for (const m of markRows) {
+    const key = String(m.examType ?? "");
+    const g = groups.find((x) => x.key === key);
+    if (g) g.rows.push(m);
+    else groups.push({ key, rows: [m] });
+  }
 
   return (
     <div className="space-y-6">
@@ -39,84 +87,65 @@ export function ResultsView({ resultsPath, resultPath, marksPath }: { resultsPat
         <div className="surface">
           <ErrorState error={results.error} onRetry={() => void results.reload()} />
         </div>
-      ) : list.length === 0 ? (
+      ) : list.length === 0 || !open ? (
         <div className="surface">
-          <EmptyState icon={<Trophy className="h-7 w-7" />} title={t("family.results.noResults")} />
+          <EmptyState icon={<Trophy className="h-7 w-7" />} title={t("family.results.noResults")} description={markRows.length > 0 ? t("family.res.noResultsHint") : undefined} />
         </div>
       ) : (
         <>
-          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {list.map((r) => (
-              <li key={String(r.id)}>
-                <button type="button" onClick={() => setOpen(r)} className="surface flex w-full flex-col gap-3 p-4 text-start transition-shadow hover:shadow-lift">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold">{termLabel(r)}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {pickStr(r, "class.name")}
-                        {r.section ? ` – ${pickStr(r, "section.name")}` : ""}
-                      </p>
-                    </div>
-                    {r.status && <Badge tone={toneFor(String(r.status))}>{tx(`enums.resultStatus.${r.status}`)}</Badge>}
-                  </div>
-                  <div className="flex items-end gap-3">
-                    <p className="text-3xl font-bold tracking-tight ltr-nums">{f.percent(pickNum(r, "percentage"))}</p>
-                    {r.grade && <Badge tone="primary" className="mb-1 text-sm"><bdi dir="ltr">{String(r.grade)}</bdi></Badge>}
-                    {r.rank && (
-                      <span className="mb-1 ms-auto flex items-center gap-1 text-sm text-muted-foreground">
-                        <Medal className="h-4 w-4 text-chart-3" /> {t("family.results.rank")} <b className="ltr-nums">{String(r.rank)}</b>
-                      </span>
-                    )}
-                  </div>
-                  <ProgressBar value={pickNum(r, "percentage")} max={100} tone={pickNum(r, "percentage") >= 50 ? "success" : "warning"} label={t("family.results.percentage")} />
-                  <span className="flex items-center gap-1.5 text-sm font-medium text-primary">
-                    <FileText className="h-4 w-4" aria-hidden /> {t("family.results.openCard")}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          {list.length > 1 && (
+            <Tabs className="no-print" label={t("family.res.term")} value={String(open.id)} onChange={setPicked} items={list.map((r) => ({ value: String(r.id), label: termLabel(r) }))} />
+          )}
+          <ResultCard key={String(open.id)} summary={open} path={resultPath(String(open.id))} title={termLabel(open)} />
           {trend.length > 1 && (
-            <Panel title={t("family.results.trend")}>
+            <Panel title={t("family.results.trend")} className="no-print">
               <AreaChart data={trend} max={100} format={(n) => f.percent(n)} label={t("family.results.trend")} />
             </Panel>
           )}
         </>
       )}
 
-      <Panel title={t("family.results.marksTitle")} bodyClassName="p-0">
-        <DataTable
-          className="rounded-none border-0 shadow-none"
-          rows={marks.data ? asList<Rec>(marks.data) : undefined}
-          loading={marks.loading}
-          error={marks.error}
-          onRetry={() => void marks.reload()}
-          meta={marks.meta}
-          onPage={setPage}
-          empty={<EmptyState compact title={t("family.results.noMarks")} />}
-          rowKey={(r) => String(r.id)}
-          columns={[
-            { key: "subject", header: t("common.subject"), primary: true, cell: (r) => <span className="font-medium">{pickStr(r, "subject.name")}</span> },
-            { key: "exam", header: t("classroom.marks.exam"), cell: (r) => <span dir="auto">{r.exam ? pickStr(r, "exam.name") : tx(`enums.examType.${r.examType}`)}</span> },
-            { key: "marks", header: t("classroom.marks.obtained"), cell: (r) => <span className="ltr-nums">{`${r.obtainedMarks ?? "—"} / ${r.totalMarks ?? "—"}`}</span> },
-            { key: "pct", header: t("family.results.percentage"), mobileHidden: true, cell: (r) => <span className="ltr-nums">{f.percent(pickNum(r, "percentage"))}</span> },
-            { key: "grade", header: t("family.results.grade"), cell: (r) => (r.grade ? <Badge tone="outline"><bdi dir="ltr">{String(r.grade)}</bdi></Badge> : "—") },
-            { key: "date", header: t("common.date"), mobileHidden: true, cell: (r) => f.date(r.exam?.startDate ?? r.createdAt) },
-          ]}
-        />
+      <Panel title={t("family.results.marksTitle")} className="no-print" bodyClassName="p-0">
+        {marks.initialLoading ? (
+          <div className="p-5 pt-0">
+            <ListSkeleton rows={4} />
+          </div>
+        ) : marks.error && !marks.data ? (
+          <ErrorState error={marks.error} onRetry={() => void marks.reload()} />
+        ) : markRows.length === 0 ? (
+          <EmptyState compact title={t("family.results.noMarks")} description={t("family.res.noMarksHint")} className="pb-6" />
+        ) : (
+          <div className="space-y-5 px-5 pb-5" data-testid="test-marks">
+            {groups.map((g) => (
+              <section key={g.key}>
+                <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-muted-foreground">
+                  <span className="h-2 w-2 rounded-full bg-area-violet" aria-hidden />
+                  {tx(`enums.examType.${g.key}`)}
+                </h3>
+                <ul className="grid gap-x-8 gap-y-3.5 md:grid-cols-2">
+                  {g.rows.map((m) => (
+                    <SubjectBar key={String(m.id)} name={pickStr(m, "subject.name")} got={m.obtainedMarks} total={m.totalMarks} grade={m.grade} sub={f.date(m.exam?.startDate ?? m.createdAt)} />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+        {marks.meta && marks.meta.totalPages > 1 && <Pagination page={marks.meta.page} totalPages={marks.meta.totalPages} total={marks.meta.total} onPage={setPage} />}
       </Panel>
-      {open && <ResultModal summary={open} path={resultPath(String(open.id))} title={termLabel(open)} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
-function ResultModal({ summary, path, title, onClose }: { summary: Rec; path: string; title: string; onClose: () => void }) {
-  const { t } = useI18n();
+/** The result card of one term: the big number, a kind word, every subject, remarks, PDF and print. */
+function ResultCard({ summary, path, title }: { summary: Rec; path: string; title: string }) {
+  const { t, tx } = useI18n();
   const f = useFormat();
   const toast = useToast();
   const q = useApi<Rec>(path);
   const r = q.data ?? summary;
   const details = asList<Rec>(q.data?.resultDetails);
+  const pct = pickNum(r, "percentage");
   const [busy, setBusy] = useState(false);
   const download = async () => {
     setBusy(true);
@@ -129,63 +158,75 @@ function ResultModal({ summary, path, title, onClose }: { summary: Rec; path: st
     }
   };
   return (
-    <Modal
-      open
-      onOpenChange={(o) => !o && onClose()}
-      size="lg"
-      title={title}
-      description={`${f.percent(pickNum(r, "percentage"))}${r.grade ? ` · ${r.grade}` : ""}${r.rank ? ` · ${t("family.results.rank")} ${r.rank}` : ""}`}
-      footer={
-        <Button onClick={() => void download()} loading={busy}>
-          <Download /> {t("family.results.downloadCard")}
-        </Button>
-      }
-    >
-      {q.initialLoading ? (
-        <ListSkeleton rows={4} />
-      ) : (
-        <div className="space-y-4">
-          <table className="w-full text-sm">
-            <thead className="text-xs uppercase tracking-wide text-muted-foreground">
-              <tr className="border-b">
-                <th className="py-2 text-start">{t("common.subject")}</th>
-                <th className="py-2 text-end">{t("classroom.marks.obtained")}</th>
-                <th className="py-2 text-end">{t("family.results.grade")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {details.map((d) => (
-                <tr key={String(d.id)}>
-                  <td className="py-2 font-medium">{pickStr(d, "subject.name")}</td>
-                  <td className="py-2 text-end ltr-nums">
-                    {String(d.obtainedMarks ?? "—")} / {String(d.totalMarks ?? "—")}
-                  </td>
-                  <td className="py-2 text-end">{d.grade ? <Badge tone="outline"><bdi dir="ltr">{String(d.grade)}</bdi></Badge> : "—"}</td>
-                </tr>
-              ))}
-              <tr className="font-semibold">
-                <td className="py-2">{t("common.total")}</td>
-                <td className="py-2 text-end ltr-nums">
-                  {String(r.obtainedMarks ?? "—")} / {String(r.totalMarks ?? "—")}
-                </td>
-                <td className="py-2 text-end">{r.grade ? <Badge tone="primary"><bdi dir="ltr">{String(r.grade)}</bdi></Badge> : "—"}</td>
-              </tr>
-            </tbody>
-          </table>
-          {r.teacherRemarks && (
-            <div className="rounded-xl bg-muted/40 p-3 text-sm">
-              <p className="text-xs font-semibold text-muted-foreground">{t("family.results.teacherRemarks")}</p>
-              <p>{String(r.teacherRemarks)}</p>
-            </div>
-          )}
-          {r.principalRemarks && (
-            <div className="rounded-xl bg-muted/40 p-3 text-sm">
-              <p className="text-xs font-semibold text-muted-foreground">{t("family.results.principalRemarks")}</p>
-              <p>{String(r.principalRemarks)}</p>
-            </div>
-          )}
+    <section className="surface overflow-hidden" aria-label={title} data-testid="result-card">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-4 bg-gradient-to-br from-area-violet/[.12] via-area-violet/[.05] to-transparent p-5">
+        <ProgressRing value={pct} size={104} thickness={9} area="violet" label={t("family.results.percentage")}>
+          <span className="font-display text-xl">{f.percent(pct)}</span>
+        </ProgressRing>
+        <div className="min-w-0 flex-1 basis-48">
+          <h2 className="font-display text-xl font-semibold leading-tight">{title}</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            <bdi>
+              {pickStr(r, "class.name")}
+              {r.section ? ` – ${pickStr(r, "section.name")}` : ""}
+            </bdi>
+          </p>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            {r.grade ? (
+              <Badge tone="primary" className="bg-area-violet px-3 py-1 text-sm text-area-on">
+                {t("family.results.grade")} <bdi dir="ltr">{String(r.grade)}</bdi>
+              </Badge>
+            ) : null}
+            {r.rank ? (
+              <Badge tone="outline" className="bg-card/70 py-1 text-sm">
+                <Medal className="h-4 w-4 text-area-marigold" aria-hidden /> {t("family.results.rank")} <b className="ltr-nums">{String(r.rank)}</b>
+              </Badge>
+            ) : null}
+            {r.status ? <Badge tone={toneFor(String(r.status))} className="py-1 text-sm">{tx(`enums.resultStatus.${r.status}`)}</Badge> : null}
+          </div>
         </div>
-      )}
-    </Modal>
+        <p className="w-full text-[15px] text-foreground/85">{t(cheerKey(pct))}</p>
+      </div>
+
+      <div className="space-y-5 p-5">
+        {q.initialLoading ? (
+          <ListSkeleton rows={4} />
+        ) : details.length > 0 ? (
+          <div>
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <h3 className="text-sm font-semibold text-muted-foreground">{t("family.results.subjects")}</h3>
+              <p className="text-sm">
+                {t("common.total")}: <b className="font-display ltr-nums">{`${r.obtainedMarks ?? "—"} / ${r.totalMarks ?? "—"}`}</b>
+              </p>
+            </div>
+            <ul className="grid gap-x-8 gap-y-3.5 md:grid-cols-2">
+              {details.map((d) => (
+                <SubjectBar key={String(d.id)} name={pickStr(d, "subject.name")} got={d.obtainedMarks} total={d.totalMarks} grade={d.grade} />
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {r.teacherRemarks && (
+          <div className="rounded-2xl bg-muted/50 p-3.5 text-sm">
+            <p className="text-xs font-semibold text-muted-foreground">{t("family.results.teacherRemarks")}</p>
+            <p className="mt-0.5" dir="auto">{String(r.teacherRemarks)}</p>
+          </div>
+        )}
+        {r.principalRemarks && (
+          <div className="rounded-2xl bg-muted/50 p-3.5 text-sm">
+            <p className="text-xs font-semibold text-muted-foreground">{t("family.results.principalRemarks")}</p>
+            <p className="mt-0.5" dir="auto">{String(r.principalRemarks)}</p>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2.5 no-print">
+          <Button onClick={() => void download()} loading={busy} className="flex-1 sm:flex-none">
+            <Download /> {t("family.results.downloadCard")}
+          </Button>
+          <Button variant="outline" onClick={() => window.print()}>
+            <Printer /> {t("family.res.print")}
+          </Button>
+        </div>
+      </div>
+    </section>
   );
 }

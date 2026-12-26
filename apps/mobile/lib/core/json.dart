@@ -109,8 +109,14 @@ String jId(dynamic o) => jStr(o, ['id', 'userId', '_id', 'user.id']);
 String fmtDate(DateTime? d, [String locale = 'en']) =>
     d == null ? '—' : DateFormat('d MMM yyyy', locale == 'ur' ? 'ur' : 'en').format(d);
 
-String fmtDateTime(DateTime? d, [String locale = 'en']) =>
-    d == null ? '—' : '${DateFormat('d MMM', locale == 'ur' ? 'ur' : 'en').format(d)}, ${fmtTime(d)}';
+/// "27 Dec, 4:00 PM". In Urdu the time is an isolated left-to-right island after an Urdu comma,
+/// so the day number, the month and the time keep their order ("27 دسمبر، 4:00 PM") whatever
+/// stands next to them in the line.
+String fmtDateTime(DateTime? d, [String locale = 'en']) {
+  if (d == null) return '—';
+  if (locale == 'ur') return '${DateFormat('d MMM', 'ur').format(d)}، ${ltrIsolate(DateFormat('h:mm a').format(d))}';
+  return '${DateFormat('d MMM', 'en').format(d)}, ${fmtTime(d)}';
+}
 
 /// Left-to-right mark: keeps a Latin/number run ("4:00 PM", "2026-2027", "451 / 600", "+92…")
 /// in reading order inside an Urdu (right-to-left) line. Invisible; no effect in English.

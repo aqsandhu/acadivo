@@ -77,20 +77,23 @@ export function TeacherAiAssist({
 
   return (
     <div
-      className="rounded-xl border border-dashed border-primary/30 bg-primary/[0.03] p-3"
+      className="rounded-2xl border border-area-violet/25 bg-area-violet/[.06] p-3.5"
       data-testid="teacher-ai-assist"
     >
-      <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary">
-        <Sparkles className="h-3.5 w-3.5" aria-hidden /> {t("ai.teacher.title")}
+      <p className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-area-violet">
+        <span className="flex h-7 w-7 items-center justify-center rounded-[9px] bg-area-violet text-area-on shadow-tile">
+          <Sparkles className="h-4 w-4" aria-hidden />
+        </span>
+        {t("ai.teacher.title")}
       </p>
       <div className="grid gap-2 sm:grid-cols-2">
         <Button
           type="button"
-          variant="soft"
+          variant="outline"
           onClick={() => void run("generate")}
           loading={pending === "generate"}
           disabled={!!pending}
-          className="h-auto min-h-10 whitespace-normal py-2"
+          className="h-auto min-h-11 whitespace-normal py-2"
         >
           <Sparkles /> {t("ai.teacher.writeFull")}
         </Button>
@@ -101,7 +104,7 @@ export function TeacherAiAssist({
           loading={pending === "refine"}
           disabled={!!pending || !canRefine}
           aria-describedby={!canRefine ? "ai-refine-hint" : undefined}
-          className="h-auto min-h-10 whitespace-normal py-2"
+          className="h-auto min-h-11 whitespace-normal py-2"
         >
           <Wand2 /> {t("ai.teacher.improve")}
         </Button>
@@ -115,10 +118,10 @@ export function TeacherAiAssist({
         <p
           role="status"
           aria-live="polite"
-          className="mt-2 flex items-center gap-2 text-sm text-primary"
+          className="mt-2 flex items-center gap-2 text-sm text-area-violet"
         >
           <span
-            className="inline-block h-2 w-2 animate-pulse rounded-full bg-primary"
+            className="inline-block h-2 w-2 animate-pulse rounded-full bg-area-violet"
             aria-hidden
           />
           {pending === "generate" ? t("ai.teacher.writing") : t("ai.teacher.improving")}

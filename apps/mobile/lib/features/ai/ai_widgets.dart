@@ -25,15 +25,16 @@ class AiAssistedBadge extends StatelessWidget {
   const AiAssistedBadge({super.key});
   @override
   Widget build(BuildContext context) {
-    const c = AppTheme.info;
+    final tone = context.area(Area.violet);
+    final c = tone.text;
     return Tooltip(
       message: context.tr('The teacher used AI to help write this answer and checked it.'),
       child: Container(
         key: const Key('ai-assisted-badge'),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+        decoration: BoxDecoration(color: tone.soft, borderRadius: BorderRadius.circular(20)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.auto_awesome_rounded, size: 13, color: c),
+          Icon(Icons.auto_awesome_rounded, size: 13, color: c),
           const SizedBox(width: 4),
           Text(context.tr('AI-assisted'), style: Theme.of(context).textTheme.labelSmall?.copyWith(color: c, fontWeight: FontWeight.w700)),
         ]),
@@ -227,23 +228,30 @@ class _TeacherAiPanelState extends ConsumerState<TeacherAiPanel> {
     final t = Theme.of(context);
     final canRefine = widget.controller.text.trim().length >= minRefineChars;
     final busy = _busy != null;
+    final tone = context.area(Area.violet);
     return Container(
       key: const Key('teacher-ai-panel'),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.colorScheme.primary.withValues(alpha: 0.3)),
-        color: t.colorScheme.primary.withValues(alpha: 0.04),
+        border: Border.all(color: tone.solid.withValues(alpha: 0.28)),
+        color: tone.soft.withValues(alpha: 0.07),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Icon(Icons.auto_awesome_rounded, size: 16, color: t.colorScheme.primary),
-          const SizedBox(width: 6),
-          Text(context.tr('Get help from AI'), style: t.textTheme.labelLarge?.copyWith(color: t.colorScheme.primary)),
+          AreaIcon(Area.violet, Icons.auto_awesome_rounded, size: 32),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(context.tr('Get help from AI'), style: t.textTheme.titleSmall?.copyWith(color: tone.text)),
+              Text(context.tr('AI writes into the answer box. Nothing is sent until you press Send.'), style: t.textTheme.bodySmall),
+            ]),
+          ),
         ]),
         const SizedBox(height: 10),
         FilledButton.tonalIcon(
           key: const Key('ai-generate'),
+          style: FilledButton.styleFrom(backgroundColor: tone.soft, foregroundColor: tone.text, minimumSize: const Size.fromHeight(48)),
           onPressed: busy ? null : () => _run('generate'),
           icon: _busy == 'generate'
               ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
@@ -253,6 +261,7 @@ class _TeacherAiPanelState extends ConsumerState<TeacherAiPanel> {
         const SizedBox(height: 8),
         OutlinedButton.icon(
           key: const Key('ai-refine'),
+          style: OutlinedButton.styleFrom(foregroundColor: tone.text, minimumSize: const Size.fromHeight(48)),
           onPressed: busy || !canRefine ? null : () => _run('refine'),
           icon: _busy == 'refine'
               ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
@@ -267,7 +276,7 @@ class _TeacherAiPanelState extends ConsumerState<TeacherAiPanel> {
           const SizedBox(height: 8),
           Text(
             context.tr(_busy == 'generate' ? 'AI is writing an answer…' : 'AI is improving your answer…'),
-            style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.primary),
+            style: t.textTheme.bodyMedium?.copyWith(color: tone.text),
           ),
         ],
         if (_problem != null) ...[
@@ -335,7 +344,7 @@ class VerifyCard extends StatelessWidget {
       key: const Key('ai-verify-card'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          Icon(Icons.auto_awesome_rounded, size: 18, color: t.colorScheme.primary),
+          Icon(Icons.auto_awesome_rounded, size: 18, color: context.area(Area.violet).solid),
           Text(context.tr('AI check'), style: t.textTheme.titleSmall),
           VerdictChip(r.verdict),
         ]),
@@ -436,6 +445,11 @@ class _StudentAiCheckState extends ConsumerState<StudentAiCheck> {
         alignment: AlignmentDirectional.centerStart,
         child: FilledButton.tonalIcon(
           key: const Key('ai-check'),
+          style: FilledButton.styleFrom(
+              backgroundColor: context.area(Area.violet).soft,
+              foregroundColor: context.area(Area.violet).text,
+              minimumSize: const Size(0, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 14)),
           onPressed: _busy ? null : () => _check(ent),
           icon: _busy
               ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
@@ -445,7 +459,7 @@ class _StudentAiCheckState extends ConsumerState<StudentAiCheck> {
       ),
       if (_busy) ...[
         const SizedBox(height: 6),
-        Text(context.tr('AI is reading the answer…'), style: TextStyle(color: Theme.of(context).colorScheme.primary)),
+        Text(context.tr('AI is reading the answer…'), style: TextStyle(color: context.area(Area.violet).text)),
       ],
       if (p != null) ...[
         const SizedBox(height: 8),
