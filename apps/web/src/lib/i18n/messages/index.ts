@@ -10,6 +10,7 @@ import { ai } from "./ai";
 import { library, canteen } from "./p2b";
 import { live, ptm } from "./p2a";
 import { transport, alumni } from "./p2c";
+import { data } from "./data";
 
-export const messages = { app, common, enums, nav, shell, auth, comms, dash, platform, school, classroom, family, ai, library, canteen, live, ptm, transport, alumni } as const;
+export const messages = { app, common, enums, nav, shell, auth, comms, dash, platform, school, classroom, family, ai, library, canteen, live, ptm, transport, alumni, data } as const;
 export type Messages = typeof messages;

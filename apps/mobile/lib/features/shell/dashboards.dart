@@ -21,6 +21,9 @@ import '../timetable/timetable_screen.dart';
 import 'child_provider.dart';
 import '../transport/transport_screens.dart';
 import 'features.dart';
+import 'needs.dart';
+import 'shell_tab.dart';
+import 'sky_header.dart';
 import 'today_cards.dart';
 
 /// Sub-permissions of the signed-in super admin (`null` = owner, everything).
@@ -52,10 +55,135 @@ class DashboardTab extends ConsumerWidget {
       UserRole.admin => _AdminDashboard(user: user),
       UserRole.superAdmin => _SuperDashboard(user: user),
       // A driver's home is the trip itself; an alumnus lands on events and news.
-      UserRole.driver => const DriverTripView(),
+      UserRole.driver => _DriverHome(user: user),
       UserRole.alumni => _AlumniDashboard(user: user),
       UserRole.unknown => const SizedBox.shrink(),
     };
+  }
+}
+
+/// The scrolling home page: the sky header with the greeting, then [children]
+/// (each rises in once, 40 ms apart).
+class HomeScroll extends ConsumerWidget {
+  const HomeScroll({super.key, required this.user, required this.children, this.subtitle, this.fromCache = false});
+  final AppUser user;
+
+  /// Line under the name (default: role · school).
+  final String? subtitle;
+  final List<Widget> children;
+
+  /// The data on screen is the saved copy: say so under the header.
+  final bool fromCache;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Urdu: role and school on their own lines (a mixed Urdu · English line breaks apart when it wraps).
+    final line = subtitle ?? [context.tr(user.role.label), user.schoolName].where((e) => e.isNotEmpty).join(context.isUrdu ? '\n' : ' · ');
+    return CustomScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SkyHeader(
+          greeting: context.tr('Assalam-o-Alaikum'),
+          title: user.fullName,
+          subtitle: line,
+          trailing: Semantics(
+            button: true,
+            label: context.tr('My profile and settings'),
+            child: GestureDetector(
+              key: const Key('home-avatar'),
+              onTap: () => ref.read(shellTabProvider.notifier).state = ShellTab.more,
+              child: Container(
+                padding: const EdgeInsets.all(2.5),
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), shape: BoxShape.circle),
+                child: Avatar(name: user.fullName, url: user.avatar, radius: 21),
+              ),
+            ),
+          ),
+        ),
+        if (fromCache) const SliverToBoxAdapter(child: SavedDataStrip()),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 28),
+          sliver: SliverList.list(children: staggered(children)),
+        ),
+      ],
+    );
+  }
+}
+
+/// A role's dashboard resource inside [HomeScroll]; the header is there from
+/// the first frame (skeleton below it while loading).
+class _HomeResource extends StatelessWidget {
+  const _HomeResource({required this.user, required this.path, required this.builder, this.subtitle});
+  final AppUser user;
+  final String path;
+  final String? subtitle;
+
+  /// Returns the header's subtitle (or null for the default) and the page's blocks.
+  final (String?, List<Widget>) Function(BuildContext context, Json data) builder;
+
+  @override
+  Widget build(BuildContext context) => ResourceView(
+        path: path,
+        showSavedStrip: false,
+        loadingBuilder: (_) => HomeScroll(user: user, subtitle: subtitle, children: const [SizedBox(height: 14), SkeletonHome()]),
+        errorBuilder: (_, e, retry) => HomeScroll(
+          user: user,
+          subtitle: subtitle,
+          children: [SizedBox(height: 360, child: ErrorState(error: e, onRetry: retry))],
+        ),
+        builder: (context, d, _) {
+          final (sub, blocks) = builder(context, d.map);
+          return HomeScroll(user: user, subtitle: sub ?? subtitle, fromCache: d.fromCache, children: blocks);
+        },
+      );
+}
+
+/// "What needs you now" for [role]: only rows whose feature this user has.
+Widget _needsCard(BuildContext context, List<Need> needs, List<Feature> features) {
+  final byId = {for (final f in features) f.id: f};
+  return Padding(
+    padding: const EdgeInsets.only(top: 14),
+    child: NeedsYouCard(items: [
+      for (final n in needs)
+        if (byId.containsKey(n.feature))
+          NeedItem(
+            id: n.id,
+            area: n.area,
+            icon: n.icon,
+            text: context.tr(n.text, n.args),
+            action: context.tr(n.action),
+            onTap: () => byId[n.feature]!.open(context),
+          ),
+    ]),
+  );
+}
+
+/// The tile blocks of a home screen. [only] picks the daily block (`true`) or
+/// the rest (`false`).
+List<Widget> _tiles(BuildContext context, List<FeatureSection> sections, {required bool primary, Map<String, int> badges = const {}}) => [
+      for (final sec in sections.where((x) => x.primary == primary)) ...[
+        SectionTitle(context.tr(sec.title)),
+        FeatureTileGrid(
+          solid: sec.primary,
+          children: [
+            for (final f in sec.features)
+              FeatureTile(
+                key: Key('feature-${f.id}'),
+                label: context.tr(f.title),
+                icon: f.icon,
+                area: f.area,
+                solid: sec.primary,
+                count: badges[f.id] ?? 0,
+                onTap: () => f.open(context),
+              ),
+          ],
+        ),
+      ],
+    ];
+
+void _openFeature(BuildContext context, List<Feature> features, String id) {
+  for (final f in features) {
+    if (f.id == id) return f.open(context);
   }
 }
 
@@ -63,94 +191,59 @@ class _AlumniDashboard extends StatelessWidget {
   const _AlumniDashboard({required this.user});
   final AppUser user;
   @override
-  Widget build(BuildContext context) => ListView(padding: kPagePadding, children: [
-        _Greeting(user: user),
-        const SizedBox(height: 16),
-        _FeatureGrid(features: featuresFor(user)),
-      ]);
-}
-
-class _Greeting extends StatelessWidget {
-  const _Greeting({required this.user, this.subtitle});
-  final AppUser user;
-  final String? subtitle;
-  @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    final s = t.colorScheme;
-    final line = subtitle ?? [context.tr(user.role.label), user.schoolName].where((e) => e.isNotEmpty).join(' · ');
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [s.primary, s.tertiary]),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(context.tr('Assalam-o-Alaikum'), style: t.textTheme.bodyMedium?.copyWith(color: s.onPrimary.withValues(alpha: 0.85))),
-            Text(user.fullName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.textTheme.titleLarge?.copyWith(color: s.onPrimary)),
-            if (line.isNotEmpty)
-              Text(line,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.textTheme.bodySmall?.copyWith(color: s.onPrimary.withValues(alpha: 0.85))),
+    final features = featuresFor(user);
+    return HomeScroll(user: user, children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: AppCard(
+          key: const Key('alumni-welcome'),
+          onTap: () => _openFeature(context, features, 'alumni-feed'),
+          child: Row(children: [
+            const AreaIcon(Area.indigo, Icons.event_rounded, size: 48),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(context.tr('Welcome back to your school'), style: Theme.of(context).textTheme.titleMedium),
+                Text(context.tr('See what is happening: events, news and jobs from your school family.'),
+                    style: Theme.of(context).textTheme.bodySmall),
+              ]),
+            ),
+            const Chevron(),
           ]),
         ),
-        const SizedBox(width: 12),
-        Avatar(name: user.fullName, url: user.avatar, radius: 26),
-      ]),
-    );
+      ),
+      ..._tiles(context, homeSections(user.role, features), primary: true),
+    ]);
   }
 }
 
-class _FeatureGrid extends StatelessWidget {
-  const _FeatureGrid({required this.features, this.badges = const {}});
-  final List<Feature> features;
-  final Map<String, int> badges;
+/// Driver: a slim sky with the greeting, then the trip itself.
+class _DriverHome extends StatelessWidget {
+  const _DriverHome({required this.user});
+  final AppUser user;
   @override
-  Widget build(BuildContext context) => TileGrid(
-        aspect: context.isUrdu ? 0.86 : 0.98,
-        children: [
-          for (final f in features)
-            ActionTile(
-              key: Key('feature-${f.id}'),
-              label: context.tr(f.title),
-              icon: f.icon,
-              color: f.color,
-              badge: badges[f.id] ?? 0,
-              onTap: () => f.open(context),
-            ),
-        ],
-      );
-}
-
-/// Stat tiles in rows of two (four on wide screens). Heights follow the
-/// content, so large fonts and Urdu text never overflow.
-class _StatsRow extends StatelessWidget {
-  const _StatsRow(this.tiles);
-  final List<Widget> tiles;
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
-        final perRow = c.maxWidth >= 560 ? 4 : 2;
-        return Column(children: [
-          for (var i = 0; i < tiles.length; i += perRow)
-            Padding(
-              padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
-              child: IntrinsicHeight(
-                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  for (var j = i; j < i + perRow; j++) ...[
-                    if (j > i) const SizedBox(width: 10),
-                    Expanded(child: j < tiles.length ? tiles[j] : const SizedBox.shrink()),
-                  ],
-                ]),
-              ),
-            ),
-        ]);
-      });
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    final line = [context.tr(user.role.label), user.schoolName].where((e) => e.isNotEmpty).join(' · ');
+    return Column(children: [
+      SkyBanner(
+        height: top + (context.isUrdu ? 150 : 132),
+        ground: 18,
+        child: PositionedDirectional(
+          start: 20,
+          end: MediaQuery.sizeOf(context).width * (1 - kSkyTextWidth),
+          bottom: 30,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(context.tr('Assalam-o-Alaikum'), style: SkyText.greeting(context)),
+            FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(user.fullName, maxLines: 1, style: SkyText.title(context, 22))),
+            if (line.isNotEmpty) Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: SkyText.subtitle(context)),
+          ]),
+        ),
+      ),
+      Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: const DriverTripView())),
+    ]);
+  }
 }
 
 List<Widget> _notices(BuildContext context, dynamic list) {
@@ -171,11 +264,13 @@ List<Widget> _notices(BuildContext context, dynamic list) {
 
 Widget _todayClasses(BuildContext context, List<Json> classes, {required bool teacher}) {
   final t = Theme.of(context);
+  final tone = context.area(Area.indigo);
   return SizedBox(
     // Three lines of text; Urdu lines are taller.
-    height: context.isUrdu ? 116 : 92,
+    height: (context.isUrdu ? 128 : 98) * (MediaQuery.textScalerOf(context).scale(10) / 10),
     child: ListView.separated(
       scrollDirection: Axis.horizontal,
+      clipBehavior: Clip.none,
       itemCount: classes.length,
       separatorBuilder: (_, __) => const SizedBox(width: 10),
       itemBuilder: (context, i) {
@@ -185,9 +280,9 @@ Widget _todayClasses(BuildContext context, List<Json> classes, {required bool te
             ? [jStr(c, ['class.name']), jStr(c, ['section.name'])].where((e) => e.isNotEmpty).join(' - ')
             : jName(c['teacher']);
         return SizedBox(
-          width: 170,
+          width: 176,
           child: AppCard(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 10, 10),
             onTap: teacher
                 ? () => push(
                     context,
@@ -199,15 +294,20 @@ Widget _todayClasses(BuildContext context, List<Json> classes, {required bool te
                       sectionName: jStr(c, ['section.name']),
                     )))
                 : null,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${prettyTime(jStr(c, ['startTime']))} – ${prettyTime(jStr(c, ['endTime']))}',
-                  textDirection: TextDirection.ltr, style: t.textTheme.labelSmall?.copyWith(color: t.colorScheme.primary)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(color: tone.soft, borderRadius: BorderRadius.circular(8)),
+                child: Text('${prettyTime(jStr(c, ['startTime']))} – ${prettyTime(jStr(c, ['endTime']))}',
+                    textDirection: TextDirection.ltr,
+                    style: t.textTheme.labelSmall?.copyWith(color: tone.text, height: 1.4)),
+              ),
               Text(jStr(c, ['subject.name']), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
               Row(children: [
                 Expanded(child: Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall)),
                 if (teacher)
                   Icon(marked ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                      size: 16, color: marked ? AppTheme.success : t.colorScheme.outline),
+                      size: 18, color: marked ? AppTheme.success : t.colorScheme.outline),
               ]),
             ]),
           ),
@@ -225,78 +325,75 @@ class _StudentDashboard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final features = featuresFor(user);
-    return ResourceView(
+    final sections = homeSections(user.role, features);
+    return _HomeResource(
+      user: user,
       path: ApiConstants.studentDashboard,
-      builder: (context, d, _) {
-        final data = d.map;
+      builder: (context, data) {
         final classes = jList(jAt(data, 'today.classes'));
         final upcoming = jList(jAt(data, 'homework.upcoming')).take(3).toList();
         final cls = [jStr(data, ['profile.class.name']), jStr(data, ['profile.section.name'])].where((e) => e.isNotEmpty).join(' - ');
-        return ListView(padding: kPagePadding, children: [
-          _Greeting(
-            user: user,
-            subtitle: [cls, if (jStr(data, ['profile.rollNumber']).isNotEmpty) context.tr('Roll no. {n}', {'n': jStr(data, ['profile.rollNumber'])})]
+        final todo = jInt(data, ['homework.pending']) + jInt(data, ['homework.overdue']);
+        final subtitle =
+            [cls, if (jStr(data, ['profile.rollNumber']).isNotEmpty) context.tr('Roll no. {n}', {'n': jStr(data, ['profile.rollNumber'])})]
                 .where((e) => e.isNotEmpty)
-                .join(' · '),
-          ),
-          const SizedBox(height: 12),
-          _StatsRow([
-            StatTile(
-                label: context.tr('Attendance'),
-                value: fmtPercent(jNum(data, ['attendance.percentage'])),
-                icon: Icons.event_available_outlined,
-                color: AppTheme.success),
-            StatTile(
-                label: context.tr('Homework to do'),
-                value: '${jInt(data, ['homework.pending']) + jInt(data, ['homework.overdue'])}',
-                icon: Icons.menu_book_outlined,
-                color: const Color(0xFF7A5AF8)),
-            if (jAt(data, 'latestResult') is Map)
+                .join(' · ');
+        return (
+          subtitle.isEmpty ? null : subtitle,
+          [
+            _needsCard(context, needsFor(user.role, data), features),
+            ..._tiles(context, sections, primary: true, badges: {'homework': todo}),
+            TodayCards(key: const ValueKey('today-cards'), features: features, role: 'STUDENT'),
+            if (classes.isNotEmpty) ...[
+              SectionTitle(context.tr("Today's classes")),
+              _todayClasses(context, classes, teacher: false),
+            ],
+            if (upcoming.isNotEmpty) ...[
+              SectionTitle(context.tr('Homework due soon')),
+              RowGroup(children: [
+                for (final hw in upcoming)
+                  ListRow(
+                    area: Area.sky,
+                    icon: Icons.menu_book_rounded,
+                    title: jStr(hw, ['title']),
+                    subtitle: '${jStr(hw, ['subject.name'])} · ${fmtDate(jDate(hw, ['dueDate']), context.lang)}',
+                    onTap: () => push(context, HomeworkDetailScreen(homework: hw)),
+                  ),
+              ]),
+            ],
+            SectionTitle(context.tr('My numbers')),
+            StatGrid([
               StatTile(
-                  label: context.tr('Last result'),
-                  value: '${fmtPercent(jNum(data, ['latestResult.percentage']))} ${jStr(data, ['latestResult.grade'])}',
-                  icon: Icons.emoji_events_outlined,
-                  color: const Color(0xFF0BA5EC)),
-            if ((jNum(data, ['fees.outstanding']) ?? 0) > 0)
+                  label: context.tr('Attendance'),
+                  value: fmtPercent(jNum(data, ['attendance.percentage'])),
+                  icon: Icons.event_available_rounded,
+                  area: Area.leaf,
+                  onTap: () => _openFeature(context, features, 'attendance')),
               StatTile(
-                  label: context.tr('Fee to pay'),
-                  value: fmtMoney(jNum(data, ['fees.outstanding'])),
-                  icon: Icons.payments_outlined,
-                  color: AppTheme.warning,
-                  onTap: () => push(context, const FeesScreen(path: ApiConstants.studentFees))),
-          ]),
-          TodayCards(key: const ValueKey('today-cards'), features: features, role: 'STUDENT'),
-          if (classes.isNotEmpty) ...[
-            SectionTitle(context.tr("Today's classes")),
-            _todayClasses(context, classes, teacher: false),
+                  label: context.tr('Homework to do'),
+                  value: '$todo',
+                  icon: Icons.menu_book_rounded,
+                  area: Area.sky,
+                  onTap: () => _openFeature(context, features, 'homework')),
+              if (jAt(data, 'latestResult') is Map)
+                StatTile(
+                    label: context.tr('Last result'),
+                    value: '${fmtPercent(jNum(data, ['latestResult.percentage']))} ${jStr(data, ['latestResult.grade'])}',
+                    icon: Icons.emoji_events_rounded,
+                    area: Area.violet,
+                    onTap: () => _openFeature(context, features, 'results')),
+              if ((jNum(data, ['fees.outstanding']) ?? 0) > 0)
+                StatTile(
+                    label: context.tr('Fee to pay'),
+                    value: fmtMoney(jNum(data, ['fees.outstanding'])),
+                    icon: Icons.account_balance_wallet_rounded,
+                    area: Area.marigold,
+                    onTap: () => push(context, const FeesScreen(path: ApiConstants.studentFees))),
+            ]),
+            ..._tiles(context, sections, primary: false),
+            ..._notices(context, data['announcements']),
           ],
-          SectionTitle(context.tr('What would you like to do?')),
-          _FeatureGrid(features: features),
-          if (upcoming.isNotEmpty) ...[
-            SectionTitle(context.tr('Homework due soon')),
-            for (final hw in upcoming)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: AppCard(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  onTap: () => push(context, HomeworkDetailScreen(homework: hw)),
-                  child: Row(children: [
-                    const Icon(Icons.menu_book_outlined, color: Color(0xFF7A5AF8)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(jStr(hw, ['title']), textDirection: textDirectionOf(jStr(hw, ['title'])), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall),
-                        Text('${jStr(hw, ['subject.name'])} · ${fmtDate(jDate(hw, ['dueDate']), context.lang)}',
-                            style: Theme.of(context).textTheme.bodySmall),
-                      ]),
-                    ),
-                    const Icon(Icons.chevron_right_rounded),
-                  ]),
-                ),
-              ),
-          ],
-          ..._notices(context, data['announcements']),
-        ]);
+        );
       },
     );
   }
@@ -310,103 +407,188 @@ class _ParentDashboard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedId = ref.watch(selectedChildProvider);
-    return ResourceView(
+    return _HomeResource(
+      user: user,
       path: ApiConstants.parentDashboard,
-      builder: (context, d, _) {
-        final data = d.map;
+      builder: (context, data) {
         final children = jList(data['children']);
         final child = children.isEmpty
             ? <String, dynamic>{}
             : children.firstWhere((c) => jId(c) == selectedId, orElse: () => children.first);
-        final stats = asJson(child['stats']);
         final features = featuresFor(user, child: child);
-        final t = Theme.of(context);
+        final sections = homeSections(user.role, features);
         final ready = jList(data['reports']).where((r) => child.isEmpty || jStr(r, ['studentId']) == jId(child)).take(2).toList();
-        return ListView(padding: kPagePadding, children: [
-          _Greeting(user: user),
-          if (children.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 16),
-              child: AppCard(
-                child: Text(context.tr('No child is linked to your account yet. Please contact the school office.')),
-              ),
-            ),
-          if (children.length > 1) ...[
-            SectionTitle(context.tr('Your children')),
-            SizedBox(
-              height: 48,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: children.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (context, i) {
-                  final c = children[i];
-                  return ChoiceChip(
-                    key: Key('child-${jId(c)}'),
-                    avatar: Avatar(name: jName(c), url: jStr(c, ['avatar']), radius: 12),
-                    label: Text(jStr(c, ['firstName'], jName(c))),
-                    selected: jId(c) == jId(child),
-                    onSelected: (_) => ref.read(selectedChildProvider.notifier).state = jId(c),
-                  );
-                },
-              ),
-            ),
-          ],
-          if (child.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            AppCard(
-              child: Row(children: [
-                Avatar(name: jName(child), url: jStr(child, ['avatar'])),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(jName(child), style: t.textTheme.titleMedium),
-                    Text(
-                        [
-                          [jStr(child, ['class.name']), jStr(child, ['section.name'])].where((e) => e.isNotEmpty).join(' - '),
-                          jStr(child, ['uniqueId']),
-                        ].where((e) => e.isNotEmpty).join(' · '),
-                        style: t.textTheme.bodySmall),
-                  ]),
+        return (
+          null,
+          [
+            if (children.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 14),
+                child: AppCard(
+                  padding: EdgeInsets.zero,
+                  child: _NoChild(),
                 ),
+              ),
+            if (children.length > 1)
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: SizedBox(
+                  height: context.isUrdu ? 52 : 46,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    clipBehavior: Clip.none,
+                    itemCount: children.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (context, i) {
+                      final c = children[i];
+                      return ChoiceChip(
+                        key: Key('child-${jId(c)}'),
+                        avatar: Avatar(name: jName(c), url: jStr(c, ['avatar']), radius: 12),
+                        label: Text(jStr(c, ['firstName'], jName(c))),
+                        selected: jId(c) == jId(child),
+                        onSelected: (_) {
+                          Haptics.tick();
+                          ref.read(selectedChildProvider.notifier).state = jId(c);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ),
+            if (child.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              ChildCard(child: child, features: features),
+              _needsCard(context, needsFor(user.role, data, child: child, readyReports: ready.length), features),
+            ],
+            ..._tiles(context, sections, primary: true),
+            if (child.isNotEmpty) TodayCards(key: const ValueKey('today-cards'), features: features, role: 'PARENT', studentId: jId(child)),
+            ..._tiles(context, sections, primary: false),
+            if (ready.isNotEmpty) ...[
+              SectionTitle(context.tr('Reports ready')),
+              for (final r in ready) Padding(padding: const EdgeInsets.only(bottom: 8), child: ReportCard(report: {...r, 'status': 'COMPLETED'})),
+            ],
+            ..._notices(context, data['announcements']),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _NoChild extends StatelessWidget {
+  const _NoChild();
+  @override
+  Widget build(BuildContext context) => FriendlyEmpty(
+        compact: true,
+        area: Area.slate,
+        message: context.tr('No child is linked to your account yet. Please contact the school office.'),
+      );
+}
+
+/// The parent's picture of one child today: attendance in words, homework,
+/// last result and fees. Each line opens its screen.
+class ChildCard extends StatelessWidget {
+  const ChildCard({super.key, required this.child, required this.features});
+  final Json child;
+  final List<Feature> features;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final s = t.colorScheme;
+    final stats = asJson(child['stats']);
+    final today = jStr(stats, ['attendance.today.status']).toUpperCase();
+    final pct = jNum(stats, ['attendance.percentage']);
+    final hw = jInt(stats, ['homework.pending']) + jInt(stats, ['homework.overdue']);
+    final due = jNum(stats, ['fees.outstanding']) ?? 0;
+    final hasResult = jAt(stats, 'latestResult') is Map;
+    final (String attendanceWords, Tone attendanceTone) = switch (today) {
+      'PRESENT' => (context.tr('Present today'), Tone.good),
+      'ABSENT' => (context.tr('Absent today'), Tone.bad),
+      'LATE' => (context.tr('Came late today'), Tone.warn),
+      'LEAVE' || 'EXCUSED' => (context.tr('On leave today'), Tone.warn),
+      'HALF_DAY' => (context.tr('Half day today'), Tone.warn),
+      _ => (context.tr('Not marked yet today'), Tone.neutral),
+    };
+
+    Widget cell(String feature, String label, String value, {Tone? tone, Key? key}) {
+      final st = featureStyle(feature);
+      return Expanded(
+        child: InkWell(
+          key: key,
+          onTap: () => _openFeature(context, features, feature),
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              AreaIcon.soft(st.area, st.icon, size: 36),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+                  Text(value,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.textTheme.titleSmall?.copyWith(color: tone == null || tone == Tone.neutral ? null : tone.color(s))),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      );
+    }
+
+    return AppCard(
+      key: const Key('child-card'),
+      padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(children: [
+            Avatar(name: jName(child), url: jStr(child, ['avatar']), radius: 24),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(jName(child), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
+                Text([jStr(child, ['class.name']), jStr(child, ['section.name'])].where((e) => e.isNotEmpty).join(' - '),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+                if (jStr(child, ['uniqueId']).isNotEmpty)
+                  Text(jStr(child, ['uniqueId']),
+                      textDirection: TextDirection.ltr,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.textTheme.labelSmall?.copyWith(color: s.onSurfaceVariant, fontWeight: FontWeight.w500, height: 1.3)),
               ]),
             ),
-            const SizedBox(height: 10),
-            _StatsRow([
-              StatTile(
-                  label: context.tr('Attendance'),
-                  value: fmtPercent(jNum(stats, ['attendance.percentage'])),
-                  icon: Icons.event_available_outlined,
-                  color: AppTheme.success),
-              StatTile(
-                  label: context.tr('Homework not done'),
-                  value: '${jInt(stats, ['homework.pending']) + jInt(stats, ['homework.overdue'])}',
-                  icon: Icons.menu_book_outlined,
-                  color: const Color(0xFF7A5AF8)),
-              StatTile(
-                  label: context.tr('Fee to pay'),
-                  value: fmtMoney(jNum(stats, ['fees.outstanding'])),
-                  icon: Icons.payments_outlined,
-                  color: (jNum(stats, ['fees.outstanding']) ?? 0) > 0 ? AppTheme.warning : AppTheme.success,
-                  onTap: () => push(context, FeesScreen(path: ApiConstants.parentChildFees(jId(child))))),
-              if (jAt(stats, 'latestResult') is Map)
-                StatTile(
-                    label: context.tr('Last result'),
-                    value: '${fmtPercent(jNum(stats, ['latestResult.percentage']))} ${jStr(stats, ['latestResult.grade'])}',
-                    icon: Icons.emoji_events_outlined,
-                    color: const Color(0xFF0BA5EC)),
-            ]),
-          ],
-          if (child.isNotEmpty) TodayCards(key: const ValueKey('today-cards'), features: features, role: 'PARENT', studentId: jId(child)),
-          SectionTitle(context.tr('What would you like to do?')),
-          _FeatureGrid(features: features),
-          if (ready.isNotEmpty) ...[
-            SectionTitle(context.tr('Reports ready')),
-            for (final r in ready) Padding(padding: const EdgeInsets.only(bottom: 8), child: ReportCard(report: {...r, 'status': 'COMPLETED'})),
-          ],
-          ..._notices(context, data['announcements']),
-        ]);
-      },
+            const SizedBox(width: 8),
+            StatusChip(attendanceWords, tone: attendanceTone, icon: switch (attendanceTone) {
+              Tone.good => Icons.check_circle_rounded,
+              Tone.bad => Icons.cancel_rounded,
+              Tone.warn => Icons.schedule_rounded,
+              _ => Icons.help_outline_rounded,
+            }),
+          ]),
+        ),
+        const SizedBox(height: 8),
+        Divider(height: 1, indent: 6, endIndent: 6, color: s.outlineVariant),
+        const SizedBox(height: 4),
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            cell('attendance', context.tr('Attendance'), fmtPercent(pct)),
+            cell('homework', context.tr('Homework'),
+                hw == 0 ? context.tr('All done') : context.tr('{n} not done', {'n': hw}),
+                tone: hw == 0 ? Tone.good : Tone.warn),
+          ]),
+        ),
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            cell('results', context.tr('Last result'),
+                hasResult ? ltrIsolate('${fmtPercent(jNum(stats, ['latestResult.percentage']))} · ${jStr(stats, ['latestResult.grade'])}') : context.tr('Not yet')),
+            cell('fees', context.tr(due > 0 ? 'Fee to pay' : 'Fees'), due > 0 ? fmtMoney(due) : context.tr('Nothing to pay'),
+                tone: due > 0 ? Tone.warn : Tone.good, key: const Key('child-fees')),
+          ]),
+        ),
+      ]),
     );
   }
 }
@@ -419,64 +601,75 @@ class _TeacherDashboard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final features = featuresFor(user);
-    return ResourceView(
+    final sections = homeSections(user.role, features);
+    return _HomeResource(
+      user: user,
       path: ApiConstants.teacherDashboard,
-      builder: (context, d, _) {
-        final data = d.map;
+      builder: (context, data) {
         final stats = asJson(data['stats']);
         final classes = jList(jAt(data, 'today.classes'));
         final questions = jList(data['pendingQuestions']).take(3).toList();
-        return ListView(padding: kPagePadding, children: [
-          _Greeting(user: user),
-          const SizedBox(height: 12),
-          _StatsRow([
-            StatTile(label: context.tr('My classes'), value: '${jInt(stats, ['classes'])}', icon: Icons.class_outlined),
-            StatTile(
-                label: context.tr('My students'),
-                value: '${jInt(stats, ['students'])}',
-                icon: Icons.groups_2_outlined,
-                color: const Color(0xFF0BA5EC)),
-            StatTile(
-                label: context.tr('Questions waiting'),
-                value: '${jInt(stats, ['pendingQuestions'])}',
-                icon: Icons.question_answer_outlined,
-                color: AppTheme.info,
-                onTap: () => push(context, const TeacherQaScreen())),
-            StatTile(
-                label: context.tr('Homework to check'),
-                value: '${jInt(stats, ['homeworkToGrade'])}',
-                icon: Icons.assignment_turned_in_outlined,
-                color: const Color(0xFF7A5AF8),
-                onTap: () => push(context, const TeacherHomeworkScreen())),
-          ]),
-          TodayCards(key: const ValueKey('today-cards'), features: features, role: 'TEACHER'),
-          if (classes.isNotEmpty) ...[
-            SectionTitle(context.tr("Today's classes")),
-            _todayClasses(context, classes, teacher: true),
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(context.tr('Tap a class to mark attendance'), style: Theme.of(context).textTheme.bodySmall),
-            ),
-          ],
-          SectionTitle(context.tr('What would you like to do?')),
-          _FeatureGrid(features: features, badges: {
-            'qa': jInt(stats, ['pendingQuestions']),
-            'reports': jInt(stats, ['pendingReportRequests']),
-            'homework': jInt(stats, ['homeworkToGrade']),
-          }),
-          if (questions.isNotEmpty) ...[
-            SectionTitle(
-              context.tr('Questions waiting'),
-              trailing: TextButton(onPressed: () => push(context, const TeacherQaScreen()), child: Text(context.tr('See all'))),
-            ),
-            for (final q in questions)
+        final badges = {
+          'qa': jInt(stats, ['pendingQuestions']),
+          'reports': jInt(stats, ['pendingReportRequests']),
+          'homework': jInt(stats, ['homeworkToGrade']),
+        };
+        return (
+          null,
+          [
+            _needsCard(context, needsFor(user.role, data), features),
+            ..._tiles(context, sections, primary: true, badges: badges),
+            TodayCards(key: const ValueKey('today-cards'), features: features, role: 'TEACHER'),
+            if (classes.isNotEmpty) ...[
+              SectionTitle(context.tr("Today's classes")),
+              _todayClasses(context, classes, teacher: true),
               Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: QuestionCard(q: {...q, 'status': 'OPEN'}, showStudent: true, onTap: () => push(context, const TeacherQaScreen())),
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(context.tr('Tap a class to mark attendance'), style: Theme.of(context).textTheme.bodySmall),
               ),
+            ],
+            SectionTitle(context.tr('My numbers')),
+            StatGrid([
+              StatTile(
+                  label: context.tr('My classes'),
+                  value: '${jInt(stats, ['classes'])}',
+                  icon: Icons.class_rounded,
+                  area: Area.pine,
+                  onTap: () => _openFeature(context, features, 'attendance')),
+              StatTile(
+                  label: context.tr('My students'),
+                  value: '${jInt(stats, ['students'])}',
+                  icon: Icons.groups_rounded,
+                  area: Area.slate,
+                  onTap: () => _openFeature(context, features, 'students')),
+              StatTile(
+                  label: context.tr('Questions waiting'),
+                  value: '${jInt(stats, ['pendingQuestions'])}',
+                  icon: Icons.forum_rounded,
+                  area: Area.coral,
+                  onTap: () => push(context, const TeacherQaScreen())),
+              StatTile(
+                  label: context.tr('Homework to check'),
+                  value: '${jInt(stats, ['homeworkToGrade'])}',
+                  icon: Icons.menu_book_rounded,
+                  area: Area.sky,
+                  onTap: () => push(context, const TeacherHomeworkScreen())),
+            ]),
+            ..._tiles(context, sections, primary: false, badges: badges),
+            if (questions.isNotEmpty) ...[
+              SectionTitle(
+                context.tr('Questions waiting'),
+                trailing: TextButton(onPressed: () => push(context, const TeacherQaScreen()), child: Text(context.tr('See all'))),
+              ),
+              for (final q in questions)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: QuestionCard(q: {...q, 'status': 'OPEN'}, showStudent: true, onTap: () => push(context, const TeacherQaScreen())),
+                ),
+            ],
+            ..._notices(context, data['announcements']),
           ],
-          ..._notices(context, data['announcements']),
-        ]);
+        );
       },
     );
   }
@@ -490,65 +683,81 @@ class _PrincipalDashboard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final features = featuresFor(user);
-    return ResourceView(
+    final sections = homeSections(user.role, features);
+    return _HomeResource(
+      user: user,
       path: ApiConstants.principalDashboard,
-      builder: (context, d, _) {
-        final data = d.map;
+      builder: (context, data) {
         final att = asJson(data['attendanceToday']);
         final t = Theme.of(context);
+        final s = t.colorScheme;
         final pct = jNum(att, ['percentage', 'rate', 'attendancePercentage']);
-        return ListView(padding: kPagePadding, children: [
-          _Greeting(user: user, subtitle: jStr(data, ['school.name'], user.schoolName)),
-          const SizedBox(height: 12),
-          _StatsRow([
-            StatTile(label: context.tr('Students'), value: '${jInt(data, ['counts.students'])}', icon: Icons.school_outlined),
-            StatTile(
-                label: context.tr('Teachers'),
-                value: '${jInt(data, ['counts.teachers'])}',
-                icon: Icons.co_present_outlined,
-                color: const Color(0xFF0BA5EC)),
-            StatTile(
-                label: context.tr('Fee collected this month'),
-                value: fmtMoney(jNum(data, ['fees.collectedThisMonth'])),
-                icon: Icons.payments_outlined,
-                color: AppTheme.success),
-            StatTile(
-                label: context.tr('Fee defaulters'),
-                value: '${jInt(data, ['fees.defaulters'])}',
-                icon: Icons.money_off_csred_outlined,
-                color: AppTheme.warning,
-                onTap: () => features.firstWhere((f) => f.id == 'defaulters').open(context)),
-          ]),
-          SectionTitle(context.tr('Attendance today')),
-          AppCard(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (pct != null) ...[
-                Text(fmtPercent(pct), style: t.textTheme.headlineSmall?.copyWith(height: 1.2)),
-                const SizedBox(height: 8),
-                PercentBar(percent: pct),
-                const SizedBox(height: 10),
-              ],
-              Row(children: [
-                _mini(context, 'Present', jInt(att, ['present']), AppTheme.success),
-                _mini(context, 'Absent', jInt(att, ['absent']), AppTheme.danger),
-                _mini(context, 'Late', jInt(att, ['late']), AppTheme.warning),
-                _mini(context, 'Not marked', jInt(att, ['notMarked']), t.colorScheme.outline),
+        final school = jStr(data, ['school.name'], user.schoolName);
+        return (
+          [context.tr(user.role.label), school].where((e) => e.isNotEmpty).join(context.isUrdu ? '\n' : ' · '),
+          [
+            _needsCard(context, needsFor(user.role, data), features),
+            ..._tiles(context, sections, primary: true),
+            SectionTitle(context.tr('Attendance today')),
+            AppCard(
+              key: const Key('attendance-today'),
+              onTap: () => _openFeature(context, features, 'attendance'),
+              child: Row(children: [
+                if (pct != null) ...[
+                  ProgressRing(percent: pct, size: 72, label: fmtPercent(pct)),
+                  const SizedBox(width: 14),
+                ],
+                Expanded(
+                  child: Row(children: [
+                    _mini(context, 'Present', jInt(att, ['present']), Tone.good.color(s)),
+                    _mini(context, 'Absent', jInt(att, ['absent']), Tone.bad.color(s)),
+                    _mini(context, 'Late', jInt(att, ['late']), Tone.warn.color(s)),
+                    _mini(context, 'Not marked', jInt(att, ['notMarked']), s.onSurfaceVariant),
+                  ]),
+                ),
               ]),
+            ),
+            SectionTitle(context.tr('School in numbers')),
+            StatGrid([
+              StatTile(
+                  label: context.tr('Students'),
+                  value: '${jInt(data, ['counts.students'])}',
+                  icon: Icons.school_rounded,
+                  area: Area.pine,
+                  onTap: () => _openFeature(context, features, 'people')),
+              StatTile(
+                  label: context.tr('Teachers'),
+                  value: '${jInt(data, ['counts.teachers'])}',
+                  icon: Icons.co_present_rounded,
+                  area: Area.slate,
+                  onTap: () => _openFeature(context, features, 'people')),
+              StatTile(
+                  label: context.tr('Fee collected this month'),
+                  value: fmtMoney(jNum(data, ['fees.collectedThisMonth'])),
+                  icon: Icons.account_balance_wallet_rounded,
+                  area: Area.marigold,
+                  onTap: () => _openFeature(context, features, 'fees')),
+              StatTile(
+                  label: context.tr('Fee defaulters'),
+                  value: '${jInt(data, ['fees.defaulters'])}',
+                  icon: Icons.money_off_csred_rounded,
+                  area: Area.marigold,
+                  onTap: () => _openFeature(context, features, 'defaulters')),
             ]),
-          ),
-          SectionTitle(context.tr('What would you like to do?')),
-          _FeatureGrid(features: features),
-          ..._notices(context, data['recentNotices']),
-        ]);
+            ..._tiles(context, sections, primary: false),
+            ..._notices(context, data['recentNotices']),
+          ],
+        );
       },
     );
   }
 }
 
 Widget _mini(BuildContext context, String label, int value, Color color) => Expanded(
-      child: Column(children: [
-        Text('$value', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: color, height: 1.2)),
-        Text(context.tr(label), textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelSmall),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('$value',
+            style: TextStyle(fontFamily: AppTheme.headingFont, fontSize: 18, fontWeight: FontWeight.w600, color: color, height: 1.2)),
+        Text(context.tr(label), textAlign: TextAlign.center, maxLines: 2, style: Theme.of(context).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w500)),
       ]),
     );
 
@@ -560,48 +769,45 @@ class _AdminDashboard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final features = featuresFor(user);
-    return ResourceView(
+    final sections = homeSections(user.role, features);
+    return _HomeResource(
+      user: user,
       path: ApiConstants.adminDashboard,
-      builder: (context, d, _) {
-        final data = d.map;
-        final waiting = jInt(data, ['accounts.awaitingPasswordSetup']);
-        final notMarked = jInt(data, ['today.sectionsNotMarked']);
-        return ListView(padding: kPagePadding, children: [
-          _Greeting(user: user),
-          const SizedBox(height: 12),
-          _StatsRow([
-            StatTile(label: context.tr('Students'), value: '${jInt(data, ['counts.students'])}', icon: Icons.school_outlined),
+      builder: (context, data) => (
+        null,
+        [
+          _needsCard(context, needsFor(user.role, data), features),
+          ..._tiles(context, sections, primary: true),
+          SectionTitle(context.tr('School in numbers')),
+          StatGrid([
+            StatTile(
+                label: context.tr('Students'),
+                value: '${jInt(data, ['counts.students'])}',
+                icon: Icons.school_rounded,
+                area: Area.pine,
+                onTap: () => _openFeature(context, features, 'people')),
             StatTile(
                 label: context.tr('Teachers'),
                 value: '${jInt(data, ['counts.teachers'])}',
-                icon: Icons.co_present_outlined,
-                color: const Color(0xFF0BA5EC)),
+                icon: Icons.co_present_rounded,
+                area: Area.slate,
+                onTap: () => _openFeature(context, features, 'people')),
             StatTile(
                 label: context.tr('Attendance today'),
                 value: fmtPercent(jNum(data, ['today.attendancePercentage'])),
-                icon: Icons.fact_check_outlined,
-                color: AppTheme.success),
+                icon: Icons.event_available_rounded,
+                area: Area.leaf,
+                onTap: () => _openFeature(context, features, 'attendance')),
             StatTile(
                 label: context.tr('Fee to collect'),
                 value: fmtMoney(jNum(data, ['fees.pendingAmount'])),
-                icon: Icons.payments_outlined,
-                color: AppTheme.warning,
-                onTap: () => features.firstWhere((f) => f.id == 'fee-collection').open(context)),
+                icon: Icons.account_balance_wallet_rounded,
+                area: Area.marigold,
+                onTap: () => _openFeature(context, features, 'fee-collection')),
           ]),
-          if (notMarked > 0 || waiting > 0) ...[
-            const SizedBox(height: 10),
-            AppCard(
-              color: AppTheme.warning.withValues(alpha: 0.12),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                if (notMarked > 0) Text('• ${context.tr('{n} sections have not marked attendance today', {'n': notMarked})}'),
-                if (waiting > 0) Text('• ${context.tr('{n} users have not set a password yet', {'n': waiting})}'),
-              ]),
-            ),
-          ],
-          SectionTitle(context.tr('What would you like to do?')),
-          _FeatureGrid(features: features),
-        ]);
-      },
+          ..._tiles(context, sections, primary: false),
+        ],
+      ),
     );
   }
 }
@@ -615,56 +821,56 @@ class _SuperDashboard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final perms = ref.watch(superPermissionsProvider);
     final features = featuresFor(user, permissions: perms.valueOrNull);
+    final sections = homeSections(user.role, features);
     final canSeeStats = perms.valueOrNull == null || perms.valueOrNull!.contains('ANALYTICS_VIEW');
-    Widget body(Json data) => ListView(padding: kPagePadding, children: [
-          _Greeting(user: user, subtitle: context.tr('Acadivo platform')),
-          const SizedBox(height: 12),
-          if (data.isNotEmpty)
-            _StatsRow([
-              StatTile(label: context.tr('Schools'), value: '${jInt(data, ['schools.total'])}', icon: Icons.apartment_rounded),
+    final subtitle = context.tr('Acadivo platform');
+    List<Widget> body(Json data) => [
+          if (data.isNotEmpty) _needsCard(context, needsFor(user.role, data), features),
+          if (features.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: AppCard(child: Text(context.tr('No section has been assigned to you yet.'))),
+            )
+          else
+            ..._tiles(context, sections, primary: true),
+          if (data.isNotEmpty) ...[
+            SectionTitle(context.tr('Platform in numbers')),
+            StatGrid([
+              StatTile(label: context.tr('Schools'), value: '${jInt(data, ['schools.total'])}', icon: Icons.school_rounded, area: Area.pine),
               StatTile(
                   label: context.tr('Active schools'),
                   value: '${jInt(data, ['schools.active'])}',
-                  icon: Icons.verified_outlined,
-                  color: AppTheme.success),
-              StatTile(
-                  label: context.tr('Users'),
-                  value: '${jInt(data, ['users.total'])}',
-                  icon: Icons.groups_2_outlined,
-                  color: const Color(0xFF0BA5EC)),
+                  icon: Icons.verified_rounded,
+                  area: Area.leaf),
+              StatTile(label: context.tr('Users'), value: '${jInt(data, ['users.total'])}', icon: Icons.groups_rounded, area: Area.slate),
               StatTile(
                   label: context.tr('Messages today'),
                   value: '${jInt(data, ['activityToday.messages'])}',
-                  icon: Icons.chat_bubble_outline_rounded,
-                  color: const Color(0xFF7A5AF8)),
+                  icon: Icons.chat_bubble_rounded,
+                  area: Area.teal),
             ]),
-          SectionTitle(context.tr('What would you like to do?')),
-          if (features.isEmpty)
-            AppCard(child: Text(context.tr('No section has been assigned to you yet.')))
-          else
-            _FeatureGrid(features: features),
+          ],
+          if (features.isNotEmpty) ..._tiles(context, sections, primary: false),
           if (jList(data['recentSchools']).isNotEmpty) ...[
             SectionTitle(context.tr('New schools')),
-            for (final s in jList(data['recentSchools']).take(5))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: AppCard(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: Row(children: [
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(jStr(s, ['name']), style: Theme.of(context).textTheme.titleSmall),
-                        Text([jStr(s, ['code']), jStr(s, ['city'])].where((e) => e.isNotEmpty).join(' · '),
-                            style: Theme.of(context).textTheme.bodySmall),
-                      ]),
-                    ),
-                    StatusChip(jStr(s, ['status'], 'PENDING')),
-                  ]),
+            RowGroup(children: [
+              for (final s in jList(data['recentSchools']).take(5))
+                ListRow(
+                  area: Area.pine,
+                  icon: Icons.school_rounded,
+                  title: jStr(s, ['name']),
+                  subtitle: [ltrIsolate(jStr(s, ['code'])), jStr(s, ['city'])].where((e) => e.isNotEmpty).join(' · '),
+                  trailing: StatusChip(jStr(s, ['status'], 'PENDING')),
                 ),
-              ),
+            ]),
           ],
-        ]);
-    if (!canSeeStats) return body(const {});
-    return ResourceView(path: ApiConstants.superDashboard, builder: (context, d, _) => body(d.map));
+        ];
+    if (!canSeeStats) return HomeScroll(user: user, subtitle: subtitle, children: body(const {}));
+    return _HomeResource(
+      user: user,
+      path: ApiConstants.superDashboard,
+      subtitle: subtitle,
+      builder: (context, data) => (subtitle, body(data)),
+    );
   }
 }

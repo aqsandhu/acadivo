@@ -86,24 +86,25 @@ class _TodayCardsState extends ConsumerState<TodayCards> {
     }
   }
 
-  Widget _card({required Key key, required IconData icon, required Color color, required String title, required Widget body, required String feature}) {
+  Widget _card({required Key key, required String title, required Widget body, required String feature}) {
     final t = Theme.of(context);
+    final st = featureStyle(feature);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: AppCard(
         key: key,
         onTap: () => _open(feature),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 10),
         child: Row(children: [
-          Icon(icon, color: color),
+          AreaIcon.soft(st.area, st.icon),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: t.textTheme.labelMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+              Text(title, style: t.textTheme.bodySmall),
               body,
             ]),
           ),
-          const Icon(Icons.chevron_right_rounded),
+          const Chevron(),
         ]),
       ),
     );
@@ -112,40 +113,41 @@ class _TodayCardsState extends ConsumerState<TodayCards> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final liveAt = jDate(_live, ['startAt'])?.toLocal();
     final cards = <Widget>[
       if (_live != null)
         _card(
           key: const Key('today-live-class'),
-          icon: Icons.videocam_outlined,
-          color: AppTheme.danger,
           title: context.tr('Next online class'),
           feature: 'live-classes',
-          body: Text(
-            jStr(_live, ['status']) == 'LIVE'
-                ? '${jStr(_live, ['title'])} · ${context.tr('Live now')}'
-                : '${jStr(_live, ['title'])} · ${fmtDate(jDate(_live, ['startAt'])?.toLocal(), context.lang)} ${fmtTime(jDate(_live, ['startAt'])?.toLocal())}',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: t.textTheme.titleSmall,
-          ),
+          // Title on one line, the date and time on the next: in Urdu a mixed line
+          // ("27 دسمبر … 4:00 PM 2026") would be reordered and fall apart.
+          body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(jStr(_live, ['title']),
+                textDirection: textDirectionOf(jStr(_live, ['title'])),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.textTheme.titleSmall),
+            if (jStr(_live, ['status']) == 'LIVE')
+              StatusChip(context.tr('Live now'), tone: Tone.bad, icon: Icons.sensors_rounded)
+            else
+              Text('${fmtDate(liveAt, context.lang)} · ${fmtTime(liveAt)}',
+                  style: t.textTheme.bodySmall?.copyWith(color: context.area(Area.teal).text, fontWeight: FontWeight.w600)),
+          ]),
         ),
       if (_orders.isNotEmpty)
         _card(
           key: const Key('today-canteen'),
-          icon: Icons.restaurant_menu_outlined,
-          color: const Color(0xFFF79009),
           title: context.tr("Today's lunch order"),
           feature: 'canteen',
           body: Text(
-            _orders.map((o) => '${jStr(o, ['orderNumber'])} · ${context.tr(statusLabel(jStr(o, ['status'])))}').join('\n'),
+            _orders.map((o) => '${ltrIsolate(jStr(o, ['orderNumber']))} · ${context.tr(statusLabel(jStr(o, ['status'])))}').join('\n'),
             style: t.textTheme.titleSmall,
           ),
         ),
       if (_vans.isNotEmpty)
         _card(
           key: const Key('today-van'),
-          icon: Icons.directions_bus_outlined,
-          color: const Color(0xFF0BA5EC),
           title: context.tr('School van on the way'),
           feature: 'transport',
           body: Text(

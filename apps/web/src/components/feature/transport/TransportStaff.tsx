@@ -205,7 +205,7 @@ function VehiclesTab() {
           { key: "driver", header: t("transport.vehicle.driver"), cell: (r) => str((r.driver as Rec | null)?.name) || <span className="text-muted-foreground">{t("transport.vehicle.noDriver")}</span> },
           { key: "seats", header: t("transport.vehicle.capacity"), cell: (r) => t("transport.vehicle.seatsUsed", { used: Number(r.studentsAssigned ?? 0), total: Number(r.capacity ?? 0) }) },
           { key: "routes", header: t("transport.tabs.routes"), mobileHidden: true, cell: (r) => asList<Rec>(r.routes).map((x) => str(x.name)).join(", ") || "—" },
-          { key: "status", header: t("common.status"), mobileHidden: true, cell: (r) => <Badge tone={r.isActive ? "success" : "neutral"}>{r.isActive ? t("common.active") : t("common.inactive")}</Badge> },
+          { key: "status", header: t("common.status"), mobileHidden: true, cell: (r) => <Badge tone={r.isActive ? "quiet" : "neutral"}>{r.isActive ? t("common.active") : t("common.inactive")}</Badge> },
           {
             key: "actions",
             header: "",
@@ -361,7 +361,7 @@ function DriversTab() {
             header: t("common.status"),
             cell: (r) => (
               <div className="flex flex-wrap gap-1">
-                <Badge tone={r.isActive ? "success" : "neutral"}>{r.isActive ? t("common.active") : t("common.inactive")}</Badge>
+                <Badge tone={r.isActive ? "quiet" : "neutral"}>{r.isActive ? t("common.active") : t("common.inactive")}</Badge>
                 {r.passwordSetupRequired ? <Badge tone="warning">{t("transport.driver.notSetUp")}</Badge> : null}
               </div>
             ),

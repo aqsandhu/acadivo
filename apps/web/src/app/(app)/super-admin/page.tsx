@@ -10,7 +10,7 @@ import { useAuth } from "@/lib/auth/AuthProvider";
 import { hasPermission } from "@/lib/auth/roles";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { BarChart, CHART_COLORS, DonutChart } from "@/components/charts/charts";
+import { BarChart, DonutChart } from "@/components/charts/charts";
 import { Hero } from "@/components/feature/Hero";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,8 +27,8 @@ export default function SuperAdminDashboard() {
   const d = q.data;
   const loading = q.initialLoading;
 
-  const byRole = Object.entries((d?.users?.byRole ?? {}) as Record<string, number>).map(([k, v], i) => ({ label: tx(`enums.role.${k}`), value: v, color: CHART_COLORS[i % 5] }));
-  const byPlan = ["FREE", "BASIC", "STANDARD", "PREMIUM"].map((p, i) => ({ label: tx(`enums.plan.${p}`), value: pickNum(d?.schools?.byPlan as Rec, p), color: CHART_COLORS[i] }));
+  const byRole = Object.entries((d?.users?.byRole ?? {}) as Record<string, number>).map(([k, v]) => ({ label: tx(`enums.role.${k}`), value: v }));
+  const byPlan = ["FREE", "BASIC", "STANDARD", "PREMIUM"].map((p) => ({ label: tx(`enums.plan.${p}`), value: pickNum(d?.schools?.byPlan as Rec, p) }));
   const status = [
     { label: tx("enums.tenantStatus.ACTIVE"), value: pickNum(d?.schools, "active"), color: "hsl(var(--success))" },
     { label: tx("enums.tenantStatus.PENDING"), value: pickNum(d?.schools, "pending"), color: "hsl(var(--warning))" },

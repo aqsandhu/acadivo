@@ -13,10 +13,28 @@ import 'widgets.dart';
 /// replaces it with the fresh one. The [builder] must return a scrollable
 /// (e.g. ListView) so pull-to-refresh works.
 class ResourceView extends ConsumerStatefulWidget {
-  const ResourceView({super.key, required this.path, this.query, required this.builder});
+  const ResourceView({
+    super.key,
+    required this.path,
+    this.query,
+    required this.builder,
+    this.loadingBuilder,
+    this.errorBuilder,
+    this.showSavedStrip = true,
+  });
   final String path;
   final Map<String, dynamic>? query;
   final Widget Function(BuildContext context, Cached data, Future<void> Function() refresh) builder;
+
+  /// Shown while the first answer loads (default: [SkeletonList]).
+  final WidgetBuilder? loadingBuilder;
+
+  /// Shown when the first load fails and nothing is saved (default: [ErrorState]).
+  final Widget Function(BuildContext context, Object error, VoidCallback retry)? errorBuilder;
+
+  /// `false` when the page shows [SavedDataStrip] itself (e.g. under its own header;
+  /// check `data.fromCache`).
+  final bool showSavedStrip;
 
   @override
   ConsumerState<ResourceView> createState() => ResourceViewState();
@@ -62,10 +80,13 @@ class ResourceViewState extends ConsumerState<ResourceView> {
   Widget build(BuildContext context) {
     final d = _data;
     if (d == null) {
-      return _error != null ? ErrorState(error: _error!, onRetry: reload) : const SkeletonList();
+      if (_error != null) {
+        return widget.errorBuilder?.call(context, _error!, reload) ?? ErrorState(error: _error!, onRetry: reload);
+      }
+      return widget.loadingBuilder?.call(context) ?? const SkeletonList();
     }
     return Column(children: [
-      if (d.fromCache) const SavedDataStrip(),
+      if (d.fromCache && widget.showSavedStrip) const SavedDataStrip(),
       Expanded(child: RefreshIndicator(onRefresh: reload, child: widget.builder(context, d, reload))),
     ]);
   }

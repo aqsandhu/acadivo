@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { api, ApiError } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import type { Rec } from "@/lib/api/types";
@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { DrawnTick } from "@/components/ui/drawn-tick";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { homeFor } from "@/lib/auth/roles";
 import { clearPasswordSetup, pendingPasswordSetup } from "@/lib/auth/passwordSetup";
@@ -41,6 +42,10 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
   const [notice, setNotice] = useState<string | null>(null);
   /** From a login with a temporary password: proves the user, so no SMS code is needed. */
   const [setupToken, setSetupToken] = useState<string | null>(null);
+  const idRef = useRef<HTMLInputElement>(null);
+  const otpRef = useRef<HTMLInputElement>(null);
+  const pwRef = useRef<HTMLInputElement>(null);
+  const pw2Ref = useRef<HTMLInputElement>(null);
 
   // Coming from the login page ("set your password first"): the ID is already known.
   useEffect(() => {
@@ -73,7 +78,12 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
 
   const requestCode = async (e?: FormEvent) => {
     e?.preventDefault();
-    if (!uniqueId.trim()) return;
+    // Never a greyed-out button: say what is missing and put the cursor there.
+    if (!uniqueId.trim()) {
+      setFieldErrors({ uniqueId: t("auth.needId") });
+      idRef.current?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     setFieldErrors({});
@@ -107,6 +117,18 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
   const setPassword = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!setupToken && otp.length !== 6) {
+      otpRef.current?.focus();
+      return setFieldErrors({ otp: t("auth.needCode") });
+    }
+    if (!pw) {
+      pwRef.current?.focus();
+      return setFieldErrors({ newPassword: t("auth.needNewPassword") });
+    }
+    if (!pw2) {
+      pw2Ref.current?.focus();
+      return setFieldErrors({ confirm: t("auth.needConfirm") });
+    }
     if (!passwordOk(pw)) return setFieldErrors({ newPassword: t("auth.passwordTooWeak") });
     if (pw !== pw2) return setFieldErrors({ confirm: t("auth.passwordsDontMatch") });
     setBusy(true);
@@ -141,12 +163,12 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
 
   return (
     <AuthLayout title={mode === "setup" ? t("auth.setPasswordTitle") : t("auth.forgotTitle")} subtitle={mode === "setup" ? t("auth.setPasswordSubtitle") : t("auth.forgotSubtitle")}>
-      <ol className="mb-8 flex items-center gap-2" aria-label={t("auth.stepsLabel")}>
+      <ol className="mb-6 flex items-center gap-2" aria-label={t("auth.stepsLabel")}>
         {steps.map((s, i) => (
           <li key={s.key} className="flex flex-1 items-center gap-2">
             <span
               className={cn(
-                "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ltr-nums",
+                "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[13px] font-bold ltr-nums",
                 i <= idx ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
               )}
               aria-current={i === idx ? "step" : undefined}
@@ -164,16 +186,17 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
           <FormError message={error} />
           <Field label={t("auth.idLabel")} hint={t("auth.idHint")} error={fieldErrors.uniqueId}>
             <Input
+              ref={idRef}
               autoComplete="username"
               autoCapitalize="characters"
               spellCheck={false}
               value={uniqueId}
               onChange={(e) => setUniqueId(e.target.value)}
               placeholder="PRT-LHR001-0123"
-              className="h-12 ltr-nums"
+              className="h-[52px] text-base ltr-nums placeholder:text-muted-foreground/45"
             />
           </Field>
-          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!uniqueId.trim()}>
+          <Button type="submit" size="lg" className="w-full" loading={busy}>
             {t("auth.sendCode")}
           </Button>
         </form>
@@ -181,13 +204,14 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
 
       {step === "code" && (
         <form onSubmit={setPassword} className="space-y-5" noValidate>
-          <div className="rounded-lg bg-primary/10 px-3 py-2.5 text-sm text-primary">
+          <div className="rounded-xl bg-primary/10 px-3.5 py-3 text-sm text-[hsl(var(--primary-ink))]">
             {notice ?? (phoneHint ? t("auth.codeSent", { phone: phoneHint }) : mode === "reset" ? t("auth.codeOrLinkSent") : t("auth.codeSentGeneric"))}
           </div>
           <FormError message={error} />
           {!setupToken && (
             <Field label={t("auth.otpLabel")} error={fieldErrors.otp}>
               <Input
+                ref={otpRef}
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={6}
@@ -199,12 +223,12 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
             </Field>
           )}
           <Field label={t("auth.newPassword")} hint={t("auth.passwordRules")} error={fieldErrors.newPassword}>
-            <PasswordInput autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+            <PasswordInput ref={pwRef} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} className="h-[52px] text-base" />
           </Field>
           <Field label={t("auth.confirmPassword")} error={fieldErrors.confirm}>
-            <PasswordInput autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+            <PasswordInput ref={pw2Ref} autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} className="h-[52px] text-base" />
           </Field>
-          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={(!setupToken && otp.length !== 6) || !pw || !pw2}>
+          <Button type="submit" size="lg" className="w-full" loading={busy}>
             {t("auth.setPasswordButton")}
           </Button>
           <div className={cn("text-center text-sm", setupToken && "hidden")}>
@@ -221,7 +245,7 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
 
       {step === "done" && (
         <div className="space-y-6 text-center">
-          <CheckCircle2 className="mx-auto h-14 w-14 text-success" aria-hidden />
+          <DrawnTick size={64} className="mx-auto" />
           <p className="text-lg font-semibold">{t("auth.passwordSet")}</p>
           <Button size="lg" className="w-full" onClick={() => router.push("/login")}>
             {t("auth.loginButton")}
@@ -230,7 +254,7 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
       )}
 
       {step !== "done" && (
-        <Link href="/login" className="mt-8 flex items-center justify-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+        <Link href="/login" className="mt-6 flex min-h-11 items-center justify-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4 rtl:rotate-180" /> {t("auth.backToLogin")}
         </Link>
       )}

@@ -34,11 +34,11 @@ export function ChipGroup<V extends string>({
             aria-pressed={on}
             onClick={() => toggle(o.value)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors",
-              on ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"
+              "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-medium transition duration-150 active:scale-[0.97] [@media(pointer:coarse)]:min-h-11",
+              on ? "border-primary bg-primary text-primary-foreground shadow-soft dark:shadow-none" : "border-border bg-card text-foreground/85 hover:border-primary/40 hover:bg-primary/[.05]"
             )}
           >
-            {on && <Check className="h-3.5 w-3.5" aria-hidden />}
+            {on && <Check className="h-4 w-4 animate-in zoom-in-50 duration-150" strokeWidth={2.5} aria-hidden />}
             {o.label}
           </button>
         );

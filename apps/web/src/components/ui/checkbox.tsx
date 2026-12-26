@@ -6,7 +6,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, Omit<React.InputHTMLA
     <input
       ref={ref}
       type="checkbox"
-      className={cn("h-5 w-5 shrink-0 cursor-pointer rounded border-input accent-[hsl(var(--primary))] disabled:cursor-not-allowed", className)}
+      className={cn("h-[22px] w-[22px] shrink-0 cursor-pointer rounded-md border-input accent-[hsl(var(--primary))] transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-60", className)}
       {...props}
     />
   )

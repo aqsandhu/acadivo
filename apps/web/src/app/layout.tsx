@@ -1,9 +1,26 @@
 import type { Metadata, Viewport } from "next";
 import { cookies, headers } from "next/headers";
 import { Noto_Nastaliq_Urdu } from "next/font/google";
+import localFont from "next/font/local";
 import { Providers } from "@/components/Providers";
 import { NONCE_HEADER } from "@/lib/security/csp";
 import "./globals.css";
+
+/** Latin faces, in the repo (SIL OFL, licences beside the files): Lexend for headings, Figtree for text. */
+const sans = localFont({
+  src: "./fonts/figtree-latin-wght-normal.woff2",
+  weight: "300 900",
+  display: "swap",
+  variable: "--font-sans",
+  fallback: ["ui-sans-serif", "system-ui", "Segoe UI", "Roboto", "Arial", "sans-serif"],
+});
+const display = localFont({
+  src: "./fonts/lexend-latin-wght-normal.woff2",
+  weight: "100 900",
+  display: "swap",
+  variable: "--font-display",
+  fallback: ["ui-sans-serif", "system-ui", "Segoe UI", "Roboto", "Arial", "sans-serif"],
+});
 
 /**
  * Urdu Nastaliq, self-hosted by next/font (no Google request from the browser, so the CSP
@@ -37,8 +54,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#0b7a57" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b1220" },
+    { media: "(prefers-color-scheme: light)", color: "#f4f9f6" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e1614" },
   ],
 };
 
@@ -47,7 +64,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const locale = cookieStore.get("acadivo_locale")?.value === "ur" ? "ur" : "en";
   const nonce = headerStore.get(NONCE_HEADER) ?? undefined;
   return (
-    <html lang={locale} dir={locale === "ur" ? "rtl" : "ltr"} className={urdu.variable} suppressHydrationWarning>
+    <html lang={locale} dir={locale === "ur" ? "rtl" : "ltr"} className={`${sans.variable} ${display.variable} ${urdu.variable}`} suppressHydrationWarning>
       <body>
         <Providers locale={locale} nonce={nonce}>
           {children}

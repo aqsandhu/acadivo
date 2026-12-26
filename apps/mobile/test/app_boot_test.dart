@@ -62,7 +62,12 @@ void main() {
     // More tab → language switch to Urdu flips the whole app to RTL.
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('more-offers')), findsOneWidget); // ads live here, not on the dashboard
+    // Ads live here, not on the dashboard: under the settings and the feature list.
+    final moreList = find.descendant(of: find.byType(IndexedStack), matching: find.byType(Scrollable)).last;
+    await tester.scrollUntilVisible(find.byKey(const Key('more-offers')), 400, scrollable: moreList);
+    expect(find.byKey(const Key('more-offers')), findsOneWidget);
+    await tester.drag(moreList, const Offset(0, 5000)); // back to the top: the language switch
+    await tester.pumpAndSettle();
     await tester.tap(find.text('اردو'));
     await tester.pumpAndSettle();
     expect(find.text('ترتیبات'), findsOneWidget);

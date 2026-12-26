@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { CircleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { friendlyError } from "@/lib/i18n/validation";
@@ -57,20 +58,23 @@ export function Field({
     "aria-describedby": describedBy,
   });
   return (
-    <div ref={wrapRef} onChangeCapture={onEdit} onInputCapture={onEdit} className={cn("space-y-1.5", className)}>
+    // onChange only (React fires it on every keystroke). An extra onInputCapture here re-rendered in the
+    // middle of the event and the first character typed after an error was lost ("Zara" became "ara").
+    <div ref={wrapRef} onChangeCapture={onEdit} className={cn("space-y-1.5", className)}>
       <Label htmlFor={id} className="flex items-baseline gap-1.5">
         <span>{label}</span>
-        {optional && <span className="text-xs font-normal text-muted-foreground">({t("common.optional")})</span>}
+        {optional && <span className="rounded-full bg-muted px-2 py-px text-[11.5px] font-normal text-muted-foreground rtl:text-[12.5px]">{t("common.optional")}</span>}
       </Label>
       {child}
       {hint && !shownError && (
-        <p id={hintId} className="text-xs text-muted-foreground">
+        <p id={hintId} className="text-[13px] leading-snug text-muted-foreground">
           {hint}
         </p>
       )}
       {shownError && (
-        <p id={errId} role="alert" className="text-xs font-medium text-destructive">
-          {friendlyError(shownError, locale)}
+        <p id={errId} role="alert" className="flex items-start gap-1.5 text-[13px] font-medium leading-snug text-[hsl(var(--destructive-ink))]">
+          <CircleAlert className="mt-px h-4 w-4 shrink-0" aria-hidden />
+          <span>{friendlyError(shownError, locale)}</span>
         </p>
       )}
     </div>
@@ -82,8 +86,9 @@ export function FormError({ message }: { message?: string | null }) {
   const { locale } = useI18n();
   if (!message) return null;
   return (
-    <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm font-medium text-destructive">
-      {friendlyError(message, locale)}
+    <div role="alert" className="flex items-start gap-2.5 rounded-2xl border border-destructive/25 bg-destructive/[.08] px-3.5 py-3 text-sm font-medium text-[hsl(var(--destructive-ink))]">
+      <CircleAlert className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden />
+      <span className="min-w-0">{friendlyError(message, locale)}</span>
     </div>
   );
 }

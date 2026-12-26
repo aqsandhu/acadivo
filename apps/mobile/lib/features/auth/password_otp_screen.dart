@@ -17,20 +17,22 @@ import 'auth_controller.dart';
 enum OtpMode { firstLogin, forgot }
 
 class OtpField extends StatelessWidget {
-  const OtpField({super.key, required this.controller, this.onDone});
+  const OtpField({super.key, required this.controller, this.onDone, this.focusNode});
   final TextEditingController controller;
   final VoidCallback? onDone;
+  final FocusNode? focusNode;
   @override
   Widget build(BuildContext context) => TextField(
         key: const Key('otp-field'),
         controller: controller,
+        focusNode: focusNode,
         keyboardType: TextInputType.number,
         textAlign: TextAlign.center,
         textDirection: TextDirection.ltr,
         maxLength: 6,
         autofillHints: const [AutofillHints.oneTimeCode],
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        style: const TextStyle(fontSize: 28, letterSpacing: 10, fontWeight: FontWeight.w700, height: 1.2),
+        style: const TextStyle(fontFamily: 'Lexend', fontSize: 28, letterSpacing: 10, fontWeight: FontWeight.w600, height: 1.2),
         decoration: const InputDecoration(counterText: '', hintText: '••••••'),
         onChanged: (v) {
           if (v.length == 6) onDone?.call();
@@ -56,6 +58,8 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
   final _pass = TextEditingController();
   final _pass2 = TextEditingController();
   final _form = GlobalKey<FormState>();
+  final _idFocus = FocusNode();
+  final _otpFocus = FocusNode();
   bool _codeSent = false;
   bool _busy = false;
   bool _hide = true;
@@ -77,6 +81,8 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _idFocus.dispose();
+    _otpFocus.dispose();
     _id.dispose();
     _otp.dispose();
     _pass.dispose();
@@ -96,7 +102,10 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
 
   Future<void> _sendCode() async {
     if (_id.text.trim().length < 3) {
+      // The button is always enabled: it says what is missing and puts the cursor there.
       showToast(context, context.tr('Enter your ID'), error: true);
+      Haptics.error();
+      _idFocus.requestFocus();
       return;
     }
     FocusScope.of(context).unfocus();
@@ -120,9 +129,14 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
   }
 
   Future<void> _save() async {
-    if (!(_form.currentState?.validate() ?? false)) return;
     if (!_withToken && _otp.text.trim().length != 6) {
       showToast(context, context.tr('Enter the 6-digit code'), error: true);
+      Haptics.error();
+      _otpFocus.requestFocus();
+      return;
+    }
+    if (!(_form.currentState?.validate() ?? false)) {
+      Haptics.error();
       return;
     }
     setState(() => _busy = true);
@@ -165,7 +179,7 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
       body: SafeArea(
         child: Form(
           key: _form,
-          child: ListView(padding: const EdgeInsets.all(24), children: [
+          child: ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 24), children: [
             _StepHeader(
               number: 1,
               title: context.tr('Enter your ID'),
@@ -178,6 +192,7 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
             TextFormField(
               key: const Key('otp-id'),
               controller: _id,
+              focusNode: _idFocus,
               enabled: !_codeSent,
               autocorrect: false,
               textCapitalization: TextCapitalization.characters,
@@ -225,7 +240,7 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
                           : context.tr('We sent a 6-digit code to the phone number saved by your school.'),
                 ),
                 const SizedBox(height: 12),
-                OtpField(controller: _otp),
+                OtpField(controller: _otp, focusNode: _otpFocus),
                 Align(
                   alignment: AlignmentDirectional.centerEnd,
                   child: TextButton(

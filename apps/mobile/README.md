@@ -123,8 +123,8 @@ tool/          extract_strings.py (lists UI strings; `--missing` shows untransla
 - **Ads** appear only on the *Offers* page (More → Offers, or by tapping an ad
   notification). Daily-work screens never request or show ads.
 - **Languages**: English and Urdu (right-to-left, bundled Noto Nastaliq Urdu, OFL licence
-  in `assets/fonts/OFL.txt`). Switch on the sign-in screen or in More → Language. In Urdu,
-  names, IDs, numbers and times stay in the Latin system font; what people type (chat,
+  in `assets/fonts/OFL-*.txt`). Switch on the sign-in screen or in More → Language. In Urdu,
+  names, IDs, numbers and times stay in the Latin faces (Lexend / Figtree, bundled, OFL); what people type (chat,
   notifications) is shown in its own direction.
 - **Chat**: text, photos and files (uploaded through `POST /upload/file`), ✓ sent / ✓✓ seen,
   "typing…", and Online / Last seen (socket `presence:subscribe`).
@@ -133,3 +133,18 @@ tool/          extract_strings.py (lists UI strings; `--missing` shows untransla
   other super admins see only the sections their permissions allow.
 - **Security**: tokens live in the Keystore/Keychain (`flutter_secure_storage`); the access
   token is refreshed once on 401; cached data is per user and wiped on sign-out.
+
+## Look ("School day")
+
+The app follows `docs/DESIGN_SYSTEM.md`, the same as the website.
+
+- `lib/core/theme.dart`: hand-built light/dark colour schemes (pine on mist), Lexend + Figtree, component themes.
+- `lib/core/areas.dart`: `Area`, `AreaColors` (theme extension) and `kFeatureStyles`, the ONE map from a
+  feature id to its colour, icon and home group. Never pick a colour for a feature anywhere else.
+- `lib/features/common/widgets.dart` exports every shared block: `AreaIcon`, `FeatureTile(Grid)`, `NeedsYouCard`,
+  `StatTile`/`StatGrid`, `AppCard`, `RowGroup`/`ListRow`/`PersonRow`, `FriendlyEmpty`, `SuccessSheet`,
+  `ProgressRing`, `SkeletonList`, `PressScale`, `Entrance`, `SchoolSky`.
+- `lib/features/shell/`: `sky_header.dart` (home header), `needs.dart` (what needs you now), `dashboards.dart`.
+- Looping motion (kites, clouds, shimmer) stops with reduced motion and in tests (`Motion.ambient`).
+- Review pictures without a phone:
+  `ACADIVO_SCREENSHOTS=/tmp/shots flutter test test/design_gallery_test.dart`.

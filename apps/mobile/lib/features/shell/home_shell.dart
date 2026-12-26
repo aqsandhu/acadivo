@@ -12,6 +12,7 @@ import '../../core/realtime.dart';
 import '../../core/repo.dart';
 import '../../core/router.dart';
 import '../../core/settings.dart';
+import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../models/user.dart';
 import '../auth/auth_controller.dart';
@@ -23,6 +24,7 @@ import '../settings/settings_screen.dart';
 import 'child_provider.dart';
 import 'dashboards.dart';
 import 'features.dart';
+import 'shell_tab.dart';
 
 /// The signed-in app: Home (role dashboard) · Messages · Alerts · More.
 class HomeShell extends ConsumerStatefulWidget {
@@ -32,8 +34,7 @@ class HomeShell extends ConsumerStatefulWidget {
 }
 
 class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserver {
-  int _tab = 0;
-  final _built = <int>{0};
+  final _built = <int>{ShellTab.home};
   StreamSubscription<Json>? _tapSub;
   ProviderSubscription<String>? _langSub;
   late final NotificationCenter _center;
@@ -88,10 +89,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
       case NotificationTarget.chat:
         context.push(Routes.chat(jStr(n, ['senderId', 'data.senderId'])));
       case NotificationTarget.notifications:
-        setState(() {
-          _tab = 2;
-          _built.add(2);
-        });
+        _select(ShellTab.alerts);
     }
   }
 
@@ -112,10 +110,10 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
     super.dispose();
   }
 
-  void _select(int i) => setState(() {
-        _tab = i;
-        _built.add(i);
-      });
+  void _select(int i) {
+    Haptics.tick();
+    ref.read(shellTabProvider.notifier).state = i;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -124,6 +122,9 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
     final unread = ref.watch(notificationCenterProvider);
     // Chat is for class life: not for the platform owner, a van driver or an alumnus.
     final messaging = !const [UserRole.superAdmin, UserRole.driver, UserRole.alumni].contains(user.role);
+    var tab = ref.watch(shellTabProvider);
+    if (tab == ShellTab.messages && !messaging) tab = ShellTab.home;
+    _built.add(tab);
 
     // Back online: send anything that was saved while offline.
     ref.listen(onlineProvider, (prev, now) async {
@@ -136,69 +137,74 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
       }
     });
 
+    final s = Theme.of(context).colorScheme;
     final titles = ['Acadivo', context.tr('Messages'), context.tr('Notifications'), context.tr('More')];
+    // Each tab keeps the colour of its area: home pine, messages teal, alerts rose, more slate.
+    const tabAreas = [Area.pine, Area.teal, Area.rose, Area.slate];
+    final tone = context.area(tabAreas[tab]);
     final pages = <Widget>[
       const DashboardTab(),
-      messaging ? const ConversationsList() : EmptyState(message: context.tr('Messages are for school accounts'), icon: Icons.forum_outlined),
+      messaging ? const ConversationsList() : EmptyState(message: context.tr('Messages are for school accounts'), icon: Icons.forum_outlined, area: Area.teal),
       const NotificationsList(),
       const _MoreTab(),
     ];
+    Widget icon(IconData i, {int count = 0, Key? badgeKey}) => Badge(
+        key: badgeKey, isLabelVisible: count > 0, label: Text(count > 99 ? '99+' : '$count'), child: Icon(i));
     return Scaffold(
-      appBar: AppBar(
-        title: _tab == 0
-            ? Row(children: [
-                Icon(Icons.school_rounded, color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 8),
-                const Text('Acadivo', style: TextStyle(fontWeight: FontWeight.w800, fontFamily: 'Roboto', height: 1.2)),
-              ])
-            : Text(titles[_tab]),
-      ),
+      // Home has no app bar: the sky header is the top of the page.
+      appBar: tab == ShellTab.home ? null : AppBar(title: Text(titles[tab])),
       body: IndexedStack(
-        index: _tab,
+        index: tab,
         children: [for (var i = 0; i < pages.length; i++) _built.contains(i) ? pages[i] : const SizedBox.shrink()],
       ),
-      floatingActionButton: _tab == 1 && messaging
+      floatingActionButton: tab == ShellTab.messages && messaging
           ? FloatingActionButton.extended(
               key: const Key('new-message'),
+              backgroundColor: context.area(Area.teal).solid,
+              foregroundColor: context.area(Area.teal).on,
               onPressed: () => push(context, const ContactPickerScreen()),
-              icon: const Icon(Icons.edit_outlined),
+              icon: const Icon(Icons.edit_rounded),
               label: Text(context.tr('New message')),
             )
           : null,
-      bottomNavigationBar: NavigationBar(
-        // Roles without chat get no Messages tab (it would only be a dead end).
-        selectedIndex: messaging ? _tab : (_tab == 0 ? 0 : _tab - 1),
-        onDestinationSelected: (i) => _select(messaging || i == 0 ? i : i + 1),
-        destinations: [
-          NavigationDestination(
-              icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home_rounded), label: context.tr('Home')),
-          if (messaging)
-          NavigationDestination(
-            icon: Badge(
-                isLabelVisible: unread.messages > 0,
-                label: Text('${unread.messages}'),
-                child: const Icon(Icons.chat_bubble_outline_rounded)),
-            selectedIcon: const Icon(Icons.chat_bubble_rounded),
-            label: context.tr('Messages'),
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: s.outlineVariant))),
+        child: NavigationBarTheme(
+          data: NavigationBarTheme.of(context).copyWith(
+            indicatorColor: tone.soft,
+            iconTheme: WidgetStateProperty.resolveWith((st) =>
+                IconThemeData(size: 24, color: st.contains(WidgetState.selected) ? tone.solid : s.onSurfaceVariant)),
           ),
-          NavigationDestination(
-            icon: Badge(
-                key: const Key('alerts-badge'),
-                isLabelVisible: unread.notifications > 0,
-                label: Text('${unread.notifications}'),
-                child: const Icon(Icons.notifications_none_rounded)),
-            selectedIcon: const Icon(Icons.notifications_rounded),
-            label: context.tr('Alerts'),
+          child: NavigationBar(
+            // Roles without chat get no Messages tab (it would only be a dead end).
+            selectedIndex: messaging ? tab : (tab == 0 ? 0 : tab - 1),
+            onDestinationSelected: (i) => _select(messaging || i == 0 ? i : i + 1),
+            destinations: [
+              NavigationDestination(
+                  icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home_rounded), label: context.tr('Home')),
+              if (messaging)
+                NavigationDestination(
+                  icon: icon(Icons.chat_bubble_outline_rounded, count: unread.messages),
+                  selectedIcon: icon(Icons.chat_bubble_rounded, count: unread.messages),
+                  label: context.tr('Messages'),
+                ),
+              NavigationDestination(
+                icon: icon(Icons.notifications_none_rounded, count: unread.notifications, badgeKey: const Key('alerts-badge')),
+                selectedIcon: icon(Icons.notifications_rounded, count: unread.notifications),
+                label: context.tr('Alerts'),
+              ),
+              NavigationDestination(
+                  icon: const Icon(Icons.menu_rounded), selectedIcon: const Icon(Icons.menu_open_rounded), label: context.tr('More')),
+            ],
           ),
-          NavigationDestination(
-              icon: const Icon(Icons.menu_rounded), selectedIcon: const Icon(Icons.menu_open_rounded), label: context.tr('More')),
-        ],
+        ),
       ),
     );
   }
 }
 
-/// Profile, every feature of the role, settings, offers and sign-out.
+/// Profile first, then settings (language, theme, sound, security), then every
+/// feature of the role as grouped rows, and sign-out last, apart.
 class _MoreTab extends ConsumerWidget {
   const _MoreTab();
 
@@ -208,6 +214,7 @@ class _MoreTab extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final ctrl = ref.read(settingsProvider.notifier);
     final t = Theme.of(context);
+    final s = t.colorScheme;
     final pending = ref.watch(repoProvider).pendingWrites.length;
 
     // Parent: features act on the selected child (first child by default).
@@ -218,102 +225,156 @@ class _MoreTab extends ConsumerWidget {
       if (kids.isNotEmpty) child = kids.firstWhere((c) => jId(c) == sel, orElse: () => kids.first);
     }
     final features = featuresFor(user, child: child, permissions: ref.watch(superPermissionsProvider).valueOrNull);
+    final sections = homeSections(user.role, features);
 
-    Widget tile(IconData icon, String title, {String? subtitle, Widget? trailing, VoidCallback? onTap, Color? color, Key? key}) =>
-        ListTile(
-          key: key,
-          leading: Icon(icon, color: color),
-          title: Text(title, style: color == null ? null : TextStyle(color: color)),
-          subtitle: subtitle == null ? null : Text(subtitle),
-          trailing: trailing ?? (onTap == null ? null : const Icon(Icons.chevron_right_rounded)),
-          onTap: onTap,
+    Widget choice<T>({required Key key, required T value, required List<(T, String, bool)> options, required ValueChanged<T> onChanged}) =>
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 12),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<T>(
+              key: key,
+              showSelectedIcon: false,
+              segments: [
+                for (final (v, label, urdu) in options)
+                  ButtonSegment(
+                      value: v,
+                      label: Text(label, style: urdu ? const TextStyle(fontFamily: AppTheme.urduFont, height: 1.6) : null)),
+              ],
+              selected: {value},
+              onSelectionChanged: (v) {
+                Haptics.tick();
+                onChanged(v.first);
+              },
+            ),
+          ),
         );
 
     return ListView(padding: kPagePadding, children: [
       AppCard(
+        key: const Key('profile-card'),
+        padding: const EdgeInsets.all(16),
         child: Row(children: [
-          Avatar(name: user.fullName, url: user.avatar, radius: 28),
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: AppTheme.marigold, width: 2)),
+            child: Avatar(name: user.fullName, url: user.avatar, radius: 28),
+          ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(user.fullName, style: t.textTheme.titleMedium),
-              Text(user.uniqueId, textDirection: TextDirection.ltr, style: t.textTheme.bodyMedium?.copyWith(height: 1.3)),
+              Text(user.fullName, style: t.textTheme.titleLarge?.copyWith(fontSize: 18)),
+              Text(user.uniqueId,
+                  textDirection: TextDirection.ltr,
+                  style: t.textTheme.bodyMedium?.copyWith(height: 1.3, fontWeight: FontWeight.w600, color: s.primary)),
+              const SizedBox(height: 2),
               Text([context.tr(user.role.label), user.schoolName].where((e) => e.isNotEmpty).join(' · '),
                   style: t.textTheme.bodySmall),
             ]),
           ),
         ]),
       ),
-      if (features.isNotEmpty) ...[
-        SectionTitle(context.tr('All features')),
-        AppCard(
-          padding: EdgeInsets.zero,
-          child: Column(children: [
-            for (final f in features) tile(f.icon, context.tr(f.title), color: null, onTap: () => f.open(context)),
-          ]),
-        ),
-      ],
       SectionTitle(context.tr('Settings')),
       AppCard(
-        padding: EdgeInsets.zero,
+        padding: const EdgeInsets.symmetric(vertical: 4),
         child: Column(children: [
-          tile(
-            Icons.language_rounded,
-            context.tr('Language'),
-            trailing: SegmentedButton<String>(
-              showSelectedIcon: false,
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              segments: const [
-                ButtonSegment(value: 'en', label: Text('English')),
-                ButtonSegment(value: 'ur', label: Text('اردو', style: TextStyle(fontFamily: 'NotoNastaliqUrdu', height: 1.6))),
-              ],
-              selected: {settings.locale.languageCode},
-              onSelectionChanged: (v) => ctrl.setLocale(Locale(v.first)),
-            ),
+          ListRow(area: Area.sky, icon: Icons.language_rounded, title: context.tr('Language')),
+          choice<String>(
+            key: const Key('language-choice'),
+            value: settings.locale.languageCode,
+            options: const [('en', 'English', false), ('ur', 'اردو', true)],
+            onChanged: (v) => ctrl.setLocale(Locale(v)),
           ),
-          tile(
-            Icons.dark_mode_outlined,
-            context.tr('Dark mode'),
-            trailing: DropdownButton<ThemeMode>(
-              key: const Key('theme-mode'),
-              value: settings.themeMode,
-              underline: const SizedBox.shrink(),
-              items: [
-                DropdownMenuItem(value: ThemeMode.system, child: Text(context.tr('Same as phone'))),
-                DropdownMenuItem(value: ThemeMode.light, child: Text(context.tr('Off'))),
-                DropdownMenuItem(value: ThemeMode.dark, child: Text(context.tr('On'))),
-              ],
-              onChanged: (m) => ctrl.setTheme(m ?? ThemeMode.system),
-            ),
+          const Divider(height: 1, indent: 66, endIndent: 14),
+          ListRow(area: Area.indigo, icon: Icons.dark_mode_rounded, title: context.tr('Dark mode')),
+          choice<ThemeMode>(
+            key: const Key('theme-mode'),
+            value: settings.themeMode,
+            options: [
+              (ThemeMode.system, context.tr('Same as phone'), false),
+              (ThemeMode.light, context.tr('Off'), false),
+              (ThemeMode.dark, context.tr('On'), false),
+            ],
+            onChanged: ctrl.setTheme,
           ),
-          tile(Icons.volume_up_outlined, context.tr('Notification sound'),
+          const Divider(height: 1, indent: 66, endIndent: 14),
+          ListRow(
+              area: Area.rose,
+              icon: Icons.volume_up_rounded,
+              title: context.tr('Notification sound'),
               subtitle: context.tr(settings.soundEnabled ? 'On' : 'Off'),
               onTap: () => push(context, const NotificationSettingsScreen())),
-          tile(Icons.lock_outline_rounded, context.tr('Change password'), onTap: () => push(context, const ChangePasswordScreen())),
-          tile(Icons.verified_user_outlined, context.tr('Two-step sign in'),
+          const Divider(height: 1, indent: 66, endIndent: 14),
+          ListRow(
+              area: Area.slate,
+              icon: Icons.lock_rounded,
+              title: context.tr('Change password'),
+              onTap: () => push(context, const ChangePasswordScreen())),
+          const Divider(height: 1, indent: 66, endIndent: 14),
+          ListRow(
+              area: Area.leaf,
+              icon: Icons.verified_user_rounded,
+              title: context.tr('Two-step sign in'),
               subtitle: context.tr(user.twoFactorEnabled ? 'On' : 'Off'),
               onTap: () => push(context, const TwoFactorSettingsScreen())),
         ]),
       ),
-      const SizedBox(height: 14),
-      AppCard(
-        padding: EdgeInsets.zero,
-        child: Column(children: [
+      if (features.isNotEmpty) ...[
+        SectionTitle(context.tr('All features')),
+        for (final (i, sec) in sections.indexed) ...[
+          if (sections.length > 1 && sec.title != 'What would you like to do?')
+            Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(4, i == 0 ? 0 : 14, 4, 8),
+              child: Text(context.tr(sec.title), style: t.textTheme.labelMedium?.copyWith(color: s.onSurfaceVariant)),
+            )
+          else if (i > 0)
+            const SizedBox(height: 10),
+          RowGroup(children: [
+            for (final f in sec.features)
+              ListRow(
+                key: Key('more-feature-${f.id}'),
+                area: f.area,
+                icon: f.icon,
+                title: context.tr(f.title),
+                onTap: () => f.open(context),
+              ),
+          ]),
+        ],
+      ],
+      if (user.role != UserRole.superAdmin || pending > 0) ...[
+        const SizedBox(height: 22),
+        RowGroup(children: [
           if (user.role != UserRole.superAdmin)
-            tile(Icons.local_offer_outlined, context.tr('Offers'),
-                key: const Key('more-offers'), onTap: () => context.push(Routes.offers)),
+            ListRow(
+                key: const Key('more-offers'),
+                area: Area.rose,
+                icon: Icons.local_offer_rounded,
+                title: context.tr('Offers'),
+                onTap: () => context.push(Routes.offers)),
           if (pending > 0)
-            tile(Icons.cloud_upload_outlined, context.tr('{n} items waiting to be sent', {'n': pending}),
+            ListRow(
+                area: Area.slate,
+                icon: Icons.cloud_upload_rounded,
+                title: context.tr('{n} items waiting to be sent', {'n': pending}),
                 subtitle: context.tr('They will be sent when the internet is back')),
-          tile(Icons.logout_rounded, context.tr('Sign out'), color: t.colorScheme.error, key: const Key('sign-out'), onTap: () async {
-            if (await confirm(context, context.tr('Sign out?'), yes: context.tr('Sign out'))) {
-              await ref.read(authProvider.notifier).logout();
-            }
-          }),
         ]),
-      ),
-      const SizedBox(height: 16),
-      Center(child: Text('Acadivo 1.0.0', style: t.textTheme.labelSmall)),
+      ],
+      const SizedBox(height: 22),
+      RowGroup(children: [
+        ListRow(
+            key: const Key('sign-out'),
+            danger: true,
+            icon: Icons.logout_rounded,
+            title: context.tr('Sign out'),
+            chevron: false,
+            onTap: () async {
+              if (await confirm(context, context.tr('Sign out?'), yes: context.tr('Sign out'))) {
+                await ref.read(authProvider.notifier).logout();
+              }
+            }),
+      ]),
+      const SizedBox(height: 18),
+      Center(child: Text('Acadivo 1.0.0', style: t.textTheme.labelSmall?.copyWith(color: s.onSurfaceVariant, fontWeight: FontWeight.w500))),
     ]);
   }
 }

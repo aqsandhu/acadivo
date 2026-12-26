@@ -1,0 +1,41 @@
+/** Words of the shared data-display parts: charts, tables, pickers, the person sheet, the login slip. */
+export const data = {
+  chartEmpty: ["Nothing to show yet. Numbers appear here as soon as there is some activity.", "ابھی دکھانے کو کچھ نہیں۔ جیسے ہی کام شروع ہوگا، اعداد یہاں نظر آئیں گے۔"],
+  total: ["Total", "کل"],
+  picker: {
+    students: ["{count} {count|student|students}", "{count} طلبہ"],
+    done: ["Done", "ہو گیا"],
+    yourClass: ["Your own class", "آپ کی اپنی کلاس"],
+    search: ["Find a class…", "کلاس تلاش کریں…"],
+  },
+  people: {
+    noParent: ["No parent", "والدین درج نہیں"],
+    noParentYet: ["No parent is linked yet. Use \"Link a parent\" below.", "ابھی کوئی والدین منسلک نہیں۔ نیچے \"والدین منسلک کریں\" دبائیں۔"],
+    call: ["Call", "کال کریں"],
+    addAnother: ["Add another", "ایک اور شامل کریں"],
+    done: ["Done", "ٹھیک ہے"],
+    savedTitle: ["Saved", "محفوظ ہو گیا"],
+    savedSub: ["Hand over the login ID below.", "نیچے دی گئی لاگ اِن آئی ڈی حوالے کر دیں۔"],
+    moreDetails: ["More details", "مزید معلومات"],
+    moreDetailsHint: ["optional", "اختیاری"],
+    nextParent: ["Next: parent", "اگلا: والدین"],
+    steps: ["Steps", "مراحل"],
+    needed: ["{field} is needed", "{field} ضروری ہے"],
+  },
+  map: {
+    noTiles: ["The street map could not load. Stops and vans are still shown in their places.", "سڑکوں کا نقشہ لوڈ نہیں ہو سکا۔ اسٹاپ اور وین اپنی جگہ پر دکھائے جا رہے ہیں۔"],
+  },
+  creds: {
+    howSms: ["Give this ID to the family. The first time they log in, they get a code by SMS and choose their own password.", "یہ آئی ڈی گھر والوں کو دے دیں۔ پہلی بار لاگ اِن کرنے پر انہیں SMS سے ایک کوڈ ملے گا اور وہ اپنا پاس ورڈ خود بنائیں گے۔"],
+    howSmsTo: ["Give this ID to the family. The first time they log in, they get a code by SMS on {phone} and choose their own password.", "یہ آئی ڈی گھر والوں کو دے دیں۔ پہلی بار لاگ اِن کرنے پر {phone} پر SMS سے ایک کوڈ آئے گا اور وہ اپنا پاس ورڈ خود بنائیں گے۔"],
+    howPassword: ["Give this ID and password to the person. They log in with both and can change the password afterwards.", "یہ آئی ڈی اور پاس ورڈ متعلقہ فرد کو دے دیں۔ وہ ان دونوں سے لاگ اِن کریں گے اور بعد میں پاس ورڈ بدل سکتے ہیں۔"],
+    messageTitle: ["Your Acadivo login", "آپ کا اکاڈیوو لاگ اِن"],
+    msgSms: ["Open the link, type your ID, and make your own password with the code sent by SMS.", "لنک کھولیں، اپنی آئی ڈی لکھیں اور SMS سے آنے والے کوڈ سے اپنا پاس ورڈ بنائیں۔"],
+    msgPassword: ["Open the link and log in with this ID and password.", "لنک کھولیں اور اسی آئی ڈی اور پاس ورڈ سے لاگ اِن کریں۔"],
+    copyAll: ["Copy all", "سب کاپی کریں"],
+    copied: ["Copied", "کاپی ہو گیا"],
+    printSlip: ["Print slip", "پرچی پرنٹ کریں"],
+    whatsapp: ["Send on WhatsApp", "واٹس ایپ پر بھیجیں"],
+    share: ["Share", "شیئر کریں"],
+  },
+} as const;

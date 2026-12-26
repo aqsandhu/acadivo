@@ -68,7 +68,7 @@ export default function AllUsersPage() {
           { key: "school", header: t("platform.schools.institute"), cell: (r) => pickStr(r, "tenant.name") || "—" },
           { key: "phone", header: t("common.phone"), cell: (r) => <span className="ltr-nums">{String(r.phone ?? "")}</span>, mobileHidden: true },
           { key: "login", header: t("platform.users.lastLogin"), cell: (r) => (r.lastLoginAt ? f.relative(r.lastLoginAt) : t("platform.users.never")) },
-          { key: "status", header: t("common.status"), cell: (r) => <Badge tone={r.isActive === false ? "danger" : "success"}>{r.isActive === false ? t("common.inactive") : t("common.active")}</Badge> },
+          { key: "status", header: t("common.status"), cell: (r) => <Badge tone={r.isActive === false ? "danger" : "quiet"}>{r.isActive === false ? t("common.inactive") : t("common.active")}</Badge> },
         ]}
       />
       {open && <UserProfile id={open} onClose={() => setOpen(null)} />}

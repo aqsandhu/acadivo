@@ -3,97 +3,126 @@
 @tailwind utilities;
 
 @layer base {
+  /* Colour tokens: docs/DESIGN_SYSTEM.md. Pine-tinted neutrals, one hue per area of school life. */
   :root {
-    --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-    --background: 210 33% 98%;
-    --foreground: 222 47% 11%;
+    --background: 150 24% 96.5%;
+    --foreground: 170 32% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --card-foreground: 170 32% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
-    --primary: 161 84% 27%;
+    --popover-foreground: 170 32% 11%;
+    --primary: 164 74% 24%;
     --primary-foreground: 0 0% 100%;
-    --primary-soft: 152 60% 94%;
-    --secondary: 210 40% 96%;
-    --secondary-foreground: 222 47% 20%;
-    --muted: 210 30% 95%;
-    --muted-foreground: 215 16% 42%;
-    --accent: 158 45% 93%;
-    --accent-foreground: 161 84% 20%;
-    --destructive: 0 72% 50%;
+    --primary-soft: 154 46% 92%;
+    --secondary: 152 22% 93%;
+    --secondary-foreground: 168 30% 18%;
+    --muted: 150 18% 93.5%;
+    --muted-foreground: 166 9% 37%;
+    --accent: 154 40% 91%;
+    --accent-foreground: 164 74% 19%;
+    --destructive: 4 66% 47%;
     --destructive-foreground: 0 0% 100%;
-    --success: 152 69% 30%; /* 30% (was 33%): white text on it reaches 4.9:1 */
+    --success: 146 62% 30%;
     --success-foreground: 0 0% 100%;
-    --warning: 35 92% 45%;
+    --warning: 35 90% 46%;
     /* Dark text on amber: white on amber was 2.9:1 (WCAG AA needs 4.5). */
     --warning-foreground: 30 60% 10%;
-    --info: 217 80% 50%;
+    --info: 212 72% 46%;
     --info-foreground: 0 0% 100%;
     /* Status text on its own pale tint (badges): darker "ink" shades so 12px text passes WCAG AA. */
-    --primary-ink: 161 84% 26%;
-    --success-ink: 152 69% 28%;
-    --warning-ink: 35 92% 31%;
-    --destructive-ink: 0 72% 46%;
-    --info-ink: 217 80% 47%;
-    --border: 214 28% 89%;
-    --input: 214 25% 84%;
-    --ring: 161 84% 32%;
-    --radius: 0.75rem;
-    --sidebar: 165 50% 10%;
-    --sidebar-foreground: 150 20% 92%;
-    --sidebar-muted: 160 12% 62%;
-    --sidebar-accent: 162 45% 17%;
-    --chart-1: 161 84% 32%;
-    --chart-2: 217 80% 55%;
-    --chart-3: 35 92% 50%;
-    --chart-4: 340 70% 55%;
-    --chart-5: 262 60% 58%;
+    --primary-ink: 164 74% 23%;
+    --success-ink: 146 64% 25%;
+    --warning-ink: 32 92% 28%;
+    --destructive-ink: 4 70% 42%;
+    --info-ink: 212 74% 41%;
+    --border: 152 16% 88%;
+    --input: 152 14% 80%;
+    --ring: 164 70% 32%;
+    --radius: 0.875rem;
+    --sidebar: 150 30% 98.5%;
+    --sidebar-foreground: 170 26% 17%;
+    --sidebar-muted: 166 9% 42%;
+    --sidebar-accent: 152 26% 93%;
+    --marigold: 38 94% 54%;
+    /* Areas of school life (solid tile colour; white icon on it passes 3:1). */
+    --area-pine: 164 66% 28%;
+    --area-leaf: 142 55% 34%;
+    --area-sky: 212 72% 48%;
+    --area-violet: 262 48% 55%;
+    --area-marigold: 33 90% 40%;
+    --area-teal: 188 72% 33%;
+    --area-indigo: 232 48% 54%;
+    --area-coral: 14 70% 50%;
+    --area-rose: 336 58% 50%;
+    --area-clay: 22 42% 42%;
+    --area-slate: 178 18% 36%;
+    --area-on: 0 0% 100%;
+    --chart-1: 164 62% 34%;
+    --chart-2: 212 68% 54%;
+    --chart-3: 36 88% 52%;
+    --chart-4: 340 58% 56%;
+    --chart-5: 262 48% 60%;
+    --shadow-color: 168 40% 18%;
   }
 
   .dark {
     /* Native controls (date pickers, select menus, scrollbars) follow the dark theme too. */
     color-scheme: dark;
-    --background: 222 40% 7%;
-    --foreground: 210 30% 94%;
-    --card: 222 35% 10%;
-    --card-foreground: 210 30% 94%;
-    --popover: 222 35% 11%;
-    --popover-foreground: 210 30% 94%;
-    --primary: 158 64% 45%;
-    --primary-foreground: 165 60% 8%;
-    --primary-soft: 160 40% 14%;
-    --secondary: 222 25% 16%;
-    --secondary-foreground: 210 30% 92%;
-    --muted: 222 25% 15%;
-    --muted-foreground: 215 18% 65%;
-    --accent: 160 35% 15%;
-    --accent-foreground: 155 60% 75%;
-    --destructive: 0 70% 58%;
+    --background: 168 24% 7%;
+    --foreground: 150 18% 93%;
+    --card: 167 20% 10.5%;
+    --card-foreground: 150 18% 93%;
+    --popover: 167 19% 13%;
+    --popover-foreground: 150 18% 93%;
+    --primary: 156 50% 54%;
+    --primary-foreground: 166 62% 7%;
+    --primary-soft: 162 34% 15%;
+    --secondary: 166 15% 17%;
+    --secondary-foreground: 150 18% 91%;
+    --muted: 166 15% 15.5%;
+    --muted-foreground: 155 9% 66%;
+    --accent: 162 28% 17%;
+    --accent-foreground: 154 46% 76%;
+    --destructive: 6 74% 64%;
     /* Dark text on the lighter dark-mode red (white was 4.05:1). */
-    --destructive-foreground: 0 60% 8%;
-    --success: 152 55% 45%;
-    --success-foreground: 150 60% 8%;
-    --warning: 38 92% 55%;
+    --destructive-foreground: 4 60% 9%;
+    --success: 146 46% 52%;
+    --success-foreground: 150 60% 7%;
+    --warning: 38 86% 58%;
     --warning-foreground: 30 60% 8%;
-    --info: 213 90% 65%;
+    --info: 210 80% 67%;
     --info-foreground: 220 60% 10%;
-    --primary-ink: 158 64% 45%;
-    --success-ink: 152 55% 45%;
-    --warning-ink: 38 92% 55%;
-    --destructive-ink: 0 75% 68%;
-    --info-ink: 213 90% 65%;
-    --border: 222 22% 19%;
-    --input: 222 20% 24%;
-    --ring: 158 64% 45%;
-    --sidebar: 222 40% 6%;
-    --sidebar-foreground: 210 25% 90%;
-    --sidebar-muted: 215 15% 58%;
-    --sidebar-accent: 222 28% 13%;
-    --chart-1: 158 64% 48%;
-    --chart-2: 213 90% 65%;
-    --chart-3: 38 92% 58%;
-    --chart-4: 340 75% 65%;
-    --chart-5: 262 70% 70%;
+    --primary-ink: 156 50% 60%;
+    --success-ink: 146 46% 60%;
+    --warning-ink: 40 86% 64%;
+    --destructive-ink: 6 80% 72%;
+    --info-ink: 210 84% 73%;
+    --border: 166 13% 19%;
+    --input: 166 12% 27%;
+    --ring: 156 50% 54%;
+    --sidebar: 168 24% 8.5%;
+    --sidebar-foreground: 150 16% 88%;
+    --sidebar-muted: 155 8% 60%;
+    --sidebar-accent: 166 17% 15%;
+    --marigold: 40 92% 62%;
+    --area-pine: 158 46% 52%;
+    --area-leaf: 142 48% 56%;
+    --area-sky: 210 80% 67%;
+    --area-violet: 262 68% 75%;
+    --area-marigold: 38 88% 60%;
+    --area-teal: 186 58% 56%;
+    --area-indigo: 230 78% 76%;
+    --area-coral: 14 78% 67%;
+    --area-rose: 336 70% 73%;
+    --area-clay: 24 45% 66%;
+    --area-slate: 170 14% 66%;
+    --area-on: 168 40% 8%;
+    --chart-1: 156 50% 54%;
+    --chart-2: 210 80% 67%;
+    --chart-3: 38 88% 60%;
+    --chart-4: 340 72% 70%;
+    --chart-5: 262 68% 75%;
+    --shadow-color: 170 60% 2%;
   }
 
   * {
@@ -109,28 +138,30 @@
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-sans);
-    font-feature-settings: "cv11", "ss01";
+    font-size: 15px;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    text-wrap: balance;
   }
 
   /* Latin letters inside Urdu text (names, subjects, English notices). Noto Nastaliq ships its
      own serif Latin glyphs, so without this face every English word on an Urdu screen looked
      like Times. Only Latin code points (never the space or the ZWNJ/ZWJ/LRM marks Urdu shaping
-     needs) come from the phone's own sans font. */
+     needs) come from our own Latin face. */
   @font-face {
     font-family: "Acadivo Latin";
-    font-weight: 100 500;
-    src: local("Inter"), local("Inter Regular"), local("Roboto"), local("Roboto-Regular"), local("Segoe UI"), local("Helvetica Neue"), local("Arial"), local("ArialMT");
-    unicode-range: U+0021-007E, U+00A1-024F, U+2013-2014, U+2018-201D, U+2022, U+2026;
-  }
-  @font-face {
-    font-family: "Acadivo Latin";
-    font-weight: 600 900;
-    src: local("Inter SemiBold"), local("Inter Semi Bold"), local("Roboto Medium"), local("Roboto-Medium"), local("Segoe UI Semibold"), local("Helvetica Neue Medium"), local("Arial Bold"), local("Arial-BoldMT");
-    unicode-range: U+0021-007E, U+00A1-024F, U+2013-2014, U+2018-201D, U+2022, U+2026;
+    font-weight: 300 900;
+    font-display: swap;
+    src: url("./fonts/figtree-latin-wght-normal.woff2") format("woff2");
+    unicode-range: U+0021-007E, U+00A1-00FF, U+2013-2014, U+2018-201D, U+2022, U+2026;
   }
 
   /* Urdu: Nastaliq needs more vertical room */
-  html[lang="ur"] body {
+  html[lang="ur"] body,
+  html[lang="ur"] :is(.font-display, h1, h2, h3) {
     font-family: "Acadivo Latin", var(--font-urdu, "Noto Nastaliq Urdu"), "Jameel Noori Nastaleeq", var(--font-sans);
     line-height: 2.1;
   }
@@ -144,6 +175,13 @@
      by truncate/line-clamp. Give Urdu text room everywhere. */
   html[lang="ur"] :is(.text-xs, .text-sm, .text-base, .text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl, .leading-none, .leading-tight, .leading-snug, .leading-normal) {
     line-height: 1.95;
+  }
+  html[lang="ur"] :is([class*="text-["], .leading-snug, .leading-tight):not([class*="leading-none"]):not(.ltr-nums) {
+    line-height: 1.95;
+  }
+  /* Nastaliq is unreadable at 11-12px: one step up for the smallest sizes. */
+  html[lang="ur"] :is(.text-xs, [class*="text-[11px]"], [class*="text-[12px]"]):not(.ltr-nums) {
+    font-size: 13px;
   }
   html[lang="ur"] :is(.truncate, [class*="line-clamp-"]) {
     padding-block: 0.12em;
@@ -208,7 +246,22 @@
     @apply mx-auto w-full max-w-7xl px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-10;
   }
   .surface {
-    @apply rounded-xl border bg-card text-card-foreground shadow-soft;
+    @apply rounded-2xl border bg-card text-card-foreground shadow-soft dark:shadow-none;
+  }
+  /* Children of a home screen rise in, once, one after the other. */
+  .stagger > * {
+    animation: rise 0.32s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+  }
+  .stagger > :nth-child(2) { animation-delay: 40ms; }
+  .stagger > :nth-child(3) { animation-delay: 80ms; }
+  .stagger > :nth-child(4) { animation-delay: 120ms; }
+  .stagger > :nth-child(5) { animation-delay: 160ms; }
+  .stagger > :nth-child(n + 6) { animation-delay: 200ms; }
+  /* A number, amount or time shown as its own block: read left-to-right, but sit on the start side
+     of the layout (the right side in Urdu). dir="ltr" alone glued it to the left edge. */
+  .num-block {
+    unicode-bidi: plaintext;
+    text-align: start;
   }
   .bg-hero {
     background-image: radial-gradient(1200px 400px at 0% 0%, hsl(var(--primary) / 0.14), transparent 60%),
@@ -254,7 +307,82 @@
   }
 }
 
-/* Transport map markers (Leaflet divIcons — see components/feature/transport/LiveMap.tsx) */
+/* Transport map (Leaflet — see components/feature/transport/LiveMap.tsx).
+   Markers, track and controls use the palette; under the tiles lies a drawn background in the
+   app's own colours, so a map without tiles (offline, blocked host) is still pleasant in light and dark. */
+.acadivo-map {
+  background-color: hsl(var(--muted));
+  background-image:
+    radial-gradient(42% 46% at 18% 26%, hsl(var(--area-leaf) / 0.13), transparent 72%),
+    radial-gradient(36% 40% at 84% 70%, hsl(var(--area-leaf) / 0.1), transparent 72%),
+    linear-gradient(hsl(var(--border) / 0.55) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(var(--border) / 0.55) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+}
+.acadivo-map-roads path {
+  fill: none;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.acadivo-map-roads .road {
+  stroke: hsl(var(--card));
+  stroke-width: 7px;
+}
+.acadivo-map-roads .road.wide {
+  stroke-width: 12px;
+}
+.acadivo-map-roads .water {
+  stroke: hsl(var(--area-sky) / 0.22);
+  stroke-width: 18px;
+}
+.acadivo-map.has-tiles .acadivo-map-roads {
+  display: none;
+}
+.acadivo-map .leaflet-container {
+  background: transparent;
+  font: inherit;
+  z-index: 0;
+}
+/* Dark mode: day-bright tiles would glare inside a night page. */
+.dark .acadivo-map .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.82) contrast(0.86) saturate(0.55);
+}
+.acadivo-map .leaflet-bar {
+  overflow: hidden;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  box-shadow: 0 2px 8px hsl(var(--shadow-color, 170 30% 10%) / 0.12);
+}
+.acadivo-map .leaflet-bar a {
+  border-color: hsl(var(--border));
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+}
+.acadivo-map .leaflet-bar a:hover {
+  background: hsl(var(--muted));
+}
+.acadivo-map .leaflet-control-attribution {
+  border-start-start-radius: 8px;
+  background: hsl(var(--card) / 0.82);
+  color: hsl(var(--muted-foreground));
+  font-size: 11px;
+}
+.acadivo-map .leaflet-control-attribution a {
+  color: hsl(var(--primary-ink, var(--primary)));
+}
+.acadivo-map .leaflet-tooltip {
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  background: hsl(var(--popover));
+  color: hsl(var(--popover-foreground));
+  box-shadow: 0 2px 8px hsl(var(--shadow-color, 170 30% 10%) / 0.14);
+}
+.acadivo-map .leaflet-tooltip::before {
+  display: none;
+}
+.acadivo-map-track {
+  stroke: hsl(var(--area-indigo));
+}
 .acadivo-map-stop {
   display: flex;
   height: 26px;
@@ -262,15 +390,16 @@
   align-items: center;
   justify-content: center;
   border-radius: 9999px;
-  border: 2px solid #fff;
-  background: #475569;
-  color: #fff;
+  border: 2px solid hsl(var(--card));
+  background: hsl(var(--area-slate));
+  color: hsl(var(--area-on));
   font-size: 12px;
   font-weight: 700;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+  box-shadow: 0 1px 4px hsl(var(--shadow-color, 170 30% 10%) / 0.3);
 }
 .acadivo-map-stop.is-mine {
-  background: #16a34a;
+  background: hsl(var(--area-pine));
+  box-shadow: 0 0 0 5px hsl(var(--area-pine) / 0.22), 0 1px 4px hsl(var(--shadow-color, 170 30% 10%) / 0.3);
   transform: scale(1.2);
 }
 .acadivo-map-van {
@@ -278,9 +407,16 @@
   height: 36px;
   width: 36px;
   border-radius: 9999px;
-  border: 3px solid #fff;
-  background: #f59e0b;
-  box-shadow: 0 0 0 6px rgb(245 158 11 / 0.25), 0 2px 6px rgb(0 0 0 / 0.4);
+  border: 3px solid hsl(var(--card));
+  background: hsl(var(--marigold));
+  box-shadow: 0 0 0 6px hsl(var(--marigold) / 0.25), 0 2px 6px hsl(var(--shadow-color, 170 30% 10%) / 0.35);
+}
+.acadivo-map-van::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border-radius: 9999px;
+  background: hsl(var(--card));
 }
 .acadivo-map-van span {
   position: absolute;
@@ -288,16 +424,12 @@
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
-  border-radius: 6px;
-  background: rgb(15 23 42 / 0.85);
-  padding: 1px 6px;
-  color: #fff;
-  font-size: 11px;
+  border-radius: 8px;
+  background: hsl(var(--foreground) / 0.9);
+  padding: 1px 7px;
+  color: hsl(var(--background));
+  font-size: 12px;
   font-weight: 600;
-}
-.leaflet-container {
-  font: inherit;
-  z-index: 0;
 }
 
 /* Old browsers (Chrome/Android WebView < 108, iOS < 15.4) do not know dvh units, so
@@ -308,4 +440,49 @@
   .min-h-dvh { min-height: 100vh; }
   .h-dvh { height: 100vh; }
   .max-h-dvh { max-height: 100vh; }
+}
+
+/* School-day sky (components/art/SchoolSky.tsx): the only looping motion in the app.
+   Kites sway, clouds drift, a few stars twinkle; nothing moves with reduced motion. */
+.school-sky .sky-in {
+  animation: sky-in 0.5s ease-out both;
+}
+.school-sky .sky-size {
+  transform: scale(0.72);
+}
+@media (min-width: 640px) {
+  .school-sky .sky-size {
+    transform: none;
+  }
+}
+@keyframes sky-in {
+  from { opacity: 0; }
+}
+@keyframes sky-sway {
+  from { transform: rotate(-3deg) translate(-3px, 2px); }
+  to { transform: rotate(4deg) translate(5px, -4px); }
+}
+@keyframes sky-drift {
+  from { transform: translateX(-26px); }
+  to { transform: translateX(34px); }
+}
+@keyframes sky-twinkle {
+  from { opacity: 0.25; }
+}
+@keyframes sky-flag {
+  from { transform: skewY(-3deg); }
+  to { transform: skewY(4deg); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .school-sky .sky-sway { animation: sky-sway 5.5s ease-in-out infinite alternate; }
+  .school-sky .sky-sway-b { animation-duration: 7s; animation-delay: -2s; }
+  .school-sky .sky-drift { animation: sky-drift 48s ease-in-out infinite alternate; }
+  .school-sky .sky-drift-b { animation-duration: 66s; animation-direction: alternate-reverse; }
+  .school-sky .sky-twinkle { animation: sky-twinkle 2.8s ease-in-out infinite alternate; }
+  .school-sky .sky-flag { animation: sky-flag 2.6s ease-in-out infinite alternate; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .school-sky :is(.sky-in, .sky-sway, .sky-drift, .sky-twinkle, .sky-flag) {
+    animation: none !important;
+  }
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CheckCircle2, Info, X, XCircle } from "lucide-react";
+import { AlertTriangle, Check, Info, X } from "lucide-react";
+import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 
 type Kind = "success" | "error" | "info";
@@ -38,6 +39,7 @@ export function toastBottomOffset(doc: Document = document): number | null {
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const closeLabel = useI18n().t("common.close");
   const [toasts, setToasts] = useState<Toast[]>([]);
   const seq = useRef(0);
 
@@ -75,17 +77,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         aria-live="polite"
         style={bottom !== null ? { bottom } : undefined}
-        className="pointer-events-none fixed inset-x-0 bottom-4 z-[100] flex flex-col items-center gap-2 px-4 sm:bottom-6 sm:end-6 sm:start-auto sm:items-end"
+        className="pointer-events-none fixed inset-x-0 bottom-4 z-[100] flex flex-col items-center gap-2 px-3 sm:bottom-6 sm:end-6 sm:start-auto sm:items-end sm:px-0"
       >
         {toasts.map((t) => {
-          const Icon = t.kind === "success" ? CheckCircle2 : t.kind === "error" ? XCircle : Info;
+          const Icon = t.kind === "success" ? Check : t.kind === "error" ? AlertTriangle : Info;
           return (
             <div
               key={t.id}
               role={t.kind === "error" ? "alert" : "status"}
               className={cn(
-                "pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-xl border bg-card p-4 text-card-foreground shadow-lg animate-in fade-in slide-in-from-bottom-2",
-                t.onClick && "cursor-pointer hover:bg-muted/60"
+                "pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-[20px] border bg-popover py-2.5 pe-2 ps-3 text-popover-foreground shadow-lift animate-in fade-in slide-in-from-bottom-3 duration-200",
+                t.onClick && "cursor-pointer transition-colors hover:bg-muted/60"
               )}
               onClick={() => {
                 if (t.onClick) {
@@ -94,29 +96,31 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 }
               }}
             >
-              <Icon
+              <span
                 aria-hidden
                 className={cn(
-                  "mt-0.5 h-5 w-5 shrink-0",
-                  t.kind === "success" && "text-success",
-                  t.kind === "error" && "text-destructive",
-                  t.kind === "info" && "text-primary"
+                  "flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px]",
+                  t.kind === "success" && "bg-success/[.14] text-[hsl(var(--success-ink))]",
+                  t.kind === "error" && "bg-destructive/[.12] text-[hsl(var(--destructive-ink))]",
+                  t.kind === "info" && "bg-primary/[.12] text-primary"
                 )}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">{t.title}</p>
-                {t.body && <p className="mt-0.5 line-clamp-2 text-sm text-muted-foreground">{t.body}</p>}
+              >
+                <Icon className="h-5 w-5" strokeWidth={2.25} />
+              </span>
+              <div className="min-w-0 flex-1 py-0.5">
+                <p className="text-sm font-semibold leading-snug">{t.title}</p>
+                {t.body && <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-muted-foreground">{t.body}</p>}
               </div>
               <button
                 type="button"
-                aria-label="Dismiss"
-                className="rounded-md p-1 text-muted-foreground hover:bg-muted"
+                aria-label={closeLabel}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 onClick={(e) => {
                   e.stopPropagation();
                   dismiss(t.id);
                 }}
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden />
               </button>
             </div>
           );

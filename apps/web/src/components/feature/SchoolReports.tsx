@@ -14,7 +14,7 @@ import { useClasses } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { dateInputToISO, isoToDateInput } from "@/lib/utils";
-import { AreaChart, BarChart, CHART_COLORS, DonutChart, ProgressBar } from "@/components/charts/charts";
+import { AreaChart, BarChart, DonutChart, ProgressBar, statusColor } from "@/components/charts/charts";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,7 +66,7 @@ export function AttendanceReport({ path = E.principal.reportAttendance }: { path
   const d = q.data;
   const daily = (asList<Rec>(d?.daily).length ? asList<Rec>(d?.daily) : asList<Rec>(d?.trend)).map((r) => ({ label: String(r.date ?? "").slice(5, 10), value: pickNum(r, "rate", "attendancePercentage") }));
   const byClass = (asList<Rec>(d?.byClass).length ? asList<Rec>(d?.byClass) : asList<Rec>(d?.bySection)).map((c) => ({ ...c, rate: pickNum(c, "rate", "attendancePercentage") }) as Rec);
-  const byStatus = Object.entries((d?.overall?.byStatus ?? {}) as Record<string, number>).map(([k, v], i) => ({ label: tx(`enums.attendance.${k}`), value: v, color: CHART_COLORS[i % 5] }));
+  const byStatus = Object.entries((d?.overall?.byStatus ?? {}) as Record<string, number>).map(([k, v]) => ({ label: tx(`enums.attendance.${k}`), value: v, color: statusColor(k) }));
   return (
     <div>
       <RangeBar {...range} onChange={setRange} classId={classId} onClass={setClassId} extra={<ExportMenu path={E.export.attendance} name="attendance" query={{ from: range.from, to: range.to, classId: classId || undefined }} />} />
@@ -159,7 +159,7 @@ export function AcademicReport({ path = E.principal.reportAcademic, withTerm = t
   const d = q.data;
   const r = (d?.results ??
     (d ? { ...(d.overall as Rec), total: pickNum(d, "overall.marksEntered"), gradeDistribution: d.gradeDistribution, bySubject: d.bySubject, byClass: d.byClass, topStudents: d.topStudents } : {})) as Rec;
-  const grades = asList<Rec>(r.gradeDistribution).map((g, i) => ({ label: String(g.grade), value: pickNum(g, "count"), color: CHART_COLORS[i % 5] }));
+  const grades = asList<Rec>(r.gradeDistribution).map((g) => ({ label: String(g.grade), value: pickNum(g, "count") }));
   const subjects = (asList<Rec>(r.bySubject).length ? asList<Rec>(r.bySubject) : asList<Rec>(d?.marks?.bySubject)).map((s) => ({ label: String(s.subjectName ?? s.subject?.name ?? ""), value: pickNum(s, "averagePercentage") }));
   const classes = (asList<Rec>(r.byClass).length ? asList<Rec>(r.byClass) : asList<Rec>(d?.marks?.byClass)).map((s) => ({ label: String(s.className ?? ""), value: pickNum(s, "averagePercentage") }));
   return (
@@ -186,7 +186,7 @@ export function AcademicReport({ path = E.principal.reportAcademic, withTerm = t
           </StatGrid>
           <div className="grid gap-6 lg:grid-cols-2">
             <Panel title={t("school.reports.bySubject")}>{subjects.length ? <BarChart data={subjects} max={100} format={(n) => `${n}%`} /> : <EmptyState compact />}</Panel>
-            <Panel title={t("school.reports.byClass")}>{classes.length ? <BarChart data={classes.map((c) => ({ ...c, color: CHART_COLORS[1] }))} max={100} format={(n) => `${n}%`} /> : <EmptyState compact />}</Panel>
+            <Panel title={t("school.reports.byClass")}>{classes.length ? <BarChart data={classes} max={100} format={(n) => `${n}%`} /> : <EmptyState compact />}</Panel>
           </div>
           <div className="grid gap-6 lg:grid-cols-3">
             <Panel title={t("school.reports.gradeDistribution")}>{grades.length ? <DonutChart data={grades} format={f.number} /> : <EmptyState compact />}</Panel>

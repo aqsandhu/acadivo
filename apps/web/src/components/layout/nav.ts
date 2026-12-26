@@ -43,7 +43,8 @@ import {
 } from "lucide-react";
 import type { Role } from "@/lib/api/types";
 import type { TKey } from "@/lib/i18n/I18nProvider";
-import type { SuperAdminPermission } from "@/lib/auth/roles";
+import { hasPermission, type SuperAdminPermission } from "@/lib/auth/roles";
+import { translate } from "@/lib/i18n/I18nProvider";
 
 export interface NavItem {
   href: string;
@@ -60,14 +61,17 @@ export interface NavItem {
 export interface NavGroup {
   label: TKey;
   items: NavItem[];
+  /** Used every day: open by default in a long (collapsible) side menu. */
+  daily?: boolean;
 }
 
-const common = (base: string, opts: { offers?: boolean } = {}): NavGroup => ({
+const common = (base: string, opts: { offers?: boolean; bar?: "messages" | "notices" } = {}): NavGroup => ({
   label: "nav.groupCommunication",
+  daily: true,
   items: (
     [
-      { href: "/messages", label: "nav.messages", icon: MessageCircle, badge: "messages", mobile: true },
-      { href: "/notices", label: "nav.notices", icon: Megaphone },
+      { href: "/messages", label: "nav.messages", icon: MessageCircle, badge: "messages", mobile: opts.bar === "messages" },
+      { href: "/notices", label: "nav.notices", short: "nav.noticesShort", icon: Megaphone, mobile: opts.bar === "notices" },
       { href: "/notifications", label: "nav.notifications", icon: Bell, badge: "notifications" },
       ...(opts.offers === false ? [] : [{ href: "/offers", label: "nav.offers", icon: Gift }]),
     ] as NavItem[]
@@ -98,8 +102,9 @@ export const NAV: Record<Role, NavGroup[]> = {
   SUPER_ADMIN: [
     {
       label: "nav.groupMain",
+      daily: true,
       items: [
-        { href: "/super-admin", label: "nav.dashboard", icon: LayoutDashboard, mobile: true },
+        { href: "/super-admin", label: "nav.dashboard", short: "nav.home", icon: LayoutDashboard, mobile: true },
         { href: "/super-admin/schools", label: "nav.schools", icon: Building2, mobile: true, permission: "SCHOOLS_MANAGE" },
         { href: "/super-admin/subscriptions", label: "nav.subscriptions", icon: CreditCard, permission: "SUBSCRIPTIONS_MANAGE" },
         { href: "/super-admin/student-ai", label: "nav.studentAiPlans", icon: Sparkles, permission: "SUBSCRIPTIONS_MANAGE" },
@@ -123,14 +128,17 @@ export const NAV: Record<Role, NavGroup[]> = {
   PRINCIPAL: [
     {
       label: "nav.groupMain",
+      daily: true,
       items: [
-        { href: "/principal", label: "nav.dashboard", icon: LayoutDashboard, mobile: true },
-        { href: "/principal/send", label: "nav.sendNotification", icon: Send, mobile: true },
-        { href: "/principal/reports", label: "nav.reports", icon: BarChart3, mobile: true },
+        { href: "/principal", label: "nav.dashboard", short: "nav.home", icon: LayoutDashboard, mobile: true },
+        { href: "/principal/send", label: "nav.sendNotification", short: "common.send", icon: Send, mobile: true },
+        { href: "/principal/attendance", label: "nav.attendance", icon: CalendarCheck, mobile: true },
+        { href: "/principal/reports", label: "nav.reports", icon: BarChart3 },
       ],
     },
     {
       label: "nav.groupPeople",
+      daily: true,
       items: [
         { href: "/principal/teachers", label: "nav.teachers", icon: UserCog },
         { href: "/principal/students", label: "nav.students", icon: GraduationCap },
@@ -143,7 +151,6 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/principal/classes", label: "nav.classes", icon: School },
         { href: "/principal/subjects", label: "nav.subjects", icon: BookOpen },
         { href: "/principal/timetable", label: "nav.timetable", icon: CalendarDays },
-        { href: "/principal/attendance", label: "nav.attendance", icon: CalendarCheck },
         { href: "/principal/exams", label: "nav.exams", icon: Trophy },
         { href: "/principal/grading", label: "nav.grading", icon: Sigma },
         { href: "/principal/live-classes", label: "live.nav", icon: Video },
@@ -152,6 +159,7 @@ export const NAV: Record<Role, NavGroup[]> = {
     },
     {
       label: "nav.groupFinance",
+      daily: true,
       items: [
         { href: "/principal/fees", label: "nav.fees", icon: Wallet, mobile: true },
         { href: "/principal/billing", label: "ai.nav.billing", icon: Sparkles },
@@ -165,15 +173,18 @@ export const NAV: Record<Role, NavGroup[]> = {
   ADMIN: [
     {
       label: "nav.groupMain",
+      daily: true,
       items: [
-        { href: "/admin", label: "nav.dashboard", icon: LayoutDashboard, mobile: true },
+        { href: "/admin", label: "nav.dashboard", short: "nav.home", icon: LayoutDashboard, mobile: true },
         { href: "/admin/send", label: "nav.sendNotification", icon: Send },
+        { href: "/admin/attendance", label: "nav.attendance", icon: CalendarCheck },
         { href: "/admin/analytics", label: "nav.analytics", icon: BarChart3 },
         { href: "/admin/teacher-activity", label: "nav.teacherActivity", icon: Activity },
       ],
     },
     {
       label: "nav.groupPeople",
+      daily: true,
       items: [
         { href: "/admin/students", label: "nav.students", icon: GraduationCap, mobile: true },
         { href: "/admin/teachers", label: "nav.teachers", icon: UserCog },
@@ -186,7 +197,6 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/admin/classes", label: "nav.classes", icon: School },
         { href: "/admin/subjects", label: "nav.subjects", icon: BookOpen },
         { href: "/admin/timetable", label: "nav.timetable", icon: CalendarDays },
-        { href: "/admin/attendance", label: "nav.attendance", icon: CalendarCheck },
         { href: "/admin/exams", label: "nav.exams", icon: Trophy },
         { href: "/admin/grading", label: "nav.grading", icon: Sigma },
         { href: "/admin/live-classes", label: "live.nav", icon: Video },
@@ -195,6 +205,7 @@ export const NAV: Record<Role, NavGroup[]> = {
     },
     {
       label: "nav.groupFinance",
+      daily: true,
       items: [
         { href: "/admin/fees", label: "nav.fees", icon: Wallet, mobile: true },
         { href: "/admin/billing", label: "ai.nav.billing", icon: Sparkles },
@@ -202,14 +213,14 @@ export const NAV: Record<Role, NavGroup[]> = {
     },
     campus("/admin"),
     community("/admin", "STAFF"),
-    common("/admin"),
+    common("/admin", { bar: "notices" }),
     { label: "nav.groupAccount", items: [{ href: "/admin/settings", label: "nav.settings", icon: Settings }] },
   ],
   TEACHER: [
     {
       label: "nav.groupClassroom",
       items: [
-        { href: "/teacher", label: "nav.dashboard", icon: LayoutDashboard, mobile: true },
+        { href: "/teacher", label: "nav.dashboard", short: "nav.home", icon: LayoutDashboard, mobile: true },
         { href: "/teacher/attendance", label: "nav.attendance", icon: CalendarCheck, mobile: true },
         { href: "/teacher/homework", label: "nav.homework", icon: PenSquare, mobile: true },
         { href: "/teacher/marks", label: "nav.marks", icon: Trophy },
@@ -222,17 +233,17 @@ export const NAV: Record<Role, NavGroup[]> = {
       ],
     },
     campus("/teacher"),
-    common("/teacher"),
+    common("/teacher", { bar: "messages" }),
   ],
   STUDENT: [
     {
       label: "nav.groupLearning",
       items: [
-        { href: "/student", label: "nav.dashboard", icon: LayoutDashboard, mobile: true },
+        { href: "/student", label: "nav.dashboard", short: "nav.home", icon: LayoutDashboard, mobile: true },
         { href: "/student/homework", label: "nav.homework", icon: BookOpenCheck, mobile: true },
         { href: "/student/questions", label: "nav.qa", icon: MessagesSquare, mobile: true },
         { href: "/student/attendance", label: "nav.attendance", icon: CalendarCheck },
-        { href: "/student/results", label: "nav.results", icon: Trophy },
+        { href: "/student/results", label: "nav.results", icon: Trophy, mobile: true },
         { href: "/student/timetable", label: "nav.timetable", icon: CalendarDays },
         { href: "/student/live-classes", label: "live.nav", icon: Video },
         { href: "/student/fees", label: "nav.fees", icon: Wallet },
@@ -246,9 +257,9 @@ export const NAV: Record<Role, NavGroup[]> = {
     {
       label: "nav.groupMyChild",
       items: [
-        { href: "/parent", label: "nav.dashboard", icon: LayoutDashboard, mobile: true },
-        { href: "/parent/attendance", label: "nav.attendance", icon: CalendarCheck },
-        { href: "/parent/homework", label: "nav.homework", icon: ClipboardList },
+        { href: "/parent", label: "nav.dashboard", short: "nav.home", icon: LayoutDashboard, mobile: true },
+        { href: "/parent/attendance", label: "nav.attendance", icon: CalendarCheck, mobile: true },
+        { href: "/parent/homework", label: "nav.homework", icon: ClipboardList, mobile: true },
         { href: "/parent/results", label: "nav.results", icon: Trophy },
         { href: "/parent/timetable", label: "nav.timetable", icon: CalendarDays },
         { href: "/parent/teachers", label: "nav.teachers", icon: UserCog },
@@ -256,7 +267,7 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/parent/meetings", label: "ptm.nav", icon: Handshake },
         { href: "/parent/live-classes", label: "live.nav", icon: Video },
         { href: "/parent/fees", label: "nav.fees", icon: Wallet, mobile: true },
-        { href: "/parent/reports", label: "nav.reports", icon: FileText, mobile: true },
+        { href: "/parent/reports", label: "nav.reports", icon: FileText },
         { href: "/parent/ai", label: "ai.nav.aiHelper", icon: Sparkles },
       ],
     },
@@ -293,9 +304,224 @@ export function mobileNav(role: Role): NavItem[] {
   return NAV[role].flatMap((g) => g.items).filter((i) => i.mobile).slice(0, 4);
 }
 
+const ROLE_ROOTS = ["/super-admin", "/principal", "/admin", "/teacher", "/student", "/parent", "/driver", "/alumni"];
+
 /** Is this nav link the current page? Role homes ("/alumni") match only themselves, not their sub-pages. */
 export function isActive(pathname: string, href: string) {
   const base = href.split("?")[0]!;
-  const isRoot = base.split("/").filter(Boolean).length === 1 && ["/super-admin", "/principal", "/admin", "/teacher", "/student", "/parent", "/driver", "/alumni"].includes(base);
+  const isRoot = base.split("/").filter(Boolean).length === 1 && ROLE_ROOTS.includes(base);
   return isRoot ? pathname === base : pathname === base || pathname.startsWith(`${base}/`);
+}
+
+/* ------------------------------------------------------------------------------------------ *
+ * What this person may see
+ * ------------------------------------------------------------------------------------------ */
+
+/**
+ * The menu of a role with the links this person may not open taken out. A super admin's
+ * permission-gated links appear once the permission list has loaded (never before).
+ */
+export function visibleGroups(role: Role, permissions?: string[] | null): NavGroup[] {
+  return NAV[role]
+    .map((g) => ({ ...g, items: g.items.filter((i) => !i.permission || role !== "SUPER_ADMIN" || (Array.isArray(permissions) && hasPermission(permissions, i.permission))) }))
+    .filter((g) => g.items.length > 0);
+}
+
+/** The (at most four) everyday links of the phone tab bar; the fifth cell is always "Menu". */
+export function bottomBarItems(role: Role, permissions?: string[] | null): NavItem[] {
+  return visibleGroups(role, permissions)
+    .flatMap((g) => g.items)
+    .filter((i) => i.mobile)
+    .slice(0, 4);
+}
+
+/** The menu link the current address belongs to (the longest match wins). */
+export function currentItem(groups: NavGroup[], pathname: string): { item: NavItem; group: NavGroup } | null {
+  let best: { item: NavItem; group: NavGroup } | null = null;
+  for (const group of groups)
+    for (const item of group.items) if (isActive(pathname, item.href) && (!best || item.href.length > best.item.href.length)) best = { item, group };
+  return best;
+}
+
+/* ------------------------------------------------------------------------------------------ *
+ * Side menu: which groups are open
+ * ------------------------------------------------------------------------------------------ */
+
+/** A side menu with more links than this folds its rarely used groups (principal, admin). */
+export const COLLAPSE_ABOVE = 20;
+
+export function isCollapsible(groups: NavGroup[]): boolean {
+  return groups.length > 1 && groups.reduce((n, g) => n + g.items.length, 0) > COLLAPSE_ABOVE;
+}
+
+/**
+ * Open groups of the side menu. Short menus show everything. In a long one the everyday groups
+ * are open and the rest closed until the person opens them (their choice is remembered in
+ * `stored`); the group of the page they are on is always open.
+ */
+export function openGroupLabels(groups: NavGroup[], pathname: string, stored: Record<string, boolean> = {}): Set<string> {
+  if (!isCollapsible(groups)) return new Set(groups.map((g) => g.label));
+  const active = currentItem(groups, pathname)?.group.label;
+  return new Set(groups.filter((g) => g.label === active || (typeof stored[g.label] === "boolean" ? stored[g.label] : !!g.daily)).map((g) => g.label));
+}
+
+/* ------------------------------------------------------------------------------------------ *
+ * Find a page: plain words, English and Urdu
+ * ------------------------------------------------------------------------------------------ */
+
+/**
+ * Everyday words people type for a page, by the last part of its address ("home" for a role's
+ * first page). English, Roman Urdu and Urdu. Add words here, not in the search code.
+ */
+export const NAV_SYNONYMS: Record<string, string> = {
+  home: "home main start first page dashboard overview today ghar shuru ہوم گھر شروع پہلا صفحہ آج",
+  attendance: "attendance present absent leave late roll call register haazri hazri hazari ghair حاضری غیر حاضر چھٹی رجسٹر",
+  homework: "homework home work assignment task diary kaam ہوم ورک گھر کا کام ڈائری اسائنمنٹ",
+  fees: "fee fees paid unpaid pay payment dues due balance defaulters defaulter who has not paid challan voucher receipt money paisa paisay fees baqaya فیس بقایا ادائیگی پیسے نادہندہ نادہندگان چالان رسید",
+  results: "result results marks grades report card position nateeja natija number rizlt نتیجہ نتائج نمبر رزلٹ گریڈ",
+  marks: "marks enter marks numbers result results grades test scores nateeja number نمبر نتیجہ ٹیسٹ اندراج",
+  exams: "exam exams test tests paper papers date sheet datesheet result results nateeja natija imtihan imtehan نتیجہ نتائج امتحان ٹیسٹ پرچہ پرچے ڈیٹ شیٹ",
+  grading: "grading grade grades scheme gpa percentage pass marks گریڈ گریڈنگ فیصد پاس نمبر",
+  reports: "report reports progress report card summary karkardagi رپورٹ کارکردگی پروگریس رپورٹ کارڈ",
+  timetable: "timetable time table schedule periods classes today routine period waqt ٹائم ٹیبل شیڈول پیریڈ اوقات",
+  messages: "message messages chat talk inbox sms contact teacher paigham baat پیغام بات چیت چیٹ رابطہ",
+  notices: "notice notices noticeboard board announcement announcements news circular holiday elaan نوٹس اعلان اعلانات خبر چھٹی سرکلر",
+  notifications: "notification notifications alert alerts bell updates ittila اطلاع اطلاعات الرٹ گھنٹی",
+  offers: "offer offers discount ads deals sponsor آفر آفرز رعایت اشتہار",
+  send: "send notification notify announce tell parents sms message everyone alert bhejo ittila اطلاع بھیجیں پیغام بھیجیں والدین کو بتائیں ایس ایم ایس",
+  broadcast: "broadcast send everyone all schools announce message سب کو پیغام اعلان بھیجیں",
+  students: "student students pupil child children admission admit new student enroll bachay bachchay talib طالب علم طلبہ بچے داخلہ نیا طالب علم",
+  teachers: "teacher teachers staff faculty sir miss ustad usaatza استاد اساتذہ ٹیچر عملہ",
+  parents: "parent parents guardian father mother family walid walidain والد والدہ والدین سرپرست",
+  classes: "class classes section sections grade room jamaat کلاس کلاسیں سیکشن جماعت",
+  subjects: "subject subjects course courses book mazmoon مضمون مضامین کورس",
+  questions: "question questions ask answer doubt help q&a sawal jawab سوال سوالات جواب پوچھیں",
+  "live-classes": "live class online class video lecture zoom meet online آن لائن کلاس ویڈیو لیکچر لائیو",
+  meetings: "meeting meetings ptm parent teacher meeting appointment mulaqat ملاقات میٹنگ والدین استاد",
+  library: "library book books borrow return issue kitab لائبریری کتاب کتابیں",
+  canteen: "canteen food lunch tuck shop menu order khana کینٹین کھانا لنچ ٹک شاپ",
+  transport: "transport van bus school van driver route pick drop track where is the van gaari گاڑی وین بس ڈرائیور روٹ",
+  alumni: "alumni old students former graduates network سابق طلبہ پرانے طلبہ",
+  billing: "billing plan subscription ai package upgrade invoice پلان پیکج سبسکرپشن بل اے آئی",
+  ai: "ai helper assistant explain smart artificial intelligence اے آئی مددگار معاون",
+  analytics: "analytics statistics stats charts numbers growth insight تجزیہ اعداد و شمار چارٹ",
+  "teacher-activity": "teacher activity who marked attendance work log performance استاد سرگرمی کارکردگی",
+  settings: "settings setup school profile logo session year configure options ترتیبات سیٹنگز لوگو سیشن",
+  schools: "school schools institute college tenant add school اسکول ادارہ ادارے کالج",
+  subscriptions: "subscription subscriptions plan plans package price pricing پلان پیکج قیمت",
+  "student-ai": "student ai plans subscription limit اسٹوڈنٹ اے آئی پلان حد",
+  payments: "payment payments received money income receipt ادائیگی ادائیگیاں رقم رسید",
+  ads: "ad ads advertisement advertisements sponsor campaign اشتہار اشتہارات",
+  users: "user users people accounts everyone search person صارف صارفین لوگ اکاؤنٹ",
+  team: "team admins super admin staff permissions ٹیم ایڈمن اجازت",
+  audit: "audit log history who did what activity record آڈٹ لاگ ریکارڈ تاریخ",
+  directory: "directory alumni people classmates find batch ڈائریکٹری ہم جماعت تلاش",
+  jobs: "job jobs work career vacancy hiring nokri نوکری ملازمت روزگار",
+  mentorship: "mentor mentorship guide guidance help advice rehnumai رہنمائی مشورہ",
+  profile: "profile my details password photo account پروفائل پاس ورڈ تصویر اکاؤنٹ",
+  driver: "trip van route start trip students board سفر وین روٹ",
+};
+
+/** Little words that carry no meaning in "who has not paid" / "meri fees kahan hai". */
+const STOP = new Set(
+  "a an the of to for in on at my me i is are was has have had not no who what where how do does did can see show want open page pages go and or with this that ka ki ke ko hai hain kahan kidhar mera meri mere dekho dikhao kya کا کی کے کو ہے ہیں میں میرا میری میرے کہاں کدھر کیا دیکھیں دکھائیں اور نہیں کس نے".split(" ")
+);
+
+/** Lower-case, no accents or Arabic vowel marks, one spelling for look-alike Urdu letters. */
+export function normalizeSearch(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f\u064b-\u065f\u0670]/g, "")
+    .replace(/[يى]/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/[هۃة]/g, "ہ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+const words = (s: string) => normalizeSearch(s).split(" ").filter(Boolean);
+
+/** One wrong, missing or extra letter ("atendance"). */
+function nearlyEqual(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+      continue;
+    }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (a.length < b.length) j++;
+    else {
+      i++;
+      j++;
+    }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+
+function tokenScore(token: string, list: string[], exact: number, prefix: number, inside: number, near: number): number {
+  let best = 0;
+  for (const w of list) {
+    if (w === token) return exact;
+    if (token.length >= 2 && w.startsWith(token)) best = Math.max(best, prefix);
+    else if (token.length >= 3 && w.includes(token)) best = Math.max(best, inside);
+    else if (token.length >= 5 && nearlyEqual(token, w)) best = Math.max(best, near);
+  }
+  return best;
+}
+
+/** The key of NAV_SYNONYMS for a link. */
+export function synonymKey(href: string): string {
+  const base = href.split("?")[0]!;
+  if (ROLE_ROOTS.includes(base)) return "home";
+  return base.split("/").filter(Boolean).pop() ?? "home";
+}
+
+export interface PageHit {
+  item: NavItem;
+  group: NavGroup;
+  score: number;
+}
+
+/**
+ * Pages matching what was typed, best first. Looks at the page's English and Urdu names, its
+ * group and the everyday words in NAV_SYNONYMS; every meaningful word typed must fit the page.
+ * Pass only the groups this person may open (visibleGroups).
+ */
+export function searchPages(groups: NavGroup[], query: string): PageHit[] {
+  const all = words(query);
+  if (all.length === 0) return [];
+  const meaningful = all.filter((w) => !STOP.has(w));
+  const tokens = meaningful.length > 0 ? meaningful : all;
+  const whole = normalizeSearch(query);
+  const hits: PageHit[] = [];
+  for (const group of groups) {
+    const groupWords = [...words(translate("en", group.label)), ...words(translate("ur", group.label))];
+    for (const item of group.items) {
+      const names = [translate("en", item.label), translate("ur", item.label), ...(item.short ? [translate("en", item.short), translate("ur", item.short)] : [])].map(normalizeSearch);
+      const nameWords = names.flatMap((n) => n.split(" "));
+      const synWords = words(NAV_SYNONYMS[synonymKey(item.href)] ?? "");
+      let score = 0;
+      let ok = true;
+      for (const tk of tokens) {
+        const s = Math.max(tokenScore(tk, nameWords, 10, 7, 4, 3), tokenScore(tk, synWords, 6, 4, 2, 2), tokenScore(tk, groupWords, 2, 1, 0, 0));
+        if (s === 0) {
+          ok = false;
+          break;
+        }
+        score += s;
+      }
+      if (!ok) continue;
+      if (names.includes(whole)) score += 20;
+      else if (names.some((n) => n.startsWith(whole))) score += 12;
+      hits.push({ item, group, score });
+    }
+  }
+  return hits.sort((a, b) => b.score - a.score);
 }

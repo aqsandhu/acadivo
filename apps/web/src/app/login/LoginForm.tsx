@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, KeyRound, LogIn } from "lucide-react";
+import { ArrowLeft, ChevronRight, KeyRound, LogIn } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { homeFor, roleForPath } from "@/lib/auth/roles";
 import { ApiError } from "@/lib/api/client";
@@ -32,6 +32,8 @@ export function LoginForm() {
   /** 401 INVALID_CREDENTIALS: the ID may simply have no password yet — point to "First login". */
   const [firstLoginHint, setFirstLoginHint] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
+  const idRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   /** A 6-digit app code, or a backup code such as "A648A-53858" (shown when two-step was turned on). */
   const isBackup = /[A-Za-z-]/.test(code) || code.length > 6;
   const codeReady = isBackup ? code.replace(/-/g, "").length === 10 : code.length === 6;
@@ -79,7 +81,17 @@ export function LoginForm() {
     setError(null);
     setFieldErrors({});
     setFirstLoginHint(false);
-    if (!id.trim() || !password) return;
+    // The button is never greyed out: say which box is still empty and put the cursor there.
+    if (!id.trim()) {
+      setFieldErrors({ uniqueId: t("auth.needId") });
+      idRef.current?.focus();
+      return;
+    }
+    if (!password) {
+      setFieldErrors({ password: t("auth.needPassword") });
+      passwordRef.current?.focus();
+      return;
+    }
     setBusy(true);
     try {
       const out = await login(id, password);
@@ -94,7 +106,13 @@ export function LoginForm() {
 
   const onVerify = async (e: FormEvent) => {
     e.preventDefault();
-    if (!tempToken || !codeReady) return;
+    if (!tempToken) return;
+    if (!codeReady) {
+      setFieldErrors({ code: t("auth.needFullCode") });
+      codeRef.current?.focus();
+      return;
+    }
+    setFieldErrors({});
     setBusy(true);
     setError(null);
     try {
@@ -112,7 +130,7 @@ export function LoginForm() {
       <AuthLayout title={t("auth.twoFactorTitle")} subtitle={t("auth.twoFactorBody")}>
         <form onSubmit={onVerify} className="space-y-5" noValidate>
           <FormError message={error} />
-          <Field label={t("auth.code")} hint={t("auth.backupCodeHint")}>
+          <Field label={t("auth.code")} hint={t("auth.backupCodeHint")} error={fieldErrors.code}>
             <Input
               ref={codeRef}
               autoCapitalize="characters"
@@ -127,7 +145,7 @@ export function LoginForm() {
               placeholder="••••••"
             />
           </Field>
-          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!codeReady}>
+          <Button type="submit" size="lg" className="w-full" loading={busy}>
             {t("auth.verify")}
           </Button>
           <Button type="button" variant="ghost" className="w-full" onClick={() => setTempToken(null)}>
@@ -139,11 +157,32 @@ export function LoginForm() {
   }
 
   return (
-    <AuthLayout title={t("auth.loginTitle")} subtitle={t("auth.loginSubtitle")}>
+    <AuthLayout
+      title={t("auth.loginTitle")}
+      subtitle={t("auth.loginSubtitle")}
+      aside={
+        <Link
+          href="/set-password"
+          data-testid="first-time-card"
+          className="surface group flex items-center gap-4 p-4 transition hover:border-primary/40 hover:shadow-lift sm:p-5"
+        >
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-marigold/20 text-[hsl(var(--warning-ink))]">
+            <KeyRound className="h-6 w-6" aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-display text-base font-semibold">{t("auth.firstTimeTitle")}</span>
+            <span className="mt-0.5 block text-sm text-muted-foreground">{t("auth.firstTimeBody")}</span>
+            <span className="mt-1.5 inline-flex items-center gap-1 text-sm font-semibold text-primary">
+              {t("auth.firstTimeAction")} <ChevronRight className="h-4 w-4 transition group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" aria-hidden />
+            </span>
+          </span>
+        </Link>
+      }
+    >
       <form onSubmit={onSubmit} className="space-y-5" noValidate data-testid="login-form">
         <FormError message={error} />
         {firstLoginHint && (
-          <div className="rounded-lg border border-primary/25 bg-primary/5 px-3 py-2.5 text-sm" data-testid="first-login-hint">
+          <div className="rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-3 text-sm" data-testid="first-login-hint">
             <p className="text-muted-foreground">{t("auth.noPasswordYetHint")}</p>
             <Link
               href={`/set-password${id.trim() ? `?id=${encodeURIComponent(id.trim().toUpperCase())}` : ""}`}
@@ -155,6 +194,7 @@ export function LoginForm() {
         )}
         <Field label={t("auth.idLabel")} hint={t("auth.idHint")} error={fieldErrors.uniqueId ?? fieldErrors.email}>
           <Input
+            ref={idRef}
             name="uniqueId"
             autoComplete="username"
             autoCapitalize="characters"
@@ -163,30 +203,22 @@ export function LoginForm() {
             value={id}
             onChange={(e) => setId(e.target.value)}
             placeholder={t("auth.idPlaceholder")}
-            className="h-12 ltr-nums"
+            className="h-[52px] text-base ltr-nums placeholder:text-muted-foreground/45"
           />
         </Field>
         <Field label={t("auth.password")} error={fieldErrors.password}>
-          <PasswordInput name="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className="h-12" />
+          <PasswordInput ref={passwordRef} name="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className="h-[52px] text-base" />
         </Field>
         <div className="flex justify-end">
           <Link href="/forgot-password" className="text-sm font-medium text-primary hover:underline">
             {t("auth.forgotPassword")}
           </Link>
         </div>
-        <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!id.trim() || !password}>
+        <Button type="submit" size="lg" className="w-full" loading={busy}>
           {!busy && <LogIn className="rtl:rotate-180" />}
           {busy ? t("auth.loggingIn") : t("auth.loginButton")}
         </Button>
       </form>
-      <div className="mt-8 rounded-xl border bg-card/70 p-4">
-        <Link href="/set-password" className="flex items-center gap-3 text-sm font-medium hover:text-primary">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <KeyRound className="h-4 w-4" aria-hidden />
-          </span>
-          {t("auth.firstTime")}
-        </Link>
-      </div>
     </AuthLayout>
   );
 }

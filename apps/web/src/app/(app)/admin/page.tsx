@@ -8,7 +8,7 @@ import { asList, pickNum } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { BarChart, CHART_COLORS, DonutChart } from "@/components/charts/charts";
+import { BarChart, DonutChart } from "@/components/charts/charts";
 import { Hero } from "@/components/feature/Hero";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
@@ -27,7 +27,7 @@ export default function AdminDashboard() {
     const name = String(r.className ?? r.class?.name ?? r.classId ?? "");
     byClass.set(name, (byClass.get(name) ?? 0) + pickNum(r, "students", "count", "_count._all"));
   }
-  const enrollment = Array.from(byClass.entries()).map(([label, value], i) => ({ label, value, color: CHART_COLORS[i % 5] }));
+  const enrollment = Array.from(byClass.entries()).map(([label, value]) => ({ label, value }));
   const quick = [
     { href: "/admin/students?add=1", icon: <GraduationCap />, label: t("school.dash.addStudent") },
     { href: "/admin/teachers?add=1", icon: <UserCog />, label: t("school.dash.addTeacher") },

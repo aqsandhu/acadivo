@@ -2,7 +2,7 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
-const badgeVariants = cva("inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", {
+const badgeVariants = cva("inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium", {
   variants: {
     tone: {
       neutral: "bg-muted text-muted-foreground",
@@ -12,6 +12,8 @@ const badgeVariants = cva("inline-flex items-center gap-1 whitespace-nowrap roun
       danger: "bg-destructive/10 text-[hsl(var(--destructive-ink))]",
       info: "bg-info/10 text-[hsl(var(--info-ink))]",
       outline: "border text-foreground",
+      /** The normal state ("Active"): a small green dot and quiet text, so only exceptions catch the eye. */
+      quiet: "gap-1.5 px-0 font-normal text-muted-foreground before:h-1.5 before:w-1.5 before:shrink-0 before:rounded-full before:bg-success before:content-['']",
     },
   },
   defaultVariants: { tone: "neutral" },
@@ -25,12 +27,13 @@ export function Badge({ className, tone, ...props }: BadgeProps) {
 
 export type Tone = NonNullable<BadgeProps["tone"]>;
 
-/** Colour for common status enums. */
+/** Colour for common status enums. The everyday state (active) stays quiet; exceptions get colour. */
 export function toneFor(status?: string | null): Tone {
   switch ((status ?? "").toUpperCase()) {
+    case "ACTIVE":
+      return "quiet";
     case "PRESENT":
     case "PAID":
-    case "ACTIVE":
     case "COMPLETED":
     case "GRADED":
     case "SUBMITTED":

@@ -1,15 +1,12 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import type { Area } from "@/lib/areas";
 import { cn } from "@/lib/utils";
+import { AreaIcon } from "./area-icon";
 import { Skeleton } from "./skeleton";
 
-const tones = {
-  primary: "bg-primary/10 text-primary",
-  blue: "bg-chart-2/15 text-chart-2",
-  amber: "bg-chart-3/15 text-chart-3",
-  rose: "bg-chart-4/15 text-chart-4",
-  violet: "bg-chart-5/15 text-chart-5",
-};
+/** Older tone names, mapped to the area colours. New code passes `area`. */
+const TONE: Record<"primary" | "blue" | "amber" | "rose" | "violet", Area> = { primary: "pine", blue: "sky", amber: "marigold", rose: "rose", violet: "violet" };
 
 export function StatCard({
   label,
@@ -17,6 +14,7 @@ export function StatCard({
   icon,
   hint,
   tone = "primary",
+  area,
   href,
   loading,
 }: {
@@ -24,22 +22,33 @@ export function StatCard({
   value: ReactNode;
   icon?: ReactNode;
   hint?: ReactNode;
-  tone?: keyof typeof tones;
+  tone?: keyof typeof TONE;
+  area?: Area;
   href?: string;
   loading?: boolean;
 }) {
+  const a = area ?? TONE[tone];
   const body = (
-    <div className={cn("surface flex items-start gap-4 p-4 sm:p-5", href && "transition-shadow hover:shadow-lift")}>
-      {icon && <div className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5", tones[tone])}>{icon}</div>}
+    <div className={cn("surface relative flex h-full flex-col gap-2.5 overflow-hidden p-4 sm:flex-row sm:items-start sm:gap-3.5 sm:p-5", href && "transition duration-200 hover:-translate-y-0.5 hover:shadow-lift")}>
+      {icon && (
+        <>
+          <AreaIcon area={a} size={36} className="sm:hidden">
+            {icon}
+          </AreaIcon>
+          <AreaIcon area={a} size={44} className="hidden sm:inline-flex">
+            {icon}
+          </AreaIcon>
+        </>
+      )}
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm text-muted-foreground">{label}</p>
-        {loading ? <Skeleton className="mt-2 h-7 w-20" /> : <p className="mt-0.5 text-2xl font-bold tracking-tight ltr-nums">{value}</p>}
-        {hint && !loading && <p className="mt-0.5 truncate text-xs text-muted-foreground">{hint}</p>}
+        <p className="text-[13px] leading-snug text-muted-foreground sm:text-sm">{label}</p>
+        {loading ? <Skeleton className="mt-2 h-7 w-20" /> : <p className="num-block font-display mt-0.5 text-[21px] font-semibold leading-tight sm:text-2xl">{value}</p>}
+        {hint && !loading && <p className="mt-1 text-xs leading-snug text-muted-foreground">{hint}</p>}
       </div>
     </div>
   );
   return href ? (
-    <Link href={href} className="block rounded-xl focus-visible:ring-2 focus-visible:ring-ring">
+    <Link href={href} className="block h-full rounded-2xl focus-visible:ring-2 focus-visible:ring-ring">
       {body}
     </Link>
   ) : (
@@ -47,9 +56,10 @@ export function StatCard({
   );
 }
 
+/** Two tiles per row on phones (a third one takes the full row), up to four on wide screens. */
 export function StatGrid({ children, cols = 4 }: { children: ReactNode; cols?: 2 | 3 | 4 }) {
   return (
-    <div className={cn("grid gap-3 sm:gap-4", cols === 2 && "sm:grid-cols-2", cols === 3 && "sm:grid-cols-3", cols === 4 && "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4")}>
+    <div className={cn("stagger grid grid-cols-2 gap-2.5 sm:gap-4", cols === 3 && "[&>*:last-child:nth-child(odd)]:col-span-2 sm:grid-cols-3 sm:[&>*:last-child:nth-child(odd)]:col-span-1", cols === 4 && "xl:grid-cols-4")}>
       {children}
     </div>
   );

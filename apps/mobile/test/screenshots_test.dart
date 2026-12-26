@@ -50,6 +50,16 @@ Future<void> _loadFonts() async {
   }
   await roboto.load();
   await (FontLoader('MaterialIcons')..addFont(read('$dir/MaterialIcons-Regular.otf'))).load();
+  final lexend = FontLoader(AppTheme.headingFont);
+  for (final w in [500, 600, 700]) {
+    lexend.addFont(rootBundle.load('assets/fonts/Lexend-$w.ttf'));
+  }
+  await lexend.load();
+  final figtree = FontLoader(AppTheme.bodyFont);
+  for (final w in [400, 500, 600, 700]) {
+    figtree.addFont(rootBundle.load('assets/fonts/Figtree-$w.ttf'));
+  }
+  await figtree.load();
   await (FontLoader(AppTheme.urduFont)..addFont(rootBundle.load('assets/fonts/NotoNastaliqUrdu.ttf'))).load();
 }
 

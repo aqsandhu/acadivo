@@ -8,4 +8,7 @@ export const dash = {
   openCanteen: ["Open canteen", "کینٹین کھولیں"],
   vanNow: ["School van on the way", "اسکول وین راستے میں ہے"],
   openVan: ["Track the van", "وین دیکھیں"],
+  needsYou: ["Waiting for you", "آپ کے کرنے کے کام"],
+  allDone: ["All done. Nothing is waiting for you.", "سب کام مکمل ہیں، کچھ باقی نہیں۔"],
+  dailyJobs: ["Daily jobs", "روز کے کام"],
 } as const;

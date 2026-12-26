@@ -29,6 +29,8 @@ const nextConfig = {
   agentRules: false,
   // Security: do not advertise the framework.
   poweredByHeader: false,
+  // The dev badge sits on the account menu.
+  devIndicators: false,
   compress: true,
   // Smaller client bundles: only the icons / helpers actually used are bundled.
   experimental: {

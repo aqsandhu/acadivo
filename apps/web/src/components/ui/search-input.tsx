@@ -30,14 +30,14 @@ export function SearchInput({
   }, [local]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className={cn("relative w-full sm:max-w-xs", className)}>
-      <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+      <Search aria-hidden className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
       <input
         type="search"
         aria-label={placeholder ?? t("common.search")}
         value={local}
         onChange={(e) => setLocal(e.target.value)}
         placeholder={placeholder ?? t("common.searchPlaceholder")}
-        className={cn(inputClass, "h-10 pe-9 ps-9")}
+        className={cn(inputClass, "h-11 rounded-full pe-11 ps-10 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden")}
       />
       {local && (
         <button
@@ -47,7 +47,7 @@ export function SearchInput({
             setLocal("");
             onChange("");
           }}
-          className="absolute end-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-muted"
+          className="absolute end-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <X className="h-4 w-4" />
         </button>

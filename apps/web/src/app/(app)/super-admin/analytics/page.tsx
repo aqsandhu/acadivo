@@ -9,7 +9,7 @@ import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { provinceKey } from "@/lib/pakistan";
-import { AreaChart, BarChart, CHART_COLORS, DonutChart, ProgressBar } from "@/components/charts/charts";
+import { AreaChart, BarChart, DonutChart, ProgressBar } from "@/components/charts/charts";
 import { Panel } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
@@ -32,7 +32,7 @@ export default function AnalyticsPage() {
     Object.entries((obj ?? {}) as Record<string, number>)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 10)
-      .map(([k, v], i) => ({ label: labeller(k), value: v, color: CHART_COLORS[i % 5] }));
+      .map(([k, v]) => ({ label: labeller(k), value: v }));
   const locations = asList<Rec>(d?.locations);
   const maxLoc = Math.max(1, ...locations.map((l) => Number(l.schools) || 0));
 
@@ -72,7 +72,7 @@ export default function AnalyticsPage() {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Panel title={t("platform.analytics.userGrowth")}>{series("users").length ? <AreaChart data={series("users")} format={f.number} label={t("platform.analytics.userGrowth")} /> : <EmptyState compact />}</Panel>
             <Panel title={t("platform.analytics.messageActivity")}>
-              {series("messages").length ? <AreaChart data={series("messages")} color={CHART_COLORS[1]} format={f.number} label={t("platform.analytics.messageActivity")} /> : <EmptyState compact />}
+              {series("messages").length ? <AreaChart data={series("messages")} area="teal" format={f.number} label={t("platform.analytics.messageActivity")} /> : <EmptyState compact />}
             </Panel>
           </div>
 

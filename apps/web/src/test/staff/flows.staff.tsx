@@ -156,6 +156,8 @@ describe("staff flows against the live API", () => {
     fireEvent.change(sec, { target: { value: (sec.options[1] as HTMLOptionElement).value } });
     fill(d, "common.firstName", "Ayan", 0);
     fill(d, "common.lastName", `Qureshi ${RUN}`, 0);
+    // Step 2 of the form: the parent.
+    await click(d, new RegExp(esc(tr("data.people.nextParent"))));
     fill(d, "common.firstName", "Kamran", 1);
     fill(d, "common.lastName", "Qureshi", 1);
     fill(d, "common.phone", `0333-${String(Date.now()).slice(-7)}`, 1);

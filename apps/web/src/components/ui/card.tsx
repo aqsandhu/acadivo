@@ -2,7 +2,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 export const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(({ className, ...props }, ref) => (
-  <div ref={ref} className={cn("rounded-xl border bg-card text-card-foreground shadow-soft", className)} {...props} />
+  <div ref={ref} className={cn("surface", className)} {...props} />
 ));
 Card.displayName = "Card";
 
@@ -12,7 +12,7 @@ export const CardHeader = React.forwardRef<HTMLDivElement, React.HTMLAttributes<
 CardHeader.displayName = "CardHeader";
 
 export const CardTitle = React.forwardRef<HTMLHeadingElement, React.HTMLAttributes<HTMLHeadingElement>>(({ className, ...props }, ref) => (
-  <h3 ref={ref} className={cn("text-base font-semibold leading-tight tracking-tight", className)} {...props} />
+  <h3 ref={ref} className={cn("text-[17px] font-semibold leading-tight", className)} {...props} />
 ));
 CardTitle.displayName = "CardTitle";
 
@@ -52,7 +52,7 @@ export function Panel({
       {(title || action) && (
         <div className="flex flex-wrap items-start justify-between gap-3 p-5 pb-3">
           <div className="min-w-0">
-            {title && <h2 className="text-base font-semibold leading-tight">{title}</h2>}
+            {title && <h2 className="text-[17px] font-semibold leading-tight">{title}</h2>}
             {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
           </div>
           {/* Wraps under the title on a phone (e.g. filter tabs) instead of pushing the page sideways. */}

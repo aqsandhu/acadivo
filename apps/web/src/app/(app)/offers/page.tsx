@@ -11,6 +11,7 @@ import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
+import { AreaIcon } from "@/components/ui/area-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -50,7 +51,14 @@ function OffersInner() {
       {q.initialLoading ? (
         <div className="grid gap-4 sm:grid-cols-2">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-72" />
+            <div key={i} className="surface overflow-hidden" aria-hidden>
+              <Skeleton className="aspect-[16/9] w-full rounded-none" />
+              <div className="space-y-3 p-5">
+                <Skeleton className="h-4 w-24" />
+                <Skeleton className="h-5 w-2/3" />
+                <Skeleton className="h-4 w-full" />
+              </div>
+            </div>
           ))}
         </div>
       ) : q.error && !q.data ? (
@@ -64,25 +72,32 @@ function OffersInner() {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {ads.map((ad) => (
-            <article id={`ad-${ad.id}`} data-ad-slot="offers" key={String(ad.id)} className={cn("surface flex flex-col overflow-hidden", highlight === ad.id && "ring-2 ring-primary")}>
+            <article id={`ad-${ad.id}`} data-ad-slot="offers" key={String(ad.id)} className={cn("surface group flex flex-col overflow-hidden transition duration-200 hover:-translate-y-0.5 hover:shadow-lift", highlight === ad.id && "ring-2 ring-primary ring-offset-2 ring-offset-background")}>
               {ad.mediaType === "VIDEO" && safeUrl(ad.videoUrl) ? (
                 <video src={String(ad.videoUrl)} controls preload="none" poster={safeUrl(ad.imageUrl) ? ad.imageUrl : undefined} className="aspect-video w-full bg-black" />
               ) : safeUrl(ad.imageUrl) ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={String(ad.imageUrl)} alt="" loading="lazy" className="aspect-[16/9] w-full object-cover" />
-              ) : null}
+                <img src={String(ad.imageUrl)} alt="" loading="lazy" className="aspect-[16/9] w-full bg-muted object-cover" />
+              ) : (
+                // No picture: a quiet rose band with the gift, so every card has the same shape.
+                <div className="flex aspect-[16/6] w-full items-center justify-center bg-gradient-to-br from-area-rose/[.16] via-area-rose/[.07] to-area-marigold/[.12]" aria-hidden>
+                  <AreaIcon area="rose" solid size={52}>
+                    <Gift />
+                  </AreaIcon>
+                </div>
+              )}
               <div className="flex flex-1 flex-col p-5">
                 <div className="mb-2 flex items-center gap-2">
                   <Badge tone="warning">{t("comms.offers.sponsored")}</Badge>
                   {ad.advertiserName && <span className="text-xs text-muted-foreground">{String(ad.advertiserName)}</span>}
                 </div>
-                <h2 className="text-lg font-semibold">{String(ad.title)}</h2>
-                <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{String(ad.description ?? "")}</p>
-                <div className="mt-auto flex items-center justify-between gap-3 pt-4">
+                <h2 className="text-lg font-semibold leading-snug">{String(ad.title)}</h2>
+                <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{String(ad.description ?? "")}</p>
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-5">
                   <span className="text-xs text-muted-foreground">{t("comms.offers.validUntil", { date: f.date(ad.endDate) })}</span>
                   {safeUrl(ad.linkUrl) && (
-                    <Button size="sm" onClick={() => open(ad)}>
-                      {String(ad.ctaLabel ?? "") || t("comms.offers.learnMore")} <ExternalLink />
+                    <Button onClick={() => open(ad)}>
+                      {String(ad.ctaLabel ?? "") || t("comms.offers.learnMore")} <ExternalLink className="rtl:-scale-x-100" />
                     </Button>
                   )}
                 </div>

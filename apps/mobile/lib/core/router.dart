@@ -6,6 +6,7 @@ import '../features/ads/offers_screen.dart';
 import '../features/auth/auth_controller.dart';
 import '../features/auth/login_screen.dart';
 import '../features/chat/chat_screen.dart';
+import '../features/common/school_sky.dart';
 import '../features/notifications/notifications_screen.dart';
 import '../features/shell/home_shell.dart';
 
@@ -65,16 +66,21 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
 });
 
+/// First frame while the saved sign-in is checked: the school under today's sky.
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
   @override
   Widget build(BuildContext context) => const Scaffold(
-        body: Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            BrandHeader(),
-            SizedBox(height: 28),
-            SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.6)),
-          ]),
-        ),
+        body: Stack(fit: StackFit.expand, children: [
+          SchoolSky(scrim: false, dim: 0.12),
+          Align(
+            alignment: Alignment(0, -0.35),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              BrandHeader(onSky: true),
+              SizedBox(height: 28),
+              SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.6, color: Colors.white)),
+            ]),
+          ),
+        ]),
       );
 }

@@ -144,6 +144,7 @@ test("administration adds a student: STD- ID and parent PRT- ID share the number
   await field(d, "Section").selectOption({ index: 1 });
   await field(d, "First name", 0).fill("Ayan");
   await field(d, "Last name", 0).fill(`Qureshi ${RUN}`);
+  await d.getByRole("button", { name: /Next: parent/ }).click();
   await field(d, "First name", 1).fill("Kamran");
   await field(d, "Last name", 1).fill("Qureshi");
   await field(d, "Phone", 1).fill(`0333-${String(Date.now()).slice(-7)}`);

@@ -11,7 +11,7 @@ import { useClasses } from "@/lib/hooks/school";
 import { useI18n, type TKey } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { compact, currentAcademicYear, dateInputToISO, isoToDateInput, todayISODate } from "@/lib/utils";
-import { AreaChart, BarChart, DonutChart, ProgressBar } from "@/components/charts/charts";
+import { AreaChart, BarChart, DonutChart, ProgressBar, monthLabel, statusColor } from "@/components/charts/charts";
 import { FeeDefaulters } from "@/components/feature/SchoolReports";
 import { ExportMenu } from "@/components/feature/admin/PeopleImportExport";
 import { Badge, toneFor } from "@/components/ui/badge";
@@ -75,15 +75,15 @@ export function FeesManager() {
 }
 
 function Overview() {
-  const { t, tx } = useI18n();
+  const { t, tx, locale } = useI18n();
   const f = useFormat();
   const q = useApi<Rec>(E.fee.summary, { academicYear: currentAcademicYear() });
   const d = q.data;
   if (q.initialLoading) return <Spinner />;
   if (!d) return <ErrorState error={q.error} onRetry={() => void q.reload()} />;
-  const months = asList<Rec>(d.collectionsByMonth).map((m) => ({ label: String(m.month ?? "").slice(2), value: pickNum(m, "amount") }));
+  const months = asList<Rec>(d.collectionsByMonth).map((m) => ({ label: monthLabel(String(m.month ?? ""), locale), value: pickNum(m, "amount") }));
   const classes = asList<Rec>(d.byClass).map((c) => ({ label: String(c.className ?? ""), value: pickNum(c, "outstanding", "balance") }));
-  const status = Object.entries((d.byStatus ?? {}) as Record<string, number | Rec>).map(([k, v]) => ({ label: tx(`enums.feeStatus.${k}`), value: typeof v === "number" ? v : pickNum(v, "count", "records") }));
+  const status = Object.entries((d.byStatus ?? {}) as Record<string, number | Rec>).map(([k, v]) => ({ label: tx(`enums.feeStatus.${k}`), value: typeof v === "number" ? v : pickNum(v, "count", "records"), color: statusColor(k) }));
   return (
     <div className="space-y-6">
       <StatGrid>
@@ -457,7 +457,7 @@ function Structures() {
           { key: "class", header: t("common.class"), cell: (r) => pickStr(r, "class.name") || t("school.fees.allClassesFee") },
           { key: "freq", header: t("school.fees.frequency"), cell: (r) => tx(`enums.frequency.${r.frequency}`) },
           { key: "amount", header: t("common.amount"), cell: (r) => <span className="font-semibold">{f.money(r.amount)}</span>, align: "end" },
-          { key: "active", header: t("common.status"), cell: (r) => <Badge tone={r.isActive === false ? "neutral" : "success"}>{r.isActive === false ? t("common.inactive") : t("common.active")}</Badge> },
+          { key: "active", header: t("common.status"), cell: (r) => <Badge tone={r.isActive === false ? "neutral" : "quiet"}>{r.isActive === false ? t("common.inactive") : t("common.active")}</Badge> },
           {
             key: "actions",
             header: "",

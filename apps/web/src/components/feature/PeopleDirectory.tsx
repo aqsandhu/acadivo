@@ -1,6 +1,6 @@
 "use client";
 /** Read-only directory for the principal: teachers, students or parents, with search and class filter. */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { GraduationCap, MessageCircle, UserCog, UsersRound } from "lucide-react";
 import { E } from "@/lib/api/endpoints";
@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { PageHeader } from "@/components/ui/page-header";
+import { PersonSheet } from "@/components/feature/admin/People";
 import { PeopleExport } from "@/components/feature/admin/PeopleImportExport";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
@@ -28,6 +29,12 @@ export function PeopleDirectory({ role }: { role: Role }) {
   const [classId, setClassId] = useState("");
   const [sectionId, setSectionId] = useState("");
   const [page, setPage] = useState(1);
+  const [view, setView] = useState<Rec | null>(null);
+  useEffect(() => {
+    // ?q=… starts with a search (deep links from the quick search and other pages).
+    const q0 = new URLSearchParams(window.location.search).get("q");
+    if (q0) setSearch(q0);
+  }, []);
   const { classOptions, sectionsOf } = useClasses();
   const path = role === "TEACHER" ? E.principal.teachers : role === "STUDENT" ? E.principal.students : E.principal.parents;
   const q = useApi<unknown>(path, { page, limit: 25, search: search || undefined, classId: classId || undefined, sectionId: sectionId || undefined });
@@ -48,7 +55,7 @@ export function PeopleDirectory({ role }: { role: Role }) {
           <Avatar name={fullName(r)} src={r.avatar as string | undefined} size={36} />
           <div className="min-w-0">
             <p className="truncate font-medium">{fullName(r)}</p>
-            <p className="font-mono text-xs text-muted-foreground ltr-nums">{String(r.uniqueId ?? "")}</p>
+            <p className="font-mono text-xs font-normal text-muted-foreground ltr-nums">{String(r.uniqueId ?? "")}</p>
           </div>
         </div>
       ),
@@ -56,13 +63,15 @@ export function PeopleDirectory({ role }: { role: Role }) {
   ];
   if (role === "STUDENT") {
     columns.push(
-      { key: "class", header: t("common.class"), cell: (r) => classLabel(r.student as Rec) || "—" },
-      { key: "roll", header: t("school.people.rollNo"), cell: (r) => <span className="ltr-nums">{pickStr(r, "student.rollNumber") || "—"}</span> }
+      { key: "class", header: t("common.class"), mobileHidden: true, cell: (r) => classLabel(r.student as Rec) || "—" },
+      { key: "roll", header: t("school.people.rollNo"), mobileHidden: true, cell: (r) => <span className="ltr-nums">{pickStr(r, "student.rollNumber") || "—"}</span> },
+      // Phone row: "Class 8 – B · Roll no. 118" in one quiet line.
+      { key: "classRoll", header: "", className: "hidden", meta: true, cell: (r) => [classLabel(r.student as Rec), pickStr(r, "student.rollNumber") ? `${t("school.people.rollNo")} ${pickStr(r, "student.rollNumber")}` : ""].filter(Boolean).join(" · ") }
     );
   }
   if (role === "TEACHER") {
     columns.push(
-      { key: "spec", header: t("school.people.specialization"), cell: (r) => pickStr(r, "teacher.specialization") || "—" },
+      { key: "spec", header: t("school.people.specialization"), meta: true, cell: (r) => pickStr(r, "teacher.specialization") || "—" },
       { key: "ct", header: t("school.people.classTeacherOf"), cell: (r) => [pickStr(r, "teacher.assignedClass.name"), pickStr(r, "teacher.assignedSection.name")].filter(Boolean).join(" – ") || "—" }
     );
   }
@@ -70,6 +79,7 @@ export function PeopleDirectory({ role }: { role: Role }) {
     columns.push({
       key: "children",
       header: t("school.people.children"),
+      meta: true,
       cell: (r) => (
         <div className="flex flex-wrap gap-1">
           {asList<Rec>(r.parent?.children).map((c, i) => (
@@ -87,14 +97,17 @@ export function PeopleDirectory({ role }: { role: Role }) {
     {
       key: "status",
       header: t("common.status"),
-      cell: (r) => <Badge tone={r.isActive === false ? "danger" : "success"}>{r.isActive === false ? t("common.inactive") : t("common.active")}</Badge>,
+      trailing: true,
+      cell: (r) => <Badge tone={r.isActive === false ? "danger" : "quiet"}>{r.isActive === false ? t("common.inactive") : t("common.active")}</Badge>,
     },
     {
       key: "actions",
       header: "",
       align: "end",
+      // On phones the row opens the person's sheet, where "Message" is one of the big buttons.
+      mobileHidden: true,
       cell: (r) => (
-        <Button asChild size="sm" variant="outline">
+        <Button asChild size="sm" variant="ghost">
           <Link href={`/messages?with=${encodeURIComponent(String(r.id))}`}>
             <MessageCircle /> {t("school.people.message")}
           </Link>
@@ -115,7 +128,19 @@ export function PeopleDirectory({ role }: { role: Role }) {
           )}
         </div>
       </div>
-      <DataTable rows={q.data ? rows : undefined} loading={q.loading} error={q.error} onRetry={() => void q.reload()} meta={q.meta} onPage={setPage} rowKey={(r) => String(r.id)} columns={columns} caption={tx(`enums.role.${role}`)} />
+      <DataTable rows={q.data ? rows : undefined} loading={q.loading} error={q.error} onRetry={() => void q.reload()} meta={q.meta} onPage={setPage} onRowClick={setView} rowKey={(r) => String(r.id)} columns={columns} caption={tx(`enums.role.${role}`)} />
+      {view && (
+        <PersonSheet
+          kind={role}
+          person={{ ...view, parents: view.parents ?? asList<Rec>(view.student?.parents).map((p) => (p.parent?.user ?? p.user ?? p) as Rec) }}
+          onClose={() => setView(null)}
+          feesHref="/principal/fees"
+          extraFacts={[
+            ...(role === "TEACHER" && pickStr(view, "teacher.assignedClass.name") ? [[t("school.people.classTeacherOf"), [pickStr(view, "teacher.assignedClass.name"), pickStr(view, "teacher.assignedSection.name")].filter(Boolean).join(" – ")] as [string, string]] : []),
+            [t("school.people.lastSeen"), view.lastLoginAt ? f.relative(view.lastLoginAt) : t("platform.users.never")] as [string, string],
+          ]}
+        />
+      )}
     </div>
   );
 }

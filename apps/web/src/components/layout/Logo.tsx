@@ -1,12 +1,22 @@
+import { useId } from "react";
 import { cn } from "@/lib/utils";
 
-/** Acadivo mark: an open book forming an "A", in the brand green. */
+/** Acadivo mark: a white "A" on a pine tile with a marigold crossbar that curves like an open page. */
 export function LogoMark({ className, size = 36 }: { className?: string; size?: number }) {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   return (
-    <svg width={size} height={size} viewBox="0 0 40 40" className={cn("shrink-0", className)} aria-hidden>
-      <rect width="40" height="40" rx="11" fill="hsl(var(--primary))" />
-      <path d="M20 9 L31 31 H26.4 L20 17.6 L13.6 31 H9 Z" fill="hsl(var(--primary-foreground))" />
-      <path d="M14.5 25.5 C17 24 23 24 25.5 25.5" stroke="hsl(var(--chart-3))" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+    <svg width={size} height={size} viewBox="0 0 40 40" className={cn("shrink-0", className)} aria-hidden focusable="false">
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.24" />
+          <stop offset="0.55" stopColor="#fff" stopOpacity="0.04" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <rect width="40" height="40" rx="11.5" className="fill-[hsl(164_74%_24%)] dark:fill-[hsl(162_60%_29%)]" />
+      <rect width="40" height="40" rx="11.5" fill={`url(#${id})`} />
+      <path d="M20 9.6L30.6 30.6H26.2L20 18L13.8 30.6H9.4z" fill="#fff" stroke="#fff" strokeWidth="1" strokeLinejoin="round" />
+      <path d="M14.3 25.6C17 23.9 23 23.9 25.7 25.6" fill="none" stroke="hsl(var(--marigold))" strokeWidth="2.7" strokeLinecap="round" />
     </svg>
   );
 }
@@ -27,7 +37,7 @@ export function Logo({ className, subtitle, schoolLogo }: { className?: string; 
     <div className={cn("flex items-center gap-2.5", className)}>
       <SchoolMark logo={schoolLogo} />
       <div className="min-w-0 leading-tight">
-        <p className="text-lg font-extrabold tracking-tight" style={{ fontFamily: "var(--font-sans)" }}>
+        <p className="text-lg font-semibold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
           Acadivo
         </p>
         {subtitle && <p className="truncate text-xs opacity-70">{subtitle}</p>}

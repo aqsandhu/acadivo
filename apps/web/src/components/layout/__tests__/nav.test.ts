@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+import type { Role } from "@/lib/api/types";
+import { translate } from "@/lib/i18n/I18nProvider";
+import { NAV, NAV_SYNONYMS, bottomBarItems, currentItem, isCollapsible, normalizeSearch, openGroupLabels, searchPages, synonymKey, visibleGroups } from "../nav";
+
+const top = (role: Role, q: string, permissions?: string[]) => searchPages(visibleGroups(role, permissions), q)[0]?.item.href;
+const all = (role: Role, q: string, permissions?: string[]) => searchPages(visibleGroups(role, permissions), q).map((h) => h.item.href);
+
+describe("find a page", () => {
+  it("finds a page by its English name, also half typed or with a typo", () => {
+    expect(top("PRINCIPAL", "Timetable")).toBe("/principal/timetable");
+    expect(top("PRINCIPAL", "timet")).toBe("/principal/timetable");
+    expect(top("TEACHER", "atendance")).toBe("/teacher/attendance");
+    expect(top("ADMIN", "  FEES ")).toBe("/admin/fees");
+  });
+
+  it("finds a page by its Urdu name", () => {
+    expect(top("PARENT", "فیس")).toBe("/parent/fees");
+    expect(top("TEACHER", "حاضری")).toBe("/teacher/attendance");
+    expect(top("STUDENT", "ہوم ورک")).toBe("/student/homework");
+    // Arabic-keyboard letter shapes (ي, ك) and vowel marks do not matter
+    expect(top("TEACHER", "حاضري")).toBe("/teacher/attendance");
+    expect(normalizeSearch("کِتاب")).toBe("کتاب");
+  });
+
+  it("understands everyday words and Roman Urdu", () => {
+    expect(top("PRINCIPAL", "who has not paid")).toBe("/principal/fees");
+    expect(top("ADMIN", "defaulters")).toBe("/admin/fees");
+    expect(top("PARENT", "result")).toBe("/parent/results");
+    expect(top("STUDENT", "nateeja")).toBe("/student/results");
+    expect(top("PARENT", "haazri")).toBe("/parent/attendance");
+    expect(top("PARENT", "meri fees kahan hai")).toBe("/parent/fees");
+    expect(top("PARENT", "where is the van")).toBe("/parent/transport");
+    expect(top("ADMIN", "new admission")).toBe("/admin/students");
+    expect(top("TEACHER", "چھٹی")).toBe("/teacher/attendance");
+  });
+
+  it("puts the page whose name matches above pages that only mention the word", () => {
+    const hits = all("TEACHER", "marks");
+    expect(hits[0]).toBe("/teacher/marks");
+    expect(all("PRINCIPAL", "message")[0]).toBe("/messages");
+  });
+
+  it("returns nothing for an empty search or nonsense", () => {
+    expect(all("TEACHER", "   ")).toEqual([]);
+    expect(all("TEACHER", "zzzzqqq")).toEqual([]);
+  });
+
+  it("never offers a page of another role", () => {
+    expect(all("PARENT", "marks").every((h) => !h.startsWith("/teacher"))).toBe(true);
+    expect(all("STUDENT", "settings")).toEqual([]);
+    expect(all("DRIVER", "fees")).toEqual([]);
+    expect(all("DRIVER", "messages")).toEqual([]);
+  });
+
+  it("offers a super admin only the pages their permissions allow", () => {
+    expect(all("SUPER_ADMIN", "schools", ["ADS_MANAGE"])).toEqual([]);
+    expect(all("SUPER_ADMIN", "advertisements", ["ADS_MANAGE"])).toEqual(["/super-admin/ads"]);
+    // permissions not loaded yet: nothing gated is shown
+    expect(all("SUPER_ADMIN", "schools")).toEqual([]);
+    expect(all("SUPER_ADMIN", "schools", ["SCHOOLS_MANAGE"])).toEqual(["/super-admin/schools"]);
+  });
+
+  it("has everyday words for every page of every role", () => {
+    const missing = new Set<string>();
+    for (const role of Object.keys(NAV) as Role[]) for (const g of NAV[role]) for (const i of g.items) if (!NAV_SYNONYMS[synonymKey(i.href)]) missing.add(i.href);
+    expect([...missing]).toEqual([]);
+  });
+});
+
+describe("side menu groups", () => {
+  const principal = visibleGroups("PRINCIPAL");
+  const labels = (set: Set<string>) => principal.filter((g) => set.has(g.label)).map((g) => g.label);
+
+  it("folds only the long menus (principal, admin)", () => {
+    expect(isCollapsible(visibleGroups("PRINCIPAL"))).toBe(true);
+    expect(isCollapsible(visibleGroups("ADMIN"))).toBe(true);
+    for (const role of ["TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"] as Role[]) expect(isCollapsible(visibleGroups(role))).toBe(false);
+    expect(isCollapsible(visibleGroups("SUPER_ADMIN", ["SCHOOLS_MANAGE", "SUBSCRIPTIONS_MANAGE", "ANALYTICS_VIEW", "ANNOUNCEMENTS_SEND", "ADS_MANAGE", "USERS_DATA_VIEW", "SUPER_ADMINS_MANAGE", "AUDIT_VIEW"]))).toBe(false);
+  });
+
+  it("shows every group of a short menu, whatever was stored", () => {
+    const teacher = visibleGroups("TEACHER");
+    expect(openGroupLabels(teacher, "/teacher", { "nav.groupClassroom": false }).size).toBe(teacher.length);
+  });
+
+  it("opens the everyday groups of a long menu and closes the rest", () => {
+    expect(labels(openGroupLabels(principal, "/principal"))).toEqual(["nav.groupMain", "nav.groupPeople", "nav.groupFinance", "nav.groupCommunication"]);
+  });
+
+  it("always opens the group of the current page, even one the person closed", () => {
+    expect(openGroupLabels(principal, "/principal/exams").has("nav.groupAcademics")).toBe(true);
+    expect(openGroupLabels(principal, "/principal/exams/abc/marks", { "nav.groupAcademics": false }).has("nav.groupAcademics")).toBe(true);
+    expect(openGroupLabels(principal, "/principal/settings").has("nav.groupAccount")).toBe(true);
+  });
+
+  it("remembers what the person opened or closed", () => {
+    const open = openGroupLabels(principal, "/principal", { "nav.groupAcademics": true, "nav.groupPeople": false });
+    expect(open.has("nav.groupAcademics")).toBe(true);
+    expect(open.has("nav.groupPeople")).toBe(false);
+    expect(open.has("nav.groupMain")).toBe(true);
+  });
+
+  it("knows which link the address belongs to", () => {
+    expect(currentItem(principal, "/principal")?.item.href).toBe("/principal");
+    expect(currentItem(principal, "/principal/fees/records")?.item.href).toBe("/principal/fees");
+    expect(currentItem(principal, "/profile")).toBeNull();
+  });
+});
+
+describe("phone tab bar", () => {
+  const bar = (role: Role, permissions?: string[]) => bottomBarItems(role, permissions).map((i) => i.href);
+  const names = (role: Role) => bottomBarItems(role).map((i) => translate("en", i.short ?? i.label));
+
+  it("holds the four everyday pages of each role (the fifth cell is Menu)", () => {
+    expect(bar("TEACHER")).toEqual(["/teacher", "/teacher/attendance", "/teacher/homework", "/messages"]);
+    expect(bar("PARENT")).toEqual(["/parent", "/parent/attendance", "/parent/homework", "/parent/fees"]);
+    expect(bar("STUDENT")).toEqual(["/student", "/student/homework", "/student/questions", "/student/results"]);
+    expect(bar("PRINCIPAL")).toEqual(["/principal", "/principal/send", "/principal/attendance", "/principal/fees"]);
+    expect(bar("ADMIN")).toEqual(["/admin", "/admin/students", "/admin/fees", "/notices"]);
+    expect(bar("DRIVER")).toEqual(["/driver", "/notifications"]);
+    expect(bar("ALUMNI")).toEqual(["/alumni", "/alumni/directory", "/alumni/jobs", "/alumni/profile"]);
+  });
+
+  it("uses short words that fit a narrow cell", () => {
+    expect(names("TEACHER")).toEqual(["Home", "Attendance", "Homework", "Messages"]);
+    expect(names("PRINCIPAL")).toEqual(["Home", "Send", "Attendance", "Fees"]);
+    expect(names("ADMIN")).toEqual(["Home", "Students", "Fees", "Notices"]);
+    for (const role of Object.keys(NAV) as Role[]) for (const n of names(role)) expect(n.length).toBeLessThanOrEqual(13);
+  });
+
+  it("shows a super admin only the links their permissions allow", () => {
+    expect(bar("SUPER_ADMIN")).toEqual(["/super-admin", "/notifications"]);
+    expect(bar("SUPER_ADMIN", ["ANALYTICS_VIEW"])).toEqual(["/super-admin", "/super-admin/analytics", "/notifications"]);
+    expect(bar("SUPER_ADMIN", ["SCHOOLS_MANAGE", "ANALYTICS_VIEW"])).toEqual(["/super-admin", "/super-admin/schools", "/super-admin/analytics", "/notifications"]);
+  });
+
+  it("never has more than four links, and every one is a page of that role's menu", () => {
+    for (const role of Object.keys(NAV) as Role[]) {
+      const hrefs = NAV[role].flatMap((g) => g.items.map((i) => i.href));
+      expect(NAV[role].flatMap((g) => g.items).filter((i) => i.mobile).length).toBeLessThanOrEqual(4);
+      for (const h of bottomBarItems(role, [])) expect(hrefs).toContain(h.href);
+    }
+  });
+});

@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2 } from "lucide-react";
 import { api, ApiError } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { PasswordInput, passwordOk } from "@/components/auth/PasswordInput";
 import { Button } from "@/components/ui/button";
+import { DrawnTick } from "@/components/ui/drawn-tick";
 import { Field, FormError } from "@/components/ui/field";
 
 /** Reset from an emailed link: /reset-password?token=… */
@@ -21,6 +21,9 @@ export function ResetByLink() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{ pw?: string; pw2?: string }>({});
+  const pwRef = useRef<HTMLInputElement>(null);
+  const pw2Ref = useRef<HTMLInputElement>(null);
   // Say straight away when the link is used or expired, instead of after a new password is typed.
   const [linkBad, setLinkBad] = useState(!token);
   useEffect(() => {
@@ -41,6 +44,16 @@ export function ResetByLink() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    // An expired link keeps the button off (the red note above says why and offers a new link).
+    setFieldErrors({});
+    if (!pw) {
+      pwRef.current?.focus();
+      return setFieldErrors({ pw: t("auth.needNewPassword") });
+    }
+    if (!pw2) {
+      pw2Ref.current?.focus();
+      return setFieldErrors({ pw2: t("auth.needConfirm") });
+    }
     if (!passwordOk(pw)) return setError(t("auth.passwordTooWeak"));
     if (pw !== pw2) return setError(t("auth.passwordsDontMatch"));
     setBusy(true);
@@ -60,7 +73,7 @@ export function ResetByLink() {
     <AuthLayout title={t("auth.resetLinkTitle")}>
       {done ? (
         <div className="space-y-6 text-center">
-          <CheckCircle2 className="mx-auto h-14 w-14 text-success" aria-hidden />
+          <DrawnTick size={64} className="mx-auto" />
           <p className="text-lg font-semibold">{t("auth.passwordSet")}</p>
           <Button asChild size="lg" className="w-full">
             <Link href="/login">{t("auth.loginButton")}</Link>
@@ -74,16 +87,16 @@ export function ResetByLink() {
               <Link href="/forgot-password">{t("auth.requestNewLink")}</Link>
             </Button>
           )}
-          <Field label={t("auth.newPassword")} hint={t("auth.passwordRules")}>
-            <PasswordInput autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+          <Field label={t("auth.newPassword")} hint={t("auth.passwordRules")} error={fieldErrors.pw}>
+            <PasswordInput ref={pwRef} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} className="h-[52px] text-base" />
           </Field>
-          <Field label={t("auth.confirmPassword")}>
-            <PasswordInput autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+          <Field label={t("auth.confirmPassword")} error={fieldErrors.pw2}>
+            <PasswordInput ref={pw2Ref} autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} className="h-[52px] text-base" />
           </Field>
-          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={linkBad || !pw || !pw2}>
+          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={linkBad}>
             {t("auth.setPasswordButton")}
           </Button>
-          <Link href="/login" className="block text-center text-sm font-medium text-muted-foreground hover:text-foreground">
+          <Link href="/login" className="flex min-h-11 items-center justify-center text-center text-sm font-medium text-muted-foreground hover:text-foreground">
             {t("auth.backToLogin")}
           </Link>
         </form>

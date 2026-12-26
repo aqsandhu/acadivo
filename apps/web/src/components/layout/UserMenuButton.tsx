@@ -11,8 +11,8 @@ export const UserMenuButton = forwardRef<HTMLButtonElement, ComponentPropsWithou
   if (!user) return null;
   const name = `${user.firstName} ${user.lastName}`.trim();
   return (
-    <button ref={ref} type="button" aria-label={t("shell.userMenu")} className="flex items-center gap-2 rounded-full p-0.5 hover:bg-muted sm:rounded-lg sm:p-1.5 sm:pe-3" {...props}>
-      <Avatar name={name} src={user.avatar} size={34} />
+    <button ref={ref} type="button" aria-label={t("shell.userMenu")} className="flex min-h-11 min-w-11 items-center justify-center gap-2.5 rounded-full transition-colors hover:bg-muted lg:rounded-2xl lg:py-1 lg:pe-3 lg:ps-1.5" {...props}>
+      <Avatar name={name} src={user.avatar} size={36} />
       <span className="hidden min-w-0 text-start leading-tight lg:block">
         <span className="block max-w-[160px] truncate text-sm font-semibold">{name}</span>
         <span className="block text-xs text-muted-foreground">{t(`enums.role.${user.role}` as never)}</span>

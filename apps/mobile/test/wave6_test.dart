@@ -237,7 +237,7 @@ void main() {
   group('dashboard today cards', () {
     List<Feature> feats(List<String> opened) => [
           for (final id in ['live-classes', 'canteen', 'transport'])
-            Feature(id, id, Icons.circle, Colors.blue, (_) {
+            Feature(id, id, (_) {
               opened.add(id);
               return const Scaffold(body: Text('opened'));
             }),
@@ -260,7 +260,8 @@ void main() {
       final opened = <String>[];
       await tester.pumpWidget(testApp(Scaffold(body: ListView(children: [TodayCards(features: feats(opened), role: 'PARENT', studentId: 's9')])), adapter: adapter));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Maths revision · Live now'), findsOneWidget);
+      expect(find.text('Maths revision'), findsOneWidget);
+      expect(find.text('Live now'), findsOneWidget);
       expect(find.textContaining('CO-7'), findsOneWidget);
       expect(find.textContaining('About 7 min to your stop'), findsOneWidget);
       expect(adapter.to(ApiConstants.liveClasses).single.queryParameters['studentId'], 's9');

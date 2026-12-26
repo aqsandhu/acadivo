@@ -1,29 +1,26 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Menu, MoreHorizontal, WifiOff, X } from "lucide-react";
+import { Menu, Search, WifiOff } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthProvider";
-import { hasPermission, homeFor, isForeignPath } from "@/lib/auth/roles";
+import { homeFor, isForeignPath } from "@/lib/auth/roles";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { useApi, invalidate } from "@/lib/api/hooks";
-import { E } from "@/lib/api/endpoints";
-import { pickNum } from "@/lib/api/normalize";
-import type { Rec, Role } from "@/lib/api/types";
-import { useNotifications } from "@/lib/realtime/NotificationsProvider";
-import { SOCKET_EVENTS, useSocketEvent } from "@/lib/realtime/RealtimeProvider";
+import type { Role } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
-import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
-import { Logo, LogoMark, SchoolMark } from "./Logo";
+import { areaFor, AREA } from "@/lib/areas";
+import { Skeleton } from "@/components/ui/skeleton";
+import { LogoMark, SchoolMark } from "./Logo";
 import { LanguageToggle, ThemeToggle } from "./ThemeToggle";
 import { NotificationBell } from "./NotificationBell";
 import { UserMenuButton } from "./UserMenuButton";
 import { useDeferredImport } from "@/lib/lazy";
-import { isActive, mobileNav, NAV, type NavItem } from "./nav";
+import { bottomBarItems, currentItem, isActive, visibleGroups } from "./nav";
+import { Sidebar } from "./Sidebar";
+import { countLabel, rememberPage, useBadges, type Badges } from "./shell-state";
 
 function useOnline() {
   const [online, setOnline] = useState(true);
@@ -41,65 +38,6 @@ function useOnline() {
   return online;
 }
 
-
-function useBadges() {
-  const { unread } = useNotifications();
-  const { user } = useAuth();
-  // Only roles that have a Messages link (not super admin, driver or alumni) may read the count.
-  const hasMessages = !!user && NAV[user.role].some((g) => g.items.some((i) => i.badge === "messages"));
-  const msgs = useApi<Rec | number>(hasMessages ? E.communication.unreadMessages : null);
-  useSocketEvent(SOCKET_EVENTS.MESSAGE_NEW, () => invalidate(E.communication.unreadMessages));
-  const m = typeof msgs.data === "number" ? msgs.data : pickNum(msgs.data as Rec, "messages", "count", "unreadCount", "unread");
-  return { notifications: unread, messages: m };
-}
-
-function NavLinks({ role, permissions, onNavigate }: { role: Role; permissions?: string[] | null; onNavigate?: () => void }) {
-  const pathname = usePathname() ?? "";
-  const { t } = useI18n();
-  const badges = useBadges();
-  return (
-    <nav aria-label={t("common.menu")} className="space-y-6">
-      {NAV[role].map((group) => {
-        // Super admin: permission-gated items appear once the permission list has loaded.
-        const items = group.items.filter((i) => !i.permission || role !== "SUPER_ADMIN" || (Array.isArray(permissions) && hasPermission(permissions, i.permission)));
-        if (items.length === 0) return null;
-        return (
-          <div key={group.label}>
-            <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-sidebar-muted">{t(group.label)}</p>
-            <ul className="space-y-0.5">
-              {items.map((item) => {
-                const active = isActive(pathname, item.href);
-                const count = item.badge ? badges[item.badge] : 0;
-                const Icon = item.icon;
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      onClick={onNavigate}
-                      aria-current={active ? "page" : undefined}
-                      className={cn(
-                        "group flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] font-medium transition-colors",
-                        active ? "bg-primary text-primary-foreground shadow-sm" : "text-sidebar-foreground/85 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                      )}
-                    >
-                      <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden />
-                      <span className="min-w-0 flex-1 truncate">{t(item.label)}</span>
-                      {count > 0 && (
-                        <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-bold ltr-nums", active ? "bg-primary-foreground/20" : "bg-destructive text-destructive-foreground")}>
-                          {count > 99 ? "99+" : count}
-                        </span>
-                      )}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        );
-      })}
-    </nav>
-  );
-}
 
 /**
  * Account menu. The Radix dropdown is not in the first-load bundle: it loads when the browser
@@ -125,38 +63,55 @@ function UserMenu() {
   );
 }
 
-function MobileBottomNav({ role, onMore }: { role: Role; onMore: () => void }) {
+/** Phone tab bar: the four everyday pages of this person and "Menu". */
+function MobileBottomNav({ role, badges, menuOpen, onMenu, onMenuIntent }: { role: Role; badges: Badges; menuOpen: boolean; onMenu: () => void; onMenuIntent: () => void }) {
   const pathname = usePathname() ?? "";
   const { t } = useI18n();
   const { user } = useAuth();
-  const perms = user?.permissions;
-  const items: NavItem[] =
-    role === "SUPER_ADMIN"
-      ? NAV[role]
-          .flatMap((g) => g.items)
-          .filter((i) => i.mobile && (!i.permission || (Array.isArray(perms) && hasPermission(perms, i.permission))))
-          .slice(0, 4)
-      : mobileNav(role);
+  const items = bottomBarItems(role, user?.permissions);
+  // Unread messages show on "Menu" when Messages is not in the bar itself (the bell already counts notifications).
+  const messagesInMenu = !items.some((i) => i.badge === "messages") && visibleGroups(role, user?.permissions).some((g) => g.items.some((i) => i.badge === "messages"));
+  const elsewhere = messagesInMenu ? badges.messages : 0;
+  const cell = "group relative flex h-16 w-full flex-col items-center justify-center gap-0.5 px-0.5 text-[11.5px] font-medium leading-4 outline-none rtl:text-[12.5px]";
+  const pill = "relative flex h-7 w-[52px] items-center justify-center rounded-full transition-colors duration-200 group-focus-visible:ring-2 group-focus-visible:ring-ring [&_svg]:h-6 [&_svg]:w-6";
+  const bubble = "absolute -top-1 start-[calc(50%+6px)] flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-card bg-destructive px-1 text-[10px] font-bold leading-none text-destructive-foreground ltr-nums";
   return (
-    <nav data-toast-avoid aria-label={t("common.menu")} className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden no-print">
-      {/* One cell per link + "More": a driver's two links fill the bar instead of hugging one side. */}
-      <ul className="grid" style={{ gridTemplateColumns: `repeat(${items.length + 1}, minmax(0, 1fr))` }}>
+    <nav data-toast-avoid aria-label={t("common.menu")} className="fixed inset-x-0 bottom-0 z-40 border-t border-border/70 bg-card/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg lg:hidden no-print">
+      {/* One cell per link + "Menu": a driver's two links fill the bar instead of hugging one side. */}
+      <ul className="mx-auto grid max-w-2xl" style={{ gridTemplateColumns: `repeat(${items.length + 1}, minmax(0, 1fr))` }}>
         {items.map((item) => {
-          const active = isActive(pathname, item.href);
+          const active = !menuOpen && isActive(pathname, item.href);
           const Icon = item.icon;
+          const area = AREA[areaFor(item.href)];
+          const count = item.badge ? badges[item.badge] : 0;
           return (
             <li key={item.href}>
-              <Link href={item.href} aria-current={active ? "page" : undefined} className={cn("flex flex-col items-center gap-0.5 px-1 py-2 text-[11px] font-medium", active ? "text-primary" : "text-muted-foreground")}>
-                <Icon className="h-5 w-5" aria-hidden />
-                <span className="max-w-full truncate">{t(item.short ?? item.label)}</span>
+              <Link href={item.href} aria-current={active ? "page" : undefined} className={cn(cell, active ? "text-foreground" : "text-muted-foreground")}>
+                <span className={cn(pill, active ? cn(area.soft, area.text) : "group-active:bg-muted")}>
+                  <Icon strokeWidth={active ? 2.25 : 1.9} aria-hidden />
+                  {count > 0 && <span className={bubble}>{countLabel(count)}</span>}
+                </span>
+                <span className={cn("max-w-full truncate", active && "font-semibold")}>{t(item.short ?? item.label)}</span>
               </Link>
             </li>
           );
         })}
         <li>
-          <button type="button" onClick={onMore} className="flex w-full flex-col items-center gap-0.5 px-1 py-2 text-[11px] font-medium text-muted-foreground">
-            <MoreHorizontal className="h-5 w-5" aria-hidden />
-            <span>{t("common.more")}</span>
+          <button
+            type="button"
+            onClick={onMenu}
+            onPointerDown={onMenuIntent}
+            onFocus={onMenuIntent}
+            aria-haspopup="dialog"
+            aria-expanded={menuOpen}
+            data-testid="bottom-menu"
+            className={cn(cell, menuOpen ? "text-foreground" : "text-muted-foreground")}
+          >
+            <span className={cn(pill, menuOpen ? "bg-primary/[.12] text-primary dark:bg-primary/[.18]" : "group-active:bg-muted")}>
+              <Menu strokeWidth={menuOpen ? 2.25 : 1.9} aria-hidden />
+              {elsewhere > 0 && <span className={bubble}>{countLabel(elsewhere)}</span>}
+            </span>
+            <span className={cn("max-w-full truncate", menuOpen && "font-semibold")}>{t("common.menu")}</span>
           </button>
         </li>
       </ul>
@@ -164,13 +119,67 @@ function MobileBottomNav({ role, onMore }: { role: Role; onMore: () => void }) {
   );
 }
 
+/**
+ * Shown while the session is being checked: the outline of the page that is about to appear
+ * (side menu, top bar, a heading and cards) instead of a lonely spinner.
+ */
+function ShellSkeleton({ label }: { label: string }) {
+  return (
+    <div className="min-h-dvh" role="status" aria-busy="true" data-testid="shell-loading">
+      <span className="sr-only">{label}</span>
+      <div className="fixed inset-y-0 start-0 hidden w-[272px] flex-col gap-3 border-e border-border/70 bg-sidebar p-4 lg:flex" aria-hidden>
+        <div className="flex items-center gap-2.5 pb-2">
+          <LogoMark size={36} />
+          <Skeleton className="h-4 w-28" />
+        </div>
+        <Skeleton className="h-11 rounded-xl" />
+        {Array.from({ length: 9 }).map((_, i) => (
+          <div key={i} className="flex items-center gap-3 px-1">
+            <Skeleton className="h-[30px] w-[30px] rounded-[9px]" />
+            <Skeleton className="h-3.5" style={{ width: `${46 + ((i * 17) % 34)}%` }} />
+          </div>
+        ))}
+      </div>
+      <div className="lg:ps-[272px]" aria-hidden>
+        <div className="flex h-14 items-center gap-3 border-b border-border/60 px-4 lg:h-16 lg:px-8">
+          <span className="lg:hidden">
+            <LogoMark size={32} />
+          </span>
+          <Skeleton className="h-4 w-36" />
+          <Skeleton className="ms-auto h-9 w-9 rounded-full" />
+        </div>
+        <div className="page-container space-y-5">
+          <div className="flex items-center gap-3.5">
+            <Skeleton className="h-12 w-12 rounded-[14px]" />
+            <div className="flex-1 space-y-2">
+              <Skeleton className="h-6 w-48 max-w-[60%]" />
+              <Skeleton className="h-3.5 w-72 max-w-[85%]" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} className="h-24 rounded-2xl" />
+            ))}
+          </div>
+          <Skeleton className="h-64 rounded-2xl" />
+        </div>
+      </div>
+      {label && <p className="fixed inset-x-0 bottom-24 mx-auto w-fit max-w-[90vw] rounded-full border bg-card px-4 py-2 text-center text-sm text-muted-foreground shadow-soft lg:bottom-8">{label}</p>}
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, status, unreachable } = useAuth();
   const router = useRouter();
   const pathname = usePathname() ?? "/";
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const online = useOnline();
-  const [drawer, setDrawer] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [search, setSearch] = useState(false);
+  const badges = useBadges();
+  const [MenuSheet, loadMenu] = useDeferredImport(() => import("./MenuSheet").then((m) => m.MenuSheet));
+  const [QuickSearch, loadSearch] = useDeferredImport(() => import("./QuickSearch").then((m) => m.QuickSearch));
 
   const wrongArea = !!user && isForeignPath(user.role, pathname);
 
@@ -207,16 +216,51 @@ export function AppShell({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, pathname]);
 
-  useEffect(() => setDrawer(false), [pathname]);
+  const signedIn = status === "authenticated" && !!user && !wrongArea;
+  const groups = useMemo(() => (user ? visibleGroups(user.role, user.permissions) : []), [user]);
+  const here = useMemo(() => currentItem(groups, pathname), [groups, pathname]);
+
+  // A new page closes the menu and the search, and is remembered for "Opened recently".
+  const userId = user?.id;
+  const hereHref = here?.item.href;
+  useEffect(() => {
+    setMenu(false);
+    setSearch(false);
+    if (userId && hereHref) rememberPage(userId, hereHref);
+  }, [pathname, userId, hereHref]);
+
+  // Ctrl+K / ⌘K: find a page from anywhere.
+  useEffect(() => {
+    if (!signedIn) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        loadSearch();
+        setMenu(false);
+        setSearch((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [signedIn, loadSearch]);
+
+  const openSearch = useCallback(() => {
+    loadSearch();
+    setSearch(true);
+  }, [loadSearch]);
+  const openMenu = useCallback(() => {
+    loadMenu();
+    setMenu(true);
+  }, [loadMenu]);
 
   if (unreachable) {
     return (
       <div className="flex min-h-dvh items-center justify-center p-6">
-        <div role="alert" className="flex max-w-sm flex-col items-center gap-4 text-center">
-          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-warning/15 text-[hsl(var(--warning-ink))]">
-            <WifiOff className="h-7 w-7" aria-hidden />
+        <div role="alert" className="surface flex max-w-sm flex-col items-center gap-4 p-8 text-center">
+          <span className="flex h-16 w-16 items-center justify-center rounded-[20px] bg-warning/15 text-[hsl(var(--warning-ink))]">
+            <WifiOff className="h-8 w-8" aria-hidden />
           </span>
-          <h1 className="text-xl font-bold">{t("shell.unreachableTitle")}</h1>
+          <h1 className="text-xl font-semibold">{t("shell.unreachableTitle")}</h1>
           <p className="text-sm text-muted-foreground">{t("shell.unreachableBody")}</p>
           <Button onClick={() => window.location.reload()}>{t("shell.retryNow")}</Button>
         </div>
@@ -224,43 +268,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
-  if (status !== "authenticated" || !user || wrongArea) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <LogoMark size={48} />
-          <Spinner className="py-0" label={wrongArea ? t("shell.wrongArea") : undefined} />
-        </div>
-      </div>
-    );
-  }
+  if (!signedIn || !user) return <ShellSkeleton label={wrongArea ? t("shell.wrongArea") : t("common.loading")} />;
 
   const schoolName = user.tenant?.name ?? (user.role === "SUPER_ADMIN" ? t("enums.role.SUPER_ADMIN") : null);
-
-  const sidebar = (
-    <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      <div className="flex h-16 shrink-0 items-center justify-between px-5">
-        <Link href={homeFor(user.role)} className="min-w-0">
-          <Logo subtitle={schoolName} schoolLogo={user.tenant?.logo} />
-        </Link>
-        <button type="button" className="rounded-lg p-2 hover:bg-sidebar-accent lg:hidden" onClick={() => setDrawer(false)} aria-label={t("common.closeMenu")}>
-          <X className="h-5 w-5" />
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-2">
-        <NavLinks role={user.role} permissions={user.permissions} onNavigate={() => setDrawer(false)} />
-      </div>
-      <div className="border-t border-white/10 p-3">
-        <Link href="/profile" className="flex items-center gap-3 rounded-lg p-2 hover:bg-sidebar-accent">
-          <Avatar name={`${user.firstName} ${user.lastName}`} src={user.avatar} size={36} />
-          <div className="min-w-0 leading-tight">
-            <p className="truncate text-sm font-semibold">{`${user.firstName} ${user.lastName}`}</p>
-            <p className="truncate text-xs text-sidebar-muted ltr-nums">{user.uniqueId}</p>
-          </div>
-        </Link>
-      </div>
-    </div>
-  );
+  // Phone top bar: where am I (page name), and under it whose school this is.
+  const atHome = pathname === homeFor(user.role);
+  const pageName = pathname === "/profile" ? t("nav.profile") : here && !atHome ? t(here.item.label) : null;
+  const barTitle = pageName ?? schoolName ?? t("app.name");
+  const barSub = pageName ? schoolName : tx(`enums.role.${user.role}`);
 
   return (
     <div className="min-h-dvh">
@@ -268,39 +283,37 @@ export function AppShell({ children }: { children: ReactNode }) {
         {t("app.skipToContent")}
       </a>
 
-      {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 start-0 z-30 hidden w-[264px] lg:block no-print">{sidebar}</aside>
+      {/* Desktop side menu */}
+      <aside className="fixed inset-y-0 start-0 z-40 hidden w-[272px] lg:block no-print">
+        <Sidebar badges={badges} onSearch={openSearch} onSearchIntent={loadSearch} />
+      </aside>
 
-      {/* Phone / tablet drawer */}
-      {drawer && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true">
-          <button type="button" aria-label={t("common.closeMenu")} className="absolute inset-0 bg-black/50" onClick={() => setDrawer(false)} />
-          <div className="absolute inset-y-0 start-0 w-[86%] max-w-[300px] animate-in slide-in-from-left rtl:slide-in-from-right">{sidebar}</div>
-        </div>
-      )}
-
-      <div className="lg:ps-[264px] print:!ps-0">
-        <header className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur no-print">
-          <div className="flex h-16 items-center gap-2 px-3 sm:px-6">
-            <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setDrawer(true)} aria-label={t("common.openMenu")}>
-              <Menu className="!h-5 !w-5" />
-            </Button>
-            <div className="lg:hidden">
-              <SchoolMark logo={user.tenant?.logo} size={30} />
+      <div className="lg:ps-[272px] print:!ps-0">
+        <header className="sticky top-0 z-20 border-b border-border/60 bg-background/75 backdrop-blur-md no-print">
+          <div className="flex h-14 items-center gap-1 px-3 sm:px-6 lg:h-16 lg:px-8">
+            <Link href={homeFor(user.role)} aria-label={t("shell.goHome")} className="me-1.5 shrink-0 rounded-xl lg:hidden">
+              <SchoolMark logo={user.tenant?.logo} size={34} />
+            </Link>
+            <div className="min-w-0 flex-1 lg:hidden">
+              {/* dir="auto": an English school name on an Urdu screen is cut at its end, not at its start. */}
+              <p dir="auto" className="font-display truncate text-[15px] font-semibold leading-tight rtl:text-right">{barTitle}</p>
+              {barSub && <p dir="auto" className="truncate text-[11.5px] leading-tight text-muted-foreground rtl:text-right rtl:text-[12.5px]">{barSub}</p>}
             </div>
-            <div className="hidden min-w-0 flex-1 lg:block">
-              {schoolName && <p className="truncate text-sm font-semibold text-muted-foreground">{schoolName}</p>}
-            </div>
-            <div className="ms-auto flex items-center gap-1">
-              <LanguageToggle />
-              <ThemeToggle />
+            <div className="hidden min-w-0 flex-1 lg:block">{schoolName && <p className="truncate text-sm font-semibold text-muted-foreground">{schoolName}</p>}</div>
+            <div className="ms-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
+              <Button variant="ghost" size="icon" className="lg:hidden" onClick={openSearch} onPointerEnter={loadSearch} onFocus={loadSearch} aria-label={t("shell.findPage")} aria-haspopup="dialog" data-testid="topbar-search">
+                <Search className="!h-5 !w-5" />
+              </Button>
+              <LanguageToggle className="h-11 min-w-11 px-2.5" />
+              {/* On phones the light/dark switch lives in the Menu sheet, so the bar stays calm. */}
+              <ThemeToggle className="hidden sm:inline-flex" />
               <NotificationBell />
               <UserMenu />
             </div>
           </div>
           {!online && (
-            <div role="status" className="flex items-center justify-center gap-2 bg-warning px-4 py-1.5 text-center text-xs font-medium text-warning-foreground">
-              <WifiOff className="h-3.5 w-3.5" aria-hidden /> {t("app.offline")}
+            <div role="status" className="flex items-center justify-center gap-2 border-t border-warning/30 bg-warning/[.16] px-4 py-2 text-center text-[13px] font-medium text-[hsl(var(--warning-ink))]">
+              <WifiOff className="h-4 w-4 shrink-0" aria-hidden /> {t("app.offline")}
             </div>
           )}
         </header>
@@ -309,7 +322,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      <MobileBottomNav role={user.role} onMore={() => setDrawer(true)} />
+      <MobileBottomNav role={user.role} badges={badges} menuOpen={menu} onMenu={openMenu} onMenuIntent={loadMenu} />
+
+      {MenuSheet && <MenuSheet open={menu} onOpenChange={setMenu} badges={badges} />}
+      {QuickSearch && <QuickSearch open={search} onOpenChange={setSearch} badges={badges} />}
     </div>
   );
 }

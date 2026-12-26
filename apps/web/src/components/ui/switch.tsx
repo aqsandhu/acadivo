@@ -16,7 +16,8 @@ export function Switch({ checked, onCheckedChange, className, ...props }: Switch
       aria-checked={checked}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+        // 52x30 track; the invisible ::before widens the touch area to 44px high.
+        "relative inline-flex h-[30px] w-[52px] shrink-0 cursor-pointer items-center rounded-full p-[3px] transition-colors duration-200 before:absolute before:-inset-x-1 before:-inset-y-[7px] before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
         checked ? "bg-primary" : "bg-input",
         className
       )}
@@ -24,10 +25,14 @@ export function Switch({ checked, onCheckedChange, className, ...props }: Switch
     >
       <span
         className={cn(
-          "pointer-events-none block h-5 w-5 rounded-full bg-white shadow transition-transform",
-          checked ? "translate-x-5 rtl:-translate-x-5" : "translate-x-0"
+          "pointer-events-none flex h-6 w-6 items-center justify-center rounded-full bg-white shadow-[0_1px_3px_hsl(var(--shadow-color)/0.35)] transition-transform duration-200 ease-out",
+          checked ? "translate-x-[22px] rtl:-translate-x-[22px]" : "translate-x-0"
         )}
-      />
+      >
+        <svg viewBox="0 0 12 12" aria-hidden className={cn("h-3 w-3 text-primary transition-opacity duration-150", checked ? "opacity-100" : "opacity-0")}>
+          <path d="M2.5 6.4l2.3 2.3 4.7-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </span>
     </button>
   );
 }

@@ -1,10 +1,13 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { AlertTriangle, Inbox, Loader2, WifiOff } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { Loader2, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import type { ApiError } from "@/lib/api/client";
+import { areaFor, type Area } from "@/lib/areas";
+import { SPOT_FOR_AREA, Spot, type SpotName } from "@/components/art/Spot";
 import { Button } from "./button";
 import { Skeleton } from "./skeleton";
 
@@ -15,20 +18,36 @@ export function EmptyState({
   action,
   className,
   compact,
+  illustration,
+  area,
 }: {
   title?: ReactNode;
   description?: ReactNode;
+  /** Your own icon, shown on the soft shape. Leave out to get a small illustration. */
   icon?: ReactNode;
   action?: ReactNode;
   className?: string;
   compact?: boolean;
+  /** Which small picture to show. Default: the one that suits the page's area. */
+  illustration?: SpotName;
+  /** Colour family. Default: the area of the current page ("/parent/fees" is marigold). */
+  area?: Area;
 }) {
   const { t } = useI18n();
+  const pathname = usePathname();
+  const a = area ?? areaFor(pathname);
+  const size = compact ? 76 : 128;
   return (
-    <div className={cn("flex flex-col items-center justify-center text-center", compact ? "gap-2 py-8" : "gap-3 py-14", className)}>
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">{icon ?? <Inbox className="h-7 w-7" aria-hidden />}</div>
+    <div data-testid="empty-state" className={cn("flex flex-col items-center justify-center text-center", compact ? "gap-1.5 py-3" : "gap-3 py-12", className)}>
+      {icon && !illustration ? (
+        <Spot area={a} size={size}>
+          {icon}
+        </Spot>
+      ) : (
+        <Spot area={a} size={size} name={illustration ?? SPOT_FOR_AREA[a]} />
+      )}
       <div className="max-w-sm">
-        <p className="font-semibold">{title ?? t("common.noData")}</p>
+        <p className={cn("font-semibold", !compact && "font-display text-base")}>{title ?? t("common.noData")}</p>
         {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       </div>
       {action}
@@ -42,17 +61,15 @@ export function ErrorState({ error, onRetry, className }: { error?: ApiError | E
   const network = status === 0;
   const forbidden = status === 403;
   return (
-    <div role="alert" className={cn("flex flex-col items-center justify-center gap-3 py-12 text-center", className)}>
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-destructive/10 text-destructive">
-        {network ? <WifiOff className="h-7 w-7" aria-hidden /> : <AlertTriangle className="h-7 w-7" aria-hidden />}
-      </div>
+    <div role="alert" className={cn("flex flex-col items-center justify-center gap-3 py-10 text-center", className)}>
+      <Spot tone="destructive" size={116} name={network ? "offline" : forbidden ? "locked" : "oops"} />
       <div className="max-w-md">
-        <p className="font-semibold">{forbidden ? t("common.forbidden") : t("common.errorTitle")}</p>
+        <p className="font-display text-base font-semibold">{forbidden ? t("common.forbidden") : t("common.errorTitle")}</p>
         <p className="mt-1 text-sm text-muted-foreground">{network ? t("common.errorBody") : error?.message || t("common.errorBody")}</p>
       </div>
       {onRetry && !forbidden && (
         <Button variant="outline" onClick={onRetry}>
-          {t("common.retry")}
+          <RotateCw aria-hidden /> {t("common.retry")}
         </Button>
       )}
     </div>

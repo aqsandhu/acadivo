@@ -8,6 +8,17 @@ import '../../core/json.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import 'app_image.dart';
+import 'area_widgets.dart';
+import 'feedback.dart';
+import 'illustrations.dart';
+
+export '../../core/areas.dart';
+export '../../core/motion.dart';
+export 'area_widgets.dart';
+export 'feedback.dart';
+export 'illustrations.dart';
+export 'needs_you.dart';
+export 'school_sky.dart';
 
 const kPagePadding = EdgeInsets.fromLTRB(16, 12, 16, 24);
 
@@ -17,19 +28,25 @@ void showToast(BuildContext context, String message, {bool error = false}) {
   m
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
-      content: Text(message),
+      content: Row(children: [
+        Icon(error ? Icons.error_outline_rounded : Icons.check_circle_rounded,
+            size: 20, color: error ? Colors.white : Theme.of(context).colorScheme.inversePrimary),
+        const SizedBox(width: 10),
+        Expanded(child: Text(message, style: error ? const TextStyle(color: Colors.white) : null)),
+      ]),
       backgroundColor: error ? AppTheme.danger : null,
     ));
 }
 
 /// Human text for any error, translated when we know the sentence.
-String errorText(BuildContext context, Object e) =>
-    e is ApiException ? context.tr(e.message, e.args) : context.tr('Something went wrong.');
+String errorText(BuildContext context, Object e) => e is ApiException ? context.tr(e.message, e.args) : context.tr('Something went wrong.');
 
-/// Runs [action], showing errors as a toast. Returns true on success.
+/// Runs [action], showing errors as a toast. Returns true on success (with a
+/// light vibration when [success] is shown).
 Future<bool> guard(BuildContext context, Future<void> Function() action, {String? success}) async {
   try {
     await action();
+    if (success != null) Haptics.saved(); // a light tap in the hand: it is saved
     if (success != null && context.mounted) showToast(context, success);
     return true;
   } catch (e) {
@@ -60,54 +77,118 @@ Future<bool> confirm(BuildContext context, String title, {String? message, Strin
   return r ?? false;
 }
 
-Future<T?> push<T>(BuildContext context, Widget page) =>
-    Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
+Future<T?> push<T>(BuildContext context, Widget page) => Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
 
+/// White card on the mist page: hairline, 20 px corners and the one soft
+/// shadow (border only at night). With [onTap] the whole card is the button.
 class AppCard extends StatelessWidget {
-  const AppCard({super.key, required this.child, this.onTap, this.padding = const EdgeInsets.all(14), this.color});
+  const AppCard({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.padding = const EdgeInsets.all(14),
+    this.color,
+    this.radius = AppTheme.cardRadius,
+  });
   final Widget child;
   final VoidCallback? onTap;
   final EdgeInsetsGeometry padding;
+
+  /// A tint instead of white (e.g. a soft area or warning colour).
   final Color? color;
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final r = BorderRadius.circular(radius);
     final inner = Padding(padding: padding, child: child);
-    return Card(
-      color: color,
-      child: onTap == null ? inner : InkWell(onTap: onTap, child: inner),
+    final card = DecoratedBox(
+      decoration: BoxDecoration(
+        color: color ?? AppTheme.cardColor(s),
+        borderRadius: r,
+        border: Border.all(color: color == null ? s.outlineVariant : s.outlineVariant.withValues(alpha: 0.5)),
+        boxShadow: color == null ? AppTheme.cardShadow(s) : null,
+      ),
+      child: ClipRRect(
+        borderRadius: r,
+        child: Material(
+          type: MaterialType.transparency,
+          child: onTap == null ? inner : InkWell(onTap: onTap, child: inner),
+        ),
+      ),
     );
+    return onTap == null ? card : PressScale(scale: 0.985, child: card);
   }
 }
 
+/// Several [ListRow]s in one card with hairlines between them.
+class RowGroup extends StatelessWidget {
+  const RowGroup({super.key, required this.children, this.indent = 66});
+  final List<Widget> children;
+
+  /// Where the hairline starts (66 = after a 40 px icon; 14 = full width).
+  final double indent;
+  @override
+  Widget build(BuildContext context) => AppCard(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) Divider(height: 1, indent: indent, endIndent: 14),
+            children[i],
+          ],
+        ]),
+      );
+}
+
+/// Heading of a block on a page (24 px above, Lexend 16).
 class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.text, {super.key, this.trailing});
+  const SectionTitle(this.text, {super.key, this.trailing, this.icon, this.area});
   final String text;
   final Widget? trailing;
+
+  /// Optional small area icon in front of the heading.
+  final IconData? icon;
+  final Area? area;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 18, bottom: 8),
+        padding: EdgeInsets.only(top: 22, bottom: trailing == null ? 10 : 4),
         child: Row(children: [
-          Expanded(child: Text(text, style: Theme.of(context).textTheme.titleMedium)),
+          if (icon != null) ...[
+            Icon(icon, size: 20, color: context.area(area ?? Area.pine).solid),
+            const SizedBox(width: 8),
+          ],
+          Expanded(child: Semantics(header: true, child: Text(text, style: Theme.of(context).textTheme.titleMedium))),
           if (trailing != null) trailing!,
         ]),
       );
 }
 
+/// Small pill for a state: "Present", "Overdue". Colour follows the meaning.
 class StatusChip extends StatelessWidget {
-  const StatusChip(this.label, {super.key, this.tone});
+  const StatusChip(this.label, {super.key, this.tone, this.icon});
   final String label;
   final Tone? tone;
+  final IconData? icon;
   @override
   Widget build(BuildContext context) {
-    final c = (tone ?? toneForStatus(label)).color(Theme.of(context).colorScheme);
+    final s = Theme.of(context).colorScheme;
+    final tn = tone ?? toneForStatus(label);
+    final c = tn.color(s);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
-      child: Text(
-        context.tr(statusLabel(label)),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: c, fontWeight: FontWeight.w700),
-      ),
+      padding: EdgeInsets.symmetric(horizontal: 10, vertical: context.isUrdu ? 0 : 4),
+      decoration: BoxDecoration(color: tn.soft(s), borderRadius: BorderRadius.circular(20)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) ...[Icon(icon, size: 14, color: c), const SizedBox(width: 4)],
+        Flexible(
+          child: Text(
+            context.tr(statusLabel(label)),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(color: c, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ]),
     );
   }
 }
@@ -133,12 +214,20 @@ class Avatar extends StatelessWidget {
     final s = Theme.of(context).colorScheme;
     final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
     final initials = parts.isEmpty ? '?' : parts.take(2).map((p) => p.characters.first.toUpperCase()).join();
+    // Each person keeps one quiet colour (from their name), so a list is easier to scan.
+    const tints = [Area.pine, Area.sky, Area.violet, Area.teal, Area.indigo, Area.coral, Area.rose, Area.clay, Area.leaf];
+    final tone = context.area(parts.isEmpty ? Area.slate : tints[name.trim().toLowerCase().codeUnits.fold<int>(0, (a, b) => a + b) % tints.length]);
     final fallback = CircleAvatar(
       radius: radius,
-      backgroundColor: s.primaryContainer,
+      backgroundColor: Color.alphaBlend(tone.soft, AppTheme.cardColor(s)),
       child: Text(initials,
           style: TextStyle(
-              color: s.onPrimaryContainer, fontWeight: FontWeight.w700, fontSize: radius * 0.75, height: 1.1)),
+              fontFamily: AppTheme.headingFont,
+              fontFamilyFallback: const [AppTheme.urduFont],
+              color: tone.text,
+              fontWeight: FontWeight.w600,
+              fontSize: radius * 0.72,
+              height: 1.1)),
     );
     if (!url.startsWith('http')) return fallback;
     final px = (radius * 2 * MediaQuery.devicePixelRatioOf(context)).round();
@@ -156,34 +245,106 @@ class Avatar extends StatelessWidget {
   }
 }
 
+/// Nothing here yet: an icon on a soft circle, a friendly sentence and an
+/// optional first step. Prefer [FriendlyEmpty] on feature screens (it has the
+/// area's picture).
 class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, required this.message, this.icon = Icons.inbox_outlined, this.action});
+  const EmptyState({super.key, required this.message, this.icon = Icons.inbox_outlined, this.action, this.area = Area.pine});
   final String message;
   final IconData icon;
   final Widget? action;
+  final Area area;
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
+    final tone = context.area(area);
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(color: s.primaryContainer.withValues(alpha: 0.5), shape: BoxShape.circle),
-            child: Icon(icon, size: 40, color: s.primary),
+            width: 96,
+            height: 96,
+            decoration: BoxDecoration(color: tone.soft, shape: BoxShape.circle),
+            child: Icon(icon, size: 44, color: tone.solid),
           ),
           const SizedBox(height: 16),
-          Text(message,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: s.onSurfaceVariant)),
-          if (action != null) ...[const SizedBox(height: 16), action!],
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Text(message, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: s.onSurfaceVariant)),
+          ),
+          if (action != null) ...[const SizedBox(height: 18), action!],
         ]),
       ),
     );
   }
 }
 
+/// Empty screen with the area's drawn picture: says what will appear here and
+/// offers the first step.
+///
+/// ```dart
+/// FriendlyEmpty(area: Area.violet, title: title, message: whatWillAppearHere,
+///   actionLabel: firstStep, onAction: _request)
+/// ```
+class FriendlyEmpty extends StatelessWidget {
+  const FriendlyEmpty({
+    super.key,
+    required this.message,
+    this.title,
+    this.area = Area.pine,
+    this.actionLabel,
+    this.actionIcon,
+    this.onAction,
+    this.compact = false,
+  });
+  final String message;
+  final String? title;
+  final Area area;
+
+  /// With [onAction]: the one main button under the text.
+  final String? actionLabel;
+  final IconData? actionIcon;
+  final VoidCallback? onAction;
+
+  /// Smaller picture and padding, for an empty block inside a page.
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Center(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.all(compact ? 16 : 32),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          SpotIllustration(area, size: compact ? 96 : 136),
+          SizedBox(height: compact ? 8 : 14),
+          if (title != null) ...[
+            Text(title!, textAlign: TextAlign.center, style: t.textTheme.titleMedium),
+            const SizedBox(height: 4),
+          ],
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Text(message,
+                textAlign: TextAlign.center,
+                style: (title == null ? t.textTheme.bodyLarge : t.textTheme.bodyMedium)?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+          ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size(180, 48)),
+              onPressed: onAction,
+              icon: Icon(actionIcon ?? Icons.add_rounded, size: 20),
+              label: Text(actionLabel!),
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// Something went wrong while loading: says what to do and offers "Try again".
 class ErrorState extends StatelessWidget {
   const ErrorState({super.key, required this.error, required this.onRetry});
   final Object error;
@@ -192,12 +353,11 @@ class ErrorState extends StatelessWidget {
   Widget build(BuildContext context) {
     final offline = error is ApiException && (error as ApiException).isNetwork;
     return EmptyState(
+      area: offline ? Area.slate : Area.coral,
       icon: offline ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-      message: offline
-          ? context.tr('No internet. Connect and try again.')
-          : errorText(context, error),
+      message: offline ? context.tr('No internet. Connect and try again.') : errorText(context, error),
       action: FilledButton.tonalIcon(
-        style: FilledButton.styleFrom(minimumSize: const Size(140, 46)),
+        style: FilledButton.styleFrom(minimumSize: const Size(160, 48)),
         onPressed: onRetry,
         icon: const Icon(Icons.refresh_rounded),
         label: Text(context.tr('Try again')),
@@ -206,31 +366,39 @@ class ErrorState extends StatelessWidget {
   }
 }
 
-/// Grey placeholder rows shown while the first page loads.
+/// Placeholder rows with a soft shimmer, shown while the first page loads.
 class SkeletonList extends StatelessWidget {
   const SkeletonList({super.key, this.rows = 6});
   final int rows;
   @override
   Widget build(BuildContext context) {
-    final c = Theme.of(context).colorScheme.surfaceContainerHighest;
-    Widget bar(double w, double h) => Container(
-        width: w, height: h, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(8)));
-    return ListView.separated(
-      physics: const NeverScrollableScrollPhysics(),
-      padding: kPagePadding,
-      itemCount: rows,
-      separatorBuilder: (_, __) => const SizedBox(height: 12),
-      itemBuilder: (_, __) => Row(children: [
-        Container(width: 44, height: 44, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            bar(double.infinity, 14),
-            const SizedBox(height: 8),
-            bar(140, 12),
+    final s = Theme.of(context).colorScheme;
+    return Shimmer(
+      child: ListView.separated(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: kPagePadding,
+        itemCount: rows,
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        itemBuilder: (_, i) => Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppTheme.cardColor(s),
+            borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+            border: Border.all(color: s.outlineVariant),
+          ),
+          child: Row(children: [
+            const SkeletonBox(height: 40, radius: 11, width: 40),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                FractionallySizedBox(widthFactor: i.isEven ? 0.8 : 0.6, child: const SkeletonBox(height: 13)),
+                const SizedBox(height: 9),
+                const SkeletonBox(width: 120, height: 11),
+              ]),
+            ),
           ]),
         ),
-      ]),
+      ),
     );
   }
 }
@@ -249,55 +417,118 @@ class SavedDataStrip extends StatelessWidget {
         Icon(Icons.history_rounded, size: 16, color: s.onTertiaryContainer),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(context.tr('Showing saved data'),
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(color: s.onTertiaryContainer)),
+          child: Text(context.tr('Showing saved data'), style: Theme.of(context).textTheme.labelMedium?.copyWith(color: s.onTertiaryContainer)),
         ),
       ]),
     );
   }
 }
 
+/// One number of a home screen. Two per row on a phone (see [StatGrid]).
+/// The number sits on the start side (right in Urdu) and stays left-to-right;
+/// with [onTap] the tile opens the screen behind the number.
 class StatTile extends StatelessWidget {
-  const StatTile({super.key, required this.label, required this.value, required this.icon, this.color, this.onTap});
+  const StatTile({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.icon,
+    this.area,
+    this.color,
+    this.onTap,
+    this.caption,
+  });
   final String label;
   final String value;
   final IconData icon;
+
+  /// The area the number belongs to (preferred over [color]).
+  final Area? area;
+
+  /// Only for a state colour (success / warning); otherwise give [area].
   final Color? color;
   final VoidCallback? onTap;
+
+  /// Optional third line in the tone of the number ("2 late").
+  final String? caption;
+
   @override
   Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
-    final c = color ?? s.primary;
+    final t = Theme.of(context);
+    final s = t.colorScheme;
+    final tone = area == null ? null : context.area(area!);
+    final c = tone?.solid ?? color ?? s.primary;
     return AppCard(
       onTap: onTap,
-      padding: const EdgeInsets.all(12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 10, 12),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            // Fixed height: a long value ("Rs 1,250,000") shrinks to fit instead of
+            // wrapping, and the row of tiles can measure itself reliably.
+            SizedBox(
+              height: 30,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(value,
+                    textDirection: TextDirection.ltr,
+                    style: TextStyle(
+                        fontFamily: AppTheme.headingFont,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600,
+                        height: 1.15,
+                        color: s.onSurface,
+                        fontFeatures: const [FontFeature.tabularFigures()])),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+            if (caption != null) Text(caption!, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.labelSmall?.copyWith(color: tone?.text ?? c)),
+          ]),
+        ),
+        const SizedBox(width: 6),
         Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
-          child: Icon(icon, color: c, size: 20),
-        ),
-        const SizedBox(height: 10),
-        // Fixed height: a long value ("Rs 1,250,000") shrinks to fit instead of
-        // wrapping, and the row of tiles can measure itself reliably.
-        SizedBox(
-          height: 30,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(value, textDirection: TextDirection.ltr, style: Theme.of(context).textTheme.titleLarge?.copyWith(height: 1.15)),
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: tone?.soft ?? c.withValues(alpha: s.brightness == Brightness.dark ? 0.18 : 0.12),
+            borderRadius: BorderRadius.circular(10),
           ),
+          child: Icon(icon, color: c, size: 19),
         ),
-        Text(label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant)),
       ]),
     );
   }
 }
 
+/// Stat tiles in rows of two (four on wide screens). Heights follow the
+/// content, so large fonts and Urdu text never overflow.
+class StatGrid extends StatelessWidget {
+  const StatGrid(this.tiles, {super.key});
+  final List<Widget> tiles;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
+        final perRow = c.maxWidth >= 560 ? 4 : 2;
+        return Column(children: [
+          for (var i = 0; i < tiles.length; i += perRow)
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
+              child: IntrinsicHeight(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  for (var j = i; j < i + perRow; j++) ...[
+                    if (j > i) const SizedBox(width: 10),
+                    Expanded(child: j < tiles.length ? tiles[j] : const SizedBox.shrink()),
+                  ],
+                ]),
+              ),
+            ),
+        ]);
+      });
+}
+
 /// A responsive grid that does not scroll on its own (lives inside a ListView).
+/// For home-screen jobs use [FeatureTileGrid].
 class TileGrid extends StatelessWidget {
   const TileGrid({super.key, required this.children, this.minTileWidth = 104, this.aspect = 1.0});
   final List<Widget> children;
@@ -309,6 +540,7 @@ class TileGrid extends StatelessWidget {
         return GridView.count(
           crossAxisCount: cols,
           shrinkWrap: true,
+          padding: EdgeInsets.zero,
           physics: const NeverScrollableScrollPhysics(),
           mainAxisSpacing: 10,
           crossAxisSpacing: 10,
@@ -318,18 +550,31 @@ class TileGrid extends StatelessWidget {
       });
 }
 
-/// Large, friendly action button used on dashboards (easy for anyone to tap).
+/// Large, friendly action button (easy for anyone to tap). Give [area] so the
+/// tile carries the area colour; [color] is only for a one-off tint.
 class ActionTile extends StatelessWidget {
-  const ActionTile({super.key, required this.label, required this.icon, required this.color, required this.onTap, this.badge = 0});
+  const ActionTile({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.area,
+    this.color,
+    this.badge = 0,
+  });
   final String label;
   final IconData icon;
-  final Color color;
+  final Area? area;
+  final Color? color;
   final VoidCallback onTap;
   final int badge;
   @override
   Widget build(BuildContext context) {
+    if (area != null) return FeatureTile(label: label, icon: icon, area: area!, onTap: onTap, count: badge);
+    final c = color ?? Theme.of(context).colorScheme.primary;
     return AppCard(
       onTap: onTap,
+      radius: 18,
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         Badge(
@@ -337,8 +582,8 @@ class ActionTile extends StatelessWidget {
           label: Text('$badge'),
           child: Container(
             padding: const EdgeInsets.all(11),
-            decoration: BoxDecoration(color: color.withValues(alpha: 0.14), shape: BoxShape.circle),
-            child: Icon(icon, color: color, size: 24),
+            decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(14)),
+            child: Icon(icon, color: c, size: 24),
           ),
         ),
         const SizedBox(height: 6),
@@ -365,15 +610,12 @@ class InfoRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(
-            flex: 4,
-            child: Text(label, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant))),
+        Expanded(flex: 4, child: Text(label, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant))),
         const SizedBox(width: 12),
         Expanded(
           flex: 6,
           child: Text(value.isEmpty ? '—' : value,
-              textAlign: TextAlign.end,
-              style: t.textTheme.bodyMedium?.copyWith(fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
+              textAlign: TextAlign.end, style: t.textTheme.bodyMedium?.copyWith(fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
         ),
       ]),
     );
@@ -388,11 +630,15 @@ class PercentBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = (percent / 100).clamp(0.0, 1.0).toDouble();
-    final c = color ?? (p >= 0.75 ? AppTheme.success : p >= 0.5 ? AppTheme.warning : AppTheme.danger);
+    final c = color ??
+        (p >= 0.75
+            ? AppTheme.success
+            : p >= 0.5
+                ? AppTheme.warning
+                : AppTheme.danger);
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: LinearProgressIndicator(
-          value: p, minHeight: 8, color: c, backgroundColor: c.withValues(alpha: 0.15)),
+      child: LinearProgressIndicator(value: p, minHeight: 8, color: c, backgroundColor: c.withValues(alpha: 0.15)),
     );
   }
 }
@@ -405,15 +651,24 @@ class BusyButton extends StatelessWidget {
   final bool busy;
   final IconData? icon;
   @override
-  Widget build(BuildContext context) => FilledButton(
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return PressScale(
+      scale: 0.98,
+      enabled: !busy && onPressed != null,
+      child: FilledButton(
+        // While busy the button keeps its colour (a grey button reads as "broken").
+        style: busy ? FilledButton.styleFrom(disabledBackgroundColor: s.primary.withValues(alpha: 0.85), disabledForegroundColor: s.onPrimary) : null,
         onPressed: busy ? null : onPressed,
         child: busy
-            ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4))
+            ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: s.onPrimary))
             : Row(mainAxisSize: MainAxisSize.min, children: [
                 if (icon != null) ...[Icon(icon, size: 20), const SizedBox(width: 8)],
                 Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
               ]),
-      );
+      ),
+    );
+  }
 }
 
 /// Direction of user-written [text]: its own script decides, not the app language.
@@ -450,9 +705,7 @@ class AppDropdown<T> extends StatelessWidget {
       onChanged: onChanged,
       // The non-dense button is already 48 px tall: less padding keeps the
       // field the same height as the text fields around it.
-      decoration: urdu
-          ? decoration.copyWith(contentPadding: const EdgeInsetsDirectional.fromSTEB(16, 6, 12, 2))
-          : decoration,
+      decoration: urdu ? decoration.copyWith(contentPadding: const EdgeInsetsDirectional.fromSTEB(16, 6, 12, 2)) : decoration,
       validator: validator,
       isExpanded: isExpanded,
       isDense: !urdu,

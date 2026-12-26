@@ -1,9 +1,12 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ApiError } from "@/lib/api/client";
 import type { PageMeta } from "@/lib/api/types";
+import { useI18n } from "@/lib/i18n/I18nProvider";
 import { Skeleton } from "./skeleton";
 import { EmptyState, ErrorState } from "./states";
 import { Pagination } from "./pagination";
@@ -13,16 +16,54 @@ export interface Column<T> {
   header: ReactNode;
   cell: (row: T, index: number) => ReactNode;
   className?: string;
-  /** Hide in the phone card view (e.g. secondary columns). */
+  /** Leave out of the phone row (secondary columns). */
   mobileHidden?: boolean;
-  /** The main line of the phone card. */
+  /** The main line of the phone row (default: the first column). */
   primary?: boolean;
+  /** Phone row: part of the one quiet line under the title, shown without its heading. */
+  meta?: boolean;
+  /** Phone row: the value or badge at the end of the row (default: the status or amount column). */
+  trailing?: boolean;
+  /** Keep on one line on wide screens. IDs, classes, dates, phones and amounts do this by themselves. */
+  nowrap?: boolean;
   align?: "start" | "end" | "center";
 }
 
+/** Columns whose values are short codes, dates or amounts: breaking them in two lines only makes them harder to read. */
+const NOWRAP_KEYS = /^(id|uniqueId|code|class|section|roll|date|due|when|start|end|joined|login|seen|phone|cnic|amount|balance|final|paid|fee|cost|total|status|active|period|batch|plan|type|marks|pct|grade|seats|emp|tier|tokens|sev|score)$/i;
+/** Phone row: what to show at the end when no column is flagged `trailing`. */
+const TRAILING_KEYS = ["status", "active", "listed", "sev", "balance", "amount", "grade", "score", "cost", "paid"];
+/** A click on one of these inside a row belongs to that control, not to the row. */
+const INTERACTIVE = "a,button,input,select,textarea,label,summary,[role=menuitem],[role=button],[data-no-row-click]";
+
+const isActions = <T,>(c: Column<T>) => c.key === "actions";
+const alignCls = (a?: string) => (a === "end" ? "text-end" : a === "center" ? "text-center" : "text-start");
+
+/** True while the table is no wider than its box: then nothing needs to scroll sideways and the header can stick to the page. */
+function useFits() {
+  const box = useRef<HTMLDivElement | null>(null);
+  const [fits, setFits] = useState(true);
+  useEffect(() => {
+    const el = box.current;
+    const table = el?.querySelector("table");
+    if (!el || !table || typeof ResizeObserver === "undefined") return;
+    const read = () => setFits(table.scrollWidth <= el.clientWidth + 1);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    ro.observe(table);
+    return () => ro.disconnect();
+  }, []);
+  return [box, fits] as const;
+}
+
 /**
- * Table on wide screens, stacked cards on phones. Handles loading,
- * error, empty and pagination so every list page behaves the same.
+ * Table on wide screens, compact tappable rows on phones. Handles loading, error, empty and
+ * pagination so every list page behaves the same.
+ *
+ * Phone row: title (the `primary` column), one quiet line of details (`meta` columns, or every
+ * other visible column with its heading), a value or badge at the end (`trailing`), then the
+ * row's own buttons. A row with `onRowClick` / `rowHref` opens on tap and shows a chevron.
  */
 export function DataTable<T>({
   columns,
@@ -35,6 +76,7 @@ export function DataTable<T>({
   meta,
   onPage,
   onRowClick,
+  rowHref,
   caption,
   className,
 }: {
@@ -47,20 +89,30 @@ export function DataTable<T>({
   empty?: ReactNode;
   meta?: PageMeta;
   onPage?: (p: number) => void;
+  /** The whole row opens something (a sheet, a page). Buttons and links inside the row keep working. */
   onRowClick?: (row: T) => void;
+  /** The whole row is a link. */
+  rowHref?: (row: T) => string | undefined;
   caption?: string;
   className?: string;
 }) {
-  const alignCls = (a?: string) => (a === "end" ? "text-end" : a === "center" ? "text-center" : "text-start");
+  const { t } = useI18n();
+  const [box, fits] = useFits();
 
   if (loading && !rows) {
     return (
-      <div className={cn("surface p-4", className)} aria-busy>
-        <div className="space-y-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-10 w-full" />
-          ))}
-        </div>
+      <div className={cn("surface divide-y overflow-hidden", className)} aria-busy>
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} className="flex h-14 items-center gap-3 px-4">
+            <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <Skeleton className="h-3.5 w-2/5 max-w-[14rem]" />
+              <Skeleton className="h-3 w-1/4 max-w-[8rem]" />
+            </div>
+            <Skeleton className="hidden h-3.5 w-24 md:block" />
+            <Skeleton className="h-5 w-14 rounded-full" />
+          </div>
+        ))}
       </div>
     );
   }
@@ -76,31 +128,84 @@ export function DataTable<T>({
     return <div className={cn("surface", className)}>{typeof empty === "string" ? <EmptyState compact title={empty} /> : (empty ?? <EmptyState />)}</div>;
   }
 
+  const clickable = Boolean(onRowClick || rowHref);
+  const open = (row: T, el: HTMLElement) => {
+    if (onRowClick) onRowClick(row);
+    else el.querySelector<HTMLAnchorElement>("a[data-row-link]")?.click();
+  };
+  const onRow = (row: T) => (e: MouseEvent<HTMLElement>) => {
+    const hit = (e.target as Element).closest?.(INTERACTIVE);
+    // Inside the row (or in a menu the row opened): that control handles the click.
+    if (hit && hit !== e.currentTarget && !(hit as HTMLElement).dataset.rowLink) return;
+    if (!e.currentTarget.contains(e.target as Node)) return;
+    if (window.getSelection()?.toString()) return; // the user is selecting text to copy
+    open(row, e.currentTarget);
+  };
+  const onRowKey = (row: T) => (e: KeyboardEvent<HTMLElement>) => {
+    if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    open(row, e.currentTarget);
+  };
+  const rowLink = (row: T) => {
+    const href = rowHref?.(row);
+    return href && !onRowClick ? <Link data-row-link="1" href={href} tabIndex={-1} aria-hidden className="sr-only" /> : null;
+  };
+
   const primary = columns.find((c) => c.primary) ?? columns[0]!;
+  const actions = columns.find((c) => isActions(c) && !c.mobileHidden);
+  const visible = columns.filter((c) => c !== primary && !isActions(c) && !c.mobileHidden);
+  const trailing = visible.find((c) => c.trailing) ?? TRAILING_KEYS.map((k) => visible.find((c) => c.key === k && !c.meta)).find(Boolean);
+  const flagged = visible.filter((c) => c.meta && c !== trailing);
+  const rest = visible.filter((c) => c !== trailing && !c.meta);
+  const pages = meta?.totalPages ?? 1;
+
   return (
-    <div className={cn("surface overflow-hidden", loading && "opacity-70 transition-opacity", className)}>
+    <div className={cn("surface overflow-clip", loading && "opacity-70 transition-opacity", className)}>
       {/* Desktop / tablet table */}
-      <div className="hidden overflow-x-auto md:block">
-        <table className="w-full text-sm">
+      <div ref={box} className={cn("hidden md:block", fits ? "overflow-visible" : "overflow-x-auto")}>
+        <table className="w-full border-separate border-spacing-0 text-sm">
           {caption && <caption className="sr-only">{caption}</caption>}
-          <thead className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
+          <thead>
             <tr>
               {columns.map((c) => (
-                <th key={c.key} scope="col" className={cn("px-4 py-3 font-semibold", alignCls(c.align), c.className)}>
-                  {c.header}
+                <th
+                  key={c.key}
+                  scope="col"
+                  className={cn(
+                    "h-11 whitespace-nowrap border-b bg-[hsl(var(--muted))] px-4 text-xs font-semibold text-muted-foreground first:rounded-ss-[15px] last:rounded-se-[15px] first:ps-5 last:pe-5",
+                    fits && "sticky top-16 z-10 print:static",
+                    alignCls(c.align),
+                    c.className
+                  )}
+                >
+                  {c.header || (isActions(c) ? <span className="sr-only">{t("common.actions")}</span> : null)}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y">
+          <tbody>
             {rows.map((row, i) => (
               <tr
                 key={rowKey(row, i)}
-                className={cn("transition-colors hover:bg-muted/40", onRowClick && "cursor-pointer")}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
+                className={cn("group/row transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none", clickable && "cursor-pointer")}
+                onClick={clickable ? onRow(row) : undefined}
+                onKeyDown={clickable ? onRowKey(row) : undefined}
+                tabIndex={clickable ? 0 : undefined}
               >
-                {columns.map((c) => (
-                  <td key={c.key} className={cn("px-4 py-3 align-middle", alignCls(c.align), c.className)}>
+                {columns.map((c, ci) => (
+                  <td
+                    key={c.key}
+                    className={cn(
+                      "h-14 px-4 py-2 align-middle first:ps-5 last:pe-5 group-[:not(:last-child)]/row:border-b",
+                      ci === 0 && "font-medium",
+                      (c.nowrap ?? NOWRAP_KEYS.test(c.key)) && "whitespace-nowrap",
+                      // The row's buttons stay quiet until the row is pointed at or focused; on touch screens they are always clear.
+                      isActions(c) && "w-px whitespace-nowrap transition-opacity [@media(hover:hover)]:opacity-55 [@media(hover:hover)]:group-focus-within/row:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:has-[[data-state=open]]:opacity-100",
+                      alignCls(c.align),
+                      c.className
+                    )}
+                  >
+                    {ci === 0 && rowLink(row)}
                     {c.cell(row, i)}
                   </td>
                 ))}
@@ -109,30 +214,62 @@ export function DataTable<T>({
           </tbody>
         </table>
       </div>
-      {/* Phone cards */}
+      {/* Phone rows */}
       <ul className="divide-y md:hidden">
-        {rows.map((row, i) => (
-          <li
-            key={rowKey(row, i)}
-            className={cn("space-y-2 p-4", onRowClick && "cursor-pointer active:bg-muted/50")}
-            onClick={onRowClick ? () => onRowClick(row) : undefined}
-          >
-            <div className="font-medium">{primary.cell(row, i)}</div>
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
-              {columns
-                .filter((c) => c !== primary && !c.mobileHidden)
-                .map((c) => (
-                  <div key={c.key} className={cn("min-w-0", c.key === "actions" && "col-span-2")}>
-                    {c.key !== "actions" && <dt className="text-xs text-muted-foreground">{c.header}</dt>}
-                    {/* Wrap instead of truncating: in Urdu (RTL) a long English name was cut from its start. */}
-                    <dd className="min-w-0 break-words [overflow-wrap:anywhere]">{c.cell(row, i)}</dd>
+        {rows.map((row, i) => {
+          const end = trailing?.cell(row, i);
+          return (
+            <li
+              key={rowKey(row, i)}
+              className={cn("flex min-h-[60px] items-center gap-2 px-4 py-3", clickable && "cursor-pointer transition-colors active:bg-muted/60")}
+              onClick={clickable ? onRow(row) : undefined}
+              onKeyDown={clickable ? onRowKey(row) : undefined}
+              tabIndex={clickable ? 0 : undefined}
+              role={clickable && !actions ? "button" : undefined}
+            >
+              {rowLink(row)}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{primary.cell(row, i)}</div>
+                  {end !== undefined && end !== null && end !== false && <div className="max-w-[45%] shrink-0 text-end text-sm">{end}</div>}
+                </div>
+                {flagged.length > 0 && (
+                  <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] text-muted-foreground [&>*+*]:before:me-1.5 [&>*+*]:before:text-muted-foreground/50 [&>*+*]:before:content-['·']">
+                    {flagged.map((c) => {
+                      const v = c.cell(row, i);
+                      return v === null || v === undefined || v === false || v === "" || v === "—" ? null : (
+                        <span key={c.key} className="inline-flex min-w-0 max-w-full items-center [overflow-wrap:anywhere]">
+                          {v}
+                        </span>
+                      );
+                    })}
                   </div>
-                ))}
-            </dl>
-          </li>
-        ))}
+                )}
+                {rest.length > 0 && (
+                  <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[13px]">
+                    {rest.map((c) => (
+                      <div key={c.key} className="flex min-w-0 max-w-full items-baseline gap-1.5">
+                        <dt className="shrink-0 text-xs text-muted-foreground">{c.header}</dt>
+                        {/* Wrap instead of truncating: in Urdu (RTL) a long English name was cut from its start. */}
+                        <dd className="min-w-0 break-words [overflow-wrap:anywhere]">{c.cell(row, i)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                {actions && <div className="mt-2 empty:hidden">{actions.cell(row, i)}</div>}
+              </div>
+              {clickable && <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground/60 rtl:rotate-180" />}
+            </li>
+          );
+        })}
       </ul>
-      {meta && onPage && <Pagination page={meta.page} totalPages={meta.totalPages} total={meta.total} onPage={onPage} />}
+      {meta &&
+        onPage &&
+        (pages > 1 ? (
+          <Pagination page={meta.page} totalPages={pages} total={meta.total} onPage={onPage} />
+        ) : meta.total > 0 ? (
+          <p className="border-t px-5 py-2.5 text-xs text-muted-foreground">{t("common.showing", { count: meta.total })}</p>
+        ) : null)}
     </div>
   );
 }

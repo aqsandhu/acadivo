@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { KeyRound, Languages, Monitor, Moon, Play, ShieldCheck, Sun, UserRound, Volume2 } from "lucide-react";
+import type { ReactNode } from "react";
+import { IdCard, KeyRound, Languages, Monitor, Moon, Palette, Play, School, ShieldCheck, SlidersHorizontal, Sun, UserRound, Volume2 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
@@ -9,13 +10,14 @@ import { useApi, useMutation } from "@/lib/api/hooks";
 import type { Rec } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import type { Area } from "@/lib/areas";
 import { cn } from "@/lib/utils";
 import { SOUND_CATEGORIES, mutedCategories, playChime, setCategorySounds, setSoundEnabled, soundEnabled } from "@/lib/sound";
 import { PasswordInput, passwordOk } from "@/components/auth/PasswordInput";
+import { AreaIcon } from "@/components/ui/area-icon";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Panel } from "@/components/ui/card";
 import { Field, FormError, FormGrid } from "@/components/ui/field";
 import { FilePicker, type Attachment } from "@/components/ui/file-picker";
 import { Input } from "@/components/ui/input";
@@ -31,18 +33,31 @@ export default function ProfilePage() {
   return (
     <div className="page-container max-w-4xl">
       <PageHeader icon={<UserRound />} title={t("comms.profile.title")} description={t("comms.profile.subtitle")} />
-      <div className="surface mb-6 flex flex-col items-center gap-4 p-6 text-center sm:flex-row sm:text-start">
-        <Avatar name={name} src={user.avatar} size={72} />
-        <div className="min-w-0 flex-1">
-          <h2 className="text-xl font-bold">{name}</h2>
-          <p className="font-mono text-sm text-muted-foreground ltr-nums">{user.uniqueId}</p>
-          <div className="mt-2 flex flex-wrap justify-center gap-2 sm:justify-start">
-            <Badge tone="primary">{tx(`enums.role.${user.role}`)}</Badge>
-            {user.tenant?.name && <Badge tone="outline">{user.tenant.name}</Badge>}
+      <div className="surface relative mb-5 overflow-hidden">
+        <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-primary/[.10] to-transparent" aria-hidden />
+        <div className="relative flex flex-col items-center gap-4 p-6 text-center sm:flex-row sm:text-start">
+          <Avatar name={name} src={user.avatar} size={84} className="ring-4 ring-card" />
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[22px] font-semibold leading-tight">{name}</h2>
+            <div className="mt-2.5 flex flex-wrap justify-center gap-2 sm:justify-start">
+              <Badge tone="primary" className="px-3 py-1">
+                {tx(`enums.role.${user.role}`)}
+              </Badge>
+              <Badge tone="outline" className="gap-1.5 px-3 py-1" title={t("auth.idLabel")}>
+                <IdCard className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+                <span className="font-mono ltr-nums">{user.uniqueId}</span>
+              </Badge>
+              {user.tenant?.name && (
+                <Badge tone="outline" className="gap-1.5 px-3 py-1">
+                  <School className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+                  {user.tenant.name}
+                </Badge>
+              )}
+            </div>
           </div>
         </div>
       </div>
-      <div className="space-y-6">
+      <div className="space-y-5">
         <DetailsForm />
         <PreferencesPanel />
         <PasswordForm />
@@ -51,6 +66,46 @@ export default function ProfilePage() {
     </div>
   );
 }
+
+/** One tidy block of the profile: an icon in its own colour, a title, one line of help. */
+function Section({ icon, area, title, description, action, children }: { icon: ReactNode; area: Area; title: string; description?: string; action?: ReactNode; children?: ReactNode }) {
+  return (
+    <section className="surface">
+      <div className="flex items-center gap-3.5 p-5">
+        <AreaIcon area={area} size={42}>
+          {icon}
+        </AreaIcon>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[17px] font-semibold leading-tight">{title}</h2>
+          {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
+        </div>
+        {action}
+      </div>
+      {children && <div className="border-t border-border/70 p-5">{children}</div>}
+    </section>
+  );
+}
+
+/** A setting on one line: what it is on the start side, its control on the end side. */
+function SettingRow({ icon, label, hint, children }: { icon: ReactNode; label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="mt-0.5 text-muted-foreground [&_svg]:h-[18px] [&_svg]:w-[18px]" aria-hidden>
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <p className="font-medium leading-snug">{label}</p>
+          {hint && <p className="mt-0.5 text-sm text-muted-foreground">{hint}</p>}
+        </div>
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+const segment = "inline-flex max-w-full rounded-2xl bg-muted p-1";
+const segmentItem = (on: boolean) => cn("flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-medium transition", on ? "bg-card text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground");
 
 function DetailsForm() {
   const { t } = useI18n();
@@ -66,7 +121,7 @@ function DetailsForm() {
   });
   const fe = m.fieldErrors;
   return (
-    <Panel title={t("comms.profile.details")}>
+    <Section icon={<UserRound />} area="slate" title={t("comms.profile.details")}>
       <form
         className="space-y-4"
         noValidate
@@ -86,7 +141,7 @@ function DetailsForm() {
           <Field label={t("common.email")} optional error={fe.email}>
             <Input type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} />
           </Field>
-          <Field label={t("common.phone")}>
+          <Field label={t("common.phone")} hint={t("shell.phoneFixed")}>
             <Input value={String(user?.phone ?? "")} disabled className="ltr-nums" />
           </Field>
         </FormGrid>
@@ -95,11 +150,11 @@ function DetailsForm() {
           <FilePicker value={avatar} onChange={setAvatar} max={1} accept="image/*" kind="image" />
           {fe.avatar && <p role="alert" className="mt-1.5 text-xs font-medium text-destructive">{fe.avatar}</p>}
         </div>
-        <Button type="submit" loading={m.pending}>
+        <Button type="submit" loading={m.pending} className="w-full sm:w-auto">
           {t("common.saveChanges")}
         </Button>
       </form>
-    </Panel>
+    </Section>
   );
 }
 
@@ -119,13 +174,10 @@ function PreferencesPanel() {
     { v: "dark", icon: Moon, label: t("comms.profile.themeDark") },
   ];
   return (
-    <Panel title={t("comms.profile.preferences")}>
-      <div className="space-y-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="flex items-center gap-2 font-medium">
-            <Languages className="h-4 w-4 text-muted-foreground" aria-hidden /> {t("comms.profile.languagePref")}
-          </p>
-          <div className="inline-flex rounded-xl bg-muted p-1" role="radiogroup" aria-label={t("comms.profile.languagePref")}>
+    <Section icon={<SlidersHorizontal />} area="indigo" title={t("comms.profile.preferences")}>
+      <div className="divide-y divide-border/70">
+        <SettingRow icon={<Languages />} label={t("comms.profile.languagePref")}>
+          <div className={segment} role="radiogroup" aria-label={t("comms.profile.languagePref")}>
             {(["en", "ur"] as const).map((l) => (
               <button
                 key={l}
@@ -136,16 +188,15 @@ function PreferencesPanel() {
                   setLocale(l);
                   save({ language: l });
                 }}
-                className={cn("rounded-lg px-4 py-2 text-sm font-medium", locale === l ? "bg-card shadow-sm" : "text-muted-foreground")}
+                className={cn(segmentItem(locale === l), "min-w-[92px]")}
               >
-                {l === "en" ? "English" : <span className="font-urdu">اردو</span>}
+                {l === "en" ? <span className="font-sans">English</span> : <span className="font-urdu leading-none">اردو</span>}
               </button>
             ))}
           </div>
-        </div>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="font-medium">{t("comms.profile.themePref")}</p>
-          <div className="inline-flex rounded-xl bg-muted p-1" role="radiogroup" aria-label={t("comms.profile.themePref")}>
+        </SettingRow>
+        <SettingRow icon={<Palette />} label={t("comms.profile.themePref")}>
+          <div className={segment} role="radiogroup" aria-label={t("comms.profile.themePref")}>
             {themes.map(({ v, icon: Icon, label }) => (
               <button
                 key={v}
@@ -156,20 +207,14 @@ function PreferencesPanel() {
                   setTheme(v);
                   save({ theme: v });
                 }}
-                className={cn("flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium", mounted && theme === v ? "bg-card shadow-sm" : "text-muted-foreground")}
+                className={cn(segmentItem(mounted && theme === v), "px-3")}
               >
-                <Icon className="h-4 w-4" aria-hidden /> {label}
+                <Icon className="h-4 w-4 shrink-0" aria-hidden /> {label}
               </button>
             ))}
           </div>
-        </div>
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <p className="flex items-center gap-2 font-medium">
-              <Volume2 className="h-4 w-4 text-muted-foreground" aria-hidden /> {t("comms.notifications.soundTitle")}
-            </p>
-            <p className="text-sm text-muted-foreground">{t("comms.notifications.soundBody")}</p>
-          </div>
+        </SettingRow>
+        <SettingRow icon={<Volume2 />} label={t("comms.notifications.soundTitle")} hint={t("comms.notifications.soundBody")}>
           <Switch
             checked={sound}
             aria-label={t("comms.notifications.soundTitle")}
@@ -180,10 +225,14 @@ function PreferencesPanel() {
               void api.put(E.notifications.preferences, { soundEnabled: v }).catch(() => undefined);
             }}
           />
-        </div>
-        {mounted && sound && <CategorySounds />}
+        </SettingRow>
       </div>
-    </Panel>
+      {mounted && sound && (
+        <div className="mt-4">
+          <CategorySounds />
+        </div>
+      )}
+    </Section>
   );
 }
 
@@ -210,7 +259,7 @@ function CategorySounds() {
     void api.put(E.notifications.preferences, { categories: [{ category: cat, soundEnabled: on }] }).catch(() => undefined);
   };
   return (
-    <div className="rounded-xl border bg-muted/30 p-4">
+    <div className="rounded-2xl bg-muted/50 p-4">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-medium">{t("comms.notifications.soundPerType")}</p>
@@ -220,11 +269,11 @@ function CategorySounds() {
           <Play /> {t("comms.notifications.soundTest")}
         </Button>
       </div>
-      <ul className="grid gap-1 sm:grid-cols-2">
+      <ul className="grid gap-1.5 sm:grid-cols-2">
         {SOUND_CATEGORIES.map((cat) => {
           const label = t(`comms.notifications.cat.${cat}`);
           return (
-            <li key={cat} className="flex min-h-12 items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-muted">
+            <li key={cat} className="flex min-h-12 items-center justify-between gap-3 rounded-xl bg-card px-3 py-1.5">
               <span className="text-sm">{label}</span>
               <Switch checked={!muted.has(cat)} aria-label={label} onCheckedChange={(v) => toggle(cat, v)} />
             </li>
@@ -250,9 +299,22 @@ function PasswordForm() {
       setPw2("");
     },
   });
+  const [openForm, setOpenForm] = useState(false);
   return (
-    <Panel title={t("comms.profile.changePassword")}>
+    <Section
+      icon={<KeyRound />}
+      area="marigold"
+      title={t("auth.password")}
+      description={t("auth.secureNote")}
+    >
+      {!openForm && (
+        <Button type="button" variant="outline" className="w-full sm:w-auto" aria-expanded={false} aria-controls="profile-password" onClick={() => setOpenForm(true)} data-testid="profile-password-toggle">
+          <KeyRound /> {t("comms.profile.changePassword")}
+        </Button>
+      )}
+      {openForm && (
       <form
+        id="profile-password"
         className="space-y-4"
         noValidate
         onSubmit={(e: FormEvent) => {
@@ -275,11 +337,17 @@ function PasswordForm() {
             <PasswordInput value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" />
           </Field>
         </FormGrid>
-        <Button type="submit" loading={m.pending} disabled={!cur || !pw || !pw2}>
-          <KeyRound /> {t("comms.profile.changePassword")}
-        </Button>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button type="submit" loading={m.pending} disabled={!cur || !pw || !pw2}>
+            <KeyRound /> {t("comms.profile.changePassword")}
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => setOpenForm(false)}>
+            {t("common.cancel")}
+          </Button>
+        </div>
       </form>
-    </Panel>
+      )}
+    </Section>
   );
 }
 
@@ -316,14 +384,14 @@ function TwoFactorPanel() {
   });
 
   return (
-    <Panel title={t("comms.profile.security")} description={t("comms.profile.securityBody")}>
+    <Section icon={<ShieldCheck />} area="leaf" title={t("comms.profile.security")} description={t("comms.profile.securityBody")}>
       <div className="space-y-4">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className={cn("h-5 w-5", enabled ? "text-success" : "text-muted-foreground")} aria-hidden />
+        <div className={cn("flex items-center gap-2.5 rounded-2xl px-4 py-3", enabled ? "bg-success/[.10] text-[hsl(var(--success-ink))]" : "bg-muted/60 text-foreground")}>
+          <ShieldCheck className={cn("h-5 w-5 shrink-0", !enabled && "text-muted-foreground")} aria-hidden />
           <span className="font-medium">{enabled ? t("comms.profile.twoFaOn") : t("comms.profile.twoFaOff")}</span>
         </div>
         {backup && (
-          <div className="rounded-lg border border-warning/40 bg-warning/10 p-3">
+          <div className="rounded-2xl border border-warning/40 bg-warning/10 p-4">
             <p className="text-sm font-semibold">{t("comms.profile.backupTitle")}</p>
             <p className="mb-2 mt-0.5 text-xs text-muted-foreground">{t("comms.profile.backupBody")}</p>
             <ul className="grid grid-cols-2 gap-1 font-mono text-sm ltr-nums sm:grid-cols-4">
@@ -339,7 +407,7 @@ function TwoFactorPanel() {
           </Button>
         )}
         {!enabled && setup && (
-          <div className="flex flex-col gap-5 rounded-xl bg-muted/40 p-4 sm:flex-row">
+          <div className="flex flex-col items-center gap-5 rounded-2xl bg-muted/50 p-4 sm:flex-row sm:items-start">
             {setup.qrCodeDataUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={String(setup.qrCodeDataUrl)} alt={t("comms.profile.qrAlt")} width={168} height={168} className="h-[168px] w-[168px] shrink-0 rounded-lg bg-white p-2" />
@@ -378,6 +446,6 @@ function TwoFactorPanel() {
           </div>
         )}
       </div>
-    </Panel>
+    </Section>
   );
 }

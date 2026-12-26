@@ -65,4 +65,24 @@ describe("LoginForm", () => {
     expect(await screen.findByText("The ID or password is not correct.")).toBeInTheDocument();
     expect(replace).not.toHaveBeenCalled();
   });
+
+  it("keeps the button enabled and points at the empty box instead of greying out", async () => {
+    renderForm();
+    const button = screen.getByRole("button", { name: /log in/i });
+    expect(button).toBeEnabled();
+    fireEvent.submit(button.closest("form")!);
+    expect(await screen.findByText("Type your ID first.")).toBeInTheDocument();
+    expect(screen.getByLabelText(/ID/i, { selector: "input" })).toHaveFocus();
+    fireEvent.change(screen.getByLabelText(/ID/i, { selector: "input" }), { target: { value: "T-1" } });
+    fireEvent.submit(button.closest("form")!);
+    expect(await screen.findByText("Type your password.")).toBeInTheDocument();
+    expect(login).not.toHaveBeenCalled();
+  });
+
+  it("shows the first-time path as its own card", () => {
+    renderForm();
+    const card = screen.getByTestId("first-time-card");
+    expect(card).toHaveAttribute("href", "/set-password");
+    expect(card).toHaveTextContent("First time here?");
+  });
 });
