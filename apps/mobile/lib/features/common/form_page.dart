@@ -555,7 +555,7 @@ class _FormPageState extends ConsumerState<FormPage> {
         if (!didPop && _step > 0) _back();
       },
       child: Scaffold(
-        appBar: AppBar(title: Text(widget.title)),
+        appBar: AreaAppBar(title: Text(widget.title)),
         bottomNavigationBar: SafeArea(
           child: Padding(
             padding: EdgeInsets.fromLTRB(16, 8, 16, 12 + MediaQuery.viewInsetsOf(context).bottom),

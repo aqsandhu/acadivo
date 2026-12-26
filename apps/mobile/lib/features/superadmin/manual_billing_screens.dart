@@ -204,7 +204,7 @@ class _StudentAiPlansScreenState extends ConsumerState<StudentAiPlansScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(context.tr('Student AI plans'))),
+        appBar: AreaAppBar(title: Text(context.tr('Student AI plans'))),
         floatingActionButton: FloatingActionButton.extended(
           key: const Key('student-ai-grant'),
           onPressed: _grant,
@@ -420,7 +420,7 @@ class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
     final notCurrent = student.isNotEmpty && jAt(student, 'isCurrent') == false;
     final parents = jList(info?['parents']);
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Grant or extend a Student AI plan'))),
+      appBar: AreaAppBar(title: Text(context.tr('Grant or extend a Student AI plan'))),
       bottomNavigationBar: student.isNotEmpty && !notCurrent
           ? StickyBar(
               child: BusyButton(key: const Key('grant-save'), label: context.tr('Grant or extend'), icon: Icons.check_rounded, busy: _saving, onPressed: _save),
@@ -677,7 +677,7 @@ class _PaymentsLedgerScreenState extends ConsumerState<PaymentsLedgerScreen> {
   Widget build(BuildContext context) {
     final total = _total;
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Payments received'))),
+      appBar: AreaAppBar(title: Text(context.tr('Payments received'))),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('record-payment'),
         onPressed: _record,

@@ -4,6 +4,17 @@ All notable changes to the Acadivo platform will be documented in this file.
 
 ---
 
+## [2.2.0] - 2026-12-27 — New look, easier flows
+
+- One design system for web and app (`docs/DESIGN_SYSTEM.md`); every screen of all eight roles redesigned, English and Urdu,
+  light and dark, phone and desktop.
+- Homes start with what is waiting for the person; attendance, marks, fees and reports take far fewer taps.
+- Class, subject, fee and exam names in Urdu; the same rest-day message for every role.
+- Fixed: dialogs closing by themselves after a form, sign-out spreading to another device, unequal student counts,
+  blocked GPS for the driver's web console, password forms sent before the page was ready.
+
+---
+
 ## [2.1.0] - 2026-12-23 — Pricing model, AI, Phase 2 modules, hardening
 
 Status per requirement and test counts: [BUILD_LOG.md](./BUILD_LOG.md). Go-live steps: [GO_LIVE.md](./GO_LIVE.md).

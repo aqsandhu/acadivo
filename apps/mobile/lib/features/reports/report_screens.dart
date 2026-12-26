@@ -134,7 +134,7 @@ class _ChildReportsScreenState extends State<ChildReportsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Reports'))),
+      appBar: AreaAppBar(title: Text(context.tr('Reports'))),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('report-request'),
         onPressed: _request,
@@ -264,7 +264,7 @@ class _RequestReportScreenState extends ConsumerState<RequestReportScreen> {
     final t = Theme.of(context);
     final teachers = _teachers;
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Request a report'))),
+      appBar: AreaAppBar(title: Text(context.tr('Request a report'))),
       bottomNavigationBar: teachers == null || teachers.isEmpty
           ? null
           : Padding(
@@ -346,7 +346,7 @@ class MyReportsScreen extends StatelessWidget {
   const MyReportsScreen({super.key});
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(context.tr('Progress reports'))),
+        appBar: AreaAppBar(title: Text(context.tr('Progress reports'))),
         body: PagedList(
           path: ApiConstants.reportRequests,
           hints: const ['requests', 'reports'],
@@ -382,7 +382,7 @@ class _TeacherReportsScreenState extends State<TeacherReportsScreen> {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AreaAppBar(
           title: Text(context.tr('Report requests')),
           bottom: TabBar(tabs: [Tab(text: context.tr('Waiting')), Tab(text: context.tr('Sent'))]),
         ),
@@ -534,7 +534,7 @@ class _FillReportScreenState extends ConsumerState<FillReportScreen> {
     final cs = t.colorScheme;
     final name = widget.studentName ?? jName(jAt(widget.request, 'student'));
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Report for {name}', {'name': name}))),
+      appBar: AreaAppBar(title: Text(context.tr('Report for {name}', {'name': name}))),
       body: ResourceView(
         path: widget.request != null ? ApiConstants.reportPrefill(_requestId) : ApiConstants.reportStudentSummary(_studentId),
         builder: (context, d, _) {

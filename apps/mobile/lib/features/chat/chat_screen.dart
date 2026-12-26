@@ -319,7 +319,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final tone = context.area(Area.teal);
     final hasText = _input.text.trim().isNotEmpty;
     return Scaffold(
-      appBar: AppBar(
+      appBar: AreaAppBar(
         titleSpacing: 0,
         title: Row(children: [
           Avatar(name: widget.name, url: widget.avatar, radius: 20),

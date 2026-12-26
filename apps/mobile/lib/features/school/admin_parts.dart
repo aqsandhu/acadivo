@@ -127,6 +127,7 @@ class TotalBand extends StatelessWidget {
   final Widget? trailing;
   @override
   Widget build(BuildContext context) {
+    AreaScope.maybeOf(context)?.announceBanner();
     final t = Theme.of(context);
     final tone = context.area(area);
     return Container(
@@ -175,6 +176,8 @@ class ScreenBanner extends StatelessWidget {
     final tone = context.area(area);
     final card = AppTheme.cardColor(s);
     final urdu = context.isUrdu;
+    // This banner carries the area's icon: the app bar above keeps its band and drops its own.
+    AreaScope.maybeOf(context)?.announceBanner();
     return Container(
       padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 14, 14),
       decoration: BoxDecoration(

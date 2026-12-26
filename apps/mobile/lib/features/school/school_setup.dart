@@ -152,7 +152,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Classes & sections'))),
+      appBar: AreaAppBar(title: Text(context.tr('Classes & sections'))),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('add-class'),
         onPressed: () => _open(const ClassFormScreen()),
@@ -400,7 +400,7 @@ class _SubjectsScreenState extends ConsumerState<SubjectsScreen> {
       child: Builder(builder: (context) {
         final tabs = DefaultTabController.of(context);
         return Scaffold(
-          appBar: AppBar(
+          appBar: AreaAppBar(
             title: Text(context.tr('Subjects')),
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(52),
@@ -688,7 +688,7 @@ class _SchoolSettingsScreenState extends ConsumerState<SchoolSettingsScreen> {
     final t = Theme.of(context);
     final ready = !_loading && _error == null;
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('School settings'))),
+      appBar: AreaAppBar(title: Text(context.tr('School settings'))),
       bottomNavigationBar: ready
           ? StickyBar(
               child: BusyButton(key: const Key('settings-save'), label: context.tr('Save changes'), icon: Icons.check_rounded, busy: _saving, onPressed: _save),

@@ -151,7 +151,7 @@ class _StudentQaScreenState extends State<StudentQaScreen> {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AreaAppBar(
           title: Text(context.tr('Ask teacher')),
           bottom: TabBar(tabs: [Tab(text: context.tr('My questions')), Tab(text: context.tr('Class Q&A'))]),
         ),
@@ -207,7 +207,7 @@ class ChildClassQaScreen extends StatelessWidget {
   Widget build(BuildContext context) => DefaultTabController(
         length: 2,
         child: Scaffold(
-          appBar: AppBar(
+          appBar: AreaAppBar(
             title: Text(context.tr('Class Q&A')),
             bottom: TabBar(tabs: [Tab(text: context.tr("Child's questions")), Tab(text: context.tr('Class Q&A'))]),
           ),
@@ -319,7 +319,7 @@ class _AskQuestionScreenState extends ConsumerState<AskQuestionScreen> {
     final teachers = _teachers;
     final t = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Ask a question'))),
+      appBar: AreaAppBar(title: Text(context.tr('Ask a question'))),
       bottomNavigationBar: teachers == null || teachers.isEmpty
           ? null
           : Padding(
@@ -492,7 +492,7 @@ class _TeacherQaScreenState extends ConsumerState<TeacherQaScreen> {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AreaAppBar(
           title: Text(context.tr('Student questions')),
           bottom: TabBar(tabs: [Tab(text: context.tr('Waiting')), Tab(text: context.tr('Answered'))]),
         ),

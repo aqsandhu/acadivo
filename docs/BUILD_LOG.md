@@ -112,6 +112,23 @@ Principal timetable, fees, exams and grading pages on web and mobile.
   which model served it; the usage report shows checks on the fallback model.
 - Migration `20261223200000_student_ai_daily_limit` (new `StudentAiDailyUsage`, `AiInteraction.fallback`).
 
+### 2026-12-26/27 — Ease and beauty: redesign of web and app
+- Two reviews first (is it easy? is it beautiful?), then one design system, [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md): a school
+  skyline whose sky follows the hour, a scene for each role, one colour and icon per area of school life, "Waiting for
+  you" first on every home, Lexend/Figtree/Noto Nastaliq Urdu, a pine-and-marigold theme that is easy on the eyes, dark mode.
+- Every screen of the eight roles on web and app was reworked. Examples: marking attendance 6 taps → 2, entering
+  marks 9 → 1 before typing, asking for a report 5 → 2, a cash fee 4 → 3 with the receipt.
+- Class, subject, fee and exam names show in Urdu in Urdu mode (display only); rest days are told the same way to every role
+  (weekly rest days from the school's setting; dated holidays are not covered yet).
+- Independent scores, same yardstick (before → after, out of 10): web ease 6 → 8.5, beauty 6 → 8.5; app ease 6 → 8.5,
+  beauty 5.5 → 8.
+- Bugs found and fixed on the way: a dialog opened right after a form closed by itself; two sign-ins of one account in the same
+  second shared one access token, so logging out on one device signed the other out; active students were counted
+  differently on different pages; the driver's GPS was blocked on the web by our own Permissions-Policy; a password could
+  reach the address bar when a form was sent before the page was ready.
+- Tests: API 1,025, web 367 + 88 staff-flow + 102 live, end-to-end in a real browser 54 (72 skipped by design: screenshot captures, desktop-only flows on the phone project, one flow that reads the SMS log), app 248 (374 skipped: they need a live API), shared 83, socket 6: 0 failed.
+- Not checked: a real phone (the app was judged in a browser build), real map tiles, SMS, push, full Docker build.
+
 ## Needs the owner
 
 Everything below already works in the code with a **mock** (messages are printed in the server log,

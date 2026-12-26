@@ -17,7 +17,7 @@ class FeesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(title ?? context.tr('Fees'))),
+      appBar: AreaAppBar(title: Text(title ?? context.tr('Fees'))),
       body: ResourceView(
         path: path,
         builder: (context, d, _) {

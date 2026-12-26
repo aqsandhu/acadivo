@@ -31,6 +31,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { DateField } from "@/components/ui/date-field";
+import { ScrollRow } from "@/components/ui/scroll-row";
 
 const CATEGORIES = ["GENERAL", "EXAM", "HOLIDAY", "EVENT"] as const;
 
@@ -281,7 +282,7 @@ export default function NoticesPage() {
         <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("comms.notices.searchPh")} />
       </div>
       {/* Exams, holidays, events: readers filter the board by kind of notice. */}
-      <div role="group" aria-label={t("comms.notices.category")} className="-mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+      <ScrollRow role="group" aria-label={t("comms.notices.category")} className="-mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
         {["", ...CATEGORIES].map((c) => {
           const on = category === c;
           const kind = c ? KIND[c]! : null;
@@ -302,7 +303,7 @@ export default function NoticesPage() {
             </button>
           );
         })}
-      </div>
+      </ScrollRow>
 
       {q.initialLoading ? (
         <div className="surface p-5">

@@ -121,7 +121,7 @@ class _GradingSchemesScreenState extends ConsumerState<GradingSchemesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Grading scheme'))),
+      appBar: AreaAppBar(title: Text(context.tr('Grading scheme'))),
       body: ResourceView(
         key: _view,
         path: ApiConstants.gradingSchemes,
@@ -242,7 +242,7 @@ class _ResultsPublishScreenState extends ConsumerState<ResultsPublishScreen> {
     final cs = widget.classSection;
     final last = _last;
     return Scaffold(
-      appBar: AppBar(
+      appBar: AreaAppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(context.tr('Results'), style: t.textTheme.titleMedium),
           Text(context.cls(cs.label), style: t.textTheme.bodySmall),

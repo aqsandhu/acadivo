@@ -128,7 +128,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   Widget build(BuildContext context) {
     final manage = _canManage;
     if (manage == null) {
-      return Scaffold(appBar: AppBar(title: Text(context.tr('Library'))), body: const SkeletonList());
+      return Scaffold(appBar: AreaAppBar(title: Text(context.tr('Library'))), body: const SkeletonList());
     }
     final tabs = <(String, Widget)>[
       if (widget.reader) (context.tr('My books'), const ReaderLibraryView(path: ApiConstants.libraryMe, canRenew: true)),
@@ -138,7 +138,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     return DefaultTabController(
       length: tabs.length,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AreaAppBar(
           title: Text(context.tr('Library')),
           bottom: TabBar(isScrollable: tabs.length > 2, tabAlignment: tabs.length > 2 ? TabAlignment.start : null, tabs: [for (final t in tabs) Tab(text: t.$1)]),
         ),
@@ -159,7 +159,7 @@ class ChildLibraryScreen extends StatelessWidget {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AreaAppBar(
           title: Text(childName.isEmpty ? context.tr('Library') : '${context.tr('Library')} · $childName'),
           bottom: TabBar(tabs: [Tab(text: context.tr('Books')), Tab(text: context.tr('Catalogue'))]),
         ),

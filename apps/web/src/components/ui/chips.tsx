@@ -2,8 +2,12 @@
 
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ScrollRow } from "./scroll-row";
 
-/** Multi-select as toggle chips (big tap targets, works well on phones). */
+/**
+ * Multi-select as toggle chips (big tap targets, works well on phones). A caller that keeps the chips
+ * on one scrolling line gets a soft fade on the edge with more chips, and the chosen chip in view.
+ */
 export function ChipGroup<V extends string>({
   options,
   value,
@@ -24,7 +28,7 @@ export function ChipGroup<V extends string>({
     onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
   };
   return (
-    <div role="group" aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
+    <ScrollRow role="group" aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
       {options.map((o) => {
         const on = value.includes(o.value);
         return (
@@ -43,6 +47,6 @@ export function ChipGroup<V extends string>({
           </button>
         );
       })}
-    </div>
+    </ScrollRow>
   );
 }

@@ -63,7 +63,8 @@ class Feature {
   IconData get icon => style.icon;
   FeatureGroup get group => style.group;
 
-  void open(BuildContext context) => push(context, builder(context));
+  /// Opens the screen in this feature's colour: its app bar and every screen opened from it follow.
+  void open(BuildContext context) => push(context, AreaScope(area: area, icon: icon, child: builder(context)));
 }
 
 /// A block of tiles on a home screen.
@@ -87,6 +88,9 @@ const Map<UserRole, List<String>> _dailyJobs = {
 
 /// The school office's daily tiles, in this order.
 const _officeDaily = ['fee-collection', 'new-student', 'people', 'notify', 'attendance', 'notices'];
+
+/// The platform owner's daily tiles, in this order (the website's home shows the same six jobs).
+const _platformDaily = ['schools', 'payments', 'announcement', 'ads', 'plans', 'analytics'];
 
 /// Office tiles that give up their place among the daily six.
 const _officeLater = {'teacher-activity': FeatureGroup.academics, 'ptm': FeatureGroup.services};
@@ -113,6 +117,18 @@ List<FeatureSection> homeSections(UserRole role, List<Feature> features) {
       for (final g in FeatureGroup.values)
         if (g != FeatureGroup.daily && features.any((f) => groupOf(f) == g))
           FeatureSection(g.title, features.where((f) => groupOf(f) == g).toList()),
+    ];
+  }
+  if (role == UserRole.superAdmin) {
+    final daily = [
+      for (final id in _platformDaily)
+        for (final f in features)
+          if (f.id == id) f,
+    ];
+    final rest = features.where((f) => !_platformDaily.contains(f.id)).toList();
+    return [
+      if (daily.isNotEmpty) FeatureSection(FeatureGroup.daily.title, daily, primary: true),
+      if (rest.isNotEmpty) FeatureSection(trKey('Platform'), rest),
     ];
   }
   if (const [UserRole.principal, UserRole.superAdmin].contains(role)) {
@@ -143,7 +159,7 @@ List<FeatureSection> homeSections(UserRole role, List<Feature> features) {
 }
 
 Widget _needsChild(BuildContext context) => Scaffold(
-      appBar: AppBar(),
+      appBar: AreaAppBar(),
       body: FriendlyEmpty(
         area: Area.slate,
         message: context.tr('No child is linked to your account yet. Please contact the school office.'),

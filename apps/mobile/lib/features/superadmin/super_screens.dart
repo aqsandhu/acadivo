@@ -229,7 +229,7 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Schools'))),
+      appBar: AreaAppBar(title: Text(context.tr('Schools'))),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('add-school'),
         onPressed: _add,
@@ -378,7 +378,7 @@ class _AdsAdminScreenState extends ConsumerState<AdsAdminScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Advertisements'))),
+      appBar: AreaAppBar(title: Text(context.tr('Advertisements'))),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('ad-new'),
         onPressed: _new,

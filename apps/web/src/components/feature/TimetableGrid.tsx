@@ -13,6 +13,7 @@ import type { Area } from "@/lib/areas";
 import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/states";
 import { shown } from "@/lib/i18n/names";
+import { ScrollRow } from "@/components/ui/scroll-row";
 
 const DAYS = [1, 2, 3, 4, 5, 6];
 /** Hues a subject can take: the area palette, so the timetable belongs to the same family as the rest of the app. */
@@ -202,7 +203,7 @@ export function TimetableGrid({
 
       {/* Phones */}
       <div className="md:hidden print:hidden">
-        <div className="-mx-1 mb-4 flex snap-x gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label={t("classroom.timetable.day")}>
+        <ScrollRow className="-mx-1 mb-4 flex snap-x gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label={t("classroom.timetable.day")}>
           {DAYS.map((d) => (
             <button
               key={d}
@@ -220,7 +221,7 @@ export function TimetableGrid({
               {d === today && <span className="sr-only"> ({t("classroom.timetable.today")})</span>}
             </button>
           ))}
-        </div>
+        </ScrollRow>
         {!dayHasAny && !onAdd ? (
           <p className="rounded-2xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
             {tx(`enums.day.${day}`)}: {t("classroom.timetable.free")}

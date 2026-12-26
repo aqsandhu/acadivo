@@ -40,7 +40,7 @@ class _OffersScreenState extends ConsumerState<OffersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Offers'))),
+      appBar: AreaAppBar(title: Text(context.tr('Offers'))),
       body: PagedList(
         path: ApiConstants.adFeed,
         hints: const ['ads', 'advertisements'],

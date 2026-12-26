@@ -78,7 +78,7 @@ export function Hero({
               .flatMap((part, i) => (i === 0 ? [part] : [<bdi key={i} className="rtl:font-medium rtl:tracking-normal">{user?.firstName ?? ""}</bdi>, part]))}
           </h1>
           {/* On phones the line is only read out: the jobs below say the same with more use. */}
-          {subtitle && <p className="mt-1.5 max-w-md text-[15px] text-white max-sm:sr-only">{subtitle}</p>}
+          {subtitle && <p className="mt-1.5 max-w-sm text-[15px] text-white max-sm:sr-only">{subtitle}</p>}
         </div>
         {actions && <div className={ACTIONS}>{actions}</div>}
         {children && <div className="rounded-2xl border border-white/20 bg-white/[.14] p-3 backdrop-blur-md sm:p-4">{children}</div>}

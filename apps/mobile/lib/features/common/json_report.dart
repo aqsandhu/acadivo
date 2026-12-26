@@ -171,7 +171,7 @@ class ReportPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title)),
+        appBar: AreaAppBar(title: Text(title)),
         body: ResourceView(
           path: path,
           query: query,

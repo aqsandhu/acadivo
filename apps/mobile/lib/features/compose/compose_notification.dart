@@ -353,7 +353,7 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
     final who = _audienceText();
     final fixedPerson = widget.person != null;
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Send notification'))),
+      appBar: AreaAppBar(title: Text(context.tr('Send notification'))),
       bottomNavigationBar: StickyBar(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(

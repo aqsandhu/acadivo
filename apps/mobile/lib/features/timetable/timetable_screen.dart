@@ -102,7 +102,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
   Widget build(BuildContext context) {
     final editable = widget.onAdd != null;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title ?? context.tr('Timetable'))),
+      appBar: AreaAppBar(title: Text(widget.title ?? context.tr('Timetable'))),
       floatingActionButton: editable
           ? FloatingActionButton.extended(
               key: const Key('timetable-add'),

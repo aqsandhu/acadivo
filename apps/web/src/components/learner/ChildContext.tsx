@@ -11,6 +11,7 @@ import { shown } from "@/lib/i18n/names";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { Avatar } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
+import { ScrollRow } from "@/components/ui/scroll-row";
 
 const KEY = "acadivo.parent.child";
 
@@ -106,7 +107,7 @@ export function ChildSwitcher({ className }: { className?: string }) {
   const { children, child, setChildId } = useChild();
   if (children.length < 2) return null;
   return (
-    <div role="radiogroup" aria-label={t("family.child.choose")} className={cn("-mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1 no-print", className)}>
+    <ScrollRow role="radiogroup" aria-label={t("family.child.choose")} className={cn("-mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1 no-print", className)}>
       {children.map((k) => {
         const on = k.id === child?.id;
         return (
@@ -129,6 +130,6 @@ export function ChildSwitcher({ className }: { className?: string }) {
           </button>
         );
       })}
-    </div>
+    </ScrollRow>
   );
 }

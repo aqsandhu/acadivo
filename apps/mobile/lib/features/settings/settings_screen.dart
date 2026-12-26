@@ -90,7 +90,7 @@ class NotificationSettingsScreen extends ConsumerWidget {
     final s = ref.watch(settingsProvider);
     final ctrl = ref.read(settingsProvider.notifier);
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Notification sound'))),
+      appBar: AreaAppBar(title: Text(context.tr('Notification sound'))),
       body: ListView(padding: kPagePadding, children: [
         AppCard(
           padding: const EdgeInsets.symmetric(vertical: 6),
@@ -211,7 +211,7 @@ class _TwoFactorSettingsScreenState extends ConsumerState<TwoFactorSettingsScree
     final secret = jStr(_setup, ['secret', 'base32', 'manualEntryKey']);
     final qr = jStr(_setup, ['qrCode', 'qrCodeDataUrl', 'qr']);
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Two-step sign in'))),
+      appBar: AreaAppBar(title: Text(context.tr('Two-step sign in'))),
       body: ListView(padding: kPagePadding, children: [
         AppCard(
           color: enabled ? Tone.good.soft(t.colorScheme) : null,

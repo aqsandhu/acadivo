@@ -82,7 +82,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AreaAppBar(
           title: Text(context.tr('Platform plans & subscriptions')),
           bottom: PreferredSize(
             preferredSize: const Size.fromHeight(52),

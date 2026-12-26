@@ -32,6 +32,7 @@ import { DutyHolders } from "@/components/feature/library/LibraryStaff";
 import { DishImage, OrderCard, pkDateKey, refreshCanteen, useDishName } from "./CanteenFamily";
 import { shown } from "@/lib/i18n/names";
 import { DateField } from "@/components/ui/date-field";
+import { ScrollRow } from "@/components/ui/scroll-row";
 
 const CATEGORIES = ["MEAL", "SNACK", "DRINK", "DESSERT", "FRUIT", "OTHER"] as const;
 const DAYS = ["0", "1", "2", "3", "4", "5", "6"] as const;
@@ -126,7 +127,7 @@ export function CanteenOrdersDesk() {
       <section aria-label={t("canteen.tabs.today")} className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-[17px] font-semibold">{isToday ? t("canteen.order.boardToday") : t("canteen.tabs.today")}</h2>
-          <div role="group" aria-label={t("common.status")} className="-mx-4 flex max-w-[100vw] gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+          <ScrollRow role="group" aria-label={t("common.status")} className="-mx-4 flex max-w-[100vw] gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
             {(["", "PLACED", "PREPARING", "READY", "COLLECTED", "CANCELLED"] as const).map((st) => (
               <button
                 key={st || "all"}
@@ -138,7 +139,7 @@ export function CanteenOrdersDesk() {
                 {st ? tx(`canteen.status.${st}`) : t("canteen.order.board")}
               </button>
             ))}
-          </div>
+          </ScrollRow>
         </div>
         {orders.error && !orders.data ? (
           <ErrorState error={orders.error} onRetry={() => void orders.reload()} className="surface" />

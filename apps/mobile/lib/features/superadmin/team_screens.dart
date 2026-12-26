@@ -61,7 +61,7 @@ class _SuperAdminsScreenState extends ConsumerState<SuperAdminsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Super admin team'))),
+      appBar: AreaAppBar(title: Text(context.tr('Super admin team'))),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('team-add'),
         onPressed: _add,
@@ -198,7 +198,7 @@ class _SuperAdminPermissionsScreenState extends ConsumerState<SuperAdminPermissi
     final t = Theme.of(context);
     final name = jName(widget.admin, context.tr('Permissions'));
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Permissions'))),
+      appBar: AreaAppBar(title: Text(context.tr('Permissions'))),
       bottomNavigationBar: StickyBar(
         child: BusyButton(key: const Key('perm-save'), label: context.tr('Save'), icon: Icons.check_rounded, busy: _busy, onPressed: _save),
       ),

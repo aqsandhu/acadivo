@@ -175,8 +175,17 @@ final _money = NumberFormat('#,##0', 'en');
 /// 100000 → 100,000.
 String fmtCount(num? v) => _money.format(v ?? 0);
 
-/// "Rs 54,000" with a no-break space, so "Rs" never ends a line alone.
-String fmtMoney(num? v) => 'Rs$nbsp${_money.format(v ?? 0)}';
+/// Language amounts are written in ('en' or 'ur'). Set by the app whenever the language changes
+/// (`app.dart`); a formatter has no context, and money is written in a hundred places.
+String moneyLanguage = 'en';
+
+/// English "Rs 54,000", Urdu «54,000 روپے» as on the website. A no-break space keeps the amount
+/// and its unit on one line; the Urdu form is a sealed right-to-left island, so it reads
+/// number-then-«روپے» wherever it is dropped (also inside left-to-right number blocks).
+String fmtMoney(num? v) {
+  final n = _money.format(v ?? 0);
+  return moneyLanguage == 'ur' ? '$_rli$n$nbspروپے$_pdi' : 'Rs$nbsp$n';
+}
 
 String fmtPercent(num? v) => v == null ? '—' : '${v.toStringAsFixed(v % 1 == 0 ? 0 : 1)}%';
 

@@ -124,7 +124,7 @@ class _PlanBillingScreenState extends ConsumerState<PlanBillingScreen> {
   Widget build(BuildContext context) {
     final plans = ref.watch(plansProvider);
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Our plan & billing'))),
+      appBar: AreaAppBar(title: Text(context.tr('Our plan & billing'))),
       body: ResourceView(
         key: _view,
         path: ApiConstants.billingSubscription,
@@ -354,7 +354,7 @@ class ParentAiScreen extends StatelessWidget {
   final String childName;
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(context.tr('AI study helper'))),
+        appBar: AreaAppBar(title: Text(context.tr('AI study helper'))),
         body: ListView(padding: kPagePadding, children: [
           const Center(child: SpotIllustration(Area.violet, size: 112)),
           const SizedBox(height: 8),
@@ -381,7 +381,7 @@ class SuperAiSettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) => DefaultTabController(
         length: 2,
         child: Scaffold(
-          appBar: AppBar(
+          appBar: AreaAppBar(
             title: Text(context.tr('AI models & pricing')),
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(52),

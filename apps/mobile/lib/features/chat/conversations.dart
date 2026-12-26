@@ -272,7 +272,7 @@ class _ContactPickerScreenState extends ConsumerState<ContactPickerScreen> {
     };
     final t = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title ?? context.tr('New message'))),
+      appBar: AreaAppBar(title: Text(widget.title ?? context.tr('New message'))),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),

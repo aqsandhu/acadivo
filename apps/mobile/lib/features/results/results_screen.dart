@@ -48,7 +48,7 @@ class ResultsScreen extends StatelessWidget {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AreaAppBar(
           title: Text(title ?? context.tr('Results')),
           bottom: TabBar(tabs: [Tab(text: context.tr('Report cards')), Tab(text: context.tr('Test marks'))]),
         ),
@@ -185,7 +185,7 @@ class ResultDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: AreaAppBar(
           title: Text('${context.tr(statusLabel(jStr(summary, ['term'])))} · ${ltr(jStr(summary, ['academicYear']))}')),
       body: ResourceView(
         path: path,

@@ -28,6 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { isGatewayOff } from "@/components/learner/FeesView";
 import { shown } from "@/lib/i18n/names";
+import { ScrollRow } from "@/components/ui/scroll-row";
 
 export const orderTone = (s?: string): Tone => (s === "READY" ? "success" : s === "COLLECTED" ? "neutral" : s === "CANCELLED" ? "danger" : s === "PREPARING" ? "warning" : "info");
 export const refreshCanteen = () => invalidate("/canteen");
@@ -553,7 +554,7 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
   return (
     <div className={cn("grid gap-6 lg:grid-cols-[1fr_340px]", count > 0 && "max-lg:pb-28")}>
       <div className="min-w-0 space-y-4">
-        <div role="radiogroup" aria-label={t("canteen.menu.date")} className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+        <ScrollRow role="radiogroup" aria-label={t("canteen.menu.date")} className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
           {days.map((d, n) => (
             <button
               key={d}
@@ -576,7 +577,7 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
               {week?.[d] && !week[d]!.open && <span className="text-[11px] leading-tight">{t("canteen.menu.closedShort")}</span>}
             </button>
           ))}
-        </div>
+        </ScrollRow>
         {menu.data && (
           <p className={cn("flex items-center gap-2 rounded-2xl px-3.5 py-2.5 text-sm font-medium", open ? "bg-success/10 text-[hsl(var(--success-ink))]" : "bg-muted text-muted-foreground")}>
             <CalendarDays className="h-4 w-4 shrink-0" aria-hidden />
@@ -594,7 +595,7 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
         )}
         {menu.data?.note && <p dir="auto" className="rounded-2xl bg-muted p-3 text-sm">{String(menu.data.note)}</p>}
         {cats.length > 1 && (
-          <div role="group" aria-label={t("canteen.item.category")} className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+          <ScrollRow role="group" aria-label={t("canteen.item.category")} className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
             {["", ...cats].map((c) => {
               const on = cat === c;
               const kind = c ? (FOOD[c] ?? FOOD.OTHER!) : null;
@@ -606,7 +607,7 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
                 </button>
               );
             })}
-          </div>
+          </ScrollRow>
         )}
         {menu.error && !menu.data ? (
           <ErrorState error={menu.error} onRetry={() => void menu.reload()} className="surface" />

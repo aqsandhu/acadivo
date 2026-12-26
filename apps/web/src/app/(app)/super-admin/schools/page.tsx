@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, Building2, KeyRound, Plus, Users, Wand2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, ChevronRight, KeyRound, MapPin, Plus, Users, Wand2 } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -22,15 +22,15 @@ import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChipGroup } from "@/components/ui/chips";
-import { DataTable } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/dialog";
 import { DrawnTick } from "@/components/ui/drawn-tick";
 import { Field, FieldGroup, FormError, FormGrid } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
+import { Pagination } from "@/components/ui/pagination";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
-import { EmptyState } from "@/components/ui/states";
+import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { ChoiceCard, MoreOptions, PlanPill, SchoolMark, Steps, TIERS } from "../_parts";
 
 const STATUSES = ["ACTIVE", "PENDING", "SUSPENDED", "INACTIVE"] as const;
@@ -108,64 +108,82 @@ function SchoolsInner() {
           </div>
         </MoreOptions>
       </div>
-      <DataTable
-        rows={q.data ? rows : undefined}
-        loading={q.loading}
-        error={q.error}
-        onRetry={() => void q.reload()}
-        meta={q.meta}
-        onPage={setPage}
-        rowKey={(r) => String(r.id)}
-        rowHref={(r) => `/super-admin/schools/${r.id}`}
-        empty={
-          filtered ? (
+      {q.error && !q.data ? (
+        <div className="surface">
+          <ErrorState error={q.error} onRetry={() => void q.reload()} />
+        </div>
+      ) : !q.data ? (
+        <div className="surface">
+          <ListSkeleton rows={6} />
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="surface">
+          {filtered ? (
             <EmptyState illustration="search" title={t("platform.schools.noneFound")} description={t("platform.schools.noneFoundHint")} action={<Button variant="outline" onClick={clear}>{t("platform.ui.clearFilters")}</Button>} />
           ) : (
             <EmptyState title={t("platform.dash.noSchoolsYet")} description={t("platform.schools.emptyHint")} action={canManage ? <Button onClick={() => setOnboard(true)}><Plus /> {t("platform.schools.onboard")}</Button> : undefined} />
-          )
-        }
-        columns={[
-          {
-            key: "name",
-            header: t("platform.schools.institute"),
-            primary: true,
-            cell: (r) => (
-              <div className="flex items-center gap-3">
-                <SchoolMark name={r.name} code={r.code} logoUrl={r.logoUrl} size={40} />
-                <div className="min-w-0">
-                  <p className="font-medium leading-snug [overflow-wrap:anywhere]">{String(r.name)}</p>
-                  <p className="text-xs font-normal text-muted-foreground">
-                    <span className="ltr-nums">{String(r.code ?? "")}</span> · {tx(`enums.tenantType.${r.type}`)}
-                  </p>
-                </div>
-              </div>
-            ),
-          },
-          { key: "city", header: t("platform.schools.location"), meta: true, cell: (r) => [r.city, r.province ? tx(provinceKey(String(r.province))) : ""].filter(Boolean).join(", ") },
-          {
-            key: "users",
-            header: t("platform.schools.students"),
-            meta: true,
-            cell: (r) => (
-              <span className="inline-flex items-center gap-1.5">
-                <Users className="h-3.5 w-3.5 text-muted-foreground md:hidden" aria-hidden />
-                <span className="ltr-nums">{f.number(pickNum(r, "_count.students"))}</span>
-                <span className="md:hidden">{t("platform.schools.students")}</span>
-              </span>
-            ),
-            align: "end",
-          },
-          { key: "plan", header: t("platform.schools.plan"), trailing: true, cell: (r) => <PlanPill tier={r.subscriptionPlan} /> },
-          {
-            key: "status",
-            header: t("common.status"),
-            meta: true,
-            // The everyday state stays quiet: only a school that needs a look gets a coloured word.
-            cell: (r) => (r.isDeleted ? <Badge tone="danger">{t("platform.schools.deletedBadge")}</Badge> : r.status === "ACTIVE" ? <span className="hidden md:inline"><Badge tone="quiet">{statusLabel("ACTIVE")}</Badge></span> : <Badge tone={r.status === "INACTIVE" ? "neutral" : toneFor(String(r.status))}>{statusLabel(String(r.status))}</Badge>),
-          },
-          { key: "joined", header: t("platform.schools.joined"), cell: (r) => f.date(r.createdAt), mobileHidden: true },
-        ]}
-      />
+          )}
+        </div>
+      ) : (
+        <>
+          {/* One card per school, the whole card opens it: mark, name, where it is, then plan / status / size as chips. */}
+          <ul data-testid="school-list" className={cn("grid gap-3 md:grid-cols-2 2xl:grid-cols-3", q.loading && "opacity-70 transition-opacity")}>
+            {rows.map((r) => {
+              const place = [r.city, r.province ? tx(provinceKey(String(r.province))) : ""].filter(Boolean).join(", ");
+              const students = (r._count as Rec | undefined)?.students;
+              return (
+                <li key={String(r.id)}>
+                  <Link
+                    href={`/super-admin/schools/${r.id}`}
+                    data-testid="school-row"
+                    className={cn(
+                      "group flex h-full items-start gap-3.5 rounded-2xl border bg-card p-4 shadow-soft transition hover:-translate-y-px hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[.995] dark:shadow-none motion-reduce:transform-none",
+                      r.isDeleted && "opacity-75"
+                    )}
+                  >
+                    <SchoolMark name={r.name} code={r.code} logoUrl={r.logoUrl} size={56} />
+                    <span className="min-w-0 flex-1">
+                      <span className="font-display block text-[18px] font-semibold leading-snug [overflow-wrap:anywhere]">
+                        <bdi>{String(r.name)}</bdi>
+                      </span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+                        {place && (
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                            {place}
+                          </span>
+                        )}
+                        {place && r.code ? <span aria-hidden className="text-muted-foreground/50">·</span> : null}
+                        <bdi className="font-mono text-[13px] ltr-nums">{String(r.code ?? "")}</bdi>
+                      </span>
+                      <span className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        <PlanPill tier={r.subscriptionPlan} />
+                        {r.isDeleted ? <Badge tone="danger">{t("platform.schools.deletedBadge")}</Badge> : <Badge tone={r.status === "INACTIVE" ? "neutral" : toneFor(String(r.status))}>{statusLabel(String(r.status))}</Badge>}
+                        <Badge tone="quiet">{tx(`enums.tenantType.${r.type}`)}</Badge>
+                      </span>
+                      <span className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-muted-foreground">
+                        {students !== undefined && students !== null && (
+                          <span className="inline-flex items-center gap-1.5 font-medium text-foreground/80">
+                            <Users className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+                            {t("platform.schools.factStudents", { n: f.number(Number(students)) })}
+                          </span>
+                        )}
+                        {r.createdAt ? <span>{t("platform.schools.joined")}: {f.date(r.createdAt)}</span> : null}
+                      </span>
+                    </span>
+                    <ChevronRight aria-hidden className="mt-4 h-5 w-5 shrink-0 text-muted-foreground/50 transition group-hover:text-primary rtl:rotate-180" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          {q.meta && (
+            <div className="surface mt-3 overflow-clip [&>*]:border-t-0">
+              <Pagination page={q.meta.page} totalPages={q.meta.totalPages ?? 1} total={q.meta.total} onPage={setPage} />
+            </div>
+          )}
+        </>
+      )}
       {onboard && canManage && (
         <OnboardModal
           onClose={() => {

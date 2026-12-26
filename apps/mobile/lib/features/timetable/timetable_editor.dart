@@ -312,7 +312,7 @@ class _PeriodFormScreenState extends ConsumerState<PeriodFormScreen> {
     final periodNo = int.tryParse(_period.text.trim());
     final assignedTeacher = _subjectId == null ? null : _assigned[_subjectId];
     return Scaffold(
-      appBar: AppBar(
+      appBar: AreaAppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(context.tr(_editing ? 'Change period' : 'Add period'), style: t.textTheme.titleMedium),
           Text(context.cls(widget.classSection.label), style: t.textTheme.bodySmall),

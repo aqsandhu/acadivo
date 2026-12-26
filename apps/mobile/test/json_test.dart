@@ -51,6 +51,12 @@ void main() {
 
     test('formatting', () {
       expect(fmtMoney(12500), 'Rs\u00A012,500', reason: 'a no-break space: "Rs" never ends a line alone');
+      // Urdu writes the unit as a word after the number, like the website; the value itself is the same.
+      moneyLanguage = 'ur';
+      addTearDown(() => moneyLanguage = 'en');
+      expect(fmtMoney(4500), '\u20674,500\u00A0روپے\u2069', reason: 'sealed right-to-left: reads number, then the word');
+      expect(startsRtl(fmtMoney(4500)), isTrue, reason: 'an Urdu sentence takes it in without sealing it left-to-right');
+      moneyLanguage = 'en';
       expect(fmtPercent(92.5), '92.5%');
       expect(fmtPercent(80), '80%');
       expect(fmtPercent(null), '—');

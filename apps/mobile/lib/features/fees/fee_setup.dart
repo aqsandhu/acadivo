@@ -102,7 +102,7 @@ class FeeStructuresScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Fee structures'))),
+      appBar: AreaAppBar(title: Text(context.tr('Fee structures'))),
       body: ResourceView(
         path: ApiConstants.feeStructures,
         builder: (context, d, _) {
@@ -234,7 +234,7 @@ class _FeeDiscountsScreenState extends ConsumerState<FeeDiscountsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Discounts'))),
+      appBar: AreaAppBar(title: Text(context.tr('Discounts'))),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('add-discount'),
         onPressed: () => _open(const AddDiscountScreen()),

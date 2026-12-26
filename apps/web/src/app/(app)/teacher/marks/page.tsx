@@ -177,6 +177,11 @@ export default function TeacherMarks() {
 
   const nextSection = saved ? sectionOptions.find((s) => s.value !== sectionId) : undefined;
   const shownExams = allExams || examList.length <= EXAMS_FIRST ? examList : examList.filter((e, i) => i < EXAMS_FIRST || e.id === examId);
+  /** "Class" + "5-A" for a numbered class (word and number shown apart), the translated name otherwise ("نرسری"). */
+  const examClass = (e: Rec) => {
+    const short = shortClassLabel(pickStr(e, "class.name"), pickStr(e, "section.name") || undefined, locale);
+    return /^\d/.test(short) ? { word: t("common.class"), name: short } : { word: "", name: short };
+  };
   const examTitle = (e: Rec) => {
     const subj = pickStr(e, "subject.name");
     const name = String(e.name ?? "");
@@ -231,8 +236,10 @@ export default function TeacherMarks() {
                     on ? "border-area-violet bg-area-violet/[.07] shadow-[inset_0_0_0_1px_hsl(var(--area-violet))]" : "hover:border-area-violet/40"
                   )}
                 >
-                  <span className={cn("flex h-11 min-w-11 shrink-0 items-center justify-center rounded-[13px] px-1.5 font-display text-[15px] font-semibold ltr-nums", on ? "bg-area-violet text-area-on shadow-tile" : "bg-area-violet/[.12] text-area-violet dark:bg-area-violet/[.16]")}>
-                    {shortClassLabel(pickStr(e, "class.name"))}
+                  {/* A labelled tile: "Class" over the number, so 5, 8 and 10 are never bare numbers. */}
+                  <span className={cn("flex min-h-12 min-w-[3.25rem] shrink-0 flex-col items-center justify-center rounded-[13px] px-2 py-1 font-display font-semibold", on ? "bg-area-violet text-area-on shadow-tile" : "bg-area-violet/[.12] text-area-violet dark:bg-area-violet/[.16]")}>
+                    {examClass(e).word && <span className="text-[11px] font-medium leading-tight opacity-85">{examClass(e).word}</span>}
+                    <bdi className={cn("ltr-nums leading-tight", examClass(e).word ? "text-[17px]" : "text-[14px]")}>{examClass(e).name}</bdi>
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block font-semibold leading-snug">

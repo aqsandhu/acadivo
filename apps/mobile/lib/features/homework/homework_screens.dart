@@ -207,7 +207,7 @@ class _StudentHomeworkScreenState extends State<StudentHomeworkScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title ?? context.tr('Homework'))),
+      appBar: AreaAppBar(title: Text(widget.title ?? context.tr('Homework'))),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.only(top: 6, bottom: 2),
@@ -373,7 +373,7 @@ class _HomeworkDetailScreenState extends ConsumerState<HomeworkDetailScreen> {
     final desc = jStr(hw, ['description']);
     final maxMarks = jNum(hw, ['maxMarks']);
     return Scaffold(
-      appBar: AppBar(title: Text(context.subj(subject))),
+      appBar: AreaAppBar(title: Text(context.subj(subject))),
       bottomNavigationBar: canAnswer
           ? Padding(
               // Stays above the keyboard.
@@ -517,7 +517,7 @@ class _TeacherHomeworkScreenState extends State<TeacherHomeworkScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Homework'))),
+      appBar: AreaAppBar(title: Text(context.tr('Homework'))),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('hw-give'),
         onPressed: _give,
@@ -708,7 +708,7 @@ class _CreateHomeworkScreenState extends ConsumerState<CreateHomeworkScreen> {
     final classes = _classes;
     final cs = _cs;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.classSection == null ? context.tr('Give homework') : '${context.tr('Give homework')} · ${context.cls(cs?.label ?? '')}')),
+      appBar: AreaAppBar(title: Text(widget.classSection == null ? context.tr('Give homework') : '${context.tr('Give homework')} · ${context.cls(cs?.label ?? '')}')),
       bottomNavigationBar: cs == null
           ? null
           : Padding(
@@ -887,7 +887,7 @@ class _SubmissionsScreenState extends ConsumerState<SubmissionsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AreaAppBar(title: Text(widget.title)),
       body: ResourceView(
         key: _view,
         path: ApiConstants.homeworkSubmissions(widget.homeworkId),

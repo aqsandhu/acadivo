@@ -735,7 +735,7 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
 class DriverTripScreen extends StatelessWidget {
   const DriverTripScreen({super.key});
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: Text(context.tr('My van'))), body: const DriverTripView());
+  Widget build(BuildContext context) => Scaffold(appBar: AreaAppBar(title: Text(context.tr('My van'))), body: const DriverTripView());
 }
 
 // ── Live positions for viewers ─────────────────────────────────────────────
@@ -839,7 +839,7 @@ class _FamilyVanScreenState extends ConsumerState<FamilyVanScreen> with VanWatch
   Widget build(BuildContext context) {
     final title = widget.childName.isEmpty ? context.tr('School van') : '${context.tr('School van')} · ${widget.childName}';
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AreaAppBar(title: Text(title)),
       body: ResourceView(
         key: _view,
         path: ApiConstants.transportMy,
@@ -1173,7 +1173,7 @@ class _FleetScreenState extends ConsumerState<FleetScreen> with VanWatcher {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('School vans'))),
+      appBar: AreaAppBar(title: Text(context.tr('School vans'))),
       body: ResourceView(
         key: _view,
         path: ApiConstants.transportFleetLive,

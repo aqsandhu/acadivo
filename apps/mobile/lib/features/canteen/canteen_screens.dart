@@ -141,7 +141,7 @@ class CanteenFamilyScreen extends StatelessWidget {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AreaAppBar(
           title: Text(context.dot([context.tr('Canteen'), childName])),
           bottom: TabBar(tabs: [Tab(text: context.tr('Order lunch')), Tab(text: context.tr('My orders'))]),
         ),
@@ -643,7 +643,7 @@ class _CanteenTopUpScreenState extends ConsumerState<CanteenTopUpScreen> {
     final t = Theme.of(context);
     const methods = {'JAZZCASH': Icons.phone_android_rounded, 'EASYPAYSA': Icons.phone_iphone_rounded, 'CARD': Icons.credit_card_rounded};
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Top up online'))),
+      appBar: AreaAppBar(title: Text(context.tr('Top up online'))),
       bottomNavigationBar: s == null
           ? StickyBar(child: BusyButton(label: context.tr('Continue'), icon: Icons.arrow_forward_rounded, busy: _busy, onPressed: _start))
           : null,
@@ -779,17 +779,17 @@ class _CanteenCounterScreenState extends ConsumerState<CanteenCounterScreen> {
   @override
   Widget build(BuildContext context) {
     final manage = _canManage;
-    if (manage == null) return Scaffold(appBar: AppBar(title: Text(context.tr('Canteen'))), body: const SkeletonList());
+    if (manage == null) return Scaffold(appBar: AreaAppBar(title: Text(context.tr('Canteen'))), body: const SkeletonList());
     if (!manage) {
       return Scaffold(
-        appBar: AppBar(title: Text(context.tr('Canteen'))),
+        appBar: AreaAppBar(title: Text(context.tr('Canteen'))),
         body: FriendlyEmpty(area: Area.clay, message: context.tr('The canteen counter is run by the administration and the canteen managers they choose.')),
       );
     }
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AreaAppBar(
           title: Text(context.tr('Canteen')),
           bottom: TabBar(tabs: [Tab(text: context.tr('Orders')), Tab(text: context.tr('Wallets'))]),
         ),

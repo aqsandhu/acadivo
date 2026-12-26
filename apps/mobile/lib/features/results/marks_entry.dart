@@ -232,7 +232,7 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
     final shown = _examsShown;
     final max = _max;
     return Scaffold(
-      appBar: AppBar(title: Text(context.dot([context.tr('Enter marks'), context.cls(cs.label)]))),
+      appBar: AreaAppBar(title: Text(context.dot([context.tr('Enter marks'), context.cls(cs.label)]))),
       body: _loading
           ? const SkeletonList()
           : _error != null

@@ -43,7 +43,7 @@ class ClassPickerScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AreaAppBar(title: Text(title)),
       body: ResourceView(
         path: path,
         builder: (context, d, _) {
@@ -286,7 +286,7 @@ class _TeacherAttendanceScreenState extends ConsumerState<TeacherAttendanceScree
       return MarkAttendanceScreen(classSection: _first!, classes: classes, markedToday: _marked);
     }
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Mark attendance'))),
+      appBar: AreaAppBar(title: Text(context.tr('Mark attendance'))),
       body: classes == null
           ? (_error != null ? ErrorState(error: _error!, onRetry: _load) : const SkeletonList())
           : FriendlyEmpty(
@@ -483,7 +483,7 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
     final unsaved = _unsaved;
     final many = widget.classes.length > 1;
     final page = Scaffold(
-      appBar: AppBar(
+      appBar: AreaAppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(context.tr('Attendance'), style: t.textTheme.titleMedium),
           Text(context.dot([many ? context.tr('Today') : context.cls(cs.label), fmtDate(_date, context.lang)]),

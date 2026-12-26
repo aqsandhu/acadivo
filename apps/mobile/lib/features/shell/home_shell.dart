@@ -152,7 +152,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
         key: badgeKey, isLabelVisible: count > 0, label: Text(count > 99 ? '99+' : '$count'), child: Icon(i));
     return Scaffold(
       // Home has no app bar: the sky header is the top of the page.
-      appBar: tab == ShellTab.home ? null : AppBar(title: Text(titles[tab])),
+      appBar: tab == ShellTab.home ? null : AreaAppBar(title: Text(titles[tab])),
       body: IndexedStack(
         index: tab,
         children: [for (var i = 0; i < pages.length; i++) _built.contains(i) ? pages[i] : const SizedBox.shrink()],

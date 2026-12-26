@@ -220,7 +220,7 @@ class _AlumniPostScreenState extends ConsumerState<AlumniPostScreen> {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Discussion'))),
+      appBar: AreaAppBar(title: Text(context.tr('Discussion'))),
       body: Column(children: [
         Expanded(
           child: ResourceView(
@@ -322,7 +322,7 @@ class AlumniFeedScreen extends StatelessWidget {
       length: 2,
       child: embedded
           ? Column(children: [tabs, const Expanded(child: views)])
-          : Scaffold(appBar: AppBar(title: Text(context.tr('Events & news')), bottom: tabs), body: views),
+          : Scaffold(appBar: AreaAppBar(title: Text(context.tr('Events & news')), bottom: tabs), body: views),
     );
   }
 }
@@ -376,12 +376,12 @@ class _AlumniJobsScreenState extends ConsumerState<AlumniJobsScreen> {
     final board = _PostList(
         key: ValueKey('board-$_version'), query: const {'status': 'APPROVED'}, canDiscuss: widget.canPost, empty: 'No jobs or internships right now', jobsOnly: true);
     if (!widget.canPost) {
-      return Scaffold(appBar: AppBar(title: Text(context.tr('Jobs & internships'))), body: board);
+      return Scaffold(appBar: AreaAppBar(title: Text(context.tr('Jobs & internships'))), body: board);
     }
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AreaAppBar(
           title: Text(context.tr('Jobs & internships')),
           bottom: TabBar(tabs: [Tab(text: context.tr('Jobs')), Tab(text: context.tr('My posts'))]),
         ),
@@ -491,7 +491,7 @@ class _AlumniDirectoryScreenState extends State<AlumniDirectoryScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Alumni directory'))),
+      appBar: AreaAppBar(title: Text(context.tr('Alumni directory'))),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
@@ -629,7 +629,7 @@ class MentorInboxScreen extends ConsumerWidget {
   const MentorInboxScreen({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-        appBar: AppBar(title: Text(context.tr('Mentorship'))),
+        appBar: AreaAppBar(title: Text(context.tr('Mentorship'))),
         body: PagedList(
           path: ApiConstants.alumniRequests,
           emptyBuilder: (context) => FriendlyEmpty(
@@ -687,7 +687,7 @@ class StudentAlumniScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => DefaultTabController(
         length: 3,
         child: Scaffold(
-          appBar: AppBar(
+          appBar: AreaAppBar(
             title: Text(context.tr('Alumni & careers')),
             bottom: TabBar(tabs: [Tab(text: context.tr('Mentors')), Tab(text: context.tr('Jobs')), Tab(text: context.tr('My requests'))]),
           ),
@@ -742,7 +742,7 @@ class AlumniReviewScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => DefaultTabController(
         length: 2,
         child: Scaffold(
-          appBar: AppBar(
+          appBar: AreaAppBar(
             title: Text(context.tr('Alumni network')),
             bottom: TabBar(tabs: [Tab(text: context.tr('Posts to review')), Tab(text: context.tr('Mentorship requests'))]),
           ),
@@ -874,7 +874,7 @@ class _AlumniProfileScreenState extends ConsumerState<AlumniProfileScreen> {
           ),
         );
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('My alumni profile'))),
+      appBar: AreaAppBar(title: Text(context.tr('My alumni profile'))),
       body: ResourceView(
         key: _view,
         path: ApiConstants.alumniMe,

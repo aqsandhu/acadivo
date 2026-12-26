@@ -4,6 +4,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/json.dart';
 import 'core/providers.dart';
 import 'core/router.dart';
 import 'core/settings.dart';
@@ -28,6 +29,7 @@ class _AcadivoAppState extends ConsumerState<AcadivoApp> {
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     ref.read(apiProvider).languageCode = settings.locale.languageCode;
+    moneyLanguage = settings.locale.languageCode;
     return MaterialApp.router(
       title: 'Acadivo',
       debugShowCheckedModeBanner: false,

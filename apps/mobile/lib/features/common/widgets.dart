@@ -8,6 +8,7 @@ import '../../core/json.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import 'app_image.dart';
+import 'area_app_bar.dart';
 import 'area_widgets.dart';
 import 'feedback.dart';
 import 'illustrations.dart';
@@ -15,6 +16,7 @@ import 'moments.dart';
 
 export '../../core/areas.dart';
 export '../../core/motion.dart';
+export 'area_app_bar.dart';
 export 'area_widgets.dart';
 export 'feedback.dart';
 export 'illustrations.dart';
@@ -81,7 +83,11 @@ Future<bool> confirm(BuildContext context, String title, {String? message, Strin
   return r ?? false;
 }
 
-Future<T?> push<T>(BuildContext context, Widget page) => Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
+/// Opens [page]; it stays in the area (colour + icon) of the screen it was opened from.
+Future<T?> push<T>(BuildContext context, Widget page) {
+  final scoped = AreaScope.carry(context, page);
+  return Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => scoped));
+}
 
 /// White card on the mist page: hairline, 20 px corners and the one soft
 /// shadow (border only at night). With [onTap] the whole card is the button.

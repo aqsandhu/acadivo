@@ -26,6 +26,7 @@ import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
 import { toAttachments, type Attachment } from "@/components/ui/file-picker";
 import { mergeLatest, replaceOptimistic } from "./mergeLatest";
+import { ScrollRow } from "@/components/ui/scroll-row";
 
 interface Msg extends Rec {
   id: string;
@@ -873,7 +874,7 @@ function ContactsModal({
     <Modal open={open} onOpenChange={onOpenChange} title={t("comms.chat.contactsTitle")} description={family ? t("comms.chat.contactsHintFamily") : undefined} size="md">
       <div className="space-y-3">
         <SearchInput value={search} onChange={setSearch} placeholder={t("comms.chat.searchContacts")} className="sm:max-w-none" />
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="group" aria-label={t("comms.chat.filterByRole")}>
+        <ScrollRow className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="group" aria-label={t("comms.chat.filterByRole")}>
           {roles.map((r) => (
             <button
               key={r || "all"}
@@ -888,7 +889,7 @@ function ContactsModal({
               {r ? tx(`enums.role.${r}`) : t("common.all")}
             </button>
           ))}
-        </div>
+        </ScrollRow>
         {q.initialLoading ? (
           <ListSkeleton rows={5} />
         ) : q.error && !q.data ? (

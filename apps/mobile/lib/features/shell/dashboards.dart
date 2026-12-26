@@ -896,6 +896,43 @@ class _AdminDashboard extends StatelessWidget {
 
 // ───────────────────────────── Super admin ─────────────────────────────
 
+/// One sentence on how Acadivo is doing, with the share of schools that are running as a ring.
+class _PlatformPulse extends StatelessWidget {
+  const _PlatformPulse(this.data);
+  final Json data;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final total = jInt(data, ['schools.total']), active = jInt(data, ['schools.active']);
+    final month = jInt(data, ['users.mau']), users = jInt(data, ['users.total']);
+    final stopped = jInt(data, ['schools.suspended']) + jInt(data, ['schools.inactive']);
+    final headline = total == 0
+        ? context.tr('No school has joined yet')
+        : active == total
+            ? context.tr('All {n} schools are running', {'n': total})
+            : context.tr('{a} of {n} schools are running', {'a': active, 'n': total});
+    return AppCard(
+      child: Row(children: [
+        ProgressRing(percent: total == 0 ? 0 : active * 100 / total),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(headline, style: t.textTheme.titleMedium),
+            const SizedBox(height: 2),
+            Text(
+              context.dot([
+                context.tr('{a} of {n} people used it this month', {'a': fmtCount(month), 'n': fmtCount(users)}),
+                if (stopped > 0) context.tr('{n} stopped', {'n': stopped}),
+              ]),
+              style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
 class _SuperDashboard extends ConsumerWidget {
   const _SuperDashboard({required this.user});
   final AppUser user;
@@ -917,6 +954,8 @@ class _SuperDashboard extends ConsumerWidget {
             ..._tiles(context, sections, primary: true),
           if (data.isNotEmpty) ...[
             SectionTitle(context.tr('Platform in numbers')),
+            _PlatformPulse(data),
+            const SizedBox(height: 10),
             StatGrid([
               StatTile(label: context.tr('Schools'), value: '${jInt(data, ['schools.total'])}', icon: Icons.school_rounded, area: Area.pine),
               StatTile(
@@ -930,6 +969,16 @@ class _SuperDashboard extends ConsumerWidget {
                   value: '${jInt(data, ['activityToday.messages'])}',
                   icon: Icons.chat_bubble_rounded,
                   area: Area.teal),
+              StatTile(
+                  label: context.tr('Signed in today'),
+                  value: '${jInt(data, ['users.dau'])}',
+                  icon: Icons.login_rounded,
+                  area: Area.sky),
+              StatTile(
+                  label: context.tr('Notifications today'),
+                  value: '${jInt(data, ['activityToday.notifications'])}',
+                  icon: Icons.notifications_rounded,
+                  area: Area.coral),
             ]),
           ],
           if (features.isNotEmpty) ..._tiles(context, sections, primary: false),

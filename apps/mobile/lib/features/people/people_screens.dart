@@ -229,7 +229,7 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: AreaAppBar(
         title: Text(context.tr('People')),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(116),
@@ -471,7 +471,7 @@ class ClassStudentsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = classSection;
     return Scaffold(
-      appBar: AppBar(title: Text(context.cls(cs.label))),
+      appBar: AreaAppBar(title: Text(context.cls(cs.label))),
       body: PagedList(
         path: ApiConstants.teacherClassStudents(cs.classId),
         query: {'sectionId': cs.sectionId},

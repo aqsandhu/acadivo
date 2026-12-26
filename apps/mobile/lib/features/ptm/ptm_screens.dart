@@ -192,7 +192,7 @@ class _TeacherPtmScreenState extends ConsumerState<TeacherPtmScreen> {
     return DefaultTabController(
       length: 3,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AreaAppBar(
           title: Text(context.tr('Parent meetings')),
           bottom: TabBar(isScrollable: true, tabs: [
             Tab(text: context.tr('My meetings')),
@@ -335,7 +335,7 @@ class _PtmNotesScreenState extends ConsumerState<PtmNotesScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(context.tr('About {name}', {'name': jStr(widget.booking, ['studentName'])}))),
+        appBar: AreaAppBar(title: Text(context.tr('About {name}', {'name': jStr(widget.booking, ['studentName'])}))),
         bottomNavigationBar: StickyBar(child: BusyButton(label: context.tr('Save'), busy: _busy, onPressed: _save, icon: Icons.check_rounded)),
         body: ListView(padding: kPagePadding, children: [
           FieldLabel(context.tr('How did it go?')),
@@ -401,7 +401,7 @@ class _ParentPtmScreenState extends ConsumerState<ParentPtmScreen> {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AreaAppBar(
           title: Text(context.dot([title, widget.childName])),
           bottom: TabBar(tabs: [Tab(text: context.tr('Book a meeting')), Tab(text: context.tr('My bookings'))]),
         ),
@@ -554,7 +554,7 @@ class _SlotPickerScreenState extends ConsumerState<SlotPickerScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('With {name}', {'name': widget.teacherName}))),
+      appBar: AreaAppBar(title: Text(context.tr('With {name}', {'name': widget.teacherName}))),
       bottomNavigationBar: StickyBar(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (_pickedAt != null) ...[
@@ -658,7 +658,7 @@ class _StaffPtmScreenState extends ConsumerState<StaffPtmScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Parent-teacher meetings'))),
+      appBar: AreaAppBar(title: Text(context.tr('Parent-teacher meetings'))),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
           if (await push<bool>(context, const CreatePtmDayScreen()) == true) _list.currentState?.reload();
@@ -779,7 +779,7 @@ class PtmReportScreen extends StatelessWidget {
   final String title;
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title)),
+        appBar: AreaAppBar(title: Text(title)),
         body: ResourceView(
           path: ApiConstants.ptmEventReport(eventId),
           builder: (context, d, reload) {

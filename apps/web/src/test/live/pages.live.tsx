@@ -196,10 +196,15 @@ describe("UI flows (live)", () => {
     const child = (await apiAs("PARENT", "/parent/children")).data[0];
     const q = `classId=${child.class.id}&sectionId=${child.section.id}`;
     await renderPage("TEACHER", `/teacher/attendance?${q}`, TeacherAttendance, "en");
+    // On the school's weekly rest day the page first says so; marking takes one more tap.
+    const plan = (await apiAs("TEACHER", `/attendance/class-sheet?${q}&date=${today()}`)).data.schoolDay;
+    if (plan?.isSchoolDay === false && !screen.queryByRole("radiogroup", { name: `${child.firstName} ${child.lastName}` })) {
+      fireEvent.click(await screen.findByRole("button", { name: "Mark anyway" }, { timeout: 15_000 }));
+    }
     const group = await screen.findByRole("radiogroup", { name: `${child.firstName} ${child.lastName}` }, { timeout: 15_000 });
     fireEvent.click(within(group).getByRole("radio", { name: "Absent" }));
     expect(within(group).getByRole("radio", { name: "Absent" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByText(/Changes not saved yet: 1/)).toBeInTheDocument();
+    expect(screen.getByText(/Changes not saved yet: 1|^Not saved yet$/)).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Save attendance/i }));
     });

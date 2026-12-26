@@ -21,6 +21,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
+import { ScrollRow } from "@/components/ui/scroll-row";
 
 export const copyTone = (s?: string): Tone => (s === "AVAILABLE" ? "success" : s === "ON_LOAN" ? "info" : s === "ON_HOLD" ? "warning" : s === "LOST" || s === "DAMAGED" ? "danger" : "neutral");
 export const fineTone = (s?: string): Tone => (s === "UNPAID" ? "danger" : s === "PAID" || s === "CHARGED_TO_FEE" ? "success" : "neutral");
@@ -380,7 +381,7 @@ export function CatalogueBrowser({ reserveFor, manage, onOpenBook }: { reserveFo
     <div className="space-y-4">
       <div className="space-y-3">
         <SearchInput value={qText} onChange={(v) => { setQ(v); setPage(1); }} placeholder={t("library.book.search")} className="sm:max-w-none [&_input]:h-12 [&_input]:text-base" />
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+        <ScrollRow className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
           <button type="button" className={chip(availableOnly)} onClick={() => { setAvailableOnly((v) => !v); setPage(1); }} aria-pressed={availableOnly}>
             {availableOnly ? <Check className="h-4 w-4" aria-hidden /> : <BookOpen className="h-4 w-4 text-area-clay" aria-hidden />} {t("library.book.availableOnly")}
           </button>
@@ -403,7 +404,7 @@ export function CatalogueBrowser({ reserveFor, manage, onOpenBook }: { reserveFo
               <Select aria-label={t("library.book.language")} value={language} onChange={(e) => { setLanguage(e.target.value); setPage(1); }} options={opt(languages)} placeholder={t("library.book.language")} className="h-10 rounded-full" />
             </div>
           )}
-        </div>
+        </ScrollRow>
       </div>
       {list.error && !list.data ? (
         <ErrorState error={list.error} onRetry={() => void list.reload()} className="surface" />

@@ -175,7 +175,7 @@ class _FeeRecordsScreenState extends ConsumerState<FeeRecordsScreen> {
     final role = ref.watch(currentUserProvider)?.role;
     final canCollect = role == UserRole.admin || role == UserRole.principal;
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Fee collection'))),
+      appBar: AreaAppBar(title: Text(context.tr('Fee collection'))),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
@@ -626,7 +626,7 @@ class _ReceivePaymentScreenState extends ConsumerState<ReceivePaymentScreen> {
     final late = feeDaysLate(jDate(r, ['dueDate']));
     final needsReference = _method != 'CASH';
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Receive payment'))),
+      appBar: AreaAppBar(title: Text(context.tr('Receive payment'))),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: EdgeInsets.fromLTRB(16, 8, 16, 12 + MediaQuery.viewInsetsOf(context).bottom),
@@ -786,7 +786,7 @@ class _FeeDefaultersScreenState extends ConsumerState<FeeDefaultersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Fee defaulters'))),
+      appBar: AreaAppBar(title: Text(context.tr('Fee defaulters'))),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),

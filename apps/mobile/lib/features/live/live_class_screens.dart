@@ -143,9 +143,9 @@ class _LiveClassesScreenState extends ConsumerState<LiveClassesScreen> {
     final role = ref.watch(currentUserProvider)?.role.apiName ?? '';
     final isTeacher = role == 'TEACHER';
     final title = context.tr('Online classes');
-    if (_allowed == null) return Scaffold(appBar: AppBar(title: Text(title)), body: const SkeletonList());
+    if (_allowed == null) return Scaffold(appBar: AreaAppBar(title: Text(title)), body: const SkeletonList());
     if (_allowed == false) {
-      return Scaffold(appBar: AppBar(title: Text(title)), body: LiveUpsell(manager: role == 'PRINCIPAL' || role == 'ADMIN'));
+      return Scaffold(appBar: AreaAppBar(title: Text(title)), body: LiveUpsell(manager: role == 'PRINCIPAL' || role == 'ADMIN'));
     }
     Widget list(String when, GlobalKey<PagedListState> key) => PagedList(
           key: key,
@@ -172,7 +172,7 @@ class _LiveClassesScreenState extends ConsumerState<LiveClassesScreen> {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AreaAppBar(
           title: Text(widget.childName.isEmpty ? title : '$title · ${widget.childName}'),
           bottom: TabBar(tabs: [Tab(text: context.tr('Upcoming')), Tab(text: context.tr('Past'))]),
         ),
@@ -542,7 +542,7 @@ class _ScheduleLiveClassScreenState extends ConsumerState<ScheduleLiveClassScree
   Widget build(BuildContext context) {
     final cs = widget.classSection;
     return Scaffold(
-      appBar: AppBar(title: Text('${context.tr('Schedule a class')} · ${context.cls(cs.label)}')),
+      appBar: AreaAppBar(title: Text('${context.tr('Schedule a class')} · ${context.cls(cs.label)}')),
       body: Form(
         key: _form,
         child: ListView(padding: kPagePadding, children: [
@@ -710,7 +710,7 @@ class _LiveAttendanceScreenState extends ConsumerState<LiveAttendanceScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('${context.tr('Attendance')} · ${widget.title}')),
+      appBar: AreaAppBar(title: Text('${context.tr('Attendance')} · ${widget.title}')),
       bottomNavigationBar: _edits.isEmpty
           ? null
           : StickyBar(child: BusyButton(label: context.tr('Save attendance'), busy: _busy, onPressed: _save, icon: Icons.check_rounded)),

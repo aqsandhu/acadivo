@@ -221,7 +221,7 @@ class _NoticeboardScreenState extends ConsumerState<NoticeboardScreen> {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AreaAppBar(
           title: Text(context.tr('Noticeboard')),
           bottom: TabBar(tabs: [Tab(text: context.tr('Current')), Tab(text: context.tr('Archive'))]),
         ),

@@ -28,7 +28,7 @@ class _AttendanceViewScreenState extends State<AttendanceViewScreen> {
     final now = DateTime.now();
     final isCurrent = _month.year == now.year && _month.month == now.month;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title ?? context.tr('Attendance'))),
+      appBar: AreaAppBar(title: Text(widget.title ?? context.tr('Attendance'))),
       body: ResourceView(
         path: widget.path,
         query: {'month': DateFormat('yyyy-MM').format(_month)},
