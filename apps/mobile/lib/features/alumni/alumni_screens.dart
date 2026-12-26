@@ -117,7 +117,7 @@ class AlumniPostCard extends ConsumerWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(context.tr(postKindLabel(kind)), style: t.textTheme.labelSmall?.copyWith(color: context.area(area).text, fontWeight: FontWeight.w700)),
                 Text(jStr(p, ['title']),
-                    style: t.textTheme.titleMedium, maxLines: 3, overflow: TextOverflow.ellipsis, textDirection: textDirectionOf(jStr(p, ['title']))),
+                    style: t.textTheme.titleMedium, maxLines: 3, overflow: TextOverflow.ellipsis, textDirection: textDirectionOf(jStr(p, ['title'])), textAlign: appStart(context)),
                 Text([jStr(p, ['author.name']), fmtAgo(jDate(p, ['createdAt']), context.lang)].where((x) => x.isNotEmpty).dots(context.isUrdu),
                     style: t.textTheme.bodySmall),
               ]),
@@ -134,7 +134,7 @@ class AlumniPostCard extends ConsumerWidget {
           ],
           if (content.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text(content, textDirection: textDirectionOf(content), maxLines: open ? 4 : null, overflow: open ? TextOverflow.ellipsis : null),
+            Text(content, textDirection: textDirectionOf(content), textAlign: appStart(context), maxLines: open ? 4 : null, overflow: open ? TextOverflow.ellipsis : null),
           ],
           if (jStr(p, ['moderationNote']).isNotEmpty)
             Padding(
@@ -248,7 +248,7 @@ class _AlumniPostScreenState extends ConsumerState<AlumniPostScreen> {
                               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                 Text(context.dot([jStr(comments[i], ['author.name']), fmtAgo(jDate(comments[i], ['createdAt']), context.lang)]),
                                     style: t.textTheme.bodySmall),
-                                Text(jStr(comments[i], ['content']), textDirection: textDirectionOf(jStr(comments[i], ['content']))),
+                                Text(jStr(comments[i], ['content']), textDirection: textDirectionOf(jStr(comments[i], ['content'])), textAlign: appStart(context)),
                               ]),
                             ),
                           ]),
@@ -578,7 +578,7 @@ class _RequestCard extends StatelessWidget {
           const SizedBox(height: 8),
           StatusChip(requestStatusLabel(status), tone: requestTone(status)),
           const SizedBox(height: 8),
-          Text(jStr(r, ['message']), textDirection: textDirectionOf(jStr(r, ['message']))),
+          Text(jStr(r, ['message']), textDirection: textDirectionOf(jStr(r, ['message'])), textAlign: appStart(context)),
           if (jStr(r, ['adminNote']).isNotEmpty)
             Padding(padding: const EdgeInsets.only(top: 8), child: HintStrip('${context.tr('Note from the school')}: ${jStr(r, ['adminNote'])}', tone: Tone.info)),
           if (jStr(r, ['mentorReply']).isNotEmpty)

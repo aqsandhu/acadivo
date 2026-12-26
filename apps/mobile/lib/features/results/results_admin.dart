@@ -285,7 +285,7 @@ class _ResultsPublishScreenState extends ConsumerState<ResultsPublishScreen> {
                 onSelected: (_) => setState(() => _term = x),
               ),
           ]),
-          const SizedBox(height: 12),
+          const SizedBox(height: 18),
           TextField(
             key: const Key('results-year'),
             controller: _year,

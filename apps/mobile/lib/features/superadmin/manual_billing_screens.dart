@@ -41,7 +41,7 @@ Json? offlinePayment({bool free = false, String? method, String? reference, num?
   if (free) return null;
   final ref = (reference ?? '').trim();
   if (ref.length < 2) throw ApiException(trKey('Enter the payment reference (at least 2 characters).'));
-  if (amount == null || amount < 0) throw ApiException(trKey('Enter the amount received.'));
+  if (amount == null || amount <= 0) throw ApiException(trKey('Enter the amount received.'));
   return {
     'method': (method == null || method.isEmpty) ? 'BANK_TRANSFER' : method,
     'reference': ref,
@@ -367,7 +367,7 @@ class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
     final amount = num.tryParse(_amount.text.trim());
     setState(() {
       _referenceError = _reference.text.trim().length < 2 ? context.tr('Enter the payment reference (at least 2 characters).') : null;
-      _amountError = amount == null || amount < 0 ? context.tr('Enter the amount received.') : null;
+      _amountError = amount == null || amount <= 0 ? context.tr('Enter the amount received.') : null;
     });
     return _referenceError == null && _amountError == null;
   }

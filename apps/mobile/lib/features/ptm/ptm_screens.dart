@@ -96,7 +96,7 @@ class BookingCard extends ConsumerWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(context.tr("Teacher's notes"), style: t.textTheme.labelMedium?.copyWith(color: context.area(Area.indigo).text)),
                 const SizedBox(height: 2),
-                Text(jStr(b, ['teacherNotes']), textDirection: textDirectionOf(jStr(b, ['teacherNotes']))),
+                Text(jStr(b, ['teacherNotes']), textDirection: textDirectionOf(jStr(b, ['teacherNotes'])), textAlign: appStart(context)),
               ]),
             ),
           ],
@@ -699,7 +699,7 @@ class _StaffPtmScreenState extends ConsumerState<StaffPtmScreen> {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(jStr(ev, ['title']),
-                          textDirection: textDirectionOf(jStr(ev, ['title'])), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
+                          textDirection: textDirectionOf(jStr(ev, ['title'])), textAlign: appStart(context), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
                       Text(start == null ? jStr(ev, ['date']) : '${context.dayWords(start)} · ${ltrIsolate('${fmtTime(start)} – ${fmtTime(jDate(ev, ['endsAt']))}')}',
                           style: t.textTheme.bodySmall),
                     ]),

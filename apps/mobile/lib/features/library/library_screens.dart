@@ -218,7 +218,7 @@ class _LoanCard extends StatelessWidget {
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: writtenStyle(context, t.textTheme.titleSmall, title), textDirection: textDirectionOf(title)),
+                Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: writtenStyle(context, t.textTheme.titleSmall, title), textDirection: textDirectionOf(title), textAlign: appStart(context)),
                 if (showReader) ...[
                   Text(jStr(l, ['borrower.name']), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodyMedium),
                   Text(jStr(l, ['borrower.uniqueId']), textDirection: TextDirection.ltr, style: t.textTheme.labelSmall),
@@ -359,7 +359,7 @@ class ReaderLibraryView extends ConsumerWidget {
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(jStr(h, ['book.title']),
-                            textDirection: textDirectionOf(jStr(h, ['book.title'])),
+                            textDirection: textDirectionOf(jStr(h, ['book.title'])), textAlign: appStart(context),
                             style: writtenStyle(context, t.textTheme.titleSmall, jStr(h, ['book.title']))),
                         Text(
                           jStr(h, ['status']) == 'READY'
@@ -494,7 +494,7 @@ class _CatalogueViewState extends ConsumerState<CatalogueView> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: writtenStyle(context, t.textTheme.titleSmall, jStr(b, ['title'])),
-                              textDirection: textDirectionOf(jStr(b, ['title']))),
+                              textDirection: textDirectionOf(jStr(b, ['title'])), textAlign: appStart(context)),
                           Text([jStr(b, ['author']), jStr(b, ['language']), jStr(b, ['category'])].where((x) => x.isNotEmpty).dots(context.isUrdu),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,

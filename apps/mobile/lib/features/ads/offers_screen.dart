@@ -105,11 +105,11 @@ class _OffersScreenState extends ConsumerState<OffersScreen> {
                     ],
                   ]),
                   const SizedBox(height: 8),
-                  Text(title, textDirection: textDirectionOf(title), style: writtenStyle(context, t.textTheme.titleMedium, title)),
+                  Text(title, textDirection: textDirectionOf(title), textAlign: appStart(context), style: writtenStyle(context, t.textTheme.titleMedium, title)),
                   if (text.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(text,
-                        textDirection: textDirectionOf(text),
+                        textDirection: textDirectionOf(text), textAlign: appStart(context),
                         style: writtenStyle(context, t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant), text)),
                   ],
                   if (link.isNotEmpty) ...[

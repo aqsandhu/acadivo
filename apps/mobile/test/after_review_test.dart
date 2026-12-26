@@ -169,6 +169,8 @@ void main() {
       expect(paymentFromForm({'payKind': payKindPaid, 'paymentMethod': 'CASH', 'paymentReference': 'R-9', 'paymentAmount': 2999}),
           {'method': 'CASH', 'reference': 'R-9', 'amount': 2999});
       expect(() => paymentFromForm({'paymentMethod': 'CASH'}), throwsA(anything), reason: 'no silent free grant');
+      expect(() => paymentFromForm({'payKind': payKindPaid, 'paymentMethod': 'CASH', 'paymentReference': 'R-9', 'paymentAmount': 0}), throwsA(anything),
+          reason: 'a payment of Rs 0 is not a payment: free is its own choice');
       expect(paymentFromForm({'payKind': payKindFree}), isNull);
     });
 

@@ -220,7 +220,7 @@ class _PlanCard extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   // A plan still called by its level's English name reads in the app language.
                   Text(_planName(context, plan), style: t.textTheme.titleMedium),
-                  Text(context.tr('{n} schools on this plan', {'n': schools}), style: t.textTheme.bodySmall?.copyWith(color: tone.text)),
+                  Text(schools == 1 ? context.tr('1 school on this plan') : context.tr('{n} schools on this plan', {'n': schools}), style: t.textTheme.bodySmall?.copyWith(color: tone.text)),
                 ]),
               ),
               Column(crossAxisAlignment: CrossAxisAlignment.end, children: [

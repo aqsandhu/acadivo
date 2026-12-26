@@ -77,7 +77,7 @@ class ReportCard extends ConsumerWidget {
             margin: const EdgeInsets.only(top: 10),
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
             decoration: BoxDecoration(color: s.surfaceContainerHighest.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(14)),
-            child: Text(jStr(r, ['parentNote']), textDirection: textDirectionOf(jStr(r, ['parentNote']))),
+            child: Text(jStr(r, ['parentNote']), textDirection: textDirectionOf(jStr(r, ['parentNote'])), textAlign: appStart(context)),
           ),
         if (status == 'REJECTED' && jStr(r, ['rejectionReason']).isNotEmpty)
           Padding(

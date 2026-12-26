@@ -731,6 +731,7 @@ const Map<String, String> urduStrings = {
   'Yearly': 'سالانہ',
   '{m} per month · {y} per year': '{m} ماہانہ · {y} سالانہ',
   '{n} schools on this plan': 'اس پلان پر {n} ادارے',
+  '1 school on this plan': 'اس پلان پر 1 ادارہ',
   'Choose the subject': 'مضمون چنیں',
   'Enter the period number (1, 2, 3 …)': 'پیریڈ نمبر لکھیں (1، 2، 3 …)',
   'Choose the start and end time': 'شروع اور ختم ہونے کا وقت چنیں',

@@ -286,7 +286,7 @@ class LiveClassCard extends ConsumerWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(jStr(lc, ['title']),
-                  textDirection: textDirectionOf(jStr(lc, ['title'])), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
+                  textDirection: textDirectionOf(jStr(lc, ['title'])), textAlign: appStart(context), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
               if (about.isNotEmpty) Text(about, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
             ]),
           ),
@@ -320,7 +320,7 @@ class LiveClassCard extends ConsumerWidget {
         ]),
         if (jStr(lc, ['description']).isNotEmpty) ...[
           const SizedBox(height: 6),
-          Text(jStr(lc, ['description']), textDirection: textDirectionOf(jStr(lc, ['description'])), maxLines: 3, overflow: TextOverflow.ellipsis),
+          Text(jStr(lc, ['description']), textDirection: textDirectionOf(jStr(lc, ['description'])), textAlign: appStart(context), maxLines: 3, overflow: TextOverflow.ellipsis),
         ],
         if (myAtt.isNotEmpty) ...[
           const SizedBox(height: 8),

@@ -379,7 +379,7 @@ class VerifyCard extends StatelessWidget {
           const SizedBox(height: 10),
           Text(context.tr('Explanation'), style: t.textTheme.labelLarge),
           const SizedBox(height: 2),
-          Text(r.explanation, textDirection: textDirectionOf(r.explanation)),
+          Text(r.explanation, textDirection: textDirectionOf(r.explanation), textAlign: appStart(context)),
         ],
         if (r.keyPoints.isNotEmpty) ...[
           const SizedBox(height: 10),
@@ -390,7 +390,7 @@ class VerifyCard extends StatelessWidget {
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Icon(Icons.check_rounded, size: 18, color: AppTheme.success),
                 const SizedBox(width: 6),
-                Expanded(child: Text(k, textDirection: textDirectionOf(k))),
+                Expanded(child: Text(k, textDirection: textDirectionOf(k), textAlign: appStart(context))),
               ]),
             ),
         ],

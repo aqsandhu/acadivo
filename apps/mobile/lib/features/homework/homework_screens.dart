@@ -102,7 +102,7 @@ class HomeworkCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: t.textTheme.labelMedium?.copyWith(color: context.area(subjectArea(subject)).text)),
-            Text(title, textDirection: textDirectionOf(title), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
+            Text(title, textDirection: textDirectionOf(title), textAlign: appStart(context), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
             const SizedBox(height: 4),
             Row(children: [
               Icon(tone == Tone.bad ? Icons.error_outline_rounded : Icons.event_rounded, size: 15, color: tone.color(s)),
@@ -404,7 +404,7 @@ class _HomeworkDetailScreenState extends ConsumerState<HomeworkDetailScreen> {
               ),
             ]),
             const SizedBox(height: 12),
-            Text(jStr(hw, ['title']), textDirection: textDirectionOf(jStr(hw, ['title'])), style: t.textTheme.titleLarge),
+            Text(jStr(hw, ['title']), textDirection: textDirectionOf(jStr(hw, ['title'])), textAlign: appStart(context), style: t.textTheme.titleLarge),
             const SizedBox(height: 10),
             Wrap(spacing: 8, runSpacing: 6, children: [
               StatusChip(_dueText(context, due), tone: tone == Tone.neutral ? Tone.info : tone, icon: Icons.event_rounded),
@@ -414,7 +414,7 @@ class _HomeworkDetailScreenState extends ConsumerState<HomeworkDetailScreen> {
               const Divider(height: 26),
               Text(context.tr('What to do'), style: t.textTheme.labelMedium?.copyWith(color: s.onSurfaceVariant)),
               const SizedBox(height: 4),
-              SelectableText(desc, textDirection: textDirectionOf(desc), style: t.textTheme.bodyLarge),
+              SelectableText(desc, textDirection: textDirectionOf(desc), textAlign: appStart(context), style: t.textTheme.bodyLarge),
             ],
             if (attachmentsOf(hw['attachments']).isNotEmpty) ...[
               const SizedBox(height: 10),
@@ -437,7 +437,7 @@ class _HomeworkDetailScreenState extends ConsumerState<HomeworkDetailScreen> {
               ]),
               if (jStr(_sub, ['submissionText']).isNotEmpty) ...[
                 const SizedBox(height: 8),
-                Text(jStr(_sub, ['submissionText']), textDirection: textDirectionOf(jStr(_sub, ['submissionText']))),
+                Text(jStr(_sub, ['submissionText']), textDirection: textDirectionOf(jStr(_sub, ['submissionText'])), textAlign: appStart(context)),
               ],
               AttachmentChips(attachments: attachmentsOf(_sub['attachments'])),
               if (graded) ...[
@@ -458,7 +458,7 @@ class _HomeworkDetailScreenState extends ConsumerState<HomeworkDetailScreen> {
                       if (jStr(_sub, ['feedback']).isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(context.tr('Teacher feedback'), style: t.textTheme.bodySmall),
-                        Text(jStr(_sub, ['feedback']), textDirection: textDirectionOf(jStr(_sub, ['feedback']))),
+                        Text(jStr(_sub, ['feedback']), textDirection: textDirectionOf(jStr(_sub, ['feedback'])), textAlign: appStart(context)),
                       ],
                     ]),
                   ),
@@ -1087,7 +1087,7 @@ class _GradeSheetState extends ConsumerState<_GradeSheet> {
                 constraints: const BoxConstraints(maxHeight: 160),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(color: s.surfaceContainerHighest.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(14)),
-                child: SingleChildScrollView(child: SelectableText(text, textDirection: textDirectionOf(text))),
+                child: SingleChildScrollView(child: SelectableText(text, textDirection: textDirectionOf(text), textAlign: appStart(context))),
               ),
             AttachmentChips(attachments: attachmentsOf(_sub['attachments'])),
             const SizedBox(height: 14),

@@ -137,7 +137,7 @@ class _TodayCardsState extends ConsumerState<TodayCards> {
           // ("27 دسمبر … 4:00 PM 2026") would be reordered and fall apart.
           body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(jStr(_live, ['title']),
-                textDirection: textDirectionOf(jStr(_live, ['title'])),
+                textDirection: textDirectionOf(jStr(_live, ['title'])), textAlign: appStart(context),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: writtenStyle(context, t.textTheme.titleSmall, jStr(_live, ['title']))),

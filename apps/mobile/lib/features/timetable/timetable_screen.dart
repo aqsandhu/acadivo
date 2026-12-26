@@ -353,8 +353,8 @@ class _PeriodRow extends StatelessWidget {
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(subject.isEmpty ? context.tr('Period {n}', {'n': jInt(period, ['periodNumber'])}) : subject,
-                              maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
-                          if (who.isNotEmpty) Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+                              maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
+                          if (who.isNotEmpty) Text(who, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
                         ]),
                       ),
                       const SizedBox(width: 6),

@@ -525,7 +525,7 @@ class _WalletHeaderState extends ConsumerState<_WalletHeader> {
                       foregroundColor: dark ? tone.on : tone.text,
                       padding: const EdgeInsets.symmetric(horizontal: 10)),
                   icon: const Icon(Icons.add_card_rounded, size: 18),
-                  label: Text(context.tr('Top up online'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  label: FittedBox(fit: BoxFit.scaleDown, child: Text(context.tr('Top up online'), maxLines: 1)),
                   onPressed: () async {
                     if (await push<bool>(context, CanteenTopUpScreen(studentId: widget.studentId)) == true) reload();
                   },
@@ -545,7 +545,7 @@ class _WalletHeaderState extends ConsumerState<_WalletHeader> {
                     onPressed: () async {
                       if (await _editLimit(context, ref, widget.studentId, jNum(w, ['dailyLimit'])) == true) reload();
                     },
-                    label: Text(context.tr('Set limit'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    label: FittedBox(fit: BoxFit.scaleDown, child: Text(context.tr('Set limit'), maxLines: 1)),
                   ),
                 ),
               ],

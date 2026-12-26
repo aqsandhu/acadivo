@@ -163,7 +163,7 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
                 ),
               ]),
               const SizedBox(height: 14),
-              Text(title, textDirection: textDirectionOf(title), style: writtenStyle(c, t.textTheme.titleLarge, title)),
+              Text(title, textDirection: textDirectionOf(title), textAlign: appStart(context), style: writtenStyle(c, t.textTheme.titleLarge, title)),
               const SizedBox(height: 8),
               SelectableText(body, textDirection: textDirectionOf(body), style: writtenStyle(c, t.textTheme.bodyLarge, body)),
               if (feature != null) ...[

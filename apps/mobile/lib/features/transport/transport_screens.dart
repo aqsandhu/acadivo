@@ -1018,11 +1018,11 @@ class _VanCard extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(driver.isEmpty ? van : driver, style: t.textTheme.titleSmall),
                 Text(
-                    [if (driver.isNotEmpty) context.tr('Driver'), if (van.isNotEmpty) van, ltrIsolate(jStr(row, ['vehicle.plateNumber']))]
-                        .where((e) => e.isNotEmpty)
-                        .toSet()
-                        .dots(context.isUrdu),
+                    {if (driver.isNotEmpty) context.tr('Driver'), if (van.isNotEmpty) van}.dots(context.isUrdu),
                     style: t.textTheme.bodySmall),
+                // The number plate on its own line: beside the call button it used to wrap alone after a dot.
+                if (jStr(row, ['vehicle.plateNumber']).isNotEmpty)
+                  Text(ltrIsolate(jStr(row, ['vehicle.plateNumber'])), maxLines: 1, style: t.textTheme.bodySmall),
               ]),
             ),
             if (phone.isNotEmpty) ...[
@@ -1126,7 +1126,7 @@ class _HistoryState extends ConsumerState<_History> {
             area: Area.marigold,
             icon: jStr(r, ['type']) == 'DROP' ? Icons.home_rounded : Icons.wb_sunny_rounded,
             title: '${context.dayWords(jDate(r, ['date']))} · ${context.tr(tripTypeLabel(jStr(r, ['type'])))}',
-            subtitle: [jStr(r, ['stop']), fmtTime(jDate(r, ['boardedAt'])), fmtTime(jDate(r, ['droppedAt']))].where((x) => x.isNotEmpty).dots(context.isUrdu),
+            subtitle: [jStr(r, ['stop']), fmtTime(jDate(r, ['boardedAt'])), fmtTime(jDate(r, ['droppedAt']))].where((x) => x.isNotEmpty).toSet().dots(context.isUrdu),
             chevron: false,
             trailing: StatusChip(riderLabel(jStr(r, ['status'])), tone: riderTone(jStr(r, ['status']))),
           ),

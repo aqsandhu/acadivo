@@ -48,7 +48,7 @@ class _Bubble extends StatelessWidget {
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               if (label != null) Text(label!, style: t.textTheme.labelSmall?.copyWith(color: tone.text)),
-              Text(text, textDirection: textDirectionOf(text), style: t.textTheme.bodyLarge),
+              Text(text, textDirection: textDirectionOf(text), textAlign: appStart(context), style: t.textTheme.bodyLarge),
               if (footer != null) ...[const SizedBox(height: 6), footer!],
             ]),
           ),

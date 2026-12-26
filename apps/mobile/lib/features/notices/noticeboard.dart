@@ -138,7 +138,7 @@ class _NoticeboardScreenState extends ConsumerState<NoticeboardScreen> {
               ),
             ]),
             const SizedBox(height: 14),
-            Text(title, textDirection: textDirectionOf(title), style: writtenStyle(c, t.textTheme.titleLarge, title)),
+            Text(title, textDirection: textDirectionOf(title), textAlign: appStart(context), style: writtenStyle(c, t.textTheme.titleLarge, title)),
             const SizedBox(height: 10),
             SelectableText(body, textDirection: textDirectionOf(body), style: writtenStyle(c, t.textTheme.bodyLarge, body)),
             const SizedBox(height: 10),
