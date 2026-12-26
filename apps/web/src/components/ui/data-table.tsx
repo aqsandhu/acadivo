@@ -200,9 +200,9 @@ export function DataTable<T>({
                       ci === 0 && "font-medium",
                       (c.nowrap ?? NOWRAP_KEYS.test(c.key)) && "whitespace-nowrap",
                       isActions(c) && "w-px whitespace-nowrap",
-                      // A row that opens on click has everything inside it: its buttons wait until the row is pointed at or
-                      // focused, so thirty rows do not shout "Edit" thirty times. Touch screens and rows that do not open keep them in full ink.
-                      isActions(c) && clickable && "transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/row:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:has-[[data-state=open]]:opacity-100",
+                      // A row that opens on click has everything inside it: its buttons stay quiet until the row is
+                      // pointed at or focused, so thirty rows do not shout "Edit" thirty times. Touch screens and rows that do not open keep them in full ink.
+                      isActions(c) && clickable && "[&>*]:transition-opacity [@media(hover:hover)]:[&>*]:opacity-70 [@media(hover:hover)]:group-focus-within/row:[&>*]:opacity-100 [@media(hover:hover)]:group-hover/row:[&>*]:opacity-100 [@media(hover:hover)]:has-[[data-state=open]]:[&>*]:opacity-100",
                       alignCls(c.align),
                       c.className
                     )}

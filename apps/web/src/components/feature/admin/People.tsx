@@ -184,13 +184,10 @@ export function AdminPeople({ kind }: { kind: Kind }) {
     { key: "phone", header: t("common.phone"), cell: (r) => <span className="ltr-nums">{String(r.phone ?? "—")}</span>, mobileHidden: true },
     // Lists carry only the masked number (security review F6); the full one is loaded when editing.
     { key: "cnic", header: kind === "STUDENT" ? t("school.people.bForm") : t("common.cnic"), cell: (r) => <span className="text-[13px] tabular-nums ltr-nums">{String(r.cnicMasked ?? "—")}</span>, mobileHidden: true },
-    {
-      key: "status",
-      header: t("common.status"),
-      trailing: true,
-      nowrap: false,
-      cell: (r) => <StatusBadges r={r} exceptionsOnly />,
-    },
+    // No column at all while everyone on the page is simply active.
+    ...(rows.some(hasException)
+      ? [{ key: "status", header: t("common.status"), trailing: true, nowrap: false, cell: (r: Rec) => <StatusBadges r={r} exceptionsOnly /> }]
+      : []),
     {
       key: "actions",
       header: "",
@@ -434,10 +431,13 @@ export function usePendingFilter() {
 }
 
 /** Only exceptions get colour: an active account is a quiet dot, a locked or waiting one stands out. */
+/** Inactive, locked, or still without a password: the only states worth a badge in a list. */
+const hasException = (r: Rec) => r.isActive === false || !!r.passwordSetupRequired || !!r.isLocked;
+
 function StatusBadges({ r, exceptionsOnly }: { r: Rec; exceptionsOnly?: boolean }) {
   const { t } = useI18n();
   // In a list "Active" on all thirty rows says nothing: only the exceptions are written out.
-  if (exceptionsOnly && r.isActive !== false && !r.passwordSetupRequired && !r.isLocked) return null;
+  if (exceptionsOnly && !hasException(r)) return null;
   return (
     <div className="flex flex-wrap justify-end gap-1 md:justify-start">
       {(!exceptionsOnly || r.isActive === false) && <Badge tone={r.isActive === false ? "danger" : "quiet"}>{r.isActive === false ? t("common.inactive") : t("common.active")}</Badge>}
