@@ -1,12 +1,13 @@
 "use client";
 /** Homework for one student, grouped by when it is due. Students hand work in; parents follow along. */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BookOpenCheck, CalendarClock, Camera, Check, ChevronRight } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, fullName, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { dropUrlParams } from "@/lib/hooks/urlParams";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn, fieldErrorUnder } from "@/lib/utils";
@@ -63,6 +64,19 @@ export function HomeworkView({ path, canSubmit }: { path: string; canSubmit?: bo
       groups[n < 0 ? "late" : n === 0 ? "today" : n <= 7 ? "week" : "later"].push(h);
     }
   }
+  // A homework row on the home screen lands here with ?open=<id>: show that homework at once.
+  const wantOpen = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (wantOpen.current === undefined) wantOpen.current = new URLSearchParams(window.location.search).get("open");
+    const id = wantOpen.current;
+    if (!id || view !== "todo") return;
+    const hit = [...asList<Rec>(late.data), ...asList<Rec>(pending.data)].find((h) => String(h.id) === id);
+    if (hit) setOpen(hit);
+    if (hit || (late.data && pending.data)) {
+      wantOpen.current = null;
+      dropUrlParams("open");
+    }
+  }, [late.data, pending.data, view]);
   const doneItems = view === "todo" ? [] : asList<Rec>(done.data);
   const empty = view === "todo" ? Object.values(groups).every((g) => g.length === 0) : doneItems.length === 0;
 
@@ -343,7 +357,7 @@ function HomeworkModal({ hw, canSubmit, onClose }: { hw: Rec; canSubmit?: boolea
         )}
         {showForm && (
           <div ref={answerBox} className="space-y-3" onChangeCapture={() => setMissing(false)}>
-            <Field label={t("classroom.homework.answer")} optional error={missing && files.length === 0 ? t("family.hw.needAnswer") : m.fieldErrors.submissionText}>
+            <Field label={t("classroom.homework.answer")} hint={t("family.hw.answerOrPhoto")} error={missing && files.length === 0 ? t("family.hw.needAnswer") : m.fieldErrors.submissionText}>
               <Textarea rows={5} maxLength={20000} placeholder={t("classroom.homework.answerPlaceholder")} value={text} onChange={(e) => setText(e.target.value)} dir="auto" />
             </Field>
             <div className="rounded-2xl border border-dashed border-area-sky/40 bg-area-sky/[.05] p-3.5">

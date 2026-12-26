@@ -10,9 +10,14 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 
 /// The spot picture of [area] (a calendar for attendance, a wallet for fees …).
+/// What a [SpotIllustration] shows: the picture of its area, or one of the few pictures a
+/// feature needs of its own (the school van shares the money colour but is not a wallet).
+enum SpotPicture { ofArea, van }
+
 class SpotIllustration extends StatelessWidget {
-  const SpotIllustration(this.area, {super.key, this.size = 132});
+  const SpotIllustration(this.area, {super.key, this.size = 132, this.picture = SpotPicture.ofArea});
   final Area area;
+  final SpotPicture picture;
   final double size;
   @override
   Widget build(BuildContext context) {
@@ -24,6 +29,7 @@ class SpotIllustration extends StatelessWidget {
           size: Size.square(size),
           painter: _SpotPainter(
             area,
+            picture,
             solid: tone.solid,
             soft: tone.soft,
             paper: AppTheme.cardColor(t.colorScheme),
@@ -38,8 +44,9 @@ class SpotIllustration extends StatelessWidget {
 }
 
 class _SpotPainter extends CustomPainter {
-  _SpotPainter(this.area, {required this.solid, required this.soft, required this.paper, required this.line, required this.accent, required this.dark});
+  _SpotPainter(this.area, this.picture, {required this.solid, required this.soft, required this.paper, required this.line, required this.accent, required this.dark});
   final Area area;
+  final SpotPicture picture;
   final Color solid, soft, paper, line, accent;
   final bool dark;
 
@@ -96,6 +103,25 @@ class _SpotPainter extends CustomPainter {
     _sparkle(18, 88, 4, _light);
     _circle(22, 30, 2.5, _light);
 
+    if (picture == SpotPicture.van) {
+      // A school van on its road: body, windows, door, two wheels.
+      _shadow(60, 98, 84);
+      _line([14, 92, 106, 92], line, 3);
+      _rr(18, 38, 84, 44, 12, solid);
+      _rr(18, 62, 84, 20, 8, _deep);
+      for (final x in const [26.0, 46.0, 66.0]) {
+        _rr(x, 46, 15, 13, 4, paper);
+      }
+      _rr(85, 46, 11, 13, 4, Color.lerp(paper, accent, 0.25)!);
+      _rr(97, 68, 6, 6, 3, accent);
+      _circle(38, 84, 9, _deep);
+      _circle(38, 84, 4, paper);
+      _circle(82, 84, 9, _deep);
+      _circle(82, 84, 4, paper);
+      _line([24, 68, 78, 68], Colors.white.withValues(alpha: 0.35), 3);
+      canvas.restore();
+      return;
+    }
     switch (area) {
       case Area.leaf: // calendar page with a tick
         _shadow(60, 100, 62);
@@ -289,5 +315,5 @@ class _SpotPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SpotPainter o) => o.area != area || o.solid != solid || o.paper != paper || o.dark != dark;
+  bool shouldRepaint(_SpotPainter o) => o.area != area || o.picture != picture || o.solid != solid || o.paper != paper || o.dark != dark;
 }

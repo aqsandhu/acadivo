@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/ui/page-header";
 export default function StudentHomework() {
   const { t } = useI18n();
   return (
-    <div className="page-container">
+    <div className="page-container max-w-5xl">
       <PageHeader icon={<BookOpenCheck />} title={t("classroom.homework.title")} description={t("classroom.homework.studentSub")} />
       <HomeworkView path={E.student.homework} canSubmit />
     </div>

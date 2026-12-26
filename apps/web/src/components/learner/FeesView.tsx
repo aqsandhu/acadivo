@@ -7,6 +7,7 @@ import { E } from "@/lib/api/endpoints";
 import { useApi, useMutation } from "@/lib/api/hooks";
 import { asList, num, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { dropUrlParams } from "@/lib/hooks/urlParams";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { ltrIsolate, useFormat } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
@@ -77,6 +78,7 @@ export function FeesView({ path }: { path: string }) {
     if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("pay") === "1") {
       autoPay.current = true;
       setPaying(first);
+      dropUrlParams("pay");
     }
   }, [first]);
 

@@ -12,6 +12,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 typedef FakeHandler = FutureOr<(int, Object?)> Function(RequestOptions request);
 
@@ -125,3 +126,14 @@ Widget testApp(
     ),
   );
 }
+
+/// [s] without the invisible marks the app adds for display: direction isolates and marks, word
+/// joiners; a no-break space becomes a normal space. ("Rs 500", "STD-LHR001-0001".)
+String plainText(String s) => s.replaceAll(RegExp('[\u2066-\u2069\u200E\u200F\u2060]'), '').replaceAll('\u00A0', ' ');
+
+String _shown(Widget w) => w is Text ? plainText(w.data ?? w.textSpan?.toPlainText() ?? '') : (w is RichText ? plainText(w.text.toPlainText()) : '\u0000');
+
+/// Like `find.text` / `find.textContaining`, but blind to the invisible marks (see [plainText]).
+Finder findPlain(String text) => find.byWidgetPredicate((w) => w is Text && _shown(w) == text, description: 'text "$text" (invisible marks ignored)');
+Finder findPlainContaining(String text) =>
+    find.byWidgetPredicate((w) => w is Text && _shown(w).contains(text), description: 'text containing "$text" (invisible marks ignored)');

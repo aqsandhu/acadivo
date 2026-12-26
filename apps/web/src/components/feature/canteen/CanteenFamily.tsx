@@ -17,6 +17,7 @@ import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
 import { ChipGroup } from "@/components/ui/chips";
+import { DrawnTick } from "@/components/ui/drawn-tick";
 import { useConfirm } from "@/components/ui/confirm";
 import { Modal } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
@@ -33,6 +34,28 @@ export const refreshCanteen = () => invalidate("/canteen");
 /** YYYY-MM-DD of a date in Pakistan time (UTC+5, no DST). */
 export function pkDateKey(offsetDays = 0, now: Date = new Date()): string {
   return new Date(now.getTime() + 5 * 3600_000 + offsetDays * 86400_000).toISOString().slice(0, 10);
+}
+
+/** One day of the week strip: can it be ordered for, and is there anything on its menu? */
+export interface DayInfo {
+  open: boolean;
+  items: number;
+}
+/** The day the order page should open on: the first one that takes orders and has a menu (else the first that takes orders). */
+export function firstOpenDay(days: string[], info: Record<string, DayInfo | undefined>): string | undefined {
+  return days.find((d) => info[d]?.open && info[d]!.items > 0) ?? days.find((d) => info[d]?.open);
+}
+/** Money already ordered for one day (cancelled orders do not count): what the daily limit is checked against. */
+export function orderedFor(orders: Rec[], date: string): number {
+  return orders.filter((o) => String(o.forDate ?? "").slice(0, 10) === date && o.status !== "CANCELLED").reduce((a, o) => a + num(o.total), 0);
+}
+
+export interface PlacedOrder {
+  date: string;
+  lines: { name: string; qty: number; amount: number }[];
+  total: number;
+  /** Wallet money left after this order; null when the wallet was not loaded. */
+  walletLeft: number | null;
 }
 
 /** A localized dish name: Urdu when the app is in Urdu and the dish has one. */
@@ -134,7 +157,7 @@ export function OrderCard({ order, actions, steps }: { order: Rec; actions?: Rea
               </li>
             ))}
           </ul>
-          {order.notes && <p dir="auto" className="mt-1.5 rounded-xl bg-muted/60 px-3 py-1.5 text-start text-sm text-muted-foreground">“{String(order.notes)}”</p>}
+          {order.notes && <p dir="auto" className="mt-1.5 rounded-xl bg-muted/60 px-3 py-1.5 text-sm text-muted-foreground">“{String(order.notes)}”</p>}
         </div>
         <div className="flex flex-col items-end gap-2">
           <b className="font-display text-base ltr-nums">{f.money(num(order.total))}</b>
@@ -151,6 +174,7 @@ export function OrderCard({ order, actions, steps }: { order: Rec; actions?: Rea
 export function CanteenFamily({ studentId, studentName, isStudent }: { studentId: string; studentName?: string; isStudent?: boolean }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<"order" | "orders">("order");
+  const [placed, setPlaced] = useState<PlacedOrder | null>(null);
   const settings = useApi<Rec>(E.canteen.settings);
   const studentOff = isStudent && settings.data && settings.data.allowStudentOrders === false;
   return (
@@ -170,7 +194,16 @@ export function CanteenFamily({ studentId, studentName, isStudent }: { studentId
           { value: "orders", label: t("canteen.tabs.myOrders") },
         ]}
       />
-      {tab === "order" ? studentOff ? null : <OrderLunch studentId={studentId} isStudent={isStudent} onPlaced={() => setTab("orders")} /> : <FamilyOrders studentId={studentId} />}
+      {tab === "order" ? studentOff ? null : <OrderLunch studentId={studentId} isStudent={isStudent} onPlaced={setPlaced} /> : <FamilyOrders studentId={studentId} />}
+      {placed && (
+        <PlacedSheet
+          order={placed}
+          onClose={(seeOrders) => {
+            setPlaced(null);
+            if (seeOrders) setTab("orders");
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -391,7 +424,43 @@ function LimitModal({ studentId, current, onClose }: { studentId: string; curren
   );
 }
 
-function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isStudent?: boolean; onPlaced: () => void }) {
+/** After ordering: what was ordered, for which day, what it cost and what is left in the wallet. */
+function PlacedSheet({ order, onClose }: { order: PlacedOrder; onClose: (seeOrders: boolean) => void }) {
+  const { t } = useI18n();
+  const f = useFormat();
+  return (
+    <Modal open onOpenChange={(o) => !o && onClose(false)} size="sm" title={t("canteen.cart.placed")} description={t("canteen.cart.placedFor", { day: f.longDay(`${order.date}T12:00:00Z`) })}>
+      <div className="flex flex-col items-center gap-4 pb-1" data-testid="canteen-placed">
+        <DrawnTick size={68} />
+        <ul className="w-full space-y-1.5 rounded-2xl bg-muted/60 px-4 py-3 text-[15px]">
+          {order.lines.map((l) => (
+            <li key={l.name} className="flex justify-between gap-3">
+              <span className="min-w-0">
+                <span className="ltr-nums font-semibold text-area-clay">{f.number(l.qty)}×</span> <bdi>{l.name}</bdi>
+              </span>
+              <span className="ltr-nums shrink-0">{f.money(l.amount)}</span>
+            </li>
+          ))}
+          <li className="flex justify-between gap-3 border-t pt-2 font-semibold">
+            <span>{t("canteen.cart.total")}</span>
+            <span className="ltr-nums">{f.money(order.total)}</span>
+          </li>
+        </ul>
+        {order.walletLeft != null && <p className="text-center text-sm text-muted-foreground">{t("canteen.cart.walletLeft", { amount: f.money(order.walletLeft) })}</p>}
+        <div className="grid w-full gap-2">
+          <Button size="lg" onClick={() => onClose(true)}>
+            {t("canteen.cart.seeOrders")}
+          </Button>
+          <Button size="lg" variant="ghost" onClick={() => onClose(false)}>
+            {t("canteen.cart.orderMore")}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isStudent?: boolean; onPlaced: (o: PlacedOrder) => void }) {
   const { t, tx } = useI18n();
   const f = useFormat();
   const toast = useToast();
@@ -401,12 +470,38 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
   const [cart, setCart] = useState<Record<string, number>>({});
   const [notes, setNotes] = useState("");
   useEffect(() => setCart({}), [date]);
-  // Today's orders already closed? Open tomorrow's menu instead of a page of greyed-out buttons.
+  // Open on the first day that can really be ordered for (not on a Sunday or a day whose orders have closed),
+  // and mark the closed days in the strip. Seven small reads, once.
   const [picked, setPicked] = useState(false);
-  const closedToday = !picked && date === pkDateKey() && menu.data && menu.data.orderingOpen === false;
+  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => pkDateKey(i)), []);
+  const [week, setWeek] = useState<Record<string, DayInfo | undefined> | null>(null);
   useEffect(() => {
-    if (closedToday) setDate(pkDateKey(1));
-  }, [closedToday]);
+    let stale = false;
+    void Promise.all(
+      days.map((d) =>
+        api
+          .get<Rec>(E.canteen.menu, { date: d })
+          .then((r) => [d, { open: r.data?.orderingOpen === true, items: asList<Rec>(r.data?.items).length }] as const)
+          .catch(() => [d, undefined] as const)
+      )
+    ).then((list) => {
+      if (!stale) setWeek(Object.fromEntries(list));
+    });
+    return () => {
+      stale = true;
+    };
+  }, [days]);
+  useEffect(() => {
+    if (picked || !week) return;
+    const first = firstOpenDay(days, week);
+    if (first) setDate(first);
+  }, [week, picked, days]);
+  // What is already ordered for the chosen day counts towards the daily limit: say so before the order, not after.
+  const wallet = useApi<Rec>(E.canteen.wallet(studentId));
+  const mine = useApi<Rec[]>(E.canteen.orders, { studentId, limit: 50 });
+  const already = orderedFor(asList<Rec>(mine.data), date);
+  const limit = wallet.data?.dailyLimit == null ? null : num(wallet.data.dailyLimit);
+  const limitLeft = limit == null ? null : Math.max(0, limit - already);
   const items = asList<Rec>(menu.data?.items);
   const byId = useMemo(() => new Map(items.map((i) => [String(i.id), i])), [items]);
   const total = Object.entries(cart).reduce((a, [id, q]) => a + num(byId.get(id)?.price) * q, 0);
@@ -420,15 +515,23 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
       }),
     {
       onSuccess: () => {
-        toast.success(t("canteen.cart.placed"));
+        onPlaced({
+          date,
+          lines: Object.entries(cart)
+            .filter(([, q]) => q > 0)
+            .map(([id, q]) => ({ name: byId.get(id) ? name(byId.get(id)!) : "", qty: q, amount: num(byId.get(id)?.price) * q })),
+          total,
+          walletLeft: wallet.data?.balance == null ? null : Math.max(0, num(wallet.data.balance) - total),
+        });
         setCart({});
         setNotes("");
         refreshCanteen();
-        onPlaced();
       },
     }
   );
-  const days = Array.from({ length: 7 }, (_, i) => pkDateKey(i));
+  const dayName = f.longDay(`${date}T12:00:00Z`);
+  const overLimit = limit != null && total > 0 && already + total > limit + 0.001;
+  const limitText = limit == null ? "" : t("canteen.cart.limitDetail", { limit: f.money(limit), day: dayName, ordered: f.money(already), left: f.money(limitLeft ?? 0), total: f.money(total) });
   // The API sends a stable code for why ordering is closed; translate it (the English reason is only a fallback).
   const closedWhy = (m: Rec) => {
     const code = m.closedCode ? String(m.closedCode) : "";
@@ -462,11 +565,14 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
               }}
               className={cn(
                 "flex min-h-[58px] min-w-[76px] flex-col items-center justify-center rounded-2xl border px-3 py-1.5 text-sm transition active:scale-[0.97]",
-                d === date ? "border-transparent bg-area-clay text-area-on shadow-tile" : "bg-card hover:bg-muted"
+                d === date ? "border-transparent bg-area-clay text-area-on shadow-tile" : "bg-card hover:bg-muted",
+                week?.[d] && !week[d]!.open && (d === date ? "opacity-80" : "border-dashed bg-muted/50 text-muted-foreground")
               )}
+              data-closed={week?.[d] && !week[d]!.open ? "" : undefined}
             >
               <span className="text-xs opacity-85">{d === todayKey ? t("common.today") : n === 1 ? t("canteen.menu.tomorrow") : tx(`canteen.days.${new Date(`${d}T00:00:00Z`).getUTCDay()}`)}</span>
               <span className="font-display font-semibold">{f.dayMonth(`${d}T12:00:00Z`)}</span>
+              {week?.[d] && !week[d]!.open && <span className="text-[11px] leading-tight">{t("canteen.menu.closedShort")}</span>}
             </button>
           ))}
         </div>
@@ -476,7 +582,16 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
             {open ? t("canteen.menu.open", { time: String(menu.data.cutoff) }) : `${t("canteen.menu.closed")}${closedWhy(menu.data) ? ` — ${closedWhy(menu.data)}` : ""}`}
           </p>
         )}
-        {menu.data?.note && <p dir="auto" className="rounded-2xl bg-muted p-3 text-start text-sm">{String(menu.data.note)}</p>}
+        {already > 0 && (
+          <p className="flex items-start gap-2 rounded-2xl border border-area-clay/30 bg-area-clay/[.06] px-3.5 py-2.5 text-sm" data-testid="canteen-already">
+            <ShoppingBag className="mt-0.5 h-4 w-4 shrink-0 text-area-clay" aria-hidden />
+            <span>
+              {t("canteen.menu.already", { day: dayName, amount: f.money(already) })}
+              {limitLeft != null && <> · {t("canteen.menu.limitLeft", { left: f.money(limitLeft) })}</>}
+            </span>
+          </p>
+        )}
+        {menu.data?.note && <p dir="auto" className="rounded-2xl bg-muted p-3 text-sm">{String(menu.data.note)}</p>}
         {cats.length > 1 && (
           <div role="group" aria-label={t("canteen.item.category")} className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
             {["", ...cats].map((c) => {
@@ -494,7 +609,7 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
         )}
         {menu.error && !menu.data ? (
           <ErrorState error={menu.error} onRetry={() => void menu.reload()} className="surface" />
-        ) : menu.initialLoading ? (
+        ) : menu.initialLoading || (!week && !picked) ? (
           <div className="surface p-4">
             <ListSkeleton rows={4} />
           </div>
@@ -521,7 +636,7 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
               return (
                 <li key={id} className={cn("surface flex flex-col p-3 transition-colors", qty > 0 && "border-area-clay/50 bg-area-clay/[.05]", soldOut && "opacity-70")}>
                   <DishImage url={i.imageUrl} category={i.category} className="h-[84px] w-full" />
-                  <p className="mt-2.5 text-start font-display text-[15px] font-semibold leading-snug" dir="auto">
+                  <p className="mt-2.5 font-display text-[15px] font-semibold leading-snug" dir="auto">
                     {name(i)}
                   </p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
@@ -538,7 +653,7 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
                     <div className="flex items-center gap-0.5">
                       {qty > 0 && (
                         <>
-                          <Button size="icon-sm" variant="outline" className="rounded-full" aria-label={t("canteen.cart.remove")} onClick={() => bump(id, -1)}>
+                          <Button size="icon" variant="outline" className="rounded-full" aria-label={t("canteen.cart.remove")} onClick={() => bump(id, -1)}>
                             <Minus />
                           </Button>
                           <span className="min-w-[1.6rem] text-center font-display font-semibold ltr-nums" aria-live="polite">
@@ -546,7 +661,7 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
                           </span>
                         </>
                       )}
-                      <Button size="icon-sm" className="rounded-full" aria-label={t("canteen.cart.add")} disabled={!open || soldOut || (i.remaining != null && qty >= num(i.remaining))} onClick={() => bump(id, 1)}>
+                      <Button size="icon" className="rounded-full" aria-label={t("canteen.cart.add")} disabled={!open || soldOut || (i.remaining != null && qty >= num(i.remaining))} onClick={() => bump(id, 1)}>
                         <Plus />
                       </Button>
                     </div>
@@ -590,7 +705,12 @@ function OrderLunch({ studentId, isStudent, onPlaced }: { studentId: string; isS
                 <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={300} />
               </Field>
             </div>
-            <FormError message={orderErrorText(tx, place.error)} />
+            {overLimit && !place.error && (
+              <p role="status" className="rounded-2xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-medium text-[hsl(var(--warning-ink))]" data-testid="canteen-over-limit">
+                {limitText}
+              </p>
+            )}
+            <FormError message={place.error?.code === "DAILY_LIMIT_EXCEEDED" && limit != null ? limitText : orderErrorText(tx, place.error)} />
             <div className="flex items-center gap-3 lg:flex-col lg:items-stretch">
               <button type="button" onClick={() => setDetails((v) => !v)} aria-expanded={details} className="flex min-w-0 flex-1 flex-col text-start lg:pointer-events-none lg:flex-row lg:items-baseline lg:justify-between lg:border-t lg:pt-3">
                 <span className="flex items-center gap-1 text-[13px] text-muted-foreground lg:text-base lg:font-semibold lg:text-foreground">

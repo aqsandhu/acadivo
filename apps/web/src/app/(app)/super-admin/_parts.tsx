@@ -6,7 +6,7 @@
  */
 import { Fragment, useId, useState, type ReactNode } from "react";
 import { Check, ChevronDown, SlidersHorizontal } from "lucide-react";
-import { AREA, type Area } from "@/lib/areas";
+import { AREA, areaColor, type Area } from "@/lib/areas";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cn, initials } from "@/lib/utils";
 
@@ -35,12 +35,18 @@ export function SchoolMark({ name, code, logoUrl, size = 44, className }: { name
   );
 }
 
+/**
+ * Ink for small text on an area-tinted pill: the area's colour pulled towards the text colour, so 12-13px
+ * words pass 4.5:1 in both themes (the plain area colour gave 3.0-3.9 for Premium, Basic, Parent, Van driver).
+ */
+const pillInk = (a: Area) => ({ color: `color-mix(in oklab, ${areaColor(a)} 52%, hsl(var(--foreground)))` });
+
 /** Plan name in the colour of its tier. */
 export function PlanPill({ tier, className, children }: { tier: unknown; className?: string; children?: ReactNode }) {
   const { tx } = useI18n();
   const a = tierArea(tier);
   return (
-    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", AREA[a].soft, AREA[a].text, className)}>
+    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", AREA[a].soft, className)} style={pillInk(a)}>
       <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", AREA[a].bar)} />
       {children ?? tx(`enums.plan.${String(tier)}`)}
     </span>
@@ -145,7 +151,7 @@ export const roleArea = (role: unknown): Area => ROLE_AREA[String(role ?? "").to
 export function RolePill({ role, className }: { role: unknown; className?: string }) {
   const { tx } = useI18n();
   const a = roleArea(role);
-  return <span className={cn("inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", AREA[a].soft, AREA[a].text, className)}>{tx(`enums.role.${String(role)}`)}</span>;
+  return <span className={cn("inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", AREA[a].soft, className)} style={pillInk(a)}>{tx(`enums.role.${String(role)}`)}</span>;
 }
 
 /**

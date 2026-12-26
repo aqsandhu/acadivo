@@ -12,6 +12,7 @@ import type { Rec } from "@/lib/api/types";
 import { useClasses } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
+import { useUnsavedGuard } from "@/lib/hooks/useUnsavedGuard";
 import { cn, todayISODate } from "@/lib/utils";
 import { ClassSectionPicker, shortClassLabel, type ClassSel } from "@/components/feature/ClassSectionPicker";
 import { Avatar } from "@/components/ui/avatar";
@@ -70,6 +71,8 @@ export default function TeacherAttendance() {
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [openRemark, setOpenRemark] = useState<string | null>(null);
   const [saved, setSaved] = useState<Saved | null>(null);
+  /** True once the teacher has changed something on this sheet by hand (an untouched "all present" sheet is not work to lose). */
+  const [touched, setTouched] = useState(false);
 
   // Which of the teacher's sections already have attendance for the chosen day (tick on the chip).
   const [done, setDone] = useState<Record<string, boolean>>({});
@@ -106,6 +109,7 @@ export default function TeacherAttendance() {
     for (const s of students) next[String(s.studentId)] = { studentId: String(s.studentId), status: (s.status as Status) || (freshDay ? "PRESENT" : ""), remarks: String(s.remarks ?? "") };
     setRows(next);
     setOpenRemark(null);
+    setTouched(false);
   }, [students, freshDay]);
 
   const changed = students.filter((s) => {
@@ -117,7 +121,10 @@ export default function TeacherAttendance() {
   const total = Object.keys(rows).length;
   const dirty = freshDay || changed > 0;
 
-  const setStatus = (id: string, status: Status) => setRows((p) => ({ ...p, [id]: { ...p[id]!, status } }));
+  const setStatus = (id: string, status: Status) => {
+    setTouched(true);
+    setRows((p) => ({ ...p, [id]: { ...p[id]!, status } }));
+  };
   const allPresent = () => setRows((p) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, { ...v, status: v.status || "PRESENT" }])));
 
   const current = pairs.find((p) => p.sectionId === sel.sectionId);
@@ -134,7 +141,8 @@ export default function TeacherAttendance() {
     {
       onSuccess: () => {
         const n = Object.values(rows).filter((r) => r.status).length;
-        toast.success(t("classroom.attendance.savedCount", { n }));
+        // The sheet below says what was saved (and that parents are told): no toast on top of it.
+        setTouched(false);
         setDone((p) => ({ ...p, [sel.sectionId]: true }));
         setSaved({ classId: sel.classId, sectionId: sel.sectionId, label: current?.label ?? "", counts, total: n });
         invalidate(E.attendance.classSheet, E.teacher.dashboard);
@@ -142,17 +150,13 @@ export default function TeacherAttendance() {
     }
   );
 
-  // Leaving with unsaved ticks: the browser asks first.
-  const warn = editable && changed > 0 && !save.pending;
-  useEffect(() => {
-    if (!warn) return;
-    const h = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", h);
-    return () => window.removeEventListener("beforeunload", h);
-  }, [warn]);
+  // Leaving with unsaved ticks (bottom bar, back button, closing the tab): ask "save first?".
+  const unsaved = useUnsavedGuard({
+    when: editable && touched && changed > 0 && !save.pending,
+    onSave: async () => (await save.run()) !== undefined,
+    title: t("classroom.attendance.leaveTitle"),
+    body: t("classroom.attendance.leaveBody", { class: iso(current?.label ?? "") }),
+  });
 
   const nextClass = saved ? pairs.find((p) => p.sectionId !== saved.sectionId && !done[p.sectionId]) : undefined;
 
@@ -160,7 +164,7 @@ export default function TeacherAttendance() {
     <div className="page-container pb-36 lg:pb-28">
       <PageHeader icon={<CalendarCheck />} title={t("classroom.attendance.title")} description={t("classroom.attendance.sub")} />
       <div className="surface mb-4 grid gap-4 p-4 sm:p-5">
-        <ClassSectionPicker value={sel} onChange={setSel} done={done} />
+        <ClassSectionPicker value={sel} onChange={(v) => (v.sectionId !== sel.sectionId ? unsaved.guard(() => setSel(v)) : setSel(v))} done={done} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-3">
           <span className="inline-flex items-center gap-2 text-sm font-medium">
             <CalendarDays className="h-4 w-4 text-area-leaf" aria-hidden />
@@ -321,7 +325,10 @@ export default function TeacherAttendance() {
                       disabled={!editable}
                       maxLength={500}
                       autoFocus={openRemark === id}
-                      onChange={(e) => setRows((p) => ({ ...p, [id]: { ...p[id]!, remarks: e.target.value } }))}
+                      onChange={(e) => {
+                        setTouched(true);
+                        setRows((p) => ({ ...p, [id]: { ...p[id]!, remarks: e.target.value } }));
+                      }}
                     />
                   )}
                 </li>
@@ -367,6 +374,7 @@ export default function TeacherAttendance() {
         </>
       )}
 
+      {unsaved.dialog}
       {saved && (
         <Modal open onOpenChange={(o) => !o && setSaved(null)} size="sm" title={t("classroom.attendance.savedTitle", { class: iso(saved.label) })} description={`${isToday ? `${t("common.today")}، ` : ""}${f.longDay(`${date}T12:00:00`)}`}>
           <div className="flex flex-col items-center gap-4 pb-1 text-center" data-testid="attendance-saved">

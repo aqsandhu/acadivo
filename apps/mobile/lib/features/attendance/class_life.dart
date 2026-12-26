@@ -171,7 +171,9 @@ class StickyActionBar extends StatelessWidget {
   /// Optional line above the button ("8 present · 1 absent").
   final Widget? summary;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => StickyBarMark(child: _bar(context));
+
+  Widget _bar(BuildContext context) {
     final s = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(

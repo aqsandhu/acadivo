@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { BookOpenCheck, CalendarClock, ChevronDown, ChevronRight, Plus, UserRound } from "lucide-react";
@@ -10,6 +10,7 @@ import { asList, fullName, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useClasses } from "@/lib/hooks/school";
+import { dropUrlParams } from "@/lib/hooks/urlParams";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
@@ -35,6 +36,8 @@ export default function TeacherHomework() {
   const [sectionId, setSectionId] = useState("");
   const [page, setPage] = useState(1);
   const [form, setForm] = useState(sp.get("new") === "1");
+  // The form is open: take ?new=1 out of the address so a refresh does not open it again.
+  useEffect(() => dropUrlParams("new"), []);
   const [allDone, setAllDone] = useState(false);
   const { classes, data: classData } = useClasses();
   // Everything the teacher may see (own homework and that of other teachers in the same classes),

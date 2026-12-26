@@ -142,7 +142,7 @@ export function CollectFee({ initialQuery = "" }: { initialQuery?: string }) {
                 <Avatar name={p.name} size={42} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium leading-snug">{p.name}</span>
-                  <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">
+                  <span className="mt-0.5 block text-[13px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
                     <bdi className="ltr-nums">{p.classLabel}</bdi> · <bdi className="ltr-nums">{p.uniqueId}</bdi>
                   </span>
                 </span>
@@ -223,7 +223,18 @@ function PaymentSheet({ payer, installment, onClose, onNext }: { payer: Payer; i
   const submit = () => {
     if (!m.pending) void m.run();
   };
-  const dueLine = (d: Due) => [d.name, periodLabel(d.period)].filter(Boolean).join(" · ");
+  /** Fee name (often English) and its month, each isolated so neither is reordered inside an Urdu line. */
+  const dueLine = (d: Due) => (
+    <>
+      <bdi>{d.name}</bdi>
+      {periodLabel(d.period) ? (
+        <>
+          {" · "}
+          <bdi>{periodLabel(d.period)}</bdi>
+        </>
+      ) : null}
+    </>
+  );
 
   if (paid)
     return (
@@ -296,7 +307,7 @@ function PaymentSheet({ payer, installment, onClose, onNext }: { payer: Payer; i
                   >
                     <span className={cn("flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2", on ? "border-primary bg-primary text-primary-foreground" : "border-border")}>{on && <Check className="h-3 w-3" strokeWidth={3} aria-hidden />}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{dueLine(d)}</span>
+                      <span className="block font-medium leading-snug [overflow-wrap:anywhere]">{dueLine(d)}</span>
                       {d.dueDate && <span className="block text-xs text-muted-foreground">{t("school.fees.dueOn", { date: f.date(d.dueDate) })}</span>}
                     </span>
                     <span className="num-block shrink-0 font-semibold">{f.money(d.balance)}</span>
@@ -309,7 +320,7 @@ function PaymentSheet({ payer, installment, onClose, onNext }: { payer: Payer; i
           <div className="flex items-center gap-3 rounded-2xl bg-[hsl(var(--area-marigold)/0.1)] px-4 py-3">
             <span className="min-w-0 flex-1">
               <span className="block text-[13px] text-muted-foreground">{t("school.fees.whatIsDue")}</span>
-              <span className="block truncate font-medium">{dueLine(due)}</span>
+              <span className="block font-medium leading-snug [overflow-wrap:anywhere]">{dueLine(due)}</span>
               {due.dueDate && <span className="block text-xs text-muted-foreground">{t("school.fees.dueOn", { date: f.date(due.dueDate) })}</span>}
             </span>
             <span className="num-block shrink-0 font-display text-xl font-semibold">{f.money(owed)}</span>

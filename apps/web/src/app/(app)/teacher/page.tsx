@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { DrawnTick } from "@/components/ui/drawn-tick";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
-import { Dots, pairLabel, SectionTitle } from "./_lib/parts";
+import { classOnNow, Dots, pairLabel, SectionTitle } from "./_lib/parts";
 
 const MAX_ROWS = 3;
 
@@ -132,6 +132,9 @@ export default function TeacherDashboard() {
   }
 
   const now = new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Karachi", hour: "2-digit", minute: "2-digit" });
+  // The big buttons go to the class that is being taught right now; outside lessons, to the teacher's own class.
+  const onNow = classOnNow(today, now);
+  const heroClass = (onNow ?? own) as Rec | undefined;
 
   return (
     <div className="page-container">
@@ -148,12 +151,12 @@ export default function TeacherDashboard() {
         actions={
           <>
             <Button asChild>
-              <Link href={own ? attendanceHref(own as Rec) : "/teacher/attendance"}>
+              <Link href={heroClass ? attendanceHref(heroClass) : "/teacher/attendance"} data-testid="hero-attendance">
                 <CalendarCheck /> {t("classroom.tdash.markAttendance")}
               </Link>
             </Button>
             <Button asChild variant="outline">
-              <Link href="/teacher/homework?new=1">
+              <Link href={heroClass ? `/teacher/homework?new=1&classId=${heroClass.classId}&sectionId=${heroClass.sectionId}` : "/teacher/homework?new=1"} data-testid="hero-homework">
                 <PenSquare /> {t("classroom.tdash.giveHomework")}
               </Link>
             </Button>

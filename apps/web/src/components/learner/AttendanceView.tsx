@@ -183,7 +183,7 @@ export function AttendanceView({ path }: { path: string }) {
                     aria-label={`${day}${status ? ` – ${tx(`enums.attendance.${status}`)}` : ""}${isToday ? ` – ${t("dash.today")}` : ""}`}
                     className={cn(
                       "relative flex aspect-square max-h-14 w-full items-center justify-center rounded-xl text-sm ltr-nums sm:rounded-2xl",
-                      status ? CELL[status] ?? "bg-muted" : isSunday ? "text-muted-foreground/45" : "text-muted-foreground",
+                      status ? CELL[status] ?? "bg-muted" : isSunday ? "text-muted-foreground/75" : "text-muted-foreground",
                       isToday && "ring-2 ring-area-marigold ring-offset-2 ring-offset-card"
                     )}
                   >

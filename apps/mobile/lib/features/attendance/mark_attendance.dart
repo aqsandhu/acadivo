@@ -22,7 +22,12 @@ class ClassPickerScreen extends StatelessWidget {
     this.subtitle,
     this.path = ApiConstants.teacherClasses,
     this.schoolTree = false,
+    this.done,
   });
+
+  /// Which classes are already finished today (`ClassSection.key → true`). When given, classes
+  /// still to do come first and finished ones carry a green "Done" tick.
+  final Map<String, bool>? done;
 
   /// Where the classes come from (teacher's classes by default).
   final String path;
@@ -41,7 +46,9 @@ class ClassPickerScreen extends StatelessWidget {
         path: path,
         builder: (context, d, _) {
           final rows = d.list(const ['classes']);
-          final classes = schoolTree ? flattenClassTree(rows) : ClassSection.parseList(rows);
+          var classes = schoolTree ? flattenClassTree(rows) : ClassSection.parseList(rows);
+          final done = this.done;
+          if (done != null) classes = [...classes.where((c) => done[c.key] != true), ...classes.where((c) => done[c.key] == true)];
           if (classes.isEmpty) {
             return ListView(children: [
               const SizedBox(height: 80),
@@ -69,8 +76,12 @@ class ClassPickerScreen extends StatelessWidget {
                   subtitle: [
                     context.tr('{n} students', {'n': cs.studentCount}),
                     if (cs.subjects.isNotEmpty) cs.subjects.map((s) => s.name).join(', '),
-                  ].join(' · '),
-                  trailing: cs.isClassTeacher ? StatusChip(context.tr('Class teacher'), tone: Tone.info) : null,
+                  ].dots(context.isUrdu),
+                  trailing: done != null && done[cs.key] == true
+                      ? StatusChip(context.tr('Marked'), tone: Tone.good, icon: Icons.check_rounded, key: Key('class-done-${cs.key}'))
+                      : cs.isClassTeacher
+                          ? StatusChip(context.tr('Class teacher'), tone: Tone.info)
+                          : null,
                   chevron: true,
                 ),
               );
@@ -78,6 +89,67 @@ class ClassPickerScreen extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// Teacher's "Mark attendance" list: every class, the ones still to mark first, the ones already
+/// marked today with a green tick. Uses what the home screen already knows about today's lessons
+/// and asks the server quietly about the remaining classes.
+class AttendanceClassPicker extends ConsumerStatefulWidget {
+  const AttendanceClassPicker({super.key});
+  @override
+  ConsumerState<AttendanceClassPicker> createState() => _AttendanceClassPickerState();
+}
+
+class _AttendanceClassPickerState extends ConsumerState<AttendanceClassPicker> {
+  final _done = <String, bool>{};
+  List<ClassSection> _classes = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _probe();
+  }
+
+  Future<void> _probe() async {
+    final repo = ref.read(repoProvider);
+    for (final p in jList(jAt(repo.peek(ApiConstants.teacherDashboard)?.data, 'today.classes'))) {
+      if (jBool(p, ['attendanceMarked'])) _done['${jStr(p, ['classId', 'class.id'])}|${jStr(p, ['sectionId', 'section.id'])}'] = true;
+    }
+    try {
+      final d = await repo.fetch(ApiConstants.teacherClasses);
+      _classes = ClassSection.parseList(d.list(const ['classes']));
+      final date = fmtApiDate(DateTime.now());
+      await Future.wait([
+        for (final c in _classes.where((c) => _done[c.key] != true).take(12))
+          () async {
+            try {
+              final sheet = await repo.fetch(ApiConstants.attendanceClassSheet, query: {'classId': c.classId, 'sectionId': c.sectionId, 'date': date});
+              if (!sheet.fromCache) _done[c.key] = jBool(sheet.data, ['isMarked']);
+            } catch (_) {/* a tick less is fine */}
+          }(),
+      ]);
+    } catch (_) {/* the list below shows its own error */}
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = _classes.where((c) => _done[c.key] != true).length;
+    return ClassPickerScreen(
+      title: context.tr('Mark attendance'),
+      subtitle: _classes.length < 2 || _done.length < _classes.length
+          ? null
+          : left == 0
+              ? context.tr('Attendance is done for all your classes today.')
+              : context.tr('{n} of {total} classes still to mark today', {'n': left, 'total': _classes.length}),
+      done: Map.of(_done),
+      onPick: (c, cs) async {
+        await push<bool>(c, MarkAttendanceScreen(classSection: cs, classes: _classes, markedToday: Map.of(_done)));
+        // Several classes may have been marked in one visit ("Next class"): ask again.
+        if (mounted) await _probe();
+      },
     );
   }
 }
@@ -331,10 +403,12 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
     return null;
   }
 
-  String _summary(Map<String, int> counts) => [
+  String _summary(Map<String, int> counts) => context.dot(_summaryParts(counts));
+
+  List<String> _summaryParts(Map<String, int> counts) => [
         for (final c in attendanceChoices)
           if (counts[c]! > 0 || c == 'PRESENT') '${counts[c]} ${context.tr(statusLabel(c))}',
-      ].join(' · ');
+      ];
 
   Future<void> _save() async {
     setState(() => _saving = true);
@@ -366,7 +440,7 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
       title: context.tr('Attendance saved'),
       message: queued
           ? context.tr('You are offline. Attendance is saved on this phone and will be sent automatically.')
-          : '${cs.label} · ${_summary(counts)}',
+          : context.dot([cs.label, ..._summaryParts(counts)]),
       nextLabel: next == null ? null : context.tr('Next class: {name}', {'name': next.label}),
       area: Area.leaf,
     );
@@ -388,7 +462,7 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(context.tr('Attendance'), style: t.textTheme.titleMedium),
-          Text(many ? '${context.tr('Today')} · ${fmtDate(_date, context.lang)}' : '${cs.label} · ${fmtDate(_date, context.lang)}',
+          Text(context.dot([many ? context.tr('Today') : cs.label, fmtDate(_date, context.lang)]),
               style: t.textTheme.bodySmall),
         ]),
       ),
@@ -567,7 +641,7 @@ class _Forward extends StatelessWidget {
   const _Forward();
   @override
   Widget build(BuildContext context) =>
-      Icon(Directionality.of(context) == TextDirection.rtl ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded, size: 20);
+      const Icon(Icons.arrow_forward_rounded, size: 20);
 }
 
 extension on Tone {

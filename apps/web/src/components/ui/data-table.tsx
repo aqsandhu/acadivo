@@ -199,8 +199,10 @@ export function DataTable<T>({
                       "h-14 px-4 py-2 align-middle first:ps-5 last:pe-5 group-[:not(:last-child)]/row:border-b",
                       ci === 0 && "font-medium",
                       (c.nowrap ?? NOWRAP_KEYS.test(c.key)) && "whitespace-nowrap",
-                      // The row's buttons stay quiet until the row is pointed at or focused; on touch screens they are always clear.
-                      isActions(c) && "w-px whitespace-nowrap transition-opacity [@media(hover:hover)]:opacity-55 [@media(hover:hover)]:group-focus-within/row:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:has-[[data-state=open]]:opacity-100",
+                      isActions(c) && "w-px whitespace-nowrap",
+                      // A row that opens on click has everything inside it: its buttons wait until the row is pointed at or
+                      // focused, so thirty rows do not shout "Edit" thirty times. Touch screens and rows that do not open keep them in full ink.
+                      isActions(c) && clickable && "transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/row:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:has-[[data-state=open]]:opacity-100",
                       alignCls(c.align),
                       c.className
                     )}

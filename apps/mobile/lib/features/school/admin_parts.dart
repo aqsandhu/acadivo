@@ -511,7 +511,7 @@ class PlainSwitch extends StatelessWidget {
 }
 
 /// "Lahore · School · Free": the non-empty [parts] joined with a middle dot.
-String dotted(Iterable<String> parts) => parts.where((e) => e.isNotEmpty).join(' · ');
+String dotted(Iterable<String> parts, {bool rtl = false}) => joinDot(parts, rtl: rtl);
 
 /// The initials-free name line used in pickers: "Sadia Malik · TCH-LHR001-0001".
-String nameWithId(dynamic person) => dotted([jName(person), ltrIsolate(jStr(person, ['uniqueId', 'user.uniqueId']))]);
+String nameWithId(dynamic person) => dotted([jName(person), idText(jStr(person, ['uniqueId', 'user.uniqueId']))], rtl: true);

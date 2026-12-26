@@ -286,8 +286,11 @@ void main() {
   });
 
   group('super admin: manual grants', () {
-    test('a payment needs a reference and an amount; none means a free grant', () {
-      expect(offlinePayment(method: 'JAZZCASH', reference: '', amount: 199), isNull);
+    test('a payment needs a reference and an amount; only an explicit free grant has no payment', () {
+      // The bug: an empty reference silently turned "Record payment" into a free grant.
+      expect(() => offlinePayment(method: 'JAZZCASH', reference: '', amount: 199), throwsA(isA<ApiException>()));
+      expect(() => offlinePayment(method: 'CASH', reference: 'R-1'), throwsA(isA<ApiException>()));
+      expect(offlinePayment(free: true, method: 'JAZZCASH', reference: 'TID-1', amount: 199), isNull);
       expect(offlinePayment(method: 'JAZZCASH', reference: ' TID-1 ', amount: 199), {'method': 'JAZZCASH', 'reference': 'TID-1', 'amount': 199});
       expect(() => offlinePayment(reference: 'TID-1'), throwsA(isA<ApiException>()));
     });

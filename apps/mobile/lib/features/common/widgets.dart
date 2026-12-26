@@ -11,6 +11,7 @@ import 'app_image.dart';
 import 'area_widgets.dart';
 import 'feedback.dart';
 import 'illustrations.dart';
+import 'moments.dart';
 
 export '../../core/areas.dart';
 export '../../core/motion.dart';
@@ -36,6 +37,8 @@ void showToast(BuildContext context, String message, {bool error = false}) {
         Expanded(child: Text(message, style: error ? const TextStyle(color: Colors.white) : null)),
       ]),
       backgroundColor: error ? AppTheme.danger : null,
+      // Above a page's fixed bottom bar: the message must not hide the button it is about.
+      margin: EdgeInsets.fromLTRB(16, 8, 16, 12 + StickyBarMark.stickyBarHeight()),
     ));
 }
 
@@ -294,6 +297,7 @@ class FriendlyEmpty extends StatelessWidget {
     required this.message,
     this.title,
     this.area = Area.pine,
+    this.picture = SpotPicture.ofArea,
     this.actionLabel,
     this.actionIcon,
     this.onAction,
@@ -302,6 +306,9 @@ class FriendlyEmpty extends StatelessWidget {
   final String message;
   final String? title;
   final Area area;
+
+  /// A picture other than the area's own (the school van).
+  final SpotPicture picture;
 
   /// With [onAction]: the one main button under the text.
   final String? actionLabel;
@@ -318,7 +325,7 @@ class FriendlyEmpty extends StatelessWidget {
       child: SingleChildScrollView(
         padding: EdgeInsets.all(compact ? 16 : 32),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          SpotIllustration(area, size: compact ? 96 : 136),
+          SpotIllustration(area, size: compact ? 96 : 136, picture: picture),
           SizedBox(height: compact ? 8 : 14),
           if (title != null) ...[
             Text(title!, textAlign: TextAlign.center, style: t.textTheme.titleMedium),
@@ -670,6 +677,24 @@ class BusyButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A text box that takes the direction of what is being typed in it: English typed inside the
+/// Urdu app (or Urdu inside the English one) keeps its "?" and "." on the right side. Empty or
+/// digits only: the app's own direction.
+///
+/// ```dart
+/// TypedDirection(controller: c, builder: (context, direction) => TextField(controller: c, textDirection: direction))
+/// ```
+class TypedDirection extends StatelessWidget {
+  const TypedDirection({super.key, required this.controller, required this.builder});
+  final TextEditingController controller;
+  final Widget Function(BuildContext context, TextDirection? direction) builder;
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<TextEditingValue>(
+        valueListenable: controller,
+        builder: (context, value, _) => builder(context, textDirectionOf(value.text)),
+      );
 }
 
 /// Direction of user-written [text]: its own script decides, not the app language.

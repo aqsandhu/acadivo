@@ -116,7 +116,7 @@ export function LoanRow({ loan, showReader, actions }: { loan: Rec; showReader?:
       <Cover url={loan.book?.coverImageUrl} title={loan.book?.title} />
       {/* basis-48: on a phone the buttons wrap under the text instead of squeezing it to a few pixels */}
       <div className="min-w-0 flex-1 basis-48">
-        <p className="text-start font-display text-[15px] font-semibold leading-snug" dir="auto">
+        <p className=" font-display text-[15px] font-semibold leading-snug" dir="auto">
           {String(loan.book?.title ?? "")}
         </p>
         {showReader && loan.borrower && (
@@ -207,13 +207,28 @@ export function ReaderSummary({ path, canRenew }: { path: string; canRenew?: boo
   const active = asList<Rec>(d.active);
   const history = asList<Rec>(d.history);
   const holds = asList<Rec>(d.holds);
-  const renew = useMutation((id: string) => api.post(E.library.loanRenew(id)), {
-    onSuccess: () => {
-      toast.success(t("library.desk.renewed"));
-      refreshLibrary();
+  // The server refuses a renewal when another reader has reserved the book. Once it has said so,
+  // the row says it too, instead of offering the same button again.
+  const [renewingId, setRenewingId] = useState<string | null>(null);
+  const [reservedLoans, setReservedLoans] = useState<Set<string>>(new Set());
+  const renew = useMutation(
+    (id: string) => {
+      setRenewingId(id);
+      return api.post(E.library.loanRenew(id));
     },
-    onError: (e) => toast.error(e.message),
-  });
+    {
+      onSuccess: () => {
+        toast.success(t("library.desk.renewed"));
+        refreshLibrary();
+      },
+      onError: (e) => {
+        if (e.code === "BOOK_RESERVED" && renewingId) {
+          setReservedLoans((p) => new Set(p).add(renewingId));
+          toast.error(t("library.mine.renewReserved"));
+        } else toast.error(e.message);
+      },
+    }
+  );
   const cancel = useMutation((id: string) => api.delete(E.library.hold(id)), { onSuccess: refreshLibrary, onError: (e) => toast.error(e.message) });
 
   if (q.error && !q.data) return <ErrorState error={q.error} onRetry={() => void q.reload()} className="surface" />;
@@ -272,9 +287,16 @@ export function ReaderSummary({ path, canRenew }: { path: string; canRenew?: boo
                 loan={l}
                 actions={
                   canRenew && !l.isOverdue ? (
-                    <Button size="sm" variant="outline" loading={renew.pending} onClick={() => void renew.run(String(l.id))}>
-                      <RotateCcw /> {t("library.desk.renew")}
-                    </Button>
+                    reservedLoans.has(String(l.id)) ? (
+                      // Another reader is waiting for this book: say so instead of a button that can only refuse.
+                      <span className="max-w-[11rem] text-end text-[13px] font-medium text-[hsl(var(--warning-ink))]" data-testid="renew-reserved">
+                        {t("library.mine.renewReserved")}
+                      </span>
+                    ) : (
+                      <Button size="sm" variant="outline" loading={renew.pending && renewingId === String(l.id)} disabled={renew.pending} onClick={() => void renew.run(String(l.id))}>
+                        <RotateCcw /> {t("library.desk.renew")}
+                      </Button>
+                    )
                   ) : undefined
                 }
               />
@@ -413,10 +435,10 @@ export function CatalogueBrowser({ reserveFor, manage, onOpenBook }: { reserveFo
               <li key={String(b.id)} className="surface flex gap-4 p-4">
                 <Cover url={b.coverImageUrl} title={b.title} size="lg" />
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <button type="button" className="text-start font-display text-[15px] font-semibold leading-snug hover:underline disabled:no-underline" onClick={() => onOpenBook?.(b)} disabled={!onOpenBook} dir="auto">
+                  <button type="button" className=" font-display text-[15px] font-semibold leading-snug hover:underline disabled:no-underline" onClick={() => onOpenBook?.(b)} disabled={!onOpenBook} dir="auto">
                     {String(b.title)}
                   </button>
-                  <p className="truncate text-start text-sm text-muted-foreground" dir="auto">
+                  <p className="truncate text-sm text-muted-foreground" dir="auto">
                     {[b.author, b.publishYear].filter(Boolean).join(" · ")}
                   </p>
                   <p className="mt-1 truncate text-xs text-muted-foreground">

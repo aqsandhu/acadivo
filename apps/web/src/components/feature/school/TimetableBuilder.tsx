@@ -38,7 +38,7 @@ export function TimetableBuilder() {
   const [view, setView] = useState<View>("class");
   const [classId, setClassId] = useState("");
   const [sectionId, setSectionId] = useState("");
-  const [edit, setEdit] = useState<{ entry: Rec; classId: string; sectionId: string } | null>(null);
+  const [edit, setEdit] = useState<{ entry: Rec; classId: string; sectionId: string; siblings: Rec[] } | null>(null);
   const q = useApi<unknown>(view === "class" && classId && sectionId ? E.timetable.list : null, { classId, sectionId });
   const conflicts = useApi<Rec>(E.timetable.conflicts);
   const entries = normalizeEntries(q.data);
@@ -109,34 +109,63 @@ export function TimetableBuilder() {
                 entries={entries}
                 onAdd={(dayOfWeek, periodNumber) => {
                   const prev = entries.filter((e) => Number(e.periodNumber) === periodNumber)[0];
-                  setEdit({ entry: { dayOfWeek, periodNumber, ...slotTimes(periodNumber, prev) }, classId, sectionId });
+                  const day = entries.filter((e) => Number(e.dayOfWeek) === dayOfWeek);
+                  setEdit({ entry: { dayOfWeek, periodNumber, ...slotTimes(periodNumber, prev, day) }, classId, sectionId, siblings: entries });
                 }}
-                onEdit={(entry) => setEdit({ entry, classId, sectionId })}
+                onEdit={(entry) => setEdit({ entry, classId, sectionId, siblings: entries })}
               />
             )}
           </div>
         </>
       ) : (
-        <WholeSchool onEdit={(entry, cid, sid) => setEdit({ entry, classId: cid, sectionId: sid })} />
+        <WholeSchool onEdit={(entry, cid, sid, siblings) => setEdit({ entry, classId: cid, sectionId: sid, siblings })} />
       )}
-      {edit && <EntryForm entry={edit.entry} classId={edit.classId} sectionId={edit.sectionId} onClose={() => setEdit(null)} />}
+      {edit && <EntryForm entry={edit.entry} classId={edit.classId} sectionId={edit.sectionId} siblings={edit.siblings} onClose={() => setEdit(null)} />}
     </div>
   );
 }
 
+const toMin = (hhmm: unknown) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm ?? ""));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+};
+const toHHMM = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const overlaps = (aStart: number, aEnd: number, e: Rec) => aStart < toMin(e.endTime) && toMin(e.startTime) < aEnd;
+
 /**
- * Times for a new period: the same period's times elsewhere in the timetable, otherwise a
- * sensible default (school starts 08:00, 40-minute periods) so the form never opens with empty times.
+ * Times for a new period, so the form opens with times that can be saved as they are:
+ *  1. the times this period number has elsewhere (another day or section), when free on this day;
+ *  2. otherwise straight after the latest earlier period of this day (so a break or a long period is respected),
+ *     for the school's usual period length, cut short when the next period starts sooner;
+ *  3. with nothing to go by: school starts 08:00, 40-minute periods.
+ * `day` = the periods this section already has on that day.
  */
-export function slotTimes(periodNumber: number, prev?: Rec): { startTime: string; endTime: string } {
-  if (prev?.startTime && prev?.endTime) return { startTime: String(prev.startTime), endTime: String(prev.endTime) };
-  const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-  const start = 8 * 60 + Math.max(0, periodNumber - 1) * 40;
-  return { startTime: hhmm(start), endTime: hhmm(start + 40) };
+export function slotTimes(periodNumber: number, prev?: Rec, day: Rec[] = []): { startTime: string; endTime: string } {
+  const taken = day.filter((e) => Number.isFinite(toMin(e.startTime)) && Number.isFinite(toMin(e.endTime)));
+  if (prev?.startTime && prev?.endTime && !taken.some((e) => overlaps(toMin(prev.startTime), toMin(prev.endTime), e)))
+    return { startTime: String(prev.startTime), endTime: String(prev.endTime) };
+  const usual = prev?.startTime && prev?.endTime ? toMin(prev.endTime) - toMin(prev.startTime) : NaN;
+  const lengths = taken.map((e) => toMin(e.endTime) - toMin(e.startTime)).filter((n) => n > 0).sort((a, b) => a - b);
+  const length = usual > 0 ? usual : (lengths[Math.floor((lengths.length - 1) / 2)] ?? 40);
+  const before = taken.filter((e) => Number(e.periodNumber) < periodNumber);
+  let start = before.length ? Math.max(...before.map((e) => toMin(e.endTime))) : 8 * 60 + Math.max(0, periodNumber - 1) * 40;
+  // Still on top of something (periods numbered out of order): move past it.
+  for (let i = 0; i < taken.length; i++) {
+    const hit = taken.find((e) => overlaps(start, start + 5, e));
+    if (!hit) break;
+    start = toMin(hit.endTime);
+  }
+  const next = Math.min(...taken.map((e) => toMin(e.startTime)).filter((m) => m > start), Infinity);
+  return { startTime: toHHMM(start), endTime: toHHMM(Math.min(start + length, next)) };
+}
+
+/** The period of this section that the chosen day and times run into (for "Period 6 ends at 12:30"). */
+export function clashingPeriod(form: { dayOfWeek: string | number; startTime: string; endTime: string }, siblings: Rec[], selfId?: unknown): Rec | undefined {
+  return siblings.find((e) => e.id !== selfId && Number(e.dayOfWeek) === Number(form.dayOfWeek) && overlaps(toMin(form.startTime), toMin(form.endTime), e));
 }
 
 /** One day, every class-section: rows are sections, columns are periods. */
-function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, sectionId: string) => void }) {
+function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, sectionId: string, siblings: Rec[]) => void }) {
   const { t, tx } = useI18n();
   const { classes, initialLoading: classesLoading } = useClasses();
   const today = new Date().getDay();
@@ -153,6 +182,7 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
   }, [chosen, q.loading, q.error, q.data, entries.length, tried]);
   const rows = classes.flatMap((c) => c.sections.map((s) => ({ classId: c.id, sectionId: s.id, label: `${c.name} – ${s.name}` })));
   const periods = Array.from({ length: Math.max(8, ...entries.map((e) => Number(e.periodNumber) || 0)) }, (_, i) => i + 1);
+  const ofSection = (sid: string) => entries.filter((e) => String(e.sectionId ?? e.section?.id) === sid);
   const at = (sid: string, p: number) => entries.find((e) => String(e.sectionId ?? e.section?.id) === sid && Number(e.periodNumber) === p);
   const timeOf = (p: number) => {
     const e = entries.find((x) => Number(x.periodNumber) === p);
@@ -197,7 +227,7 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
                     return (
                       <td key={p} className="p-0 align-top">
                         {e ? (
-                          <button type="button" onClick={() => onEdit(e, r.classId, r.sectionId)} className="h-full min-h-[56px] w-full rounded-lg border bg-primary/5 p-1.5 text-start transition hover:border-primary">
+                          <button type="button" onClick={() => onEdit(e, r.classId, r.sectionId, ofSection(r.sectionId))} className="h-full min-h-[56px] w-full rounded-lg border bg-primary/5 p-1.5 text-start transition hover:border-primary">
                             <span className="block truncate text-xs font-semibold">{pickStr(e, "subject.name")}</span>
                             <span className="block truncate text-[11px] text-muted-foreground">{pickStr(e, "teacher.name")}</span>
                             {e.roomNumber ? <span className="block truncate text-[11px] text-muted-foreground">{String(e.roomNumber)}</span> : null}
@@ -205,7 +235,7 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
                         ) : (
                           <button
                             type="button"
-                            onClick={() => onEdit({ dayOfWeek: day, periodNumber: p, ...slotTimes(p, entries.find((x) => Number(x.periodNumber) === p)) }, r.classId, r.sectionId)}
+                            onClick={() => onEdit({ dayOfWeek: day, periodNumber: p, ...slotTimes(p, entries.find((x) => Number(x.periodNumber) === p), ofSection(r.sectionId)) }, r.classId, r.sectionId, ofSection(r.sectionId))}
                             className="flex min-h-[56px] w-full items-center justify-center rounded-lg border border-dashed text-muted-foreground transition hover:border-primary hover:bg-primary/5 hover:text-primary no-print"
                             aria-label={`${t("classroom.timetable.addPeriod")} — ${r.label} · ${tx(`enums.day.${day}`)} ${p}`}
                           >
@@ -225,7 +255,7 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
   );
 }
 
-function EntryForm({ entry, classId, sectionId, onClose }: { entry: Rec; classId: string; sectionId: string; onClose: () => void }) {
+function EntryForm({ entry, classId, sectionId, siblings, onClose }: { entry: Rec; classId: string; sectionId: string; siblings: Rec[]; onClose: () => void }) {
   const { t, tx, locale } = useI18n();
   const toast = useToast();
   const { subjectOptions } = useSubjects();
@@ -275,7 +305,16 @@ function EntryForm({ entry, classId, sectionId, onClose }: { entry: Rec; classId
     if (!form.subjectId || !form.teacherId) return setMissing(true);
     void save.run();
   };
-  const clashes = clashMessages(save.error?.details).map((c) => (c.type ? tx(`classroom.timetable.clashType.${c.type}`) + (locale === "en" && c.text ? ` ${c.text}` : "") : c.text));
+  const rawClashes = clashMessages(save.error?.details);
+  // The section already has a period then: point at the two time boxes and say from when it is free.
+  if (rawClashes.some((c) => c.type === "SECTION_SLOT")) {
+    const other = clashingPeriod(form, siblings, entry.id);
+    fe.startTime = other
+      ? t("classroom.timetable.startAfter", { n: Number(other.periodNumber), from: String(other.startTime), to: String(other.endTime) })
+      : t("classroom.timetable.changeTime");
+  }
+  const timeClash = rawClashes.some((c) => c.type === "SECTION_SLOT");
+  const clashes = rawClashes.map((c) => (c.type ? tx(`classroom.timetable.clashType.${c.type}`) + (locale === "en" && c.text ? ` ${c.text}` : "") : c.text));
   return (
     <Modal
       open
@@ -329,7 +368,7 @@ function EntryForm({ entry, classId, sectionId, onClose }: { entry: Rec; classId
             <Input type="time" value={form.startTime} onChange={set("startTime")} />
           </Field>
           <Field label={t("classroom.timetable.end")} error={fe.endTime}>
-            <Input type="time" value={form.endTime} onChange={set("endTime")} />
+            <Input type="time" value={form.endTime} onChange={set("endTime")} className={timeClash && !fe.endTime ? "border-destructive" : undefined} />
           </Field>
           <Field label={t("classroom.timetable.room")} optional>
             <Input value={form.roomNumber} onChange={set("roomNumber")} />

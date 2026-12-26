@@ -43,11 +43,13 @@ export function Hero({
   const { t } = useI18n();
   const f = useFormat();
   const h = new Date().getHours();
+  // The name is often in Latin letters inside an Urdu greeting: its own span keeps its direction and lets it weigh the same as the Nastaliq beside it.
+  const NAME = "\u0001";
   const key = h < 12 ? "shell.greetingMorning" : h < 17 ? "shell.greetingAfternoon" : "shell.greetingEvening";
   return (
     <section
       data-testid="hero"
-      className="relative isolate -mx-4 -mt-6 mb-6 overflow-hidden rounded-b-3xl text-white shadow-soft dark:shadow-none sm:mx-0 sm:mt-0 sm:rounded-3xl"
+      className="relative isolate -mx-4 -mt-6 mb-6 overflow-hidden rounded-b-3xl text-white shadow-soft dark:shadow-none dark:ring-1 dark:ring-inset dark:ring-white/[.08] sm:mx-0 sm:mt-0 sm:rounded-3xl"
     >
       <DocumentTitle title={t("nav.dashboard")} />
       <SchoolSky phase={phase} />
@@ -59,13 +61,17 @@ export function Hero({
       <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-[hsl(192_62%_9%/0.44)] via-[hsl(192_62%_9%/0.28)] via-60% to-transparent sm:hidden" />
       <div className="relative flex min-h-[196px] flex-col gap-4 px-5 pb-[78px] pt-5 sm:min-h-[228px] sm:justify-center sm:px-8 sm:py-7">
         <div className="relative w-fit max-w-[34rem] [text-shadow:0_1px_2px_hsl(192_62%_9%/0.45)] before:absolute before:-inset-x-8 before:-inset-y-5 before:-z-10 before:rounded-[48px] before:bg-[hsl(192_62%_9%/0.56)] before:blur-2xl">
-          <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] font-medium text-white sm:text-sm">
+          <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] font-medium text-white max-sm:pe-12 sm:text-sm">
             <span>{f.longDay(new Date())}</span>
             {context && (
               <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/[.16] px-2.5 py-0.5 backdrop-blur-md [text-shadow:none]">{context}</span>
             )}
           </p>
-          <h1 className="mt-1.5 font-display text-[26px] font-semibold leading-tight tracking-tight sm:text-[34px]">{t(key, { name: user?.firstName ?? "" })}</h1>
+          <h1 className="mt-1.5 font-display text-[26px] font-semibold leading-tight tracking-tight sm:text-[34px]">
+            {t(key, { name: NAME })
+              .split(NAME)
+              .flatMap((part, i) => (i === 0 ? [part] : [<bdi key={i} className="rtl:font-medium rtl:tracking-normal">{user?.firstName ?? ""}</bdi>, part]))}
+          </h1>
           {subtitle && <p className="mt-1.5 max-w-md text-[15px] text-white">{subtitle}</p>}
         </div>
         {actions && <div className={ACTIONS}>{actions}</div>}

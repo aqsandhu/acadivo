@@ -207,7 +207,7 @@ export function MenuSheet({ open, onOpenChange, badges }: { open: boolean; onOpe
                   onChange={setLocale}
                   options={[
                     { value: "en", name: "English", label: <span className="font-sans">English</span> },
-                    { value: "ur", name: "اردو", label: <span className="font-urdu leading-none">اردو</span> },
+                    { value: "ur", name: "اردو", label: <span className="font-urdu-word leading-none">اردو</span> },
                   ]}
                 />
                 <Segmented

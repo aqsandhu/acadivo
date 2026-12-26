@@ -223,7 +223,7 @@ export default function StudentDashboard() {
                     const due = dueWords(h.dueDate);
                     return (
                       <li key={String(h.id)}>
-                        <Link href="/student/homework" className="flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-muted/60">
+                        <Link href={`/student/homework?open=${encodeURIComponent(String(h.id))}`} className="flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-muted/60">
                           <AreaIcon area="sky" size={40}>
                             <BookOpenCheck />
                           </AreaIcon>

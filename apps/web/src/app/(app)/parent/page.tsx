@@ -22,6 +22,7 @@ import {
   Trophy,
   UserCog,
   UsersRound,
+  UtensilsCrossed,
   Wallet,
   X,
 } from "lucide-react";
@@ -171,41 +172,44 @@ export default function ParentDashboard() {
       ) : (
         <div className="space-y-6">
           <ChildSwitcher className="mb-0" />
+          {/* Phone: child, what needs you, the daily jobs, then the rest. Wide: the card beside the to-do list, jobs below. */}
           <div className="stagger grid gap-6 lg:grid-cols-5 lg:items-start">
             <ChildCard
               key={String(current.id)}
-              className="lg:col-span-3"
               kid={current}
               go={go}
               nextHw={nextHw[0]}
               booking={booking}
               studentAiOn={studentAiOn}
               familyDue={kids.length > 1 ? pickNum(d, "totals.feesOutstanding") : 0}
+              feeInNeeds={needs.some((n) => n.key === `fee-${current.id}`)}
             />
-            <div className="space-y-6 lg:col-span-2">
+            <div className="min-w-0 space-y-6 max-lg:order-1 lg:col-span-2 lg:col-start-4 lg:row-span-2 lg:row-start-1">
               <NeedsYou items={needs} allDone={t("family.home.allDone")} />
-              <TodayCards base="/parent" role="PARENT" />
+              <TodayCards base="/parent" role="PARENT" className="grid-cols-1" />
             </div>
+
+            <section aria-labelledby="daily-jobs" className="min-w-0 max-lg:order-2 lg:col-span-5 lg:row-start-3">
+              <h2 id="daily-jobs" className="mb-3 text-base font-semibold">
+                {t("dash.dailyJobs")}
+              </h2>
+              <TileGrid className="sm:grid-cols-5 xl:grid-cols-9">
+                <ActionTile area="leaf" icon={<CalendarCheck />} label={t("nav.attendance")} href="/parent/attendance" />
+                <ActionTile area="sky" icon={<BookOpenCheck />} label={t("nav.homework")} href="/parent/homework" count={pickNum(current.stats as Rec, "homework.overdue") || undefined} />
+                <ActionTile area="violet" icon={<Trophy />} label={t("nav.results")} href="/parent/results" />
+                <ActionTile area="marigold" icon={<Wallet />} label={t("nav.fees")} href="/parent/fees" />
+                <ActionTile area="clay" icon={<UtensilsCrossed />} label={t("family.home.lunch")} href="/parent/canteen" testId="tile-lunch" />
+                <ActionTile area="marigold" icon={<Bus />} label={t("family.home.van")} href="/parent/transport" testId="tile-van" />
+                <ActionTile area="indigo" icon={<CalendarDays />} label={t("nav.timetable")} href="/parent/timetable" />
+                <ActionTile area="slate" icon={<UserCog />} label={t("nav.teachers")} href="/parent/teachers" />
+                <ActionTile area="violet" icon={<FilePlus2 />} label={t("family.home.askReport")} href="/parent/reports?ask=1" testId="tile-ask-report" />
+              </TileGrid>
+            </section>
+
           </div>
 
-          <section aria-labelledby="daily-jobs">
-            <h2 id="daily-jobs" className="mb-3 text-base font-semibold">
-              {t("dash.dailyJobs")}
-            </h2>
-            <TileGrid className="grid-cols-4 gap-2 sm:gap-3 xl:grid-cols-8">
-              <ActionTile area="leaf" icon={<CalendarCheck />} label={t("nav.attendance")} href="/parent/attendance" />
-              <ActionTile area="sky" icon={<BookOpenCheck />} label={t("nav.homework")} href="/parent/homework" count={pickNum(current.stats as Rec, "homework.overdue") || undefined} />
-              <ActionTile area="violet" icon={<Trophy />} label={t("nav.results")} href="/parent/results" />
-              <ActionTile area="marigold" icon={<Wallet />} label={t("nav.fees")} href="/parent/fees" />
-              <ActionTile area="indigo" icon={<CalendarDays />} label={t("nav.timetable")} href="/parent/timetable" />
-              <ActionTile area="slate" icon={<UserCog />} label={t("nav.teachers")} href="/parent/teachers" />
-              <ActionTile area="violet" icon={<FilePlus2 />} label={t("family.home.askReport")} href="/parent/reports?ask=1" testId="tile-ask-report" />
-              <ActionTile area="marigold" icon={<Bus />} label={t("family.home.van")} href="/parent/transport" testId="tile-van" />
-            </TileGrid>
-          </section>
-
           {(reports.length > 0 || pendingAsks > 0 || notices.length > 0) && (
-            <div className="grid gap-6 lg:grid-cols-2">
+            <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
               {(reports.length > 0 || pendingAsks > 0) && (
                 <Panel title={t("family.pdash.latestReports")} action={<Button asChild variant="ghost" size="sm"><Link href="/parent/reports">{t("common.viewAll")}</Link></Button>} bodyClassName="px-2 pb-2">
                   <ul>
@@ -312,7 +316,7 @@ function CardRow({ area, icon, label, value, hint, onClick, trailing, testId }: 
   );
 }
 
-function ChildCard({ kid, go, nextHw, booking, studentAiOn, familyDue, className }: { kid: Rec; go: (id: string, href: string) => void; nextHw?: Rec; booking?: Rec; studentAiOn: boolean; familyDue: number; className?: string }) {
+function ChildCard({ kid, go, nextHw, booking, studentAiOn, familyDue, feeInNeeds, className }: { /** The to-do list beside (on a phone: right below) already has this child's fee with a Pay button. */ feeInNeeds?: boolean; kid: Rec; go: (id: string, href: string) => void; nextHw?: Rec; booking?: Rec; studentAiOn: boolean; familyDue: number; className?: string }) {
   const { t, tx } = useI18n();
   const f = useFormat();
   const dueWords = useDueWords();
@@ -331,9 +335,40 @@ function ChildCard({ kid, go, nextHw, booking, studentAiOn, familyDue, className
   const nextDue = (s.fees as Rec | undefined)?.nextDue as Rec | null | undefined;
   const hwDue = nextHw ? dueWords(nextHw.dueDate) : null;
   const first = c.firstName || c.name;
+  const feeRow = (
+        <CardRow
+          area="marigold"
+          icon={<Wallet />}
+          label={t("family.pdash.fees")}
+          testId="child-fees"
+          value={feeDue > 0 ? t("family.home.feeDue", { amount: f.money(feeDue) }) : t("family.home.feePaid")}
+          hint={
+            feeDue > 0 ? (
+              feeLate > 0 ? (
+                <span className={DUE_TEXT.late}>{t("family.home.billsLate", { n: f.number(feeLate) })}</span>
+              ) : nextDue ? (
+                t("family.due.on", { date: f.dayMonth(nextDue.dueDate) })
+              ) : undefined
+            ) : familyDue > 0 ? (
+              t("family.home.familyDue", { amount: f.money(familyDue) })
+            ) : undefined
+          }
+          onClick={() => go(c.id, "/parent/fees")}
+          trailing={
+            feeDue > 0 ? (
+              <Button size="sm" onClick={() => go(c.id, "/parent/fees?pay=1")} data-testid="child-pay">
+                {t("family.home.pay")}
+              </Button>
+            ) : undefined
+          }
+        />
+  );
 
+  // Two boxes that read as one card on wide screens. On a phone the first (who, at school today?, fee to pay)
+  // stays on top and the second (the month's figures) comes after the daily jobs.
   return (
-    <section className={cn("surface overflow-hidden", className)} aria-label={c.name} data-testid="child-card">
+    <>
+    <section className={cn("surface overflow-hidden lg:col-span-3 lg:col-start-1 lg:row-start-1 lg:h-full lg:rounded-b-none lg:border-b-0 lg:shadow-none", className)} aria-label={c.name} data-testid="child-card">
       <div className="relative flex items-center gap-3.5 bg-gradient-to-br from-area-pine/[.10] via-area-leaf/[.05] to-transparent px-4 pb-4 pt-5 sm:px-5">
         <Avatar name={c.name} src={c.avatar} size={60} className="ring-[3px] ring-card" />
         <div className="min-w-0 flex-1">
@@ -365,7 +400,11 @@ function ChildCard({ kid, go, nextHw, booking, studentAiOn, familyDue, className
         </div>
       )}
 
-      <ul className="mt-2 divide-y">
+      {feeDue > 0 && <ul className={cn("mt-3 border-t", feeInNeeds && "max-lg:hidden")}>{feeRow}</ul>}
+      {(feeDue <= 0 || feeInNeeds) && <div className={cn("h-4", feeDue > 0 && "lg:hidden")} />}
+    </section>
+    <section className="surface overflow-hidden max-lg:order-3 lg:col-span-3 lg:col-start-1 lg:row-start-2 lg:-mt-6 lg:rounded-t-none" aria-label={t("family.home.moreAbout", { name: first })} data-testid="child-facts">
+      <ul className="divide-y">
         <CardRow
           area="leaf"
           icon={<CalendarCheck />}
@@ -418,37 +457,13 @@ function ChildCard({ kid, go, nextHw, booking, studentAiOn, familyDue, className
           hint={latest ? `${latest.term ? tx(`classroom.terms.${latest.term}`) : ""} ${ltrIsolate(latest.academicYear)}`.trim() : undefined}
           onClick={() => go(c.id, "/parent/results")}
         />
-        <CardRow
-          area="marigold"
-          icon={<Wallet />}
-          label={t("family.pdash.fees")}
-          testId="child-fees"
-          value={feeDue > 0 ? t("family.home.feeDue", { amount: f.money(feeDue) }) : t("family.home.feePaid")}
-          hint={
-            feeDue > 0 ? (
-              feeLate > 0 ? (
-                <span className={DUE_TEXT.late}>{t("family.home.billsLate", { n: f.number(feeLate) })}</span>
-              ) : nextDue ? (
-                t("family.due.on", { date: f.dayMonth(nextDue.dueDate) })
-              ) : undefined
-            ) : familyDue > 0 ? (
-              t("family.home.familyDue", { amount: f.money(familyDue) })
-            ) : undefined
-          }
-          onClick={() => go(c.id, "/parent/fees")}
-          trailing={
-            feeDue > 0 ? (
-              <Button size="sm" onClick={() => go(c.id, "/parent/fees?pay=1")} data-testid="child-pay">
-                {t("family.home.pay")}
-              </Button>
-            ) : undefined
-          }
-        />
+        {feeDue <= 0 && feeRow}
         {booking && (
           <CardRow area="indigo" icon={<Handshake />} label={t("ptm.title")} value={<span className="ltr-nums num-block">{`${f.dayMonth(booking.startAt)} · ${f.time(booking.startAt)}`}</span>} hint={t("family.home.meetingBooked")} onClick={() => go(c.id, "/parent/meetings")} />
         )}
         {studentAiOn && <CardRow area="violet" icon={<Sparkles />} label={t("family.home.aiLabel")} value={t("ai.plan.title")} onClick={() => go(c.id, "/parent/ai")} testId="child-ai-helper" />}
       </ul>
     </section>
+    </>
   );
 }

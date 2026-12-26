@@ -472,7 +472,7 @@ class FeeBillRow extends StatelessWidget {
       _ when late > 0 => (late == 1 ? context.tr('1 day late') : context.tr('{n} days late', {'n': late}), Tone.bad),
       _ => (context.tr('Due {date}', {'date': fmtDayMonth(due, context.lang)}), Tone.neutral),
     };
-    final second = [_classOf(r), ltrIsolate(jStr(r, ['student.user.uniqueId', 'uniqueId']))].where((e) => e.isNotEmpty && e != ltrIsolate('')).join(' · ');
+    final second = [_classOf(r), idText(jStr(r, ['student.user.uniqueId', 'uniqueId']))].dots(context.isUrdu);
     return AppCard(
       padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 12, 10),
       onTap: () => _details(context),
@@ -483,14 +483,16 @@ class FeeBillRow extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
-              if (second.isNotEmpty) Text(second, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+              // Two lines allowed: beside a long amount the ID moves to the second line whole instead of being cut.
+              if (second.isNotEmpty) Text(second, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
             ]),
           ),
           const SizedBox(width: 8),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
             _Amount(feeCollectable(r) ? balance : jNum(r, ['finalAmount', 'amount']), color: late > 0 ? Tone.bad.color(s) : null),
             if (feeCollectable(r) && paid > 0)
-              Text(context.tr('{amount} paid', {'amount': moneyInText(paid)}), style: t.textTheme.labelSmall),
+              // Part paid: "Rs 2,750" (what is left) over "left of Rs 5,500" (the whole bill).
+              Text(context.tr('left of {amount}', {'amount': moneyInText(balance + paid)}), key: Key('fee-left-of-${jId(r)}'), style: t.textTheme.labelSmall),
           ]),
         ]),
         const SizedBox(height: 8),
@@ -501,14 +503,15 @@ class FeeBillRow extends StatelessWidget {
           Expanded(child: Text(_billName(context, r), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall)),
           if (onReceive != null) ...[
             const SizedBox(width: 8),
-            FilledButton.tonal(
+            // Solid marigold: the one thing to press on this row (a pale button read as switched off).
+            FilledButton(
               key: Key('fee-receive-${jId(r)}'),
               style: FilledButton.styleFrom(
                 minimumSize: const Size(0, 40),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
                 tapTargetSize: MaterialTapTargetSize.padded,
-                backgroundColor: context.area(Area.marigold).soft,
-                foregroundColor: context.area(Area.marigold).text,
+                backgroundColor: context.area(Area.marigold).solid,
+                foregroundColor: context.area(Area.marigold).on,
               ),
               onPressed: onReceive,
               child: Text(context.tr('Receive')),
@@ -646,7 +649,7 @@ class _ReceivePaymentScreenState extends ConsumerState<ReceivePaymentScreen> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(name, style: t.textTheme.titleMedium),
-                    Text([_classOf(r), ltrIsolate(jStr(r, ['student.user.uniqueId']))].where((e) => e.length > 2).join(' · '), style: t.textTheme.bodySmall),
+                    Text([_classOf(r), idText(jStr(r, ['student.user.uniqueId']))].where((e) => e.length > 2).dots(context.isUrdu), style: t.textTheme.bodySmall),
                   ]),
                 ),
               ]),
@@ -897,7 +900,7 @@ class _DefaulterRow extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
-              Text([_classOf(d), ltrIsolate(jStr(d, ['uniqueId', 'student.user.uniqueId']))].where((e) => e.length > 2).join(' · '),
+              Text([_classOf(d), idText(jStr(d, ['uniqueId', 'student.user.uniqueId']))].where((e) => e.length > 2).dots(context.isUrdu),
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
             ]),
           ),

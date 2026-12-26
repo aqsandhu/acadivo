@@ -34,7 +34,8 @@ export function PageHeader({
           </AreaIcon>
         )}
         <div className="min-w-0">
-          <h1 className="text-[22px] font-semibold leading-tight sm:text-[28px]">{title}</h1>
+          {/* Nastaliq draws taller than Latin at the same size: a step smaller keeps the Urdu title level with its 48px icon. */}
+          <h1 className="text-[22px] font-semibold leading-tight sm:text-[28px] rtl:text-[20px] rtl:sm:text-[24px]">{title}</h1>
           {description && <p className="mt-0.5 max-w-2xl text-sm text-muted-foreground sm:text-[15px]">{description}</p>}
         </div>
       </div>

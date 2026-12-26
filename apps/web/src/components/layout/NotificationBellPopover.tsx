@@ -39,7 +39,7 @@ export function NotificationBellPopover({ defaultOpen = false }: { defaultOpen?:
               </Button>
             )}
           </div>
-          <ul className="max-h-[60vh] space-y-0.5 overflow-y-auto overscroll-contain p-1.5">
+          <ul className="max-h-[min(60vh,calc(100dvh-11rem))] space-y-0.5 overflow-y-auto overscroll-contain p-1.5 pb-3">
             {recent.length === 0 && (
               <li className="flex flex-col items-center gap-3 px-4 py-10 text-center text-sm text-muted-foreground">
                 <span className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-success/[.12] text-[hsl(var(--success-ink))]" aria-hidden>
@@ -54,8 +54,9 @@ export function NotificationBellPopover({ defaultOpen = false }: { defaultOpen?:
                   <button type="button" onClick={() => open(n)} className={cn("flex w-full items-start gap-3 rounded-2xl px-3 py-2.5 text-start transition-colors hover:bg-muted/70", !n.isRead && "bg-primary/[.06]")}>
                     <NotificationKindIcon n={n} size={38} />
                     <div className="min-w-0 flex-1">
-                      <p className={cn("line-clamp-1 text-sm", !n.isRead && "font-semibold")}>{String(n.title ?? "")}</p>
-                      <p className="line-clamp-2 text-xs text-muted-foreground">{String(n.body ?? "")}</p>
+                      {/* dir=auto: an English notice inside the Urdu page keeps its full stop at the end, and the other way round. */}
+                      <p dir="auto" className={cn("line-clamp-1 text-start text-sm", !n.isRead && "font-semibold")}>{String(n.title ?? "")}</p>
+                      <p dir="auto" className="line-clamp-2 text-start text-xs text-muted-foreground">{String(n.body ?? "")}</p>
                       <p className="mt-1 text-xs text-muted-foreground">{f.relative(n.createdAt)}</p>
                     </div>
                     {!n.isRead && <span className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full bg-primary" aria-hidden />}

@@ -53,7 +53,7 @@ class BookingCard extends ConsumerWidget {
             context.tr('Parent: {name}', {'name': jStr(b, ['parentName'])}),
             if (jStr(b, ['studentClass']).isNotEmpty) jStr(b, ['studentClass']),
             if (viewer == 'STAFF') jStr(b, ['teacherName']),
-          ].join(' · ');
+          ].dots(context.isUrdu);
     final location = jStr(b, ['location']);
     final s = t.colorScheme;
     final online = jStr(b, ['mode']) == 'ONLINE';
@@ -397,12 +397,12 @@ class _ParentPtmScreenState extends ConsumerState<ParentPtmScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final title = context.tr('Parent meetings');
+    final title = context.tr('Meet the teacher');
     return DefaultTabController(
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.childName.isEmpty ? title : '$title · ${widget.childName}'),
+          title: Text(context.dot([title, widget.childName])),
           bottom: TabBar(tabs: [Tab(text: context.tr('Book a meeting')), Tab(text: context.tr('My bookings'))]),
         ),
         body: TabBarView(children: [
@@ -418,8 +418,25 @@ class _ParentPtmScreenState extends ConsumerState<ParentPtmScreen> {
                   FriendlyEmpty(area: Area.indigo, message: context.tr('No teachers found for this child yet')),
                 ]);
               }
+              // Teachers with a booking or a free time first; the ones with nothing to book are
+              // folded into one line, so they do not fill the screen.
+              bool useful(Json tr) => asJson(tr['activeBooking']).isNotEmpty || jInt(tr, ['openSlots']) > 0;
+              final first = rows.where(useful).toList();
+              final later = rows.where((tr) => !useful(tr)).toList();
               return ListView(padding: kPagePadding, children: [
-                for (final tr in rows) _teacherCard(context, tr),
+                for (final tr in first) _teacherCard(context, tr),
+                if (first.isEmpty) ...[
+                  HintStrip(context.tr('No teacher has free times right now. You will be told when a meeting day is planned.'), area: Area.indigo),
+                  const SizedBox(height: 12),
+                  for (final tr in later) _teacherCard(context, tr),
+                ] else if (later.isNotEmpty)
+                  MoreOptions(
+                    key: const Key('ptm-no-times'),
+                    label: later.length == 1
+                        ? context.tr('1 teacher has no free times right now')
+                        : context.tr('{n} teachers have no free times right now', {'n': later.length}),
+                    children: [for (final tr in later) _teacherCard(context, tr)],
+                  ),
               ]);
             },
           ),
@@ -453,7 +470,7 @@ class _ParentPtmScreenState extends ConsumerState<ParentPtmScreen> {
     final subjects = [
       if (jBool(tr, ['isClassTeacher'])) context.tr('Class teacher'),
       for (final s in jList(tr['subjects'])) jStr(s, ['name']),
-    ].join(' · ');
+    ].dots(context.isUrdu);
     final active = asJson(tr['activeBooking']);
     final open = jInt(tr, ['openSlots']);
     final s = t.colorScheme;

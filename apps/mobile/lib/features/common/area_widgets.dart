@@ -4,7 +4,6 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../../core/json.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import 'feedback.dart';
@@ -185,13 +184,15 @@ class FeatureTileGrid extends StatelessWidget {
 }
 
 /// Chevron that points "forward" in the reading direction.
+/// Flutter mirrors this icon by itself in right-to-left text
+/// (`matchTextDirection`), so it must never be swapped by hand.
 class Chevron extends StatelessWidget {
   const Chevron({super.key, this.color, this.size = 22});
   final Color? color;
   final double size;
   @override
   Widget build(BuildContext context) => Icon(
-        Directionality.of(context) == TextDirection.rtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+        Icons.chevron_right_rounded,
         size: size,
         color: color ?? Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
       );
@@ -299,10 +300,7 @@ class PersonRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final second = [
-      if (subtitle != null && subtitle!.isNotEmpty) subtitle!,
-      if (uniqueId != null && uniqueId!.isNotEmpty) ltrIsolate(uniqueId!),
-    ].join(' · ');
+    final second = context.dotThenId([subtitle], uniqueId ?? '');
     return ListRow(
       title: name,
       subtitle: second.isEmpty ? null : second,

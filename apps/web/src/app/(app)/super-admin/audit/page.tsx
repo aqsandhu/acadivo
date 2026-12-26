@@ -99,7 +99,7 @@ export default function AuditPage() {
   });
 
   return (
-    <div className="page-container max-w-4xl">
+    <div className="page-container [&>*]:max-w-[60rem]">
       <PageHeader icon={<ScrollText />} title={t("platform.audit.title")} description={t("platform.audit.subtitle")} />
       <div className="mb-5 space-y-3">
         <ChipGroup

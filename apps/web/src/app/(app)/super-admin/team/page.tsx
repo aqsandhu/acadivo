@@ -64,7 +64,7 @@ export default function TeamPage() {
   };
 
   return (
-    <div className="page-container max-w-5xl">
+    <div className="page-container [&>*]:max-w-[60rem]">
       <PageHeader
         icon={<ShieldCheck />}
         title={t("platform.team.title")}

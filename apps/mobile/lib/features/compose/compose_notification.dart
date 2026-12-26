@@ -126,7 +126,10 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
   final _bodyKey = GlobalKey();
   final _title = TextEditingController();
   final _body = TextEditingController();
-  late _Audience _audience;
+  /// Who gets it. The principal and the office start with nothing chosen: a notice must never
+  /// go to the whole school only because nobody looked at step 1.
+  _Audience? _audience;
+  final _whoKey = GlobalKey();
   List<ClassSection> _classes = const [];
   ClassSection? _class;
   String _who = 'BOTH';
@@ -143,7 +146,7 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
     super.initState();
     _person = widget.person;
     _class = widget.classSection;
-    _audience = _person != null ? _Audience.person : (_teacher ? _Audience.classGroup : _Audience.everyone);
+    _audience = _person != null ? _Audience.person : (_teacher ? _Audience.classGroup : null);
     _loadClasses();
   }
 
@@ -190,10 +193,11 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
 
   /// "The parents of Class 5 - B": who gets it, or null while the choice is not complete.
   String? _audienceText() {
+    if (_audience == null) return null;
     if (_audience == _Audience.classGroup && _class == null) return null;
     if (_audience == _Audience.person && _person == null) return null;
     final w = audienceWords(
-      audience: _audience.name,
+      audience: _audience!.name,
       className: _className,
       classWho: _who,
       personName: jName(_person, jStr(_person, ['name'])),
@@ -257,6 +261,13 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
   }
 
   Future<void> _send() async {
+    if (_audience == null) {
+      // Send points at step 1 instead of guessing.
+      showToast(context, context.tr('First choose who gets it'), error: true);
+      final target = _whoKey.currentContext;
+      if (target != null) Scrollable.ensureVisible(target, alignment: 0.1, duration: Motion.reduced(context) ? Duration.zero : Motion.fast);
+      return;
+    }
     if (_audience == _Audience.classGroup && _class == null) {
       showToast(context, context.tr('Choose the class'), error: true);
       return;
@@ -281,7 +292,7 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
       title: _title.text,
       message: _body.text,
       urgent: _urgent,
-      audience: _audience.name,
+      audience: _audience!.name,
       classSection: _class,
       classWho: _who,
       personId: _person == null ? null : jId(_person),
@@ -353,7 +364,11 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
               Expanded(
                 child: Text(
                   who == null
-                      ? context.tr(_audience == _Audience.person ? 'Choose a person' : 'Choose the class')
+                      ? context.tr(_audience == null
+                          ? 'First choose who gets it'
+                          : _audience == _Audience.person
+                              ? 'Choose a person'
+                              : 'Choose the class')
                       : context.tr('Goes to: {who}', {'who': who}),
                   key: const Key('notify-who'),
                   maxLines: 2,
@@ -372,7 +387,7 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
         child: SingleChildScrollView(
           padding: kPagePadding,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _stepTitle(1, context.tr('Who gets it?')),
+          KeyedSubtree(key: _whoKey, child: _stepTitle(1, context.tr('Who gets it?'))),
           if (!fixedPerson)
             LayoutBuilder(builder: (context, c) {
               final w = (c.maxWidth - 10) / 2;
@@ -458,7 +473,7 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
               ),
           ],
           _stepTitle(2, context.tr('What do you want to say?')),
-          KeyedSubtree(key: _titleKey, child: TextFormField(
+          KeyedSubtree(key: _titleKey, child: TypedDirection(controller: _title, builder: (context, typed) => TextFormField(textDirection: typed, 
             key: const Key('notify-title'),
             controller: _title,
             textCapitalization: TextCapitalization.sentences,
@@ -466,9 +481,9 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
             maxLength: 200,
             decoration: InputDecoration(labelText: context.tr('Title'), hintText: context.tr('e.g. School closed tomorrow'), counterText: ''),
             validator: (v) => (v ?? '').trim().length < 2 ? context.tr('Please enter: {field}', {'field': context.tr('Title')}) : null,
-          )),
+          ))),
           const SizedBox(height: 14),
-          KeyedSubtree(key: _bodyKey, child: TextFormField(
+          KeyedSubtree(key: _bodyKey, child: TypedDirection(controller: _body, builder: (context, typed) => TextFormField(textDirection: typed, 
             key: const Key('notify-body'),
             controller: _body,
             minLines: 4,
@@ -477,7 +492,7 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(labelText: context.tr('Message'), alignLabelWithHint: true),
             validator: (v) => (v ?? '').trim().isEmpty ? context.tr('Please enter: {field}', {'field': context.tr('Message')}) : null,
-          )),
+          ))),
           const SizedBox(height: 4),
           AppCard(
             padding: const EdgeInsetsDirectional.fromSTEB(14, 2, 8, 2),

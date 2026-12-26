@@ -17,6 +17,7 @@ import { deliverNotifications, DeliveryChannel, Recipient } from "../super-admin
 import { tpl } from "../../i18n/notificationTemplates";
 import type { Audience } from "./principal.validator";
 import { schoolYearMonth, todayDateOnly } from "../academic-common/dates";
+import { ON_ROLL } from "../../lib/onRoll";
 
 export interface Actor {
   userId: string;
@@ -142,8 +143,8 @@ export async function listClasses(actor: Actor) {
       grade: true,
       academicYear: true,
       classTeacher: { select: { user: { select: { id: true, firstName: true, lastName: true } } } },
-      sections: { where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true, _count: { select: { students: true } } } },
-      _count: { select: { students: true } },
+      sections: { where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true, _count: { select: { students: { where: ON_ROLL } } } } },
+      _count: { select: { students: { where: ON_ROLL } } },
     },
   });
   return classes;
@@ -890,7 +891,7 @@ export async function getDashboard(actor: Actor) {
   ] = await Promise.all([
     prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true, code: true, city: true, logo: true, type: true, subscriptionPlan: true, subscriptionExpiry: true } }),
     prisma.teacher.count({ where: { tenantId, user: { isActive: true } } }),
-    prisma.student.count({ where: { tenantId, status: "ACTIVE", user: { isActive: true } } }),
+    prisma.student.count({ where: { tenantId, ...ON_ROLL } }),
     prisma.parent.count({ where: { tenantId, user: { isActive: true } } }),
     prisma.schoolAdmin.count({ where: { tenantId, user: { isActive: true } } }),
     prisma.class.count({ where: { tenantId, isActive: true } }),

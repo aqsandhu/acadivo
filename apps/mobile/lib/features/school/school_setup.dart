@@ -87,7 +87,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(name, style: t.textTheme.titleMedium),
                 Text(
-                  dotted([
+                  context.dot([
                     context.tr('{n} students', {'n': jInt(c, ['studentCount', '_count.students'])}),
                     if (jStr(c, ['roomNumber']).isNotEmpty) '${context.tr('Room')} ${jStr(c, ['roomNumber'])}',
                     if (jStr(c, ['academicYear']).isNotEmpty) ltr(jStr(c, ['academicYear'])),
@@ -287,7 +287,7 @@ class ClassTeacherScreen extends ConsumerWidget {
   }
 }
 
-Choice _teacherChoice(Json s) => Choice(jStr(s, ['id', 'userId', 'teacher.userId']), '${jName(s)} · ${jStr(s, ['uniqueId'])}');
+Choice _teacherChoice(Json s) => Choice(jStr(s, ['id', 'userId', 'teacher.userId']), nameWithId(s));
 
 // ── Subjects & teachers ───────────────────────────────────────────────────
 
@@ -368,7 +368,7 @@ class _SubjectsScreenState extends ConsumerState<SubjectsScreen> {
               area: Area.sky,
               icon: Icons.auto_stories_rounded,
               title: jStr(a, ['subject.name']),
-              subtitle: dotted([jName(a['teacher'] is Map ? (a['teacher'] as Map)['user'] : null), ltrIsolate(jStr(a, ['teacher.user.uniqueId']))]),
+              subtitle: context.dot([jName(a['teacher'] is Map ? (a['teacher'] as Map)['user'] : null), idText(jStr(a, ['teacher.user.uniqueId']))]),
               trailing: IconButton(
                 tooltip: context.tr('Remove'),
                 icon: const Icon(Icons.link_off_rounded),
@@ -860,7 +860,7 @@ class _SchoolProfileCardState extends ConsumerState<SchoolProfileCard> {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(jStr(p, ['name']), style: t.textTheme.titleMedium),
-                  Text(dotted([ltr(jStr(p, ['code'])), jStr(p, ['city'])]), style: t.textTheme.bodySmall),
+                  Text(context.dot([ltr(jStr(p, ['code'])), jStr(p, ['city'])]), style: t.textTheme.bodySmall),
                 ]),
               ),
             ]),

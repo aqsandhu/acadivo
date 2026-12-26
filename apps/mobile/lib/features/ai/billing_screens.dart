@@ -736,7 +736,7 @@ class _AiUsage extends StatelessWidget {
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(jStr(s, ['name']), style: t.textTheme.titleSmall),
-                            Text(dotted([ltrIsolate(jStr(s, ['code'])), context.tr(tierName(jStr(s, ['tier'])))]), style: t.textTheme.bodySmall),
+                            Text(context.dot([ltrIsolate(jStr(s, ['code'])), context.tr(tierName(jStr(s, ['tier'])))]), style: t.textTheme.bodySmall),
                           ]),
                         ),
                         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [

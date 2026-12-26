@@ -195,6 +195,7 @@ const Map<String, FeatureStyle> kFeatureStyles = {
   // People, settings: slate
   'people': FeatureStyle(Area.slate, Icons.groups_rounded),
   'students': FeatureStyle(Area.slate, Icons.groups_rounded),
+  'new-student': FeatureStyle(Area.slate, Icons.person_add_alt_1_rounded),
   'team': FeatureStyle(Area.slate, Icons.admin_panel_settings_rounded, FeatureGroup.school),
   'settings': FeatureStyle(Area.slate, Icons.tune_rounded, FeatureGroup.school),
   'alumni-directory': FeatureStyle(Area.slate, Icons.groups_rounded),

@@ -340,7 +340,7 @@ void main() {
     await _settle(tester);
     expect(adapter.to(ApiConstants.aiStudentVerify('q7')), isEmpty);
     expect(find.byKey(const Key('student-ai-plan')), findsOneWidget);
-    expect(find.text('Rs 249 / month'), findsOneWidget);
+    expect(findPlain('Rs 249 / month'), findsOneWidget);
     expect(find.text('25 AI checks a day — after that answers continue with a simpler AI model'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('student-ai-subscribe')));
@@ -472,7 +472,7 @@ void main() {
     expect(find.text('Normal use of Acadivo is free'), findsOneWidget);
     expect(find.text('200 of 800 requests'), findsOneWidget);
     await tester.scrollUntilVisible(find.byKey(const Key('plan-PREMIUM')), 300);
-    expect(find.text('Rs 15,333 / month'), findsOneWidget);
+    expect(findPlain('Rs 15,333 / month'), findsOneWidget);
     expect(find.text('Premium AI'), findsOneWidget);
     expect(find.byKey(const Key('choose-PREMIUM')), findsOneWidget);
     expect(find.byKey(const Key('choose-BASIC')), findsNothing); // current plan

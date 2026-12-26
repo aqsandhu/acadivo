@@ -442,9 +442,13 @@ export function normalizeSearch(s: string): string {
 
 const words = (s: string) => normalizeSearch(s).split(" ").filter(Boolean);
 
-/** One wrong, missing or extra letter ("atendance"). */
+/** One wrong, missing or extra letter ("atendance"), or two neighbours swapped ("timetabel"). */
 function nearlyEqual(a: string, b: string): boolean {
   if (Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) {
+    const d = [...a].findIndex((ch, k) => ch !== b[k]);
+    if (d >= 0 && d < a.length - 1 && a[d] === b[d + 1] && a[d + 1] === b[d] && a.slice(d + 2) === b.slice(d + 2)) return true;
+  }
   let i = 0;
   let j = 0;
   let edits = 0;
@@ -490,38 +494,115 @@ export interface PageHit {
 }
 
 /**
+ * How well what was typed fits one thing (a page or a job): the points, and how many of the words fit.
+ * `names` are its English and Urdu names, `syn` its everyday words, `group` the words of its menu group.
+ */
+function fit(tokens: string[], whole: string, names: string[], syn: string[], group: string[]): { score: number; matched: number } {
+  const nameWords = names.flatMap((n) => n.split(" "));
+  let score = 0;
+  let matched = 0;
+  for (const tk of tokens) {
+    const s = Math.max(tokenScore(tk, nameWords, 10, 7, 4, 3), tokenScore(tk, syn, 6, 4, 2, 2), tokenScore(tk, group, 2, 1, 0, 0));
+    if (s > 0) matched += 1;
+    score += s;
+  }
+  if (matched > 0) {
+    if (names.includes(whole)) score += 20;
+    else if (names.some((n) => n.startsWith(whole))) score += 12;
+  }
+  return { score, matched };
+}
+
+/** The meaningful words of a search ("who has not paid" → paid). */
+function searchTokens(query: string): { tokens: string[]; whole: string } {
+  const all = words(query);
+  const meaningful = all.filter((w) => !STOP.has(w));
+  return { tokens: meaningful.length > 0 ? meaningful : all, whole: normalizeSearch(query) };
+}
+
+/** Keep the hits that fit the most words: all of them when something fits all, otherwise the nearest ("collect fee" still finds Fees). */
+function bestFits<T extends { score: number; matched: number }>(hits: T[]): T[] {
+  const most = Math.max(0, ...hits.map((h) => h.matched));
+  return hits.filter((h) => h.matched === most).sort((a, b) => b.score - a.score);
+}
+
+/**
  * Pages matching what was typed, best first. Looks at the page's English and Urdu names, its
- * group and the everyday words in NAV_SYNONYMS; every meaningful word typed must fit the page.
+ * group and the everyday words in NAV_SYNONYMS. A page that fits every word typed wins; when no page
+ * does, the pages that fit most of the words are offered (never "nothing found" for "give homework").
  * Pass only the groups this person may open (visibleGroups).
  */
 export function searchPages(groups: NavGroup[], query: string): PageHit[] {
-  const all = words(query);
-  if (all.length === 0) return [];
-  const meaningful = all.filter((w) => !STOP.has(w));
-  const tokens = meaningful.length > 0 ? meaningful : all;
-  const whole = normalizeSearch(query);
-  const hits: PageHit[] = [];
+  const { tokens, whole } = searchTokens(query);
+  if (tokens.length === 0) return [];
+  const hits: Array<PageHit & { matched: number }> = [];
   for (const group of groups) {
     const groupWords = [...words(translate("en", group.label)), ...words(translate("ur", group.label))];
     for (const item of group.items) {
       const names = [translate("en", item.label), translate("ur", item.label), ...(item.short ? [translate("en", item.short), translate("ur", item.short)] : [])].map(normalizeSearch);
-      const nameWords = names.flatMap((n) => n.split(" "));
-      const synWords = words(NAV_SYNONYMS[synonymKey(item.href)] ?? "");
-      let score = 0;
-      let ok = true;
-      for (const tk of tokens) {
-        const s = Math.max(tokenScore(tk, nameWords, 10, 7, 4, 3), tokenScore(tk, synWords, 6, 4, 2, 2), tokenScore(tk, groupWords, 2, 1, 0, 0));
-        if (s === 0) {
-          ok = false;
-          break;
-        }
-        score += s;
-      }
-      if (!ok) continue;
-      if (names.includes(whole)) score += 20;
-      else if (names.some((n) => n.startsWith(whole))) score += 12;
-      hits.push({ item, group, score });
+      const { score, matched } = fit(tokens, whole, names, words(NAV_SYNONYMS[synonymKey(item.href)] ?? ""), groupWords);
+      if (matched > 0) hits.push({ item, group, score, matched });
     }
+  }
+  return bestFits(hits).map(({ item, group, score }) => ({ item, group, score }));
+}
+
+/**
+ * A job people look for by the words on its button ("give homework", "collect fee", "ہوم ورک دیں").
+ * It opens the form itself, not just the page. `page` is the menu page it belongs to: a person who
+ * may not open that page is not offered the job.
+ */
+export interface NavJob {
+  page: string;
+  href: string;
+  label: TKey;
+  icon: LucideIcon;
+  /** Everyday words, English, Roman Urdu and Urdu. */
+  words: string;
+}
+
+export const NAV_JOBS: Partial<Record<Role, NavJob[]>> = {
+  TEACHER: [
+    { page: "/teacher/homework", href: "/teacher/homework?new=1", label: "classroom.tdash.giveHomework", icon: PenSquare, words: "give set assign new homework work kaam dena ہوم ورک دیں دینا نیا کام" },
+    { page: "/teacher/attendance", href: "/teacher/attendance", label: "classroom.tdash.markAttendance", icon: CalendarCheck, words: "mark take attendance roll call present absent hazri lagana حاضری لگائیں لگانا" },
+  ],
+  ADMIN: [
+    { page: "/admin/fees", href: "/admin/fees?tab=collect", label: "school.dash.tileCollect", icon: Wallet, words: "collect receive take fee fees cash payment record pay receipt fees lena فیس وصول کریں لینا ادائیگی درج رسید" },
+    { page: "/admin/students", href: "/admin/students?add=1", label: "school.dash.addStudent", icon: GraduationCap, words: "add new student admission admit enrol enroll register dakhla طالب علم شامل کریں نیا داخلہ" },
+    { page: "/admin/teachers", href: "/admin/teachers?add=1", label: "school.dash.addTeacher", icon: UserCog, words: "add new teacher staff hire ustad استاد شامل کریں نیا" },
+    { page: "/notices", href: "/notices?new=1", label: "comms.notices.newNotice", icon: Megaphone, words: "post new notice announce announcement write نوٹس لگائیں نیا اعلان" },
+  ],
+  PRINCIPAL: [{ page: "/notices", href: "/notices?new=1", label: "comms.notices.newNotice", icon: Megaphone, words: "post new notice announce announcement write نوٹس لگائیں نیا اعلان" }],
+  SUPER_ADMIN: [
+    { page: "/super-admin/schools", href: "/super-admin/schools?onboard=1", label: "platform.dash.jobAddSchool", icon: Building2, words: "add new school onboard institute college register نیا ادارہ اسکول شامل کریں" },
+    { page: "/super-admin/payments", href: "/super-admin/payments?record=1", label: "platform.dash.jobPayment", icon: Receipt, words: "record add payment received money cash ادائیگی درج کریں رقم" },
+  ],
+  PARENT: [
+    { page: "/parent/fees", href: "/parent/fees?pay=1", label: "family.fees.payNow", icon: Wallet, words: "pay fee fees online payment jama فیس ادا کریں جمع" },
+    { page: "/parent/reports", href: "/parent/reports?ask=1", label: "family.reports.request", icon: FileText, words: "ask request report progress رپورٹ مانگیں" },
+  ],
+};
+
+export interface JobHit {
+  job: NavJob;
+  group: NavGroup;
+  score: number;
+}
+
+/**
+ * Jobs matching what was typed, best first. A job must fit every word typed (it is an exact thing to do);
+ * `groups` are the person's own (visibleGroups), so nobody is offered a job on a page they cannot open.
+ */
+export function searchJobs(role: Role, groups: NavGroup[], query: string): JobHit[] {
+  const { tokens, whole } = searchTokens(query);
+  if (tokens.length === 0) return [];
+  const hits: JobHit[] = [];
+  for (const job of NAV_JOBS[role] ?? []) {
+    const group = groups.find((g) => g.items.some((i) => i.href === job.page));
+    if (!group) continue;
+    const names = [translate("en", job.label), translate("ur", job.label)].map(normalizeSearch);
+    const { score, matched } = fit(tokens, whole, names, words(job.words), []);
+    if (matched === tokens.length) hits.push({ job, group, score });
   }
   return hits.sort((a, b) => b.score - a.score);
 }

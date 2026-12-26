@@ -367,7 +367,7 @@ void main() {
       await tester.tap(find.byKey(const Key('subjects-fab')));
       await _settle(tester);
       // The only teacher and the only subject are chosen already; the class is a chip.
-      expect(find.text('Sadia Malik · TCH-LHR001-0001'), findsOneWidget);
+      expect(findPlain('Sadia Malik · TCH-LHR001-0001'), findsOneWidget);
       await tester.tap(find.text('Class 5 - A'));
       await _settle(tester);
       await tester.tap(find.text('Assign').last);

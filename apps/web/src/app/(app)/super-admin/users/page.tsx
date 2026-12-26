@@ -45,7 +45,7 @@ export default function AllUsersPage() {
     setPage(1);
   };
   return (
-    <div className="page-container max-w-5xl">
+    <div className="page-container [&>*]:max-w-[60rem]">
       <PageHeader icon={<Users />} title={t("platform.users.title")} description={t("platform.users.subtitle")} />
       <div className="mb-5 space-y-3">
         <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("platform.users.search")} className="sm:max-w-xl [&_input]:h-[52px] [&_input]:text-base" />

@@ -19,6 +19,7 @@ import { asList, pickNum } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { orderTone, pkDateKey } from "@/components/feature/canteen/CanteenFamily";
 
@@ -46,9 +47,9 @@ export function NextLiveClassCard({ base }: { base: string }) {
   const live = String(lc.status) === "LIVE";
   return (
     <TodayCard testId="dash-next-live" icon={<Video className="h-5 w-5" aria-hidden />} title={t("dash.nextLiveClass")} href={`${base}/live-classes`} linkLabel={t("dash.openLiveClasses")}>
-      <p className="truncate font-semibold">{String(lc.title ?? "")}</p>
-      <p className="text-xs text-muted-foreground ltr-nums">
-        {live ? <Badge tone="danger">{t("dash.liveNow")}</Badge> : `${f.longDay(lc.startAt)} · ${f.time(lc.startAt)}`}
+      <p className="truncate font-semibold" dir="auto">{String(lc.title ?? "")}</p>
+      <p className="text-xs text-muted-foreground">
+        {live ? <Badge tone="danger">{t("dash.liveNow")}</Badge> : <span className="ltr-nums">{`${f.longDay(lc.startAt)} · ${f.time(lc.startAt)}`}</span>}
       </p>
     </TodayCard>
   );
@@ -100,9 +101,10 @@ export function VanStatusCard({ base }: { base: string }) {
 }
 
 /** A row of the cards that have something to say (none → nothing rendered). */
-export function TodayCards({ base, role }: { base: string; role: "STUDENT" | "TEACHER" | "PARENT" }) {
+export function TodayCards({ base, role, className }: { base: string; role: "STUDENT" | "TEACHER" | "PARENT"; className?: string }) {
+  // As many columns as fit at a readable width: one card spans the row instead of sitting alone at a third of it.
   return (
-    <div className="grid gap-3 empty:hidden sm:grid-cols-2 lg:grid-cols-3" data-testid="dash-today">
+    <div className={cn("grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-3 empty:hidden", className)} data-testid="dash-today">
       <NextLiveClassCard base={base} />
       {role === "PARENT" && <CanteenTodayCard base={base} />}
       {role !== "TEACHER" && <VanStatusCard base={base} />}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Role } from "@/lib/api/types";
 import { translate } from "@/lib/i18n/I18nProvider";
-import { NAV, NAV_SYNONYMS, bottomBarItems, currentItem, isCollapsible, normalizeSearch, openGroupLabels, searchPages, synonymKey, visibleGroups } from "../nav";
+import { NAV, NAV_SYNONYMS, bottomBarItems, currentItem, isCollapsible, normalizeSearch, openGroupLabels, searchJobs, searchPages, synonymKey, visibleGroups } from "../nav";
 
 const top = (role: Role, q: string, permissions?: string[]) => searchPages(visibleGroups(role, permissions), q)[0]?.item.href;
 const all = (role: Role, q: string, permissions?: string[]) => searchPages(visibleGroups(role, permissions), q).map((h) => h.item.href);
@@ -65,6 +65,37 @@ describe("find a page", () => {
     const missing = new Set<string>();
     for (const role of Object.keys(NAV) as Role[]) for (const g of NAV[role]) for (const i of g.items) if (!NAV_SYNONYMS[synonymKey(i.href)]) missing.add(i.href);
     expect([...missing]).toEqual([]);
+  });
+});
+
+describe("find a job (the words on the buttons)", () => {
+  const job = (role: Role, q: string, permissions?: string[]) => searchJobs(role, visibleGroups(role, permissions), q)[0]?.job.href;
+
+  it("opens the form for a job typed the way the button says it, in English or Urdu", () => {
+    expect(job("TEACHER", "give homework")).toBe("/teacher/homework?new=1");
+    expect(job("TEACHER", "ہوم ورک دیں")).toBe("/teacher/homework?new=1");
+    expect(job("ADMIN", "collect fee")).toBe("/admin/fees?tab=collect");
+    expect(job("ADMIN", "add student")).toBe("/admin/students?add=1");
+    expect(job("ADMIN", "new admission")).toBe("/admin/students?add=1");
+    expect(job("ADMIN", "فیس وصول کریں")).toBe("/admin/fees?tab=collect");
+    expect(job("PRINCIPAL", "post notice")).toBe("/notices?new=1");
+    expect(job("SUPER_ADMIN", "record payment", ["SUBSCRIPTIONS_MANAGE"])).toBe("/super-admin/payments?record=1");
+  });
+
+  it("offers a job only to someone who may open its page", () => {
+    expect(job("PARENT", "give homework")).toBeUndefined();
+    expect(job("STUDENT", "collect fee")).toBeUndefined();
+    expect(job("SUPER_ADMIN", "add school", ["ADS_MANAGE"])).toBeUndefined();
+    expect(job("SUPER_ADMIN", "add school", ["SCHOOLS_MANAGE"])).toBe("/super-admin/schools?onboard=1");
+  });
+
+  it("still finds the page when only some of the words fit, and forgives swapped letters", () => {
+    expect(top("TEACHER", "give homework")).toBe("/teacher/homework");
+    expect(top("ADMIN", "collect fee")).toBe("/admin/fees");
+    expect(top("ADMIN", "timetabel")).toBe("/admin/timetable");
+    expect(top("PARENT", "atendance")).toBe("/parent/attendance");
+    // a page that fits every word still beats pages that fit one
+    expect(all("ADMIN", "new admission")).toEqual(["/admin/students"]);
   });
 });
 

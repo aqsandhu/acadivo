@@ -91,15 +91,13 @@ class _AttendanceViewScreenState extends State<AttendanceViewScreen> {
   }
 }
 
-/// "Previous" points against the reading direction, "next" along it.
+/// "Previous" points against the reading direction, "next" along it. Flutter mirrors both
+/// icons by itself in right-to-left text, so the choice never depends on the direction.
 class _MonthArrow extends StatelessWidget {
   const _MonthArrow({required this.back});
   final bool back;
   @override
-  Widget build(BuildContext context) {
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    return Icon(back != rtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded);
-  }
+  Widget build(BuildContext context) => Icon(back ? Icons.chevron_left_rounded : Icons.chevron_right_rounded);
 }
 
 /// What a parent wants first: "Today: Present", then the month as a ring.

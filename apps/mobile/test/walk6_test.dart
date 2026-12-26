@@ -90,7 +90,7 @@ void main() {
     expect(find.text('By status: Present'), findsOneWidget);
     expect(find.text('Late'), findsOneWidget);
     // Amounts are money, status counts are plain numbers.
-    expect(find.text('Rs 326,700'), findsOneWidget);
+    expect(findPlain('Rs 326,700'), findsOneWidget);
     expect(find.text('47'), findsOneWidget);
   });
 }

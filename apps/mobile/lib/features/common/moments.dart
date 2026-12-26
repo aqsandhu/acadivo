@@ -202,11 +202,68 @@ class HintStrip extends StatelessWidget {
 
 /// The bar that sticks above the bottom edge and holds the page's one main
 /// action (and, when given, the total next to it).
+/// Marks a bar that is fixed at the bottom of a page inside the page body (Save, Place order).
+/// A toast asks [stickyBarHeight] how tall the bar of the page on top is and floats above it,
+/// so a message never covers the button it talks about.
+class StickyBarMark extends StatefulWidget {
+  const StickyBarMark({super.key, required this.child});
+  final Widget child;
+
+  static final _live = <State<StickyBarMark>>{};
+
+  /// Height of the tallest marked bar on the page currently on top (0 when there is none).
+  static double stickyBarHeight() {
+    var h = 0.0;
+    for (final st in _live) {
+      if (!st.mounted || !(st as _StickyBarMarkState)._active || ModalRoute.of(st.context)?.isCurrent == false) continue;
+      final box = st.context.findRenderObject();
+      if (box is RenderBox && box.hasSize && box.size.height > h) h = box.size.height;
+    }
+    return h;
+  }
+
+  @override
+  State<StickyBarMark> createState() => _StickyBarMarkState();
+}
+
+class _StickyBarMarkState extends State<StickyBarMark> {
+  bool _active = true;
+
+  @override
+  void activate() {
+    super.activate();
+    _active = true;
+  }
+
+  @override
+  void deactivate() {
+    _active = false;
+    super.deactivate();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    StickyBarMark._live.add(this);
+  }
+
+  @override
+  void dispose() {
+    StickyBarMark._live.remove(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class StickyBar extends StatelessWidget {
   const StickyBar({super.key, required this.child});
   final Widget child;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => StickyBarMark(child: _bar(context));
+
+  Widget _bar(BuildContext context) {
     final s = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(

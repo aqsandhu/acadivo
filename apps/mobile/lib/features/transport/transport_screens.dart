@@ -165,6 +165,11 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
   String _routeId = '';
   late final TripTracker _tracker;
 
+  /// Trips ended on this phone today (`PICKUP` / `DROP` → the day): the home screen says
+  /// "done today" and offers the other trip first instead of the same one again.
+  final _endedOn = <String, String>{};
+  bool _doneToday(String type) => _endedOn[type] == fmtApiDate(DateTime.now());
+
   @override
   void initState() {
     super.initState();
@@ -246,15 +251,25 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
     final done = context.tr('Trip ended');
     // Safe wording: say who is still in the van before the driver ends the trip.
     final onBoard = jList(_trip['riders']).where((r) => jStr(r, ['status']) == 'BOARDED').length;
-    final message = onBoard == 0
-        ? context.tr('Parents will stop seeing the van.')
-        : '${onBoard == 1 ? context.tr('1 student is still marked on board.') : context.tr('{n} students are still marked on board.', {'n': onBoard})} '
-            '${context.tr('End the trip only when everyone has got off. Parents will stop seeing the van.')}';
+    // ... and who was never marked at all, so nobody is forgotten at a stop.
+    final waiting = jList(_trip['riders']).where((r) => jStr(r, ['status'], 'WAITING') == 'WAITING').length;
+    final message = [
+      if (onBoard > 0) onBoard == 1 ? context.tr('1 student is still marked on board.') : context.tr('{n} students are still marked on board.', {'n': onBoard}),
+      if (waiting > 0) waiting == 1 ? context.tr('1 student is still marked waiting.') : context.tr('{n} students are still marked waiting.', {'n': waiting}),
+      if (onBoard > 0)
+        context.tr('End the trip only when everyone has got off. Parents will stop seeing the van.')
+      else if (waiting > 0)
+        context.tr('End the trip only when nobody is left to collect. Parents will stop seeing the van.')
+      else
+        context.tr('Parents will stop seeing the van.'),
+    ].join(' ');
     if (!await confirm(context, context.tr('End this trip?'), message: message, yes: context.tr('End trip'), danger: true)) return;
     final id = jStr(_trip, ['id']);
+    final type = jStr(_trip, ['type']);
     await _run(() async {
       await ref.read(actionsProvider).endTrip(id);
       await _tracker.stop();
+      if (type.isNotEmpty) _endedOn[type] = fmtApiDate(DateTime.now());
     }, success: done);
   }
 
@@ -307,6 +322,7 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
             height: 460,
             child: FriendlyEmpty(
                 area: Area.marigold,
+                picture: SpotPicture.van,
                 title: context.tr('No van yet'),
                 message: context.tr('No vehicle is assigned to you yet. Ask the school office.')),
           )
@@ -414,8 +430,12 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
     final routes = jList(v['routes']);
     final route = routes.isEmpty ? const <String, dynamic>{} : routes.firstWhere((r) => jId(r) == _routeId, orElse: () => routes.first);
     final students = jList(route['students']);
-    final now = tripForHour(DateTime.now().hour);
+    // The trip for this time of day comes first, unless it was already driven today.
+    final byClock = tripForHour(DateTime.now().hour);
+    final opposite = byClock == 'PICKUP' ? 'DROP' : 'PICKUP';
+    final now = _doneToday(byClock) && !_doneToday(opposite) ? opposite : byClock;
     final other = now == 'PICKUP' ? 'DROP' : 'PICKUP';
+    final done = [for (final type in const ['PICKUP', 'DROP']) if (_doneToday(type)) type];
     return [
       AppCard(
         child: Row(children: [
@@ -426,7 +446,7 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
               Text(jStr(v, ['name'], jStr(v, ['plateNumber'])), style: t.textTheme.titleMedium),
               Text(jStr(v, ['plateNumber']), textDirection: TextDirection.ltr, style: t.textTheme.bodyMedium),
               if (routes.isNotEmpty)
-                Text('${jStr(route, ['name'])} · ${context.tr('{n} students', {'n': students.length})}', style: t.textTheme.bodySmall),
+                Text(context.dot([jStr(route, ['name']), context.tr('{n} students', {'n': students.length})]), style: t.textTheme.bodySmall),
             ]),
           ),
         ]),
@@ -459,7 +479,20 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
       if (routes.isEmpty)
         HintStrip(context.tr('Your vehicle has no route yet. Ask the school office.'), tone: Tone.warn)
       else ...[
-        _startButton(context, now, routes, primary: true),
+        if (done.isNotEmpty) ...[
+          HintStrip(
+            key: const Key('trip-done-today'),
+            context.tr(done.length == 2
+                ? 'Both trips are done for today.'
+                : done.first == 'PICKUP'
+                    ? 'The morning pickup is done for today.'
+                    : 'The afternoon drop is done for today.'),
+            icon: Icons.check_circle_rounded,
+            tone: Tone.good,
+          ),
+          const SizedBox(height: 12),
+        ],
+        _startButton(context, now, routes, primary: done.length < 2),
         const SizedBox(height: 12),
         _startButton(context, other, routes, primary: false),
         const SizedBox(height: 12),
@@ -823,6 +856,7 @@ class _FamilyVanScreenState extends ConsumerState<FamilyVanScreen> with VanWatch
                 height: 480,
                 child: FriendlyEmpty(
                     area: Area.marigold,
+                    picture: SpotPicture.van,
                     title: context.tr('No school van'),
                     message: context.tr('No school van is set up for this student. If they use the van, ask the school office to add them to a route.')),
               ),
@@ -987,7 +1021,7 @@ class _VanCard extends StatelessWidget {
                     [if (driver.isNotEmpty) context.tr('Driver'), if (van.isNotEmpty) van, ltrIsolate(jStr(row, ['vehicle.plateNumber']))]
                         .where((e) => e.isNotEmpty)
                         .toSet()
-                        .join(' · '),
+                        .dots(context.isUrdu),
                     style: t.textTheme.bodySmall),
               ]),
             ),
@@ -1083,7 +1117,7 @@ class _HistoryState extends ConsumerState<_History> {
   Widget build(BuildContext context) {
     final rows = _rows;
     if (rows == null) return const Shimmer(child: SkeletonBox(height: 120, radius: 20));
-    if (rows.isEmpty) return FriendlyEmpty(compact: true, area: Area.marigold, message: context.tr('No trips in the last 30 days'));
+    if (rows.isEmpty) return FriendlyEmpty(compact: true, area: Area.marigold, picture: SpotPicture.van, message: context.tr('No trips in the last 30 days'));
     final shown = _all ? rows : rows.take(6).toList();
     return Column(children: [
       RowGroup(children: [
@@ -1092,7 +1126,7 @@ class _HistoryState extends ConsumerState<_History> {
             area: Area.marigold,
             icon: jStr(r, ['type']) == 'DROP' ? Icons.home_rounded : Icons.wb_sunny_rounded,
             title: '${context.dayWords(jDate(r, ['date']))} · ${context.tr(tripTypeLabel(jStr(r, ['type'])))}',
-            subtitle: [jStr(r, ['stop']), fmtTime(jDate(r, ['boardedAt'])), fmtTime(jDate(r, ['droppedAt']))].where((x) => x.isNotEmpty).join(' · '),
+            subtitle: [jStr(r, ['stop']), fmtTime(jDate(r, ['boardedAt'])), fmtTime(jDate(r, ['droppedAt']))].where((x) => x.isNotEmpty).dots(context.isUrdu),
             chevron: false,
             trailing: StatusChip(riderLabel(jStr(r, ['status'])), tone: riderTone(jStr(r, ['status']))),
           ),
@@ -1163,6 +1197,7 @@ class _FleetScreenState extends ConsumerState<FleetScreen> with VanWatcher {
                   height: 360,
                   child: FriendlyEmpty(
                       area: Area.marigold,
+                      picture: SpotPicture.van,
                       title: context.tr('No van is on a trip right now'),
                       message: context.tr('When a driver starts a trip, the van appears here on the map.')))
             else ...[
@@ -1192,7 +1227,7 @@ class _FleetScreenState extends ConsumerState<FleetScreen> with VanWatcher {
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(jStr(x, ['vehicle.name'], jStr(x, ['vehicle.plateNumber'])), style: t.textTheme.titleSmall),
-                            Text([jStr(x, ['route.name']), jStr(x, ['driver.name'])].where((e) => e.isNotEmpty).join(' · '), style: t.textTheme.bodySmall),
+                            Text([jStr(x, ['route.name']), jStr(x, ['driver.name'])].where((e) => e.isNotEmpty).dots(context.isUrdu), style: t.textTheme.bodySmall),
                           ]),
                         ),
                         StatusChip(context.tr(tripTypeLabel(jStr(x, ['type']))), tone: Tone.info),

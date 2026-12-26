@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronRight, MessagesSquare, Paperclip, Send, Share2 } from "lucide-react";
 import { api } from "@/lib/api/client";
@@ -8,6 +8,7 @@ import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, fullName, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { dropUrlParams } from "@/lib/hooks/urlParams";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { Avatar } from "@/components/ui/avatar";
@@ -39,6 +40,7 @@ export default function TeacherQuestions() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(sp.get("open"));
+  useEffect(() => dropUrlParams("open"), []);
   const q = useApi<unknown>(E.qa.questions, { status: tab === "ALL" ? undefined : tab, search: search || undefined, page, limit: 15 });
   const items = asList<Rec>(q.data);
 

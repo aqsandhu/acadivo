@@ -10,6 +10,7 @@ import { prisma } from "../../config/database";
 import type { Actor } from "./people.service";
 import { getActiveScheme } from "../academic-common/grading";
 import { todayDateOnly, schoolDateKey, dateFromKey } from "../academic-common/dates";
+import { ON_ROLL } from "../../lib/onRoll";
 
 export interface RangeQuery {
   from?: Date;
@@ -56,7 +57,7 @@ export async function dashboard(actor: Actor) {
   const activeUser = { user: { isActive: true } };
   const [teachers, students, parents, classes, sections, subjects, todayAtt, feeDue, pinned, lockedUsers, pendingSetup] = await Promise.all([
     prisma.teacher.count({ where: { tenantId, ...activeUser } }),
-    prisma.student.count({ where: { tenantId, ...activeUser } }),
+    prisma.student.count({ where: { tenantId, ...ON_ROLL } }),
     prisma.parent.count({ where: { tenantId, ...activeUser } }),
     prisma.class.count({ where: { tenantId, isActive: true } }),
     prisma.section.count({ where: { tenantId, isActive: true } }),
@@ -309,7 +310,7 @@ export async function teacherActivityReport(actor: Actor, q: RangeQuery) {
 export async function enrollmentReport(actor: Actor) {
   const tenantId = actor.tenantId;
   const [byClass, byStatus, byGender] = await Promise.all([
-    prisma.student.groupBy({ by: ["classId", "sectionId"], where: { tenantId, user: { isActive: true } }, _count: { _all: true } }),
+    prisma.student.groupBy({ by: ["classId", "sectionId"], where: { tenantId, ...ON_ROLL }, _count: { _all: true } }),
     prisma.student.groupBy({ by: ["status"], where: { tenantId }, _count: { _all: true } }),
     prisma.user.groupBy({ by: ["gender"], where: { tenantId, role: "STUDENT", isActive: true }, _count: { _all: true } }),
   ]);

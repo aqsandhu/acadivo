@@ -173,7 +173,7 @@ class _TodayCardsState extends ConsumerState<TodayCards> {
               return [
                 if (_parent || _vans.length > 1) jStr(r, ['studentName']),
                 if (eta > 0) context.tr('About {n} min to your stop', {'n': (eta / 60).ceil()}),
-              ].where((e) => e.isNotEmpty).join(' · ');
+              ].where((e) => e.isNotEmpty).dots(context.isUrdu);
             }).where((e) => e.isNotEmpty).join('\n').ifEmpty(context.tr('On a trip now')),
             style: t.textTheme.titleSmall,
           ),

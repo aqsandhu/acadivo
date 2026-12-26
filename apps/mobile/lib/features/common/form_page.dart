@@ -48,7 +48,21 @@ class FieldSpec {
     this.section,
     this.advanced = false,
     this.step = 0,
+    this.visibleWhen,
+    this.autoValue,
+    this.optionLabel,
   });
+
+  /// The field is shown, checked and sent only while this says true for the values chosen so far
+  /// (e.g. the payment fields only while "Payment received" is picked).
+  final bool Function(Map<String, dynamic> values)? visibleWhen;
+
+  /// A text / number field that fills itself from the other answers (the plan's price as the
+  /// amount). It follows them until the person types something of their own.
+  final Object? Function(Map<String, dynamic> values, Map<String, Choice> picked)? autoValue;
+
+  /// Label of an option that depends on the other answers ("Basic — Rs 2,999" for Monthly).
+  final String Function(Choice option, Map<String, dynamic> values)? optionLabel;
 
   final String key;
 
@@ -113,7 +127,17 @@ class FormPage extends ConsumerStatefulWidget {
     this.successMessage,
     this.extra,
     this.steps,
+    this.stepSummary,
+    this.onSaved,
   });
+
+  /// Runs after [onSubmit] succeeded and before the form closes, with the values that were sent:
+  /// the place for a success sheet that says exactly what was saved.
+  final Future<void> Function(BuildContext context, Map<String, dynamic> values, Map<String, Choice> picked)? onSaved;
+
+  /// A short recap shown on top of a later step ("School · Basic · Rs 2,999"), built from the
+  /// answers so far. Null = nothing.
+  final Widget? Function(BuildContext context, int step, Map<String, dynamic> values, Map<String, Choice> picked)? stepSummary;
 
   /// Extra controls shown between the fields and the submit button
   /// (e.g. an image picker); the caller keeps their state. On the last step
@@ -153,6 +177,13 @@ class _FormPageState extends ConsumerState<FormPage> {
   final _loadingOptions = <String>{};
   bool _busy = false;
   bool _showAdvanced = false;
+
+  /// After the first refused Next / Save every field checks itself again while it is being
+  /// filled, so its red message goes away as soon as the problem is fixed.
+  bool _tried = false;
+
+  /// Self-filling fields ([FieldSpec.autoValue]) the person has typed in: left alone from then on.
+  final _typed = <String>{};
   int _step = 0;
 
   int get _lastStep => (widget.steps?.length ?? 1) - 1;
@@ -190,6 +221,7 @@ class _FormPageState extends ConsumerState<FormPage> {
       setState(() {
         _asyncOptions[f.key] = out;
         if (out.length == 1 && f.required) _values[f.key] = out.first.value;
+        _applyAuto();
       });
     } catch (_) {
       if (mounted) setState(() => _asyncOptions[f.key] = const []);
@@ -209,13 +241,67 @@ class _FormPageState extends ConsumerState<FormPage> {
 
   List<Choice> _optionsOf(FieldSpec f) => f.optionsPath != null ? (_asyncOptions[f.key] ?? const []) : f.options;
 
-  String _optionLabel(FieldSpec f, Choice c) => f.translateOptions && f.optionsPath == null ? context.tr(c.label) : c.label;
+  String _optionLabel(FieldSpec f, Choice c) => f.optionLabel != null
+      ? f.optionLabel!(c, _collect().values)
+      : f.translateOptions && f.optionsPath == null
+          ? context.tr(c.label)
+          : c.label;
+
+  /// The answers so far: what [FormPage.onSubmit] would get now. Hidden fields are left out.
+  ({Map<String, dynamic> values, Map<String, Choice> picked}) _collect() {
+    final out = <String, dynamic>{};
+    final picked = <String, Choice>{};
+    void read(FieldSpec f) {
+      switch (f.type) {
+        case FieldType.toggle:
+          out[f.key] = _values[f.key] == true;
+        case FieldType.date:
+          if (_values[f.key] != null) out[f.key] = _values[f.key];
+        case FieldType.choice:
+          final v = _values[f.key];
+          if (v != null) {
+            out[f.key] = v;
+            final match = _optionsOf(f).where((c) => c.value == v);
+            if (match.isNotEmpty) picked[f.key] = match.first;
+          }
+        case FieldType.number:
+          final n = num.tryParse(_text[f.key]!.text.trim());
+          if (n != null) out[f.key] = n;
+        default:
+          final t = _text[f.key]!.text.trim();
+          if (t.isNotEmpty) out[f.key] = f.type == FieldType.password ? _text[f.key]!.text : t;
+      }
+    }
+
+    // Fields that decide about others come first; a hidden field never reaches the result.
+    for (final f in widget.fields.where((f) => f.visibleWhen == null)) {
+      read(f);
+    }
+    for (final f in widget.fields.where((f) => f.visibleWhen != null)) {
+      if (f.visibleWhen!(out)) read(f);
+    }
+    return (values: out, picked: picked);
+  }
+
+  /// Fills the self-filling fields from the current answers (call inside `setState`).
+  void _applyAuto() {
+    if (!widget.fields.any((f) => f.autoValue != null)) return;
+    final now = _collect();
+    for (final f in widget.fields) {
+      final c = _text[f.key];
+      if (f.autoValue == null || c == null || _typed.contains(f.key)) continue;
+      final v = f.autoValue!(now.values, now.picked);
+      final text = v == null ? '' : (v is num && v == v.roundToDouble() ? '${v.round()}' : '$v');
+      if (c.text != text) c.text = text;
+    }
+  }
 
   /// Checks the fields on screen; on a problem opens "More options" when the
   /// problem hides there and scrolls to the first field that needs attention.
   bool _validate() {
     FocusScope.of(context).unfocus();
     if (_form.currentState?.validate() ?? false) return true;
+    if (!_tried) setState(() => _tried = true);
     bool bad(FieldSpec f) => _fieldKeys[f.key]?.currentState?.hasError ?? false;
     final first = widget.fields.where(bad).firstOrNull;
     if (first == null) return false;
@@ -241,42 +327,21 @@ class _FormPageState extends ConsumerState<FormPage> {
 
   Future<void> _submit() async {
     if (!_validate()) return;
-    final out = <String, dynamic>{};
-    final picked = <String, Choice>{};
-    for (final f in widget.fields) {
-      switch (f.type) {
-        case FieldType.toggle:
-          out[f.key] = _values[f.key] == true;
-        case FieldType.date:
-          if (_values[f.key] != null) out[f.key] = _values[f.key];
-        case FieldType.choice:
-          final v = _values[f.key];
-          if (v != null) {
-            out[f.key] = v;
-            final match = _optionsOf(f).where((c) => c.value == v);
-            if (match.isNotEmpty) picked[f.key] = match.first;
-          }
-        case FieldType.number:
-          final t = _text[f.key]!.text.trim();
-          if (t.isNotEmpty) out[f.key] = num.parse(t);
-        default:
-          final t = _text[f.key]!.text.trim();
-          if (t.isNotEmpty) out[f.key] = f.type == FieldType.password ? _text[f.key]!.text : t;
-      }
-    }
+    final (values: out, :picked) = _collect();
     setState(() => _busy = true);
     final ok = await guard(context, () => widget.onSubmit(out, picked), success: widget.successMessage);
     if (!mounted) return;
     setState(() => _busy = false);
-    if (ok) Navigator.of(context).pop(true);
+    if (!ok) return;
+    await widget.onSaved?.call(context, out, picked);
+    if (mounted) Navigator.of(context).pop(true);
   }
 
   String _labelOf(FieldSpec f) => context.tr(f.label) + (f.required ? '' : ' (${context.tr('optional')})');
 
   /// "Please enter: Class name" — the error names the field, so it still makes
   /// sense when the field has scrolled away.
-  String _missing(FieldSpec f, {bool choose = false}) =>
-      context.tr(choose ? 'Please choose: {field}' : 'Please enter: {field}', {'field': context.tr(plainLabel(f.label))});
+  String _missing(FieldSpec f, {bool choose = false}) => context.tr(choose ? 'Please choose: {field}' : 'Please enter: {field}', {'field': context.tr(plainLabel(f.label))});
 
   Widget _caption(FieldSpec f, {String? error}) {
     final t = Theme.of(context);
@@ -311,7 +376,10 @@ class _FormPageState extends ConsumerState<FormPage> {
       },
       builder: (state) {
         void set(String? v) {
-          setState(() => _values[f.key] = v);
+          setState(() {
+            _values[f.key] = v;
+            _applyAuto();
+          });
           state.didChange(v);
         }
 
@@ -387,7 +455,10 @@ class _FormPageState extends ConsumerState<FormPage> {
             title: Text(context.tr(f.label), style: Theme.of(context).textTheme.titleSmall),
             subtitle: f.hint == null && f.help == null ? null : Text(context.tr(f.help ?? f.hint!)),
             value: _values[f.key] == true,
-            onChanged: (v) => setState(() => _values[f.key] = v),
+            onChanged: (v) => setState(() {
+              _values[f.key] = v;
+              _applyAuto();
+            }),
           ),
         );
       case FieldType.date:
@@ -427,30 +498,35 @@ class _FormPageState extends ConsumerState<FormPage> {
         return _choice(f);
       default:
         final multi = f.type == FieldType.multiline;
-        return TextFormField(
-          key: _fieldKeys[f.key],
-          controller: _text[f.key],
-          validator: check,
-          obscureText: f.type == FieldType.password,
-          maxLines: multi ? 5 : 1,
-          minLines: multi ? 3 : 1,
-          textInputAction: multi ? TextInputAction.newline : TextInputAction.next,
-          keyboardType: switch (f.type) {
-            FieldType.number => const TextInputType.numberWithOptions(decimal: true),
-            FieldType.phone => TextInputType.phone,
-            FieldType.multiline => TextInputType.multiline,
-            _ => TextInputType.text,
-          },
-          textDirection: f.type == FieldType.number || f.type == FieldType.phone ? TextDirection.ltr : null,
-          inputFormatters: f.type == FieldType.number ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))] : null,
-          decoration: InputDecoration(
-            labelText: label,
-            hintText: f.hint == null ? null : context.tr(f.hint!),
-            helperText: f.help == null ? null : context.tr(f.help!),
-            helperMaxLines: 2,
-            errorMaxLines: 2,
-          ),
-        );
+        final ltrOnly = f.type == FieldType.number || f.type == FieldType.phone || f.type == FieldType.password;
+        // What a person writes (a name, a notice) takes the direction of its own letters.
+        return TypedDirection(
+            controller: _text[f.key]!,
+            builder: (context, typed) => TextFormField(
+                  key: _fieldKeys[f.key],
+                  controller: _text[f.key],
+                  validator: check,
+                  onChanged: f.autoValue == null ? null : (_) => _typed.add(f.key),
+                  obscureText: f.type == FieldType.password,
+                  maxLines: multi ? 5 : 1,
+                  minLines: multi ? 3 : 1,
+                  textInputAction: multi ? TextInputAction.newline : TextInputAction.next,
+                  keyboardType: switch (f.type) {
+                    FieldType.number => const TextInputType.numberWithOptions(decimal: true),
+                    FieldType.phone => TextInputType.phone,
+                    FieldType.multiline => TextInputType.multiline,
+                    _ => TextInputType.text,
+                  },
+                  textDirection: f.type == FieldType.number || f.type == FieldType.phone ? TextDirection.ltr : (ltrOnly ? null : typed),
+                  inputFormatters: f.type == FieldType.number ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))] : null,
+                  decoration: InputDecoration(
+                    labelText: label,
+                    hintText: f.hint == null ? null : context.tr(f.hint!),
+                    helperText: f.help == null ? null : context.tr(f.help!),
+                    helperMaxLines: 2,
+                    errorMaxLines: 2,
+                  ),
+                ));
     }
   }
 
@@ -465,7 +541,9 @@ class _FormPageState extends ConsumerState<FormPage> {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final steps = widget.steps;
-    final here = widget.fields.where((f) => steps == null || f.step == _step).toList();
+    final now = _collect();
+    final here = widget.fields.where((f) => (steps == null || f.step == _step) && (f.visibleWhen?.call(now.values) ?? true)).toList();
+    final summary = widget.stepSummary?.call(context, _step, now.values, now.picked);
     final main = here.where((f) => !f.advanced);
     final advanced = here.where((f) => f.advanced).toList();
     final last = _step >= _lastStep;
@@ -502,6 +580,7 @@ class _FormPageState extends ConsumerState<FormPage> {
         body: SafeArea(
           child: Form(
             key: _form,
+            autovalidateMode: _tried ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
             child: ListView(
               controller: _scroll,
               padding: kPagePadding,
@@ -512,6 +591,7 @@ class _FormPageState extends ConsumerState<FormPage> {
                     padding: const EdgeInsets.only(bottom: 16),
                     child: Text(widget.intro!, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
                   ),
+                if (summary != null) Padding(padding: const EdgeInsets.only(bottom: 16), child: summary),
                 ..._fields(main),
                 if (widget.extra != null && last) Padding(padding: const EdgeInsets.only(bottom: 14), child: widget.extra),
                 if (advanced.isNotEmpty && !_showAdvanced)
@@ -574,8 +654,7 @@ class _StepHeader extends StatelessWidget {
 
 /// Bottom sheet to pick one of many [options] (already translated labels),
 /// with a search box. Returns the picked value, or null when closed.
-Future<String?> showChoiceSheet(BuildContext context, {required String title, required List<Choice> options, String? selected}) =>
-    showModalBottomSheet<String>(
+Future<String?> showChoiceSheet(BuildContext context, {required String title, required List<Choice> options, String? selected}) => showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

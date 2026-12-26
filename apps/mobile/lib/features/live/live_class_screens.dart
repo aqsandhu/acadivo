@@ -263,7 +263,7 @@ class LiveClassCard extends ConsumerWidget {
     final soon = live || (status == 'SCHEDULED' && mins != null && mins <= 15);
     final teal = context.area(Area.teal);
     final subject = jStr(lc, ['subject.name']);
-    final about = [subject, cls, if (role != 'TEACHER' || !owner) jStr(lc, ['teacher.name'])].where((e) => e.isNotEmpty).join(' · ');
+    final about = [subject, cls, if (role != 'TEACHER' || !owner) jStr(lc, ['teacher.name'])].where((e) => e.isNotEmpty).dots(context.isUrdu);
     Widget joinButton(String label, VoidCallback onPressed) {
       final child = Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
         Icon(live ? Icons.sensors_rounded : Icons.videocam_rounded, size: 22),
@@ -763,7 +763,7 @@ class _LiveAttendanceScreenState extends ConsumerState<LiveAttendanceScreen> {
                     if (jStr(st, ['rollNumber']).isNotEmpty) ltrIsolate('#${jStr(st, ['rollNumber'])}'),
                     if (joined != null) context.tr('Joined {time}', {'time': fmtTime(joined)}),
                     if (cur.isEmpty) context.tr('Not joined yet'),
-                  ].join(' · '),
+                  ].dots(context.isUrdu),
                   style: t.textTheme.bodySmall,
                 ),
               ]),

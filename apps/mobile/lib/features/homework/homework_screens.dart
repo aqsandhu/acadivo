@@ -98,7 +98,7 @@ class HomeworkCard extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(teacher ? [subject, classLabelOf(hw)].where((e) => e.isNotEmpty).join(' · ') : subject,
+            Text(teacher ? [subject, classLabelOf(hw)].where((e) => e.isNotEmpty).dots(context.isUrdu) : subject,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: t.textTheme.labelMedium?.copyWith(color: context.area(subjectArea(subject)).text)),
@@ -260,7 +260,7 @@ class _StudentHomeworkScreenState extends State<StudentHomeworkScreen> {
                         ...late.map(card),
                       ],
                       if (done.isNotEmpty) ...[
-                        GroupTitle(context.tr('Done'), count: done.length, tone: Tone.good, icon: Icons.check_circle_outline_rounded),
+                        GroupTitle(context.tr('Completed'), count: done.length, tone: Tone.good, icon: Icons.check_circle_outline_rounded),
                         ...shownDone.map(card),
                         if (done.length > shownDone.length)
                           TextButton(
@@ -469,14 +469,14 @@ class _HomeworkDetailScreenState extends ConsumerState<HomeworkDetailScreen> {
         ],
         if (canAnswer) ...[
           SectionTitle(context.tr(submitted ? 'Submit again' : 'Your answer')),
-          TextField(
+          TypedDirection(controller: _answer, builder: (context, typed) => TextField(textDirection: typed, 
             key: const Key('hw-answer'),
             controller: _answer,
             minLines: 3,
             maxLines: 8,
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(hintText: context.tr('Write your answer here')),
-          ),
+          )),
           const SizedBox(height: 10),
           AttachmentPicker(attachments: _files, onChanged: (f) => setState(() => _files = f)),
         ],
@@ -687,7 +687,7 @@ class _CreateHomeworkScreenState extends ConsumerState<CreateHomeworkScreen> {
     final again = await showSuccessSheet(
       context,
       title: context.tr('Homework sent to the class'),
-      message: [cs.label, subject, _dueLine()].where((e) => e.isNotEmpty).join(' · '),
+      message: [cs.label, subject, _dueLine()].where((e) => e.isNotEmpty).dots(context.isUrdu),
       nextLabel: others.isEmpty ? null : context.tr('Give it to another class too'),
       nextIcon: Icons.copy_all_rounded,
       area: Area.sky,
@@ -768,16 +768,16 @@ class _CreateHomeworkScreenState extends ConsumerState<CreateHomeworkScreen> {
                               style: t.textTheme.bodyMedium?.copyWith(color: Tone.bad.color(t.colorScheme))),
                           const SizedBox(height: 16),
                         ],
-                        TextFormField(
+                        TypedDirection(controller: _title, builder: (context, typed) => TextFormField(textDirection: typed, 
                           key: const Key('hw-title'),
                           controller: _title,
                           textCapitalization: TextCapitalization.sentences,
                           textInputAction: TextInputAction.next,
                           decoration: InputDecoration(labelText: context.tr('Title'), hintText: context.tr('e.g. Exercise 4.2, questions 1 to 10')),
                           validator: (v) => (v ?? '').trim().length < 2 ? context.tr('Required') : null,
-                        ),
+                        )),
                         const SizedBox(height: 14),
-                        TextFormField(
+                        TypedDirection(controller: _desc, builder: (context, typed) => TextFormField(textDirection: typed, 
                           key: const Key('hw-desc'),
                           controller: _desc,
                           minLines: 3,
@@ -785,7 +785,7 @@ class _CreateHomeworkScreenState extends ConsumerState<CreateHomeworkScreen> {
                           textCapitalization: TextCapitalization.sentences,
                           decoration: InputDecoration(labelText: context.tr('What should students do?')),
                           validator: (v) => (v ?? '').trim().isEmpty ? context.tr('Required') : null,
-                        ),
+                        )),
                         const SizedBox(height: 18),
                         FieldLabel(context.tr('Deadline'),
                             trailing: Text(fmtDate(_due, context.lang), key: const Key('hw-due'), style: t.textTheme.labelMedium?.copyWith(color: t.colorScheme.primary))),
@@ -912,7 +912,7 @@ class _SubmissionsScreenState extends ConsumerState<SubmissionsScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text([jStr(hw, ['subject.name']), classLabelOf(hw)].where((e) => e.isNotEmpty).join(' · '), style: t.textTheme.titleSmall),
+                      Text([jStr(hw, ['subject.name']), classLabelOf(hw)].where((e) => e.isNotEmpty).dots(context.isUrdu), style: t.textTheme.titleSmall),
                       Text(_dueText(context, jDate(hw, ['dueDate'])), style: t.textTheme.bodySmall),
                     ]),
                   ),
@@ -963,7 +963,7 @@ class _SubmissionsScreenState extends ConsumerState<SubmissionsScreen> {
                       subtitle: [
                         context.tr('Roll no. {n}', {'n': jStr(r, ['rollNumber'])}),
                         if (jBool(sub, ['isLate'])) context.tr('Handed in late'),
-                      ].join(' · '),
+                      ].dots(context.isUrdu),
                       avatar: Avatar(name: jStr(r, ['name']), url: jStr(r, ['avatar']), radius: 18),
                       onTap: has && !d.fromCache ? () => _grade(rows, i, maxMarks) : null,
                       trailing: isGraded
@@ -1076,7 +1076,7 @@ class _GradeSheetState extends ConsumerState<_GradeSheet> {
                       [
                         fmtDateTime(jDate(_sub, ['submittedAt']), context.lang),
                         if (jBool(_sub, ['isLate'])) context.tr('Handed in late'),
-                      ].join(' · '),
+                      ].dots(context.isUrdu),
                       style: t.textTheme.bodySmall),
                 ]),
               ),
@@ -1114,14 +1114,14 @@ class _GradeSheetState extends ConsumerState<_GradeSheet> {
               decoration: InputDecoration(labelText: max == null ? context.tr('Marks') : context.tr('Marks (out of {n})', {'n': max})),
             ),
             const SizedBox(height: 12),
-            TextField(
+            TypedDirection(controller: _feedback, builder: (context, typed) => TextField(textDirection: typed, 
               key: const Key('grade-feedback'),
               controller: _feedback,
               minLines: 1,
               maxLines: 4,
               textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(labelText: context.tr('Feedback for the student')),
-            ),
+            )),
             const SizedBox(height: 8),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,

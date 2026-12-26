@@ -99,7 +99,7 @@ class _ConversationsListState extends ConsumerState<ConversationsList> {
                   Expanded(
                     child: Text.rich(
                       TextSpan(children: [
-                        TextSpan(text: c.name, style: TextStyle(fontWeight: unread ? FontWeight.w700 : FontWeight.w600)),
+                        TextSpan(text: context.isUrdu ? bidiIsolate(c.name) : c.name, style: TextStyle(fontWeight: unread ? FontWeight.w700 : FontWeight.w600)),
                         if (role.isNotEmpty)
                           TextSpan(text: '  ·  $role', style: t.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant)),
                       ]),
@@ -356,7 +356,7 @@ class _ContactPickerScreenState extends ConsumerState<ContactPickerScreen> {
                             userId: jId(u),
                             name: name,
                             avatar: jStr(u, ['avatar']),
-                            subtitle: classTeacher && about != context.tr('Class teacher') ? '${context.tr('Class teacher')} · $about' : about))),
+                            subtitle: classTeacher && about != context.tr('Class teacher') ? context.dot([context.tr('Class teacher'), about]) : about))),
                 child: PersonRow(
                   name: name,
                   subtitle: about,

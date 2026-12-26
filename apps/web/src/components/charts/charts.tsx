@@ -293,11 +293,13 @@ export function BarChart({ data, height = 220, format = (n) => String(n), classN
   const innerW = Math.max(40, width - padL - 4);
   const slot = innerW / data.length;
   const longest = Math.min(72, Math.max(...data.map((d) => textW(d.label))));
-  const rows = horizontal ?? (data.length > 4 && slot < Math.max(40, Math.min(longest + 10, 64)));
+  // Two or three bars across a wide card look empty: so few values are a short list of labelled figures with a mini bar each.
+  const few = data.length < 4;
+  const rows = horizontal ?? (few || (data.length > 4 && slot < Math.max(40, Math.min(longest + 10, 64))));
 
   if (rows) {
     return (
-      <figure ref={ref} className={cn("w-full", className)} aria-label={label}>
+      <figure ref={ref} className={cn("w-full", few && horizontal === undefined && "max-w-[560px]", className)} aria-label={label} data-chart={few ? "few" : "rows"}>
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5 text-sm" aria-hidden>
           {data.map((d, i) => (
             <div key={`${d.label}-${i}`} className="contents">
@@ -415,8 +417,8 @@ export interface AreaChartProps {
 }
 
 export function AreaChart(props: AreaChartProps) {
-  // A line needs a few points to say something: two or three values read better as bars.
-  if (props.data.length > 0 && props.data.length < 4) return <BarChart {...props} horizontal={false} />;
+  // A line needs a few points to say something: one to three values are shown as labelled figures with mini bars.
+  if (props.data.length > 0 && props.data.length < 4) return <BarChart {...props} />;
   return <AreaLine {...props} />;
 }
 

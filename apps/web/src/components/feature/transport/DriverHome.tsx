@@ -551,7 +551,7 @@ function RiderRow({ rider, tripType, busy, disabled, onMark }: { rider: Rider; t
   );
 }
 
-function GpsBox({ state, lastSentAt, sendFailed, onRetry }: { state: GpsState; lastSentAt: number | null; sendFailed: boolean; onRetry: () => void }) {
+export function GpsBox({ state, lastSentAt, sendFailed, onRetry }: { state: GpsState; lastSentAt: number | null; sendFailed: boolean; onRetry: () => void }) {
   const { t } = useI18n();
   const fmt = useFormat();
   const ok = state === "sharing" || state === "starting" || state === "idle";
@@ -574,9 +574,15 @@ function GpsBox({ state, lastSentAt, sendFailed, onRetry }: { state: GpsState; l
       <div className="min-w-0 flex-1 text-sm">
         <p className="font-semibold">{title}</p>
         {state === "sharing" && (
-          <p className="mt-0.5 text-muted-foreground">
-            {sendFailed ? t("transport.driverHome.gps.failed") : lastSentAt ? t("transport.driverHome.gps.lastSent", { when: fmt.relative(lastSentAt) }) : null} {t("transport.driverHome.gps.keepOpen")}
-          </p>
+          <>
+            {/* The time is a number of milliseconds: give the formatter a real date, and say nothing when there is none. */}
+            {(sendFailed || lastSentAt) && (
+              <p className="mt-0.5 text-muted-foreground" data-testid="driver-gps-last">
+                {sendFailed ? t("transport.driverHome.gps.failed") : t("transport.driverHome.gps.lastSent", { when: fmt.relative(new Date(lastSentAt!)) })}
+              </p>
+            )}
+            <p className="mt-0.5 text-muted-foreground">{t("transport.driverHome.gps.keepOpen")}</p>
+          </>
         )}
         {!ok && (
           <>

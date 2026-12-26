@@ -106,7 +106,7 @@ Future<Json?> addSchool(BuildContext context, WidgetRef ref) async {
   await showHandOver(
     context,
     title: context.tr('School added'),
-    message: dotted([jStr(created, ['school.name']), context.tr('Give these sign-in details to the principal. The password is shown only once.')]),
+    message: context.dot([jStr(created, ['school.name']), context.tr('Give these sign-in details to the principal. The password is shown only once.')]),
     lines: [
       (label: context.tr('School code'), value: jStr(created, ['school.code'])),
       (label: context.tr('Principal ID'), value: jStr(created, ['account.uniqueId'])),
@@ -153,7 +153,7 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
         SheetHeader(
           leading: AreaIcon(Area.pine, _schoolIcon(jStr(school, ['type'])), size: 56),
           title: name,
-          subtitle: dotted([jStr(school, ['city']), context.tr(statusLabel(jStr(school, ['type'])))]),
+          subtitle: context.dot([jStr(school, ['city']), context.tr(statusLabel(jStr(school, ['type'])))]),
           copyId: jStr(school, ['code']),
         ),
         const SizedBox(height: 12),
@@ -283,7 +283,7 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(jStr(s, ['name']), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
-                      Text(dotted([ltrIsolate(jStr(s, ['code'])), jStr(s, ['city']), context.tr(statusLabel(jStr(s, ['type'])))]),
+                      Text(context.dot([ltrIsolate(jStr(s, ['code'])), jStr(s, ['city']), context.tr(statusLabel(jStr(s, ['type'])))]),
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
                       const SizedBox(height: 6),
                       Wrap(spacing: 6, runSpacing: 4, children: [
@@ -322,7 +322,8 @@ class SystemAnnouncementScreen extends ConsumerWidget {
         fields: const [
           FieldSpec('title', 'Title', minLength: 2),
           FieldSpec('body', 'Message', type: FieldType.multiline, minLength: 2),
-          FieldSpec('role', 'Send to', type: FieldType.choice, options: _roleChoices, initial: 'ALL', section: 'Who gets it?'),
+          // One heading only (it used to say "Who gets it?" and "Send to" one under the other).
+          FieldSpec('role', 'Who gets it?', type: FieldType.choice, options: _roleChoices, initial: 'ALL'),
           FieldSpec('cities', 'Only these cities', required: false, hint: 'Lahore, Karachi', help: 'Leave empty to reach every city.'),
           FieldSpec('urgent', 'Mark as urgent', type: FieldType.toggle, help: 'Shown in red on top. Use it only for things that cannot wait.'),
           FieldSpec('postToNoticeboard', 'Also show on school noticeboards', type: FieldType.toggle),

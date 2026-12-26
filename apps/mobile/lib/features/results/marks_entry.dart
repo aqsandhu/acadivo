@@ -27,6 +27,11 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
   final _marks = <String, TextEditingController>{};
   final _focus = <String, FocusNode>{};
   final _absent = <String>{};
+
+  /// Students whose result of this exam's term is already published: their marks cannot be
+  /// changed any more. Known before anything is typed (the server says so with the sheet).
+  final _locked = <String>{};
+  int _sheetSeq = 0;
   String? _examId;
   String? _subjectId;
   bool _loading = true;
@@ -73,6 +78,7 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
         _pickExam();
         _loading = false;
       });
+      _loadSheet();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -96,6 +102,44 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
     if (_examId != null && !shown.any((e) => jId(e) == _examId)) _examId = null;
     if (_examId == null && shown.length == 1) _examId = jId(shown.first);
   }
+
+  /// Marks already saved for the chosen exam + subject, and who is locked. Typed marks belong to
+  /// the exam on screen, so the sheet starts clean whenever the exam or subject changes.
+  Future<void> _loadSheet() async {
+    final seq = ++_sheetSeq;
+    final examId = _examId, subjectId = _subjectId;
+    setState(() {
+      _locked.clear();
+      _absent.clear();
+      for (final c in _marks.values) {
+        c.clear();
+      }
+    });
+    if (examId == null || subjectId == null) return;
+    try {
+      final d = await ref
+          .read(repoProvider)
+          .fetch(ApiConstants.examMarksSheet(examId), query: {'sectionId': cs.sectionId, 'subjectId': subjectId}, cache: false);
+      if (!mounted || seq != _sheetSeq) return;
+      setState(() {
+        for (final row in jList(d.data, const ['students'])) {
+          final id = jStr(row, ['studentId']);
+          final field = _marks[id];
+          if (field == null) continue;
+          if (jBool(row, ['locked'])) _locked.add(id);
+          if (jBool(row, ['isAbsent'])) {
+            _absent.add(id);
+          } else if (field.text.isEmpty && jNum(row, ['obtainedMarks']) != null) {
+            final m = jNum(row, ['obtainedMarks'])!;
+            field.text = m == m.roundToDouble() ? '${m.round()}' : '$m';
+          }
+        }
+      });
+    } catch (_) {/* without the sheet the screen still works; the server checks again on save */}
+  }
+
+  /// Everybody is locked: nothing on this sheet can be changed.
+  bool get _allLocked => _students.isNotEmpty && _students.every((s) => _locked.contains(jId(s)));
 
   Json? get _exam {
     for (final e in _exams) {
@@ -121,7 +165,7 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
   void _next(int from) {
     for (var i = from + 1; i < _students.length; i++) {
       final id = jId(_students[i]);
-      if (!_absent.contains(id)) {
+      if (!_absent.contains(id) && !_locked.contains(id)) {
         _focus[id]!.requestFocus();
         return;
       }
@@ -138,6 +182,7 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
     for (final s in _students) {
       final id = jId(s);
       final text = _marks[id]!.text.trim();
+      if (_locked.contains(id)) continue; // published: the server would refuse the whole sheet
       if (_absent.contains(id)) {
         entries.add({'studentId': id, 'isAbsent': true});
       } else if (text.isNotEmpty) {
@@ -165,7 +210,7 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (!ok) return;
-    final left = _students.length - entries.length;
+    final left = _students.length - entries.length - _locked.length;
     await showSuccessSheet(
       context,
       title: context.tr('Marks saved'),
@@ -173,7 +218,7 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
         context.tr('{n} students', {'n': entries.length}),
         jStr(_exam, ['name', 'title']),
         if (left > 0) context.tr('{n} still without marks', {'n': left}),
-      ].where((e) => e.isNotEmpty).join(' · '),
+      ].where((e) => e.isNotEmpty).dots(context.isUrdu),
       area: Area.violet,
     );
     if (mounted) Navigator.of(context).pop(true);
@@ -187,7 +232,7 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
     final shown = _examsShown;
     final max = _max;
     return Scaffold(
-      appBar: AppBar(title: Text('${context.tr('Enter marks')} · ${cs.label}')),
+      appBar: AppBar(title: Text(context.dot([context.tr('Enter marks'), cs.label]))),
       body: _loading
           ? const SkeletonList()
           : _error != null
@@ -209,6 +254,7 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
                             final st = _students[i];
                             final id = jId(st);
                             final absent = _absent.contains(id);
+                            final locked = _locked.contains(id);
                             final high = _tooHigh(id);
                             final roll = jStr(st, ['rollNumber']);
                             return Padding(
@@ -235,23 +281,21 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
                                   const SizedBox(width: 10),
                                   Expanded(
                                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                      Text(jName(st), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
-                                      if (high)
+                                      // The roll number is on the tile: the name may use two lines.
+                                      Text(jName(st), maxLines: 2, overflow: TextOverflow.ellipsis, style: writtenStyle(context, t.textTheme.titleSmall, jName(st))),
+                                      if (locked)
+                                        Text(context.tr('Result published'), style: t.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant))
+                                      else if (high)
                                         Text(context.tr('More than {max}', {'max': max}),
-                                            style: t.textTheme.bodySmall?.copyWith(color: Tone.bad.color(s)))
-                                      else
-                                        Text(jStr(st, ['uniqueId'], context.tr('Roll no. {n}', {'n': roll})),
-                                            textDirection: jStr(st, ['uniqueId']).isEmpty ? null : TextDirection.ltr,
-                                            maxLines: 1,
-                                            softWrap: false,
-                                            overflow: TextOverflow.fade,
-                                            style: t.textTheme.bodySmall),
+                                            style: t.textTheme.bodySmall?.copyWith(color: Tone.bad.color(s))),
                                     ]),
                                   ),
                                   const SizedBox(width: 6),
                                   _AbsentToggle(
                                     selected: absent,
-                                    onTap: () => setState(() {
+                                    onTap: locked
+                                        ? null
+                                        : () => setState(() {
                                       if (absent) {
                                         _absent.remove(id);
                                       } else {
@@ -262,12 +306,12 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
                                   ),
                                   const SizedBox(width: 6),
                                   SizedBox(
-                                    width: 96,
+                                    width: 84,
                                     child: TextField(
                                       key: Key('marks-$i'),
                                       controller: _marks[id],
                                       focusNode: _focus[id],
-                                      enabled: !absent,
+                                      enabled: !absent && !locked,
                                       textAlign: TextAlign.center,
                                       textDirection: TextDirection.ltr,
                                       keyboardType: TextInputType.number,
@@ -313,7 +357,9 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
                           const SizedBox(width: 12),
                           Text(context.tr('{done} of {total} entered', {'done': _filled, 'total': _students.length}), style: t.textTheme.bodySmall),
                         ]),
-                        child: BusyButton(label: context.tr('Save marks'), icon: Icons.check_rounded, busy: _busy, onPressed: _save),
+                        child: _allLocked
+                            ? HintStrip(context.tr('Nothing to save: these results are published.'), icon: Icons.lock_rounded, tone: Tone.info)
+                            : BusyButton(label: context.tr('Save marks'), icon: Icons.check_rounded, busy: _busy, onPressed: _save),
                       ),
                     ]),
     );
@@ -331,10 +377,13 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
               label: sub.name,
               area: Area.violet,
               selected: sub.id == _subjectId,
-              onTap: () => setState(() {
-                _subjectId = sub.id;
-                _pickExam();
-              }),
+              onTap: () {
+                setState(() {
+                  _subjectId = sub.id;
+                  _pickExam();
+                });
+                _loadSheet();
+              },
             ),
         ]),
         const SizedBox(height: 14),
@@ -347,7 +396,10 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
               label: jStr(e, ['name', 'title']),
               area: Area.violet,
               selected: jId(e) == _examId,
-              onTap: () => setState(() => _examId = jId(e)),
+              onTap: () {
+                setState(() => _examId = jId(e));
+                _loadSheet();
+              },
             ),
         ])
       else
@@ -358,8 +410,22 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
           items: [
             for (final e in shown) DropdownMenuItem(value: jId(e), child: Text(jStr(e, ['name', 'title']), overflow: TextOverflow.ellipsis)),
           ],
-          onChanged: (v) => setState(() => _examId = v),
+          onChanged: (v) {
+            setState(() => _examId = v);
+            _loadSheet();
+          },
         ),
+      if (_locked.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        HintStrip(
+          key: const Key('marks-locked'),
+          context.tr(_allLocked
+              ? 'The results of this term are published, so these marks can no longer be changed. Ask the school office to unpublish them first.'
+              : 'Some results of this term are published. Marks of those students can no longer be changed.'),
+          icon: Icons.lock_rounded,
+          tone: Tone.warn,
+        ),
+      ],
       const SizedBox(height: 16),
       Row(children: [
         Expanded(child: Text(context.tr('Students'), style: t.textTheme.titleMedium)),
@@ -376,12 +442,12 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
 class _AbsentToggle extends StatelessWidget {
   const _AbsentToggle({required this.selected, required this.onTap});
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final s = t.colorScheme;
-    final c = selected ? Tone.bad.color(s) : s.onSurfaceVariant;
+    final c = selected ? Tone.bad.color(s) : s.onSurfaceVariant.withValues(alpha: onTap == null ? 0.45 : 1);
     return Semantics(
       button: true,
       selected: selected,
@@ -391,7 +457,7 @@ class _AbsentToggle extends StatelessWidget {
         child: Container(
           constraints: const BoxConstraints(minHeight: 44),
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
             color: selected ? Tone.bad.soft(s) : null,
             borderRadius: BorderRadius.circular(22),

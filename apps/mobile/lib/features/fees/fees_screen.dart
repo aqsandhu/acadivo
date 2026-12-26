@@ -110,13 +110,21 @@ class _DueCard extends StatelessWidget {
     final next = asJson(summary['nextDue']);
     final due = outstanding > 0;
     final tone = context.area(due ? Area.marigold : Area.leaf);
-    final on = tone.on;
+    // Dark theme: bright yellow glares at night, so the amount sits on a deep amber instead.
+    final dimmed = due && s.brightness == Brightness.dark;
+    final on = dimmed ? Colors.white : tone.on;
     final quiet = on.withValues(alpha: 0.86);
     final share = billed <= 0 ? (due ? 0.0 : 1.0) : (paid / billed).clamp(0.0, 1.0).toDouble();
     return Container(
       decoration: BoxDecoration(
-        gradient: tone.gradient,
+        gradient: dimmed
+            ? LinearGradient(
+                begin: AlignmentDirectional.topStart,
+                end: AlignmentDirectional.bottomEnd,
+                colors: [Color.lerp(tone.solid, Colors.black, 0.52)!, Color.lerp(tone.solid, Colors.black, 0.68)!])
+            : tone.gradient,
         borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+        border: dimmed ? Border.all(color: tone.solid.withValues(alpha: 0.35)) : null,
         boxShadow: s.brightness == Brightness.dark
             ? null
             : [BoxShadow(color: tone.solid.withValues(alpha: 0.28), blurRadius: 18, offset: const Offset(0, 8))],
@@ -174,7 +182,8 @@ class _DueCard extends StatelessWidget {
             width: double.infinity,
             child: FilledButton.icon(
               key: const Key('fees-how-to-pay'),
-              style: FilledButton.styleFrom(backgroundColor: on, foregroundColor: tone.solid, minimumSize: const Size(0, 50)),
+              style: FilledButton.styleFrom(
+                  backgroundColor: dimmed ? tone.solid : on, foregroundColor: dimmed ? tone.on : tone.solid, minimumSize: const Size(0, 50)),
               onPressed: onHowToPay,
               icon: const Icon(Icons.payments_rounded, size: 20),
               label: Text(context.tr('How to pay')),
@@ -375,7 +384,7 @@ class _ReceiptRow extends StatelessWidget {
               [
                 context.tr('Paid on {date}', {'date': fmtDate(jDate(p, ['paidDate']), context.lang)}),
                 if (jStr(p, ['paymentMethod']).isNotEmpty) context.tr(statusLabel(jStr(p, ['paymentMethod']))),
-              ].join(' · '),
+              ].dots(context.isUrdu),
               style: t.textTheme.bodySmall?.copyWith(color: s.onSurface)),
         ),
         const SizedBox(width: 8),

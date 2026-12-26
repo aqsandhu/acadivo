@@ -9,6 +9,7 @@ import '../../constants/api_constants.dart';
 import '../../core/json.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
+import '../../l10n/plan_text.dart';
 import '../../services/app_actions.dart';
 import '../ai/billing_screens.dart' show tierArea;
 import '../common/form_page.dart';
@@ -49,7 +50,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
       header: SheetHeader(
         leading: const AreaIcon(Area.marigold, Icons.workspace_premium_rounded, size: 52),
         title: name,
-        subtitle: dotted([_planName(context, sub['plan']), jStr(sub, ['tenant.city'])]),
+        subtitle: context.dot([_planName(context, sub['plan']), jStr(sub, ['tenant.city'])]),
         copyId: jStr(sub, ['tenant.code']),
       ),
       actions: [
@@ -154,7 +155,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(jStr(s, ['tenant.name']), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
                           Text(
-                              dotted([_planName(context, s['plan']), ltrIsolate(jStr(s, ['tenant.code'])), jStr(s, ['tenant.city'])]),
+                              context.dot([_planName(context, s['plan']), ltrIsolate(jStr(s, ['tenant.code'])), jStr(s, ['tenant.city'])]),
                               style: t.textTheme.bodySmall),
                           const SizedBox(height: 6),
                           StatusChip(status),
@@ -248,7 +249,7 @@ class _PlanCard extends StatelessWidget {
                     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Padding(padding: const EdgeInsets.only(top: 2), child: Icon(Icons.check_circle_rounded, size: 16, color: tone.solid)),
                       const SizedBox(width: 8),
-                      Expanded(child: Text('$f', textAlign: appStart(context), style: writtenStyle(context, t.textTheme.bodyMedium, '$f'))),
+                      Expanded(child: Text(planText(f, context.lang), textAlign: appStart(context), style: writtenStyle(context, t.textTheme.bodyMedium, planText(f, context.lang)))),
                     ]),
                   ),
               ],
@@ -311,57 +312,91 @@ class PlanFormScreen extends ConsumerWidget {
   }
 }
 
+/// Price of [plan] (a plan row) for one [cycle] (`MONTHLY` / `YEARLY`).
+num planPrice(Object? plan, Object? cycle) => jNum(plan, [cycle == 'MONTHLY' ? 'priceMonthly' : 'priceYearly']) ?? 0;
+
 /// Put a school on a plan (upgrade, downgrade or renew) and record what was
 /// paid, in two steps. Without [schoolId] the school is chosen first
 /// ("Record payment" on the payments page).
+///
+/// Step 2 starts on "Payment received": amount (the plan's price for the chosen period, can be
+/// changed) and reference are required, so a payment is always saved with the plan. A plan
+/// without payment is the separate choice "Give free".
 class AssignPlanScreen extends ConsumerWidget {
   const AssignPlanScreen({super.key, this.schoolId, this.schoolName = ''});
   final String? schoolId;
   final String schoolName;
   @override
-  Widget build(BuildContext context, WidgetRef ref) => FormPage(
-        title: context.tr(schoolId == null ? 'Record payment' : 'Change or renew plan'),
-        intro: schoolId == null ? context.tr('Recording the payment also switches the plan on.') : schoolName,
-        submitLabel: 'Save',
-        successMessage: context.tr('Subscription updated'),
-        steps: const ['The plan', 'The payment'],
-        fields: [
-          if (schoolId == null)
-            FieldSpec('schoolId', 'School',
-                type: FieldType.choice,
-                optionsPath: ApiConstants.superSchools,
-                optionsQuery: const {'limit': 100},
-                optionsHints: const ['schools', 'tenants'],
-                translateOptions: false,
-                optionMapper: (s) => Choice(jId(s), dotted([jStr(s, ['name']), jStr(s, ['code']), jStr(s, ['city'])]))),
-          FieldSpec('planId', 'Plan',
+  Widget build(BuildContext context, WidgetRef ref) {
+    String schoolOf(Map<String, Choice> picked) => schoolId == null ? jStr(picked['schoolId']?.extra, ['name']) : schoolName;
+    String planOf(Map<String, Choice> picked) => _planName(context, picked['planId']?.extra);
+    return FormPage(
+      title: context.tr(schoolId == null ? 'Record payment' : 'Change or renew plan'),
+      intro: schoolId == null ? context.tr('Recording the payment also switches the plan on.') : schoolName,
+      submitLabel: 'Save',
+      steps: const ['The plan', 'The payment'],
+      stepSummary: (c, step, v, picked) => step == 0
+          ? null
+          : HintStrip(
+              key: const Key('assign-summary'),
+              // School · plan on the first line, the price of the chosen period on its own line.
+              '${c.dot([schoolOf(picked), '${planOf(picked)} (${c.tr(v['billingCycle'] == 'MONTHLY' ? 'Monthly' : 'Yearly')})'])}\n'
+              '${ltrIsolate(fmtMoney(planPrice(picked['planId']?.extra, v['billingCycle'])))}',
+              area: Area.marigold),
+      fields: [
+        if (schoolId == null)
+          FieldSpec('schoolId', 'School',
               type: FieldType.choice,
-              optionsPath: ApiConstants.superPlans,
-              optionsHints: const ['plans'],
-              optionMapper: (p) => Choice(jId(p), '${_planName(context, p)} — ${fmtMoney(jNum(p, ['priceYearly']))}')),
-          const FieldSpec('billingCycle', 'Billing', type: FieldType.choice, initial: 'YEARLY', options: [
-            Choice('YEARLY', 'Yearly'),
-            Choice('MONTHLY', 'Monthly'),
+              optionsPath: ApiConstants.superSchools,
+              optionsQuery: const {'limit': 100},
+              optionsHints: const ['schools', 'tenants'],
+              translateOptions: false,
+              optionMapper: (s) => Choice(jId(s), context.dot([jStr(s, ['name']), ltrIsolate(jStr(s, ['code'])), jStr(s, ['city'])]), extra: s)),
+        const FieldSpec('billingCycle', 'Billing', type: FieldType.choice, initial: 'YEARLY', options: [
+          Choice('YEARLY', 'Yearly'),
+          Choice('MONTHLY', 'Monthly'),
+        ]),
+        FieldSpec('planId', 'Plan',
+            type: FieldType.choice,
+            optionsPath: ApiConstants.superPlans,
+            optionsHints: const ['plans'],
+            optionMapper: (p) => Choice(jId(p), _planName(context, p), extra: p),
+            // The price of the period chosen above, so "Monthly" never shows the yearly price.
+            optionLabel: (c, v) => '${c.label} — ${fmtMoney(planPrice(c.extra, v['billingCycle']))}'),
+        const FieldSpec('extend', 'Add the new period after the current one',
+            type: FieldType.toggle, initial: false, help: 'Use this when the same plan is already running and the school renews early.'),
+        ...paymentFields(step: 1, price: (v, picked) => picked['planId'] == null ? null : planPrice(picked['planId']!.extra, v['billingCycle'])),
+      ],
+      onSubmit: (v, picked) async {
+        final payment = paymentFromForm(v);
+        final r = await withDuplicateCheck(
+          context,
+          (dup) => ref.read(actionsProvider).assignSubscription(
+                schoolId ?? '${v['schoolId']}',
+                planId: '${v['planId']}',
+                billingCycle: '${v['billingCycle'] ?? 'YEARLY'}',
+                extend: v['extend'] == true,
+                payment: payment,
+                allowDuplicateReference: dup,
+                note: v['note'] as String?,
+              ),
+        );
+        if (context.mounted) await showGrantWarnings(context, r['warnings']);
+      },
+      // Says exactly what was saved: the payment with its amount, or a free plan.
+      onSaved: (c, v, picked) {
+        final payment = paymentFromForm(v);
+        return showSuccessSheet(
+          c,
+          title: c.tr(payment == null ? 'Plan given free' : 'Payment recorded'),
+          message: c.dot([
+            schoolOf(picked),
+            planOf(picked),
+            payment == null ? c.tr('No payment was saved') : ltrIsolate(fmtMoney(payment['amount'] as num)),
           ]),
-          const FieldSpec('extend', 'Add the new period after the current one',
-              type: FieldType.toggle, initial: false, help: 'Use this when the same plan is already running and the school renews early.'),
-          ...paymentFields(step: 1),
-        ],
-        onSubmit: (v, _) async {
-          final payment = paymentFromForm(v);
-          final r = await withDuplicateCheck(
-            context,
-            (dup) => ref.read(actionsProvider).assignSubscription(
-                  schoolId ?? '${v['schoolId']}',
-                  planId: '${v['planId']}',
-                  billingCycle: '${v['billingCycle'] ?? 'YEARLY'}',
-                  extend: v['extend'] == true,
-                  payment: payment,
-                  allowDuplicateReference: dup,
-                  note: v['note'] as String?,
-                ),
-          );
-          if (context.mounted) await showGrantWarnings(context, r['warnings']);
-        },
-      );
+          area: Area.marigold,
+        );
+      },
+    );
+  }
 }

@@ -118,7 +118,7 @@ function SchoolDetail() {
     }
   };
   const facts: { icon: ReactNode; area: Area; label: string; value: number }[] = [
-    { icon: <GraduationCap />, area: "slate", label: t("platform.schools.students"), value: pickNum(s, "_count.students") },
+    { icon: <GraduationCap />, area: "slate", label: t("platform.schools.students"), value: pickNum(s, "limits.usage.students", "_count.students") },
     { icon: <UserCog />, area: "slate", label: t("platform.schools.teachers"), value: pickNum(s, "_count.teachers") },
     { icon: <UsersRound />, area: "slate", label: t("nav.parents"), value: pickNum(s, "_count.parents") },
     { icon: <Zap />, area: "leaf", label: t("platform.schools.activeUsers30d"), value: pickNum(s, "activeUsers30d") },
@@ -694,6 +694,20 @@ function PlanModal({ schoolId, mode, current, currentTier, onClose }: { schoolId
     void m.run();
   };
   const advanced = Boolean(fe.durationMonths || fe.startDate || fe.note);
+  // Pay mode with a known plan: money first, the plan as one line until "Change" (or an error about it) opens the chooser.
+  const [planOpen, setPlanOpen] = useState(false);
+  const payLine = mode === "pay" && Boolean(plan) && !planOpen && !fe.planId;
+  const paymentBox = (
+    <PaymentFields
+          value={shownPayment}
+          onChange={(p) => {
+            if (p.amount !== shownPayment.amount) setAmountTouched(true);
+            setPayment(p);
+            setHint(null);
+          }}
+          errors={fe}
+        />
+  );
   return (
     <Modal
       open
@@ -719,64 +733,71 @@ function PlanModal({ schoolId, mode, current, currentTier, onClose }: { schoolId
       <div className="space-y-5">
         <FormError message={m.error?.message ?? hint} />
         <GrantWarnings warnings={warnings} />
-        <div className="space-y-2">
-          <p className="text-sm font-medium">{t("platform.schools.plan")}</p>
-          <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label={t("platform.schools.plan")}>
-            {active.map((p) => {
-              const isCurrent = String(p.id) === currentPlanId;
-              return (
-                <ChoiceCard key={String(p.id)} checked={planId === p.id} onSelect={() => { setPicked(String(p.id)); setHint(null); }} area={tierArea(p.tier)}>
-                  <span className="flex flex-wrap items-center gap-1.5 pe-7">
-                    <PlanPill tier={p.tier} />
-                    {isCurrent && <Badge tone="outline">{t("platform.schools.currentPlan")}</Badge>}
-                  </span>
-                  <p className="font-display mt-2 text-[17px] font-semibold">{planName(p.name, locale)}</p>
-                  <p className="mt-0.5 text-sm text-muted-foreground">
-                    {Number(p.priceMonthly) > 0 ? (
-                      <>
-                        <span className="font-semibold text-foreground">{f.money(p.priceMonthly)}</span> {t("platform.plans.perMonth")} · <span className="font-semibold text-foreground">{f.money(p.priceYearly)}</span> {t("platform.plans.perYear")}
-                      </>
-                    ) : (
-                      t("platform.schools.freeForever")
-                    )}
-                  </p>
-                </ChoiceCard>
-              );
-            })}
+        {/* Recording a payment starts with the money; the plan it pays for is one line that can be changed. */}
+        {mode === "pay" && paymentBox}
+        {payLine ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border bg-muted/40 px-4 py-3 text-sm" data-testid="pay-plan-line">
+            <span className="text-muted-foreground">{t("platform.schools.payFor")}</span>
+            <span className="min-w-0 flex-1 font-semibold">
+              {plan ? planName(plan.name, locale) : ""} · {periodKey ? t(PERIODS.find((p) => p.key === periodKey)!.label) : t("platform.schools.monthsN", { n: f.number(months) })}
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => setPlanOpen(true)}>
+              <Pencil /> {t("platform.schools.changeThis")}
+            </Button>
           </div>
-          {fe.planId && <p className="text-[13px] font-medium text-[hsl(var(--destructive-ink))]">{fe.planId}</p>}
-        </div>
-
+        ) : (
+          <>
         <div className="space-y-2">
-          <p className="text-sm font-medium">{t("platform.schools.howLong")}</p>
-          <ChipGroup
-            single
-            label={t("platform.schools.howLong")}
-            value={periodKey ? [periodKey] : []}
-            onChange={(v) => {
-              const p = PERIODS.find((x) => x.key === v[0]);
-              if (p) setForm((x) => ({ ...x, billingCycle: p.cycle, durationMonths: String(p.months) }));
-            }}
-            options={PERIODS.map((p) => ({ value: p.key as string, label: t(p.label) }))}
-          />
-        </div>
+              <p className="text-sm font-medium">{t("platform.schools.plan")}</p>
+              <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label={t("platform.schools.plan")}>
+                {active.map((p) => {
+                  const isCurrent = String(p.id) === currentPlanId;
+                  return (
+                    <ChoiceCard key={String(p.id)} checked={planId === p.id} onSelect={() => { setPicked(String(p.id)); setHint(null); }} area={tierArea(p.tier)}>
+                      <span className="flex flex-wrap items-center gap-1.5 pe-7">
+                        <PlanPill tier={p.tier} />
+                        {isCurrent && <Badge tone="outline">{t("platform.schools.currentPlan")}</Badge>}
+                      </span>
+                      <p className="font-display mt-2 text-[17px] font-semibold">{planName(p.name, locale)}</p>
+                      <p className="mt-0.5 text-sm text-muted-foreground">
+                        {Number(p.priceMonthly) > 0 ? (
+                          <>
+                            <span className="font-semibold text-foreground">{f.money(p.priceMonthly)}</span> {t("platform.plans.perMonth")} · <span className="font-semibold text-foreground">{f.money(p.priceYearly)}</span> {t("platform.plans.perYear")}
+                          </>
+                        ) : (
+                          t("platform.schools.freeForever")
+                        )}
+                      </p>
+                    </ChoiceCard>
+                  );
+                })}
+              </div>
+              {fe.planId && <p className="text-[13px] font-medium text-[hsl(var(--destructive-ink))]">{fe.planId}</p>}
+            </div>
 
-        {sameAsCurrent && (
-          <label className="flex items-start gap-3 rounded-2xl border bg-muted/40 p-3.5 text-sm font-medium">
-            <Checkbox checked={form.extend} onChange={(e) => setForm((p) => ({ ...p, extend: e.target.checked }))} />
-            {t("platform.grants.extend")}
-          </label>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">{t("platform.schools.howLong")}</p>
+              <ChipGroup
+                single
+                label={t("platform.schools.howLong")}
+                value={periodKey ? [periodKey] : []}
+                onChange={(v) => {
+                  const p = PERIODS.find((x) => x.key === v[0]);
+                  if (p) setForm((x) => ({ ...x, billingCycle: p.cycle, durationMonths: String(p.months) }));
+                }}
+                options={PERIODS.map((p) => ({ value: p.key as string, label: t(p.label) }))}
+              />
+            </div>
+
+            {sameAsCurrent && (
+              <label className="flex items-start gap-3 rounded-2xl border bg-muted/40 p-3.5 text-sm font-medium">
+                <Checkbox checked={form.extend} onChange={(e) => setForm((p) => ({ ...p, extend: e.target.checked }))} />
+                {t("platform.grants.extend")}
+              </label>
+            )}
+          </>
         )}
-
-        <PaymentFields
-          value={shownPayment}
-          onChange={(p) => {
-            if (p.amount !== shownPayment.amount) setAmountTouched(true);
-            setPayment(p);
-            setHint(null);
-          }}
-          errors={fe}
-        />
+        {mode !== "pay" && paymentBox}
 
         <MoreOptions forceOpen={advanced} testId="plan-more">
           <div className="space-y-4 rounded-2xl border p-4">

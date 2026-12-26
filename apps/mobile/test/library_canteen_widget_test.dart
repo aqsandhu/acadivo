@@ -55,9 +55,16 @@ void main() {
   test('every school role gets the library and canteen tiles', () {
     for (final role in ['PRINCIPAL', 'ADMIN', 'TEACHER', 'STUDENT', 'PARENT']) {
       final user = AppUser.fromJson(userJson(role));
-      final ids = featuresFor(user, child: {'id': 'c1', 'firstName': 'Ali'}).map((f) => f.id).toList();
+      final ids = featuresFor(user, child: {'id': 'c1', 'firstName': 'Ali'}, canteenManager: true).map((f) => f.id).toList();
       expect(ids, containsAll(['library', 'canteen']), reason: role);
     }
+  });
+
+  test('a teacher gets the canteen tile only when the office made them a canteen manager (no dead-end page)', () {
+    final teacher = AppUser.fromJson(userJson('TEACHER'));
+    expect(featuresFor(teacher).map((f) => f.id), isNot(contains('canteen')));
+    expect(featuresFor(teacher).map((f) => f.id), contains('library'));
+    expect(featuresFor(teacher, canteenManager: true).map((f) => f.id), contains('canteen'));
   });
 
   testWidgets('student: my books show overdue + fine, catalogue reserves', (tester) async {
@@ -87,7 +94,7 @@ void main() {
     await _settle(tester);
     expect(find.text('Raja Gidh'), findsOneWidget);
     expect(find.text('Overdue'), findsWidgets);
-    expect(find.text('Rs 40'), findsWidgets);
+    expect(findPlain('Rs 40'), findsWidgets);
     // overdue → no renew button
     expect(find.text('Renew'), findsNothing);
     // no desk for a student
@@ -152,7 +159,7 @@ void main() {
     expect(tester.getBottomLeft(bar).dy, tester.view.physicalSize.height / tester.view.devicePixelRatio);
     await tester.tap(find.text('آرڈر کریں'));
     await _settle(tester);
-    final body = adapter.to(ApiConstants.canteenOrders).last.data as Map;
+    final body = adapter.to(ApiConstants.canteenOrders).lastWhere((r) => r.method == 'POST').data as Map;
     expect(body['studentId'], 'c1');
     expect(body['items'], [
       {'itemId': 'i1', 'quantity': 1}

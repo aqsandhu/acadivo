@@ -118,7 +118,7 @@ class AlumniPostCard extends ConsumerWidget {
                 Text(context.tr(postKindLabel(kind)), style: t.textTheme.labelSmall?.copyWith(color: context.area(area).text, fontWeight: FontWeight.w700)),
                 Text(jStr(p, ['title']),
                     style: t.textTheme.titleMedium, maxLines: 3, overflow: TextOverflow.ellipsis, textDirection: textDirectionOf(jStr(p, ['title']))),
-                Text([jStr(p, ['author.name']), fmtAgo(jDate(p, ['createdAt']), context.lang)].where((x) => x.isNotEmpty).join(' · '),
+                Text([jStr(p, ['author.name']), fmtAgo(jDate(p, ['createdAt']), context.lang)].where((x) => x.isNotEmpty).dots(context.isUrdu),
                     style: t.textTheme.bodySmall),
               ]),
             ),
@@ -246,7 +246,7 @@ class _AlumniPostScreenState extends ConsumerState<AlumniPostScreen> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text('${jStr(comments[i], ['author.name'])} · ${fmtAgo(jDate(comments[i], ['createdAt']), context.lang)}',
+                                Text(context.dot([jStr(comments[i], ['author.name']), fmtAgo(jDate(comments[i], ['createdAt']), context.lang)]),
                                     style: t.textTheme.bodySmall),
                                 Text(jStr(comments[i], ['content']), textDirection: textDirectionOf(jStr(comments[i], ['content']))),
                               ]),
@@ -421,7 +421,7 @@ class AlumnusCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final p = person;
-    final work = [jStr(p, ['occupation']), jStr(p, ['organization'])].where((x) => x.isNotEmpty).join(' · ');
+    final work = [jStr(p, ['occupation']), jStr(p, ['organization'])].where((x) => x.isNotEmpty).dots(context.isUrdu);
     final link = safeHttps(jStr(p, ['linkedinUrl']));
     final mentor = jBool(p, ['mentorshipOptIn']);
     return Padding(
@@ -557,7 +557,7 @@ class _RequestCard extends StatelessWidget {
     final r = request;
     final status = jStr(r, ['status']);
     final who = [
-      if (viewer != 'STUDENT') context.tr('From {name}', {'name': [jStr(r, ['student.name']), jStr(r, ['student.className'])].where((x) => x.isNotEmpty).join(' · ')}),
+      if (viewer != 'STUDENT') context.tr('From {name}', {'name': [jStr(r, ['student.name']), jStr(r, ['student.className'])].where((x) => x.isNotEmpty).dots(context.isUrdu)}),
       if (viewer != 'ALUMNI') context.tr('To {name}', {'name': jStr(r, ['mentor.name'])}),
     ].join('\n');
     return Padding(
@@ -866,7 +866,7 @@ class _AlumniProfileScreenState extends ConsumerState<AlumniProfileScreen> {
           return ListView(padding: kPagePadding, children: [
             HintStrip(
                 context.tr('Your ID is now {id}. Your old ID {old} still signs in.',
-                    {'id': ltrIsolate(jStr(data.map, ['uniqueId'])), 'old': ltrIsolate(jStr(data.map, ['formerStudentId']))}),
+                    {'id': idText(jStr(data.map, ['uniqueId'])), 'old': idText(jStr(data.map, ['formerStudentId']))}),
                 area: Area.slate,
                 icon: Icons.badge_rounded),
             const SizedBox(height: 16),

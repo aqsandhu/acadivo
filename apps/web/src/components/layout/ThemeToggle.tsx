@@ -37,7 +37,7 @@ export function LanguageToggle({ className }: { className?: string }) {
       lang={locale === "en" ? "ur" : "en"}
       aria-label={t("common.switchLanguage")}
     >
-      <span className={locale === "en" ? "font-urdu text-base leading-none" : "font-sans"}>{locale === "en" ? "اردو" : "English"}</span>
+      <span className={locale === "en" ? "font-urdu-word text-base leading-none" : "font-sans"}>{locale === "en" ? "اردو" : "English"}</span>
     </Button>
   );
 }

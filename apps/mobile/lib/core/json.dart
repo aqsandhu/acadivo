@@ -125,7 +125,46 @@ String ltr(String s) => s.isEmpty ? s : '$lrm$s';
 
 /// A Latin/number code ("L261224-0001", "STD-LHR001-0001") kept as one left-to-right unit, so the
 /// numbers around it in an Urdu line (dates, counts) cannot be pulled into it. LRI … PDI isolate.
-String ltrIsolate(String s) => s.isEmpty ? s : '\u2066$s\u2069';
+String ltrIsolate(String s) => s.isEmpty || s.startsWith(_lri) ? s : '$_lri$s$_pdi';
+
+const _lri = '\u2066', _rli = '\u2067', _fsi = '\u2068', _pdi = '\u2069';
+
+/// [s] as a sealed island in its own direction (Latin → left-to-right, Urdu → right-to-left,
+/// digits only → decided by the text itself). Nothing outside can reorder what is inside, and the
+/// island cannot reorder its neighbours. Invisible; already sealed text is returned as it is.
+String bidiIsolate(String s) {
+  if (s.isEmpty || s.startsWith(_lri) || s.startsWith(_rli) || s.startsWith(_fsi)) return s;
+  return switch (startsRtl(s)) { true => '$_rli$s$_pdi', false => '$_lri$s$_pdi', null => '$_fsi$s$_pdi' };
+}
+
+/// "Class 10 - B · 3 حاضر": the non-empty [parts] joined with a middle dot. In a right-to-left
+/// line ([rtl], or any part written in Urdu) every part is sealed with [bidiIsolate], so a Latin
+/// name or ID next to Urdu words keeps its place and its own word order; a line with no Urdu at
+/// all is sealed as one English phrase. Plain join in English.
+String joinDot(Iterable<String?> parts, {bool rtl = false}) {
+  final list = [for (final p in parts) if (p != null && p.trim().isNotEmpty) p];
+  final anyUrdu = list.any(_hasRtl);
+  if (!rtl && !anyUrdu) return list.join(' · ');
+  // Nothing Urdu in it ("Mathematics · Class 5 - A · Ayesha Siddiqui"): one English phrase, kept
+  // whole left-to-right, so a name that wraps is not torn apart.
+  if (!anyUrdu && list.length > 1 && list.any((p) => startsRtl(p) == false)) return ltrIsolate(list.map(_unsealed).join(' · '));
+  return list.map(bidiIsolate).join(' · ');
+}
+
+/// True when [s] holds a right-to-left letter anywhere (not only at its start).
+bool _hasRtl(String s) => s.runes.any((r) => (r >= 0x0590 && r <= 0x08FF) || (r >= 0xFB1D && r <= 0xFDFF) || (r >= 0xFE70 && r <= 0xFEFF));
+
+/// [s] without a seal around the whole of it.
+String _unsealed(String s) =>
+    s.length > 2 && (s.startsWith(_lri) || s.startsWith(_rli) || s.startsWith(_fsi)) && s.endsWith(_pdi) && !s.substring(1, s.length - 1).contains(_pdi) ? s.substring(1, s.length - 1) : s;
+
+/// Word joiner (U+2060, invisible) and no-break space: [unbroken] makes a code or an amount
+/// ("STD-LHR001-0030", "Rs 54,000") stay on one line instead of splitting at a hyphen or space.
+const wordJoiner = '\u2060', nbsp = '\u00A0';
+String unbroken(String s) => s.replaceAll(wordJoiner, '').replaceAll('-', '-$wordJoiner').replaceAll(' ', nbsp);
+
+/// A person's or school's ID for display: one left-to-right piece that never wraps.
+String idText(String id) => id.isEmpty ? id : ltrIsolate(unbroken(id));
 
 String fmtTime(DateTime? d) => d == null ? '' : ltr(DateFormat('h:mm a').format(d));
 
@@ -135,19 +174,21 @@ final _money = NumberFormat('#,##0', 'en');
 
 /// 100000 → 100,000.
 String fmtCount(num? v) => _money.format(v ?? 0);
-String fmtMoney(num? v) => 'Rs ${_money.format(v ?? 0)}';
+
+/// "Rs 54,000" with a no-break space, so "Rs" never ends a line alone.
+String fmtMoney(num? v) => 'Rs$nbsp${_money.format(v ?? 0)}';
 
 String fmtPercent(num? v) => v == null ? '—' : '${v.toStringAsFixed(v % 1 == 0 ? 0 : 1)}%';
 
-/// Friendly relative time: "5 min", "3 h", otherwise a date.
+/// Friendly relative time: "5 min", "3 h" (Urdu: «5 منٹ پہلے», «2 دن پہلے»), otherwise a date.
 String fmtAgo(DateTime? d, [String locale = 'en']) {
   if (d == null) return '';
   final diff = DateTime.now().difference(d);
   final ur = locale == 'ur';
   if (diff.inMinutes < 1) return ur ? 'ابھی' : 'now';
-  if (diff.inMinutes < 60) return ur ? '${diff.inMinutes} منٹ' : '${diff.inMinutes} min';
-  if (diff.inHours < 24) return ur ? '${diff.inHours} گھنٹے' : '${diff.inHours} h';
-  if (diff.inDays < 7) return ur ? '${diff.inDays} دن' : '${diff.inDays} d';
+  if (diff.inMinutes < 60) return ur ? '${diff.inMinutes} منٹ پہلے' : '${diff.inMinutes} min';
+  if (diff.inHours < 24) return ur ? '${diff.inHours} گھنٹے پہلے' : '${diff.inHours} h';
+  if (diff.inDays < 7) return ur ? '${diff.inDays} دن پہلے' : '${diff.inDays} d';
   return fmtDate(d, locale);
 }
 
@@ -161,4 +202,9 @@ bool? startsRtl(String text) {
     if ((r >= 0x41 && r <= 0x5A) || (r >= 0x61 && r <= 0x7A) || (r >= 0xC0 && r <= 0x24F)) return false;
   }
   return null;
+}
+
+extension DotJoin on Iterable<String?> {
+  /// `[a, b].dots(context.isUrdu)`: see [joinDot].
+  String dots(bool rtl) => joinDot(this, rtl: rtl);
 }

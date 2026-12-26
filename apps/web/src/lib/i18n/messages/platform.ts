@@ -61,6 +61,8 @@ export const platform = {
     detailsSaved: ["Institute details saved", "ادارے کی معلومات محفوظ ہو گئیں"],
     title: ["Schools & colleges", "اسکول اور کالج"],
     subtitle: ["Onboard new institutes, manage their status, accounts and plan.", "نئے ادارے شامل کریں، ان کی حیثیت، اکاؤنٹس اور پلان سنبھالیں۔"],
+    payFor: ["This pays for", "یہ ادائیگی کس کی ہے"],
+    changeThis: ["Change", "بدلیں"],
     onboard: ["Onboard a school", "نیا ادارہ شامل کریں"],
     code: ["Code", "کوڈ"],
     codeHint: ["Leave empty to create one from the city, e.g. LHR001.", "خالی چھوڑیں تو شہر سے خود بن جائے گا، مثلاً LHR001۔"],

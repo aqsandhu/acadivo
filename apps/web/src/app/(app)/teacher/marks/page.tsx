@@ -11,6 +11,7 @@ import type { Rec } from "@/lib/api/types";
 import { useClasses } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
+import { useUnsavedGuard } from "@/lib/hooks/useUnsavedGuard";
 import { cn } from "@/lib/utils";
 import { shortClassLabel } from "@/components/feature/ClassSectionPicker";
 import { Avatar } from "@/components/ui/avatar";
@@ -98,11 +99,14 @@ export default function TeacherMarks() {
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   const [openRemark, setOpenRemark] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ n: number; section: string } | null>(null);
+  /** Between a successful save and the fresh sheet arriving, the typed marks are already stored. */
+  const [savedOk, setSavedOk] = useState(false);
   useEffect(() => {
     const next: Record<string, Entry> = {};
     for (const s of students) next[String(s.studentId)] = { obtained: s.obtainedMarks != null ? String(s.obtainedMarks) : "", absent: !!s.isAbsent, remarks: String(s.remarks ?? "") };
     setEntries(next);
     setOpenRemark(null);
+    setSavedOk(false);
   }, [students]);
 
   const lockedIds = useMemo(() => new Set(students.filter((s) => s.locked).map((s) => String(s.studentId))), [students]);
@@ -137,28 +141,27 @@ export default function TeacherMarks() {
       }),
     {
       onSuccess: () => {
-        toast.success(t("classroom.marks.savedCount", { n: editableFilled }));
+        setSavedOk(true);
         setSaved({ n: editableFilled, section: sectionLabel });
         invalidate(E.exams.marksSheet(examId), E.exams.list);
       },
     }
   );
 
-  // Marks typed and not saved: say so, and let the browser ask before the page is left.
-  const warn = changed > 0 && !save.pending;
-  useEffect(() => {
-    if (!warn) return;
-    const h = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", h);
-    return () => window.removeEventListener("beforeunload", h);
-  }, [warn]);
-  const leave = (go: () => void) => {
-    if (changed > 0 && !window.confirm(t("classroom.marks.leaveConfirm", { n: changed }))) return;
-    go();
-  };
+  // Marks typed and not saved: ask "save first?" on links, the back button, closing the tab and when switching exam or section.
+  const unsaved = useUnsavedGuard({
+    when: changed > 0 && !save.pending && !savedOk,
+    onSave: async () => {
+      if (invalid) {
+        toast.error(t("classroom.marks.fixFirst", { n: max }));
+        return false;
+      }
+      return (await save.run()) !== undefined;
+    },
+    title: t("classroom.marks.leaveTitle"),
+    body: t("classroom.marks.leaveConfirm", { n: f.number(changed) }),
+  });
+  const leave = unsaved.guard;
 
   // Enter (or the phone keyboard's "next") jumps to the next student's box.
   const grid = useRef<HTMLUListElement>(null);
@@ -181,7 +184,7 @@ export default function TeacherMarks() {
   };
 
   return (
-    <div className="page-container pb-36 lg:pb-28">
+    <div className="page-container max-w-5xl pb-36 lg:pb-28">
       <PageHeader icon={<Trophy />} title={t("classroom.marks.title")} description={t("classroom.marks.sub")} />
 
       {exams.initialLoading ? (

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { GraduationCap, MessageCircle, UserCog, UsersRound } from "lucide-react";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
-import { asList, classLabel, fullName, pickStr } from "@/lib/api/normalize";
+import { asList, classLabel, fullName, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useClasses } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
@@ -15,7 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { PageHeader } from "@/components/ui/page-header";
-import { PersonSheet } from "@/components/feature/admin/People";
+import { PendingPasswords, PersonSheet, usePendingFilter } from "@/components/feature/admin/People";
 import { PeopleExport } from "@/components/feature/admin/PeopleImportExport";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
@@ -36,6 +36,7 @@ export function PeopleDirectory({ role }: { role: Role }) {
     if (q0) setSearch(q0);
   }, []);
   const { classOptions, sectionsOf } = useClasses();
+  const [pending, showAll] = usePendingFilter();
   const path = role === "TEACHER" ? E.principal.teachers : role === "STUDENT" ? E.principal.students : E.principal.parents;
   const q = useApi<unknown>(path, { page, limit: 25, search: search || undefined, classId: classId || undefined, sectionId: sectionId || undefined });
   const rows = asList<Rec>(q.data, "teachers", "students", "parents");
@@ -55,7 +56,7 @@ export function PeopleDirectory({ role }: { role: Role }) {
           <Avatar name={fullName(r)} src={r.avatar as string | undefined} size={36} />
           <div className="min-w-0">
             <p className="truncate font-medium">{fullName(r)}</p>
-            <p className="font-mono text-xs font-normal text-muted-foreground ltr-nums">{String(r.uniqueId ?? "")}</p>
+            <p className="text-xs font-normal tabular-nums text-muted-foreground ltr-nums">{String(r.uniqueId ?? "")}</p>
           </div>
         </div>
       ),
@@ -98,7 +99,8 @@ export function PeopleDirectory({ role }: { role: Role }) {
       key: "status",
       header: t("common.status"),
       trailing: true,
-      cell: (r) => <Badge tone={r.isActive === false ? "danger" : "quiet"}>{r.isActive === false ? t("common.inactive") : t("common.active")}</Badge>,
+      // Only the exception is written out; "Active" on every row says nothing.
+      cell: (r) => (r.isActive === false ? <Badge tone="danger">{t("common.inactive")}</Badge> : null),
     },
     {
       key: "actions",
@@ -119,6 +121,10 @@ export function PeopleDirectory({ role }: { role: Role }) {
   return (
     <div className="page-container">
       <PageHeader icon={meta.icon} title={meta.title} description={meta.sub} actions={<PeopleExport entity={role === "TEACHER" ? "teachers" : role === "STUDENT" ? "students" : "parents"} classId={role !== "TEACHER" ? classId || undefined : undefined} />} />
+      {pending ? (
+        <PendingPasswords onShowAll={showAll} />
+      ) : (
+      <>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row">
         <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
         <div className="grid grid-cols-2 gap-2 sm:w-96">
@@ -129,10 +135,13 @@ export function PeopleDirectory({ role }: { role: Role }) {
         </div>
       </div>
       <DataTable rows={q.data ? rows : undefined} loading={q.loading} error={q.error} onRetry={() => void q.reload()} meta={q.meta} onPage={setPage} onRowClick={setView} rowKey={(r) => String(r.id)} columns={columns} caption={tx(`enums.role.${role}`)} />
-      {view && (
+      </>
+      )}
+      {view && role === "STUDENT" && <StudentSheet student={view} onClose={() => setView(null)} />}
+      {view && role !== "STUDENT" && (
         <PersonSheet
           kind={role}
-          person={{ ...view, parents: view.parents ?? asList<Rec>(view.student?.parents).map((p) => (p.parent?.user ?? p.user ?? p) as Rec) }}
+          person={view}
           onClose={() => setView(null)}
           feesHref="/principal/fees"
           extraFacts={[
@@ -143,4 +152,44 @@ export function PeopleDirectory({ role }: { role: Role }) {
       )}
     </div>
   );
+}
+
+/**
+ * A student, as the principal needs to see one: whom to ring (the parent), who the class teacher is,
+ * this month's attendance and what is still to pay. The list row opens at once; the rest fills in.
+ */
+function StudentSheet({ student, onClose }: { student: Rec; onClose: () => void }) {
+  const { t } = useI18n();
+  const f = useFormat();
+  const id = String(student.id);
+  const detail = useApi<Rec>(E.schoolAdmin.student(id));
+  const attendance = useApi<Rec>(E.attendance.student(id));
+  const fees = useApi<Rec>(E.fee.student(id));
+  const classes = useApi<unknown>(E.schoolAdmin.classes, { limit: 100 });
+  const sectionId = pickStr(student, "student.section.id", "student.sectionId");
+  const section = asList<Rec>(classes.data, "classes").flatMap((c) => asList<Rec>(c.sections)).find((x) => String(x.id) === sectionId);
+  const facts: Array<[string, React.ReactNode]> = [];
+  if (pickStr(section, "classTeacher.fullName")) facts.push([t("data.people.classTeacher"), pickStr(section, "classTeacher.fullName")]);
+  const days = pickNum(attendance.data, "summary.total");
+  if (attendance.data && days > 0)
+    facts.push([
+      t("data.people.attendanceMonth"),
+      <span key="att" className="ltr-nums">
+        {t("data.people.attendanceDays", { pct: f.percent(pickNum(attendance.data, "summary.percentage")), n: pickNum(attendance.data, "summary.absent") })}
+      </span>,
+    ]);
+  if (fees.data) {
+    const due = pickNum(fees.data, "totals.balance");
+    facts.push([
+      t("data.people.feeBalance"),
+      due > 0 ? (
+        <span key="fee" className="font-semibold text-[hsl(var(--warning-ink))] ltr-nums">
+          {f.money(due)}
+        </span>
+      ) : (
+        t("data.people.feeClear")
+      ),
+    ]);
+  }
+  return <PersonSheet kind="STUDENT" person={{ ...student, ...(detail.data ?? {}), parents: asList<Rec>(detail.data?.parents) }} onClose={onClose} feesHref="/principal/fees" extraFacts={facts} />;
 }

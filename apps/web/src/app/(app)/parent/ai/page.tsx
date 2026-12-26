@@ -10,13 +10,20 @@ export default function ParentAiPage() {
   const { t } = useI18n();
   return (
     <ParentChildPage
+      narrow
       icon={<Sparkles />}
       title={t("ai.plan.title")}
       description={t("ai.plan.pageSub")}
     >
       {(child) => (
-        <div className="max-w-xl space-y-4">
-          <StudentAiPlanCard studentId={child.id} childName={child.firstName || child.name} />
+        <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+          <div className="space-y-4">
+            <StudentAiPlanCard studentId={child.id} childName={child.firstName || child.name} />
+            <p className="flex items-start gap-2 px-1 text-sm text-muted-foreground">
+              <Heart className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
+              {t("ai.billing.freeBanner")}
+            </p>
+          </div>
           <ol className="surface space-y-3 p-4 sm:p-5" aria-label={t("ai.plan.howTitle")}>
             <li className="font-display text-sm font-semibold text-muted-foreground">{t("ai.plan.howTitle")}</li>
             {[t("ai.plan.how1"), t("ai.plan.how2"), t("ai.plan.how3")].map((x, i) => (
@@ -28,10 +35,6 @@ export default function ParentAiPage() {
               </li>
             ))}
           </ol>
-          <p className="flex items-start gap-2 px-1 text-sm text-muted-foreground">
-            <Heart className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
-            {t("ai.billing.freeBanner")}
-          </p>
         </div>
       )}
     </ParentChildPage>

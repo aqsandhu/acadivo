@@ -56,7 +56,7 @@ class ReportCard extends ConsumerWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(showStudent && student.isNotEmpty ? student : context.tr(reportTypeLabel(jStr(r, ['reportType']))), style: t.textTheme.titleSmall),
               if (showStudent && student.isNotEmpty)
-                Text([cls, context.tr(reportTypeLabel(jStr(r, ['reportType'])))].where((e) => e.isNotEmpty).join(' · '), style: t.textTheme.bodySmall),
+                Text([cls, context.tr(reportTypeLabel(jStr(r, ['reportType'])))].where((e) => e.isNotEmpty).dots(context.isUrdu), style: t.textTheme.bodySmall),
               if (showParent && jName(r['parent']).isNotEmpty)
                 Text(context.tr('Requested by {name}', {'name': jName(r['parent'])}), style: t.textTheme.bodySmall),
               if (!showParent && jName(r['teacher']).isNotEmpty)
@@ -164,14 +164,23 @@ class _ChildReportsScreenState extends State<ChildReportsScreen> {
   }
 }
 
-/// The teacher a parent most likely means: the class teacher, else the first.
-String? defaultReportTeacher(List<Json> teachers) {
-  if (teachers.isEmpty) return null;
-  for (final t in teachers) {
+/// The teacher a parent most likely means: the class teacher, else the first. Teachers who
+/// already have a request waiting ([asked]) cannot be asked again, so the next free one is
+/// chosen; null when everybody has been asked.
+String? defaultReportTeacher(List<Json> teachers, {Set<String> asked = const {}}) {
+  final free = teachers.where((t) => !asked.contains(jId(t))).toList();
+  if (free.isEmpty) return null;
+  for (final t in free) {
     if (jBool(t, ['isClassTeacher'])) return jId(t);
   }
-  return jId(teachers.first);
+  return jId(free.first);
 }
+
+/// Ids of the teachers who still have a request waiting, from the child's report list.
+Set<String> teachersAlreadyAsked(List<Json> reports) => {
+      for (final r in reports)
+        if (jStr(r, ['status']).toUpperCase() == 'PENDING') jStr(r, ['teacherId', 'teacher.id', 'teacher.userId']),
+    }..remove('');
 
 /// Parent: the class teacher and "Progress report" are already chosen, so
 /// asking is two taps. The teacher is notified.
@@ -186,6 +195,9 @@ class RequestReportScreen extends ConsumerStatefulWidget {
 class _RequestReportScreenState extends ConsumerState<RequestReportScreen> {
   final _note = TextEditingController();
   List<Json>? _teachers;
+
+  /// Teachers with a request still waiting: shown as "Already asked", not selectable.
+  Set<String> _asked = const {};
   Object? _error;
   String? _teacherId;
   String _type = 'PROGRESS';
@@ -208,12 +220,18 @@ class _RequestReportScreenState extends ConsumerState<RequestReportScreen> {
     try {
       final d = await ref.read(repoProvider).fetch(ApiConstants.parentChildTeachers(widget.studentId));
       final list = d.list(const ['teachers']);
+      var asked = <String>{};
+      try {
+        final reports = await ref.read(repoProvider).fetch(ApiConstants.parentChildReports(widget.studentId), query: {'status': 'PENDING', 'limit': 50}, cache: false);
+        asked = teachersAlreadyAsked(reports.list(const ['reports', 'requests']));
+      } catch (_) {/* not known: the server still refuses a second request */}
       // Class teacher first: they know the whole child.
       final sorted = [...list.where((t) => jBool(t, ['isClassTeacher'])), ...list.where((t) => !jBool(t, ['isClassTeacher']))];
       if (!mounted) return;
       setState(() {
         _teachers = sorted;
-        _teacherId ??= defaultReportTeacher(sorted);
+        _asked = asked;
+        if (_teacherId == null || asked.contains(_teacherId)) _teacherId = defaultReportTeacher(sorted, asked: asked);
       });
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -223,7 +241,8 @@ class _RequestReportScreenState extends ConsumerState<RequestReportScreen> {
   Future<void> _send() async {
     final teacherId = _teacherId;
     if (teacherId == null) {
-      showToast(context, context.tr('Choose a teacher'), error: true);
+      final all = _teachers != null && _teachers!.isNotEmpty && _teachers!.every((t) => _asked.contains(jId(t)));
+      showToast(context, context.tr(all ? 'You have already asked every teacher. You will be notified when a report is ready.' : 'Choose a teacher'), error: true);
       return;
     }
     setState(() => _busy = true);
@@ -279,7 +298,8 @@ class _RequestReportScreenState extends ConsumerState<RequestReportScreen> {
                   RowGroup(indent: 66, children: [
                     for (final tch in teachers)
                       Builder(builder: (context) {
-                        final selected = jId(tch) == _teacherId;
+                        final asked = _asked.contains(jId(tch));
+                        final selected = !asked && jId(tch) == _teacherId;
                         final subjects = jList(tch['subjects']).map((s) => jStr(s, ['name'])).where((e) => e.isNotEmpty).join(', ');
                         return Semantics(
                           selected: selected,
@@ -287,13 +307,17 @@ class _RequestReportScreenState extends ConsumerState<RequestReportScreen> {
                             key: Key('report-teacher-${jId(tch)}'),
                             leading: Avatar(name: jName(tch), url: jStr(tch, ['avatar']), radius: 20),
                             title: jName(tch),
-                            subtitle: [if (jBool(tch, ['isClassTeacher'])) context.tr('Class teacher'), subjects].where((e) => e.isNotEmpty).join(' · '),
-                            onTap: () {
-                              Haptics.tick();
-                              setState(() => _teacherId = jId(tch));
-                            },
-                            trailing: Icon(selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                                color: selected ? t.colorScheme.primary : t.colorScheme.outline),
+                            subtitle: [if (jBool(tch, ['isClassTeacher'])) context.tr('Class teacher'), subjects].where((e) => e.isNotEmpty).dots(context.isUrdu),
+                            onTap: asked
+                                ? () => showToast(context, context.tr('Your earlier request to this teacher is still waiting.'))
+                                : () {
+                                    Haptics.tick();
+                                    setState(() => _teacherId = jId(tch));
+                                  },
+                            trailing: asked
+                                ? StatusChip(context.tr('Already asked'), tone: Tone.warn, icon: Icons.hourglass_top_rounded, key: Key('report-asked-${jId(tch)}'))
+                                : Icon(selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                                    color: selected ? t.colorScheme.primary : t.colorScheme.outline),
                           ),
                         );
                       }),
@@ -302,14 +326,14 @@ class _RequestReportScreenState extends ConsumerState<RequestReportScreen> {
                   MoreOptions(
                     label: context.tr('Add a message for the teacher'),
                     children: [
-                      TextField(
+                      TypedDirection(controller: _note, builder: (context, typed) => TextField(textDirection: typed, 
                         key: const Key('report-note'),
                         controller: _note,
                         minLines: 2,
                         maxLines: 5,
                         textCapitalization: TextCapitalization.sentences,
                         decoration: InputDecoration(labelText: context.tr('Message for the teacher')),
-                      ),
+                      )),
                     ],
                   ),
                 ]),
@@ -467,12 +491,12 @@ class _FillReportScreenState extends ConsumerState<FillReportScreen> {
       context: context,
       builder: (c) => AlertDialog(
         title: Text(c.tr('Decline this request?')),
-        content: TextField(
+        content: TypedDirection(controller: reason, builder: (context, typed) => TextField(textDirection: typed, 
           controller: reason,
           minLines: 2,
           maxLines: 4,
           decoration: InputDecoration(labelText: c.tr('Reason (the parent will see it)')),
-        ),
+        )),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(c.tr('Cancel'))),
           FilledButton(
@@ -601,7 +625,7 @@ class _FillReportScreenState extends ConsumerState<FillReportScreen> {
                     ]),
                   ),
                   StepTitle(3, context.tr('Your comments'), caption: context.tr('A few honest lines for the parent'), area: Area.violet),
-                  TextFormField(
+                  TypedDirection(controller: _remarks, builder: (context, typed) => TextFormField(textDirection: typed, 
                     key: const Key('report-remarks'),
                     controller: _remarks,
                     minLines: 3,
@@ -609,7 +633,7 @@ class _FillReportScreenState extends ConsumerState<FillReportScreen> {
                     textCapitalization: TextCapitalization.sentences,
                     decoration: InputDecoration(labelText: context.tr('Teacher comments')),
                     validator: (v) => (v ?? '').trim().length < 3 ? context.tr('Please write your remarks') : null,
-                  ),
+                  )),
                   const SizedBox(height: 8),
                   Wrap(spacing: 6, runSpacing: 6, children: [
                     for (final p in _phrases)
@@ -623,19 +647,19 @@ class _FillReportScreenState extends ConsumerState<FillReportScreen> {
                   MoreOptions(
                     label: context.tr('More: strengths and what to improve'),
                     children: [
-                      TextFormField(
+                      TypedDirection(controller: _strengths, builder: (context, typed) => TextFormField(textDirection: typed, 
                         controller: _strengths,
                         minLines: 1,
                         maxLines: 4,
                         decoration: InputDecoration(labelText: '${context.tr('Strengths')} (${context.tr('optional')})'),
-                      ),
+                      )),
                       const SizedBox(height: 14),
-                      TextFormField(
+                      TypedDirection(controller: _improve, builder: (context, typed) => TextFormField(textDirection: typed, 
                         controller: _improve,
                         minLines: 1,
                         maxLines: 4,
                         decoration: InputDecoration(labelText: '${context.tr('Needs to improve')} (${context.tr('optional')})'),
-                      ),
+                      )),
                     ],
                   ),
                   if (widget.request != null) ...[

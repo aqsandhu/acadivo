@@ -815,7 +815,15 @@ function Payments() {
               return (
                 <div className="min-w-0">
                   <p className="truncate font-medium">{name}</p>
-                  <p className="truncate text-xs text-muted-foreground">{[pickStr(st, "user.uniqueId"), pickStr(r, "feeRecord.feeStructure.name")].filter(Boolean).join(" · ")}</p>
+                  <p className="text-xs leading-snug text-muted-foreground [overflow-wrap:anywhere]">
+                    <bdi className="ltr-nums">{pickStr(st, "user.uniqueId")}</bdi>
+                    {pickStr(r, "feeRecord.feeStructure.name") ? (
+                      <>
+                        {" · "}
+                        <bdi>{pickStr(r, "feeRecord.feeStructure.name")}</bdi>
+                      </>
+                    ) : null}
+                  </p>
                 </div>
               );
             },

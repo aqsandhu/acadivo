@@ -11,6 +11,13 @@ export const common = {
   save: ["Save", "محفوظ کریں"],
   saveChanges: ["Save changes", "تبدیلیاں محفوظ کریں"],
   cancel: ["Cancel", "منسوخ"],
+  unsaved: {
+    title: ["Your work is not saved", "آپ کا کام محفوظ نہیں ہوا"],
+    body: ["Save it before you go?", "جانے سے پہلے محفوظ کر لیں؟"],
+    save: ["Save and go", "محفوظ کریں اور جائیں"],
+    stay: ["Stay on this page", "اسی صفحے پر رہیں"],
+    leave: ["Leave without saving", "محفوظ کیے بغیر جائیں"],
+  },
   close: ["Close", "بند کریں"],
   delete: ["Delete", "حذف کریں"],
   edit: ["Edit", "ترمیم"],

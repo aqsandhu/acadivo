@@ -224,7 +224,8 @@ class _MoreTab extends ConsumerWidget {
       final sel = ref.watch(selectedChildProvider);
       if (kids.isNotEmpty) child = kids.firstWhere((c) => jId(c) == sel, orElse: () => kids.first);
     }
-    final features = featuresFor(user, child: child, permissions: ref.watch(superPermissionsProvider).valueOrNull);
+    final features = featuresFor(user,
+        child: child, permissions: ref.watch(superPermissionsProvider).valueOrNull, canteenManager: ref.watch(canteenManagerProvider).valueOrNull ?? false);
     final sections = homeSections(user.role, features);
 
     Widget choice<T>({required Key key, required T value, required List<(T, String, bool)> options, required ValueChanged<T> onChanged}) =>
@@ -239,8 +240,13 @@ class _MoreTab extends ConsumerWidget {
                 for (final (v, label, urdu) in options)
                   ButtonSegment(
                       value: v,
-                      label: Text(label, style: urdu ? const TextStyle(fontFamily: AppTheme.urduFont, height: 1.6) : null)),
+                      // One line always: a long label ("Same as phone") shrinks a little instead of wrapping.
+                      label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(label,
+                              maxLines: 1, softWrap: false, style: urdu ? const TextStyle(fontFamily: AppTheme.urduFont, height: 1.6) : null))),
               ],
+              style: const ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6))),
               selected: {value},
               onSelectionChanged: (v) {
                 Haptics.tick();
@@ -263,13 +269,17 @@ class _MoreTab extends ConsumerWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(user.fullName, style: t.textTheme.titleLarge?.copyWith(fontSize: 18)),
-              Text(user.uniqueId,
+              Text(user.fullName,
+                  maxLines: 2, overflow: TextOverflow.ellipsis, style: writtenStyle(context, t.textTheme.titleLarge?.copyWith(fontSize: 18), user.fullName)),
+              Text(unbroken(user.uniqueId),
                   textDirection: TextDirection.ltr,
+                  maxLines: 1,
+                  softWrap: false,
                   style: t.textTheme.bodyMedium?.copyWith(height: 1.3, fontWeight: FontWeight.w600, color: s.primary)),
               const SizedBox(height: 2),
-              Text([context.tr(user.role.label), user.schoolName].where((e) => e.isNotEmpty).join(' · '),
-                  style: t.textTheme.bodySmall),
+              // Role and school each on a line of their own: a long school name ends in "…", it never wraps under the role.
+              for (final line in [context.tr(user.role.label), user.schoolName].where((e) => e.isNotEmpty))
+                Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: writtenStyle(context, t.textTheme.bodySmall, line)),
             ]),
           ),
         ]),

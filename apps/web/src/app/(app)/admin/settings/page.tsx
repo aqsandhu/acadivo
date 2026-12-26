@@ -101,7 +101,7 @@ export default function SchoolSettings() {
   );
 
   return (
-    <div className="page-container max-w-4xl">
+    <div className="page-container [&>*]:max-w-[60rem]">
       <PageHeader icon={<Settings />} title={t("school.settings.title")} description={t("school.settings.subtitle")} />
       <div className="mb-6">
         <SchoolProfilePanel />

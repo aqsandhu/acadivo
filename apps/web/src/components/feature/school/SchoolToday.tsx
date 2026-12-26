@@ -172,12 +172,12 @@ export function TodayAttendanceBody({ wide }: { wide?: boolean }) {
                   {Math.round(s.rate)}
                 </ProgressRing>
               ) : (
-                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-warning/15 text-base font-semibold text-warning" aria-hidden>
+                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-warning/15 text-base font-semibold text-[hsl(var(--warning-ink))]" aria-hidden>
                   ?
                 </span>
               )}
               <bdi className="text-[13px] font-semibold leading-none ltr-nums">{s.short}</bdi>
-              <span className={cn("text-[11.5px] leading-tight", s.marked ? "text-muted-foreground" : "font-medium text-warning")}>{s.marked ? t("school.today.absentN", { n: f.number(s.absent) }) : t("school.today.notMarkedShort")}</span>
+              <span className={cn("text-[11.5px] leading-tight", s.marked ? "text-muted-foreground" : "font-medium text-[hsl(var(--warning-ink))]")}>{s.marked ? t("school.today.absentN", { n: f.number(s.absent) }) : t("school.today.notMarkedShort")}</span>
             </li>
           ))}
         </ul>
@@ -237,7 +237,7 @@ export function MoneyCard({ base, className }: { base: string; className?: strin
               <span className="h-2.5 w-2.5 rounded-full bg-warning/60" aria-hidden /> {t("school.today.stillToCome")} <b className="num-block font-semibold">{f.money(outstanding)}</b>
             </span>
           </div>
-          <div className="mt-auto flex flex-wrap gap-2 pt-4">
+          <div className="flex flex-wrap gap-2 pt-4">
             <Button asChild size="sm">
               <Link href={`${base}/fees?tab=collect`}>
                 <HandCoins /> {t("school.fees.collect")}
@@ -305,7 +305,8 @@ export function SchoolToday({ base }: { base: "/principal" | "/admin" }) {
       <h2 id="school-today-title" className="mb-3 text-base font-semibold">
         {t("school.today.title")}
       </h2>
-      <div className="stagger grid gap-4 lg:grid-cols-3">
+      {/* Each card is as tall as what it holds (stretched to the tallest, two of three were half empty). */}
+      <div className="stagger grid gap-4 lg:grid-cols-3 lg:items-start">
         <AttendanceTodayCard base={base} />
         <MoneyCard base={base} />
         <NoticesCard />

@@ -247,7 +247,7 @@ export const transport = {
       title: ["Van location", "وین کا مقام"],
       starting: ["Finding your location…", "آپ کا مقام تلاش کیا جا رہا ہے…"],
       sharing: ["Sharing the van's location with parents", "وین کا مقام والدین کو بھیجا جا رہا ہے"],
-      lastSent: ["Last sent {when}", "آخری بار {when} بھیجا"],
+      lastSent: ["Last sent: {when}", "آخری بار بھیجا: {when}"],
       unsupported: ["This browser can't share your location", "یہ براؤزر آپ کا مقام نہیں بھیج سکتا"],
       insecure: ["Location needs a secure (https) connection", "مقام بھیجنے کے لیے محفوظ (https) کنکشن ضروری ہے"],
       denied: ["Location permission is off", "مقام کی اجازت بند ہے"],

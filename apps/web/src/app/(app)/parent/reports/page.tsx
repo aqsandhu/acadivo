@@ -7,6 +7,7 @@ import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
 import { asList, fullName } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { dropUrlParams } from "@/lib/hooks/urlParams";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { ParentChildPage } from "@/components/learner/ParentChildPage";
@@ -26,10 +27,14 @@ export default function ParentReports() {
   useEffect(() => {
     if (applied.current) return;
     applied.current = true;
-    if (new URLSearchParams(window.location.search).get("ask") === "1") setAutoAsk(true);
+    if (new URLSearchParams(window.location.search).get("ask") === "1") {
+      setAutoAsk(true);
+      dropUrlParams("ask");
+    }
   }, []);
   return (
     <ParentChildPage
+      narrow
       icon={<FileText />}
       title={t("family.reports.title")}
       description={t("family.reports.sub")}

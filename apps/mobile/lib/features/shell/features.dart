@@ -85,6 +85,12 @@ const Map<UserRole, List<String>> _dailyJobs = {
   UserRole.teacher: ['attendance', 'homework', 'qa', 'marks', 'notify', 'timetable'],
 };
 
+/// The school office's daily tiles, in this order.
+const _officeDaily = ['fee-collection', 'new-student', 'people', 'notify', 'attendance', 'notices'];
+
+/// Office tiles that give up their place among the daily six.
+const _officeLater = {'teacher-activity': FeatureGroup.academics, 'ptm': FeatureGroup.services};
+
 /// How [features] are laid out on the home screen of [role].
 ///
 /// Management roles (principal, administration, super admin) get the groups
@@ -92,7 +98,24 @@ const Map<UserRole, List<String>> _dailyJobs = {
 /// scan. Classroom roles get their six daily jobs first, then the rest.
 List<FeatureSection> homeSections(UserRole role, List<Feature> features) {
   if (features.isEmpty) return const [];
-  if (const [UserRole.principal, UserRole.admin, UserRole.superAdmin].contains(role)) {
+  if (role == UserRole.admin) {
+    // The school office: its six daily tiles start with the two jobs done all day long, taking a
+    // fee and admitting a student. What is looked at now and then sits in the groups below.
+    FeatureGroup groupOf(Feature f) => _officeLater[f.id] ?? (_officeDaily.contains(f.id) ? FeatureGroup.daily : f.group);
+    final daily = [
+      for (final id in _officeDaily)
+        for (final f in features)
+          if (f.id == id) f,
+      ...features.where((f) => groupOf(f) == FeatureGroup.daily && !_officeDaily.contains(f.id)),
+    ];
+    return [
+      if (daily.isNotEmpty) FeatureSection(FeatureGroup.daily.title, daily, primary: true),
+      for (final g in FeatureGroup.values)
+        if (g != FeatureGroup.daily && features.any((f) => groupOf(f) == g))
+          FeatureSection(g.title, features.where((f) => groupOf(f) == g).toList()),
+    ];
+  }
+  if (const [UserRole.principal, UserRole.superAdmin].contains(role)) {
     return [
       for (final g in FeatureGroup.values)
         if (features.any((f) => f.group == g))
@@ -192,7 +215,10 @@ Feature _fleetFeature() =>
 Feature _alumniReview() =>
     Feature('alumni', trKey('Alumni network'), (_) => const AlumniReviewScreen());
 
-List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions}) {
+///
+/// A teacher sees the Canteen tile only when the office made them a canteen manager
+/// ([canteenManager]); for every other teacher it would open a page with nothing to do.
+List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, bool canteenManager = false}) {
   switch (user.role) {
     case UserRole.student:
       return [
@@ -228,7 +254,7 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
         Feature('ai-helper', trKey('AI study helper'), need(() => ParentAiScreen(studentId: id, childName: jStr(child, ['firstName'], name)))),
         Feature('library', trKey('Library'), need(() => ChildLibraryScreen(studentId: id, childName: jStr(child, ['firstName'], name)))),
         Feature('canteen', trKey('Canteen'), need(() => CanteenFamilyScreen(studentId: id, childName: jStr(child, ['firstName'], name)))),
-        Feature('ptm', trKey('Parent meetings'), need(() => ParentPtmScreen(studentId: id, childName: jStr(child, ['firstName'], name)))),
+        Feature('ptm', trKey('Meet the teacher'), need(() => ParentPtmScreen(studentId: id, childName: jStr(child, ['firstName'], name)))),
         Feature('live-classes', trKey('Online classes'), need(() => LiveClassesScreen(studentId: id, childName: jStr(child, ['firstName'], name)))),
         Feature('transport', trKey('School van'), need(() => FamilyVanScreen(studentId: id, childName: jStr(child, ['firstName'], name)))),
       ];
@@ -238,10 +264,7 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
         Feature(
             'attendance',
             trKey('Mark attendance'),
-            (c) => ClassPickerScreen(
-                  title: c.tr('Mark attendance'),
-                  onPick: (c2, cs) => push(c2, MarkAttendanceScreen(classSection: cs)),
-                )),
+            (_) => const AttendanceClassPicker()),
         Feature('homework', trKey('Homework'), (_) => const TeacherHomeworkScreen()),
         Feature('qa', trKey('Student questions'), (_) => const TeacherQaScreen()),
         Feature('reports', trKey('Report requests'), (_) => const TeacherReportsScreen()),
@@ -263,7 +286,7 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
         Feature('timetable', trKey('Timetable'), (_) => const TimetableScreen(path: ApiConstants.teacherTimetable, showTeacher: false)),
         Feature('notices', trKey('Noticeboard'), (_) => const NoticeboardScreen()),
         _libraryFeature(),
-        _canteenCounter(),
+        if (canteenManager) _canteenCounter(),
         _liveClasses(),
         Feature('ptm', trKey('Parent meetings'), (_) => const TeacherPtmScreen()),
       ];
@@ -311,6 +334,8 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions})
                   (label: 'Teachers', path: ApiConstants.adminTeachers, role: RoleNames.teacher),
                   (label: 'Parents', path: ApiConstants.adminParents, role: RoleNames.parent),
                 ])),
+        // "New admission": short enough for a tile in Urdu («نیا داخلہ»); the form itself is titled "Add student".
+        Feature('new-student', trKey('New admission'), (_) => const CreateStudentScreen()),
         Feature('notify', trKey('Send notification'), (_) => const ComposeNotificationScreen()),
         Feature('fee-collection', trKey('Fee collection'), (_) => const FeeRecordsScreen()),
         Feature('defaulters', trKey('Fee defaulters'), (_) => const FeeDefaultersScreen()),

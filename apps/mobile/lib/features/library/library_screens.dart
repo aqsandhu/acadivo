@@ -495,7 +495,7 @@ class _CatalogueViewState extends ConsumerState<CatalogueView> {
                               overflow: TextOverflow.ellipsis,
                               style: writtenStyle(context, t.textTheme.titleSmall, jStr(b, ['title'])),
                               textDirection: textDirectionOf(jStr(b, ['title']))),
-                          Text([jStr(b, ['author']), jStr(b, ['language']), jStr(b, ['category'])].where((x) => x.isNotEmpty).join(' · '),
+                          Text([jStr(b, ['author']), jStr(b, ['language']), jStr(b, ['category'])].where((x) => x.isNotEmpty).dots(context.isUrdu),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               textDirection: textDirectionOf(jStr(b, ['author'])),

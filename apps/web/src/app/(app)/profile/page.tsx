@@ -190,7 +190,7 @@ function PreferencesPanel() {
                 }}
                 className={cn(segmentItem(locale === l), "min-w-[92px]")}
               >
-                {l === "en" ? <span className="font-sans">English</span> : <span className="font-urdu leading-none">اردو</span>}
+                {l === "en" ? <span className="font-sans">English</span> : <span className="font-urdu-word leading-none">اردو</span>}
               </button>
             ))}
           </div>

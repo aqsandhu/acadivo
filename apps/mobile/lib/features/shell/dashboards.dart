@@ -40,6 +40,19 @@ final superPermissionsProvider = FutureProvider.autoDispose<Set<String>?>((ref) 
   }
 });
 
+/// Whether the signed-in teacher runs the canteen counter (chosen by the office). Decides if the
+/// Canteen tile is shown to a teacher; false for everybody else and while it is not known.
+final canteenManagerProvider = FutureProvider.autoDispose<bool>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user?.role != UserRole.teacher) return false;
+  try {
+    final d = await ref.watch(repoProvider).fetch(ApiConstants.canteenAccess);
+    return jBool(d.data, ['canManage']);
+  } catch (_) {
+    return false;
+  }
+});
+
 /// Home tab: picks the dashboard for the signed-in role.
 class DashboardTab extends ConsumerWidget {
   const DashboardTab({super.key});
@@ -214,6 +227,70 @@ class _AlumniDashboard extends StatelessWidget {
         ),
       ),
       ..._tiles(context, homeSections(user.role, features), primary: true),
+      _NextAlumniEvent(onOpen: () => _openFeature(context, features, 'alumni-feed')),
+    ]);
+  }
+}
+
+/// The next event of the alumni network (from the events list): what, when and where. Tapping
+/// opens "Events & news". Takes no room while loading or when no event is coming.
+class _NextAlumniEvent extends ConsumerStatefulWidget {
+  const _NextAlumniEvent({required this.onOpen});
+  final VoidCallback onOpen;
+  @override
+  ConsumerState<_NextAlumniEvent> createState() => _NextAlumniEventState();
+}
+
+/// The earliest event that has not started yet (null when there is none).
+Json? nextUpcomingEvent(List<Json> posts, DateTime now) {
+  final coming = [
+    for (final p in posts)
+      if (jDate(p, ['eventAt'])?.isAfter(now) ?? false) p,
+  ]..sort((a, b) => jDate(a, ['eventAt'])!.compareTo(jDate(b, ['eventAt'])!));
+  return coming.isEmpty ? null : coming.first;
+}
+
+class _NextAlumniEventState extends ConsumerState<_NextAlumniEvent> {
+  Json? _event;
+
+  @override
+  void initState() {
+    super.initState();
+    () async {
+      try {
+        final d = await ref.read(repoProvider).fetch(ApiConstants.alumniPosts, query: {'kind': 'EVENT', 'limit': 20});
+        final next = nextUpcomingEvent(d.list(const ['posts']), DateTime.now());
+        if (mounted && next != null) setState(() => _event = next);
+      } catch (_) {/* the home screen is complete without it */}
+    }();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final e = _event;
+    if (e == null) return const SizedBox.shrink();
+    final t = Theme.of(context);
+    final title = jStr(e, ['title']);
+    final place = jStr(e, ['location']);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SectionTitle(context.tr('Next event'), icon: Icons.event_rounded, area: Area.indigo),
+      AppCard(
+        key: const Key('alumni-next-event'),
+        onTap: widget.onOpen,
+        child: Row(children: [
+          const AreaIcon(Area.indigo, Icons.celebration_rounded, size: 48),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: appStart(context), style: writtenStyle(context, t.textTheme.titleMedium, title)),
+              const SizedBox(height: 4),
+              IconWords(Icons.schedule_rounded, context.dayTimeWords(jDate(e, ['eventAt'])), color: context.area(Area.indigo).text, bold: true),
+              if (place.isNotEmpty) IconWords(Icons.place_rounded, place),
+            ]),
+          ),
+          const Chevron(),
+        ]),
+      ),
     ]);
   }
 }
@@ -225,10 +302,11 @@ class _DriverHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
-    final line = [context.tr(user.role.label), user.schoolName].where((e) => e.isNotEmpty).join(' · ');
+    // Urdu: role and school on their own lines, like every other home header.
+    final line = [context.tr(user.role.label), user.schoolName].where((e) => e.isNotEmpty).join(context.isUrdu ? '\n' : ' · ');
     return Column(children: [
       SkyBanner(
-        height: top + (context.isUrdu ? 150 : 132),
+        height: top + (context.isUrdu ? 172 : 132),
         ground: 18,
         child: PositionedDirectional(
           start: 20,
@@ -237,7 +315,7 @@ class _DriverHome extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text(context.tr('Assalam-o-Alaikum'), style: SkyText.greeting(context)),
             FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(user.fullName, maxLines: 1, style: SkyText.title(context, 22))),
-            if (line.isNotEmpty) Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: SkyText.subtitle(context)),
+            if (line.isNotEmpty) SkySubtitle(line),
           ]),
         ),
       ),
@@ -337,7 +415,7 @@ class _StudentDashboard extends StatelessWidget {
         final subtitle =
             [cls, if (jStr(data, ['profile.rollNumber']).isNotEmpty) context.tr('Roll no. {n}', {'n': jStr(data, ['profile.rollNumber'])})]
                 .where((e) => e.isNotEmpty)
-                .join(' · ');
+                .dots(context.isUrdu);
         return (
           subtitle.isEmpty ? null : subtitle,
           [
@@ -538,35 +616,35 @@ class ChildCard extends StatelessWidget {
       );
     }
 
+    final classLine = [jStr(child, ['class.name']), jStr(child, ['section.name'])].where((e) => e.isNotEmpty).join(' - ');
     return AppCard(
       key: const Key('child-card'),
       padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Row(children: [
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Avatar(name: jName(child), url: jStr(child, ['avatar']), radius: 24),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(jName(child), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
-                Text([jStr(child, ['class.name']), jStr(child, ['section.name'])].where((e) => e.isNotEmpty).join(' - '),
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
-                if (jStr(child, ['uniqueId']).isNotEmpty)
-                  Text(jStr(child, ['uniqueId']),
-                      textDirection: TextDirection.ltr,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.textTheme.labelSmall?.copyWith(color: s.onSurfaceVariant, fontWeight: FontWeight.w500, height: 1.3)),
+                // The name gets the whole width (two lines for a long one); today's attendance sits under it.
+                Text(jName(child),
+                    key: const Key('child-name'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: writtenStyle(context, t.textTheme.titleMedium, jName(child))),
+                if (classLine.isNotEmpty)
+                  Text(classLine, maxLines: 1, overflow: TextOverflow.ellipsis, style: writtenStyle(context, t.textTheme.bodySmall, classLine)),
+                const SizedBox(height: 6),
+                StatusChip(attendanceWords, tone: attendanceTone, icon: switch (attendanceTone) {
+                  Tone.good => Icons.check_circle_rounded,
+                  Tone.bad => Icons.cancel_rounded,
+                  Tone.warn => Icons.schedule_rounded,
+                  _ => Icons.help_outline_rounded,
+                }),
               ]),
             ),
-            const SizedBox(width: 8),
-            StatusChip(attendanceWords, tone: attendanceTone, icon: switch (attendanceTone) {
-              Tone.good => Icons.check_circle_rounded,
-              Tone.bad => Icons.cancel_rounded,
-              Tone.warn => Icons.schedule_rounded,
-              _ => Icons.help_outline_rounded,
-            }),
           ]),
         ),
         const SizedBox(height: 8),
@@ -595,12 +673,12 @@ class ChildCard extends StatelessWidget {
 
 // ───────────────────────────── Teacher ─────────────────────────────
 
-class _TeacherDashboard extends StatelessWidget {
+class _TeacherDashboard extends ConsumerWidget {
   const _TeacherDashboard({required this.user});
   final AppUser user;
   @override
-  Widget build(BuildContext context) {
-    final features = featuresFor(user);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final features = featuresFor(user, canteenManager: ref.watch(canteenManagerProvider).valueOrNull ?? false);
     final sections = homeSections(user.role, features);
     return _HomeResource(
       user: user,
@@ -859,7 +937,7 @@ class _SuperDashboard extends ConsumerWidget {
                   area: Area.pine,
                   icon: Icons.school_rounded,
                   title: jStr(s, ['name']),
-                  subtitle: [ltrIsolate(jStr(s, ['code'])), jStr(s, ['city'])].where((e) => e.isNotEmpty).join(' · '),
+                  subtitle: [ltrIsolate(jStr(s, ['code'])), jStr(s, ['city'])].where((e) => e.isNotEmpty).dots(context.isUrdu),
                   trailing: StatusChip(jStr(s, ['status'], 'PENDING')),
                 ),
             ]),

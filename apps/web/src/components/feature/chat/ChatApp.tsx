@@ -294,7 +294,7 @@ export function ChatApp() {
                           </div>
                           {who && <p className="truncate text-xs text-area-teal">{who}</p>}
                           <div className="flex items-center justify-between gap-2">
-                            <p dir="auto" className={cn("min-w-0 flex-1 truncate text-start text-sm", unread > 0 ? "font-medium text-foreground" : "text-muted-foreground")}>
+                            <p dir="auto" className={cn("min-w-0 flex-1 truncate text-sm", unread > 0 ? "font-medium text-foreground" : "text-muted-foreground")}>
                               {preview || t("comms.chat.noMessagesYet")}
                             </p>
                             {unread > 0 && (

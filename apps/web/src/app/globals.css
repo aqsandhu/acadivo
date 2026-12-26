@@ -159,6 +159,14 @@
     unicode-range: U+0021-007E, U+00A1-00FF, U+2013-2014, U+2018-201D, U+2022, U+2026;
   }
 
+  /* Only the word on the language switch: English users no longer download the whole
+     Nastaliq font (about 230 kB) for one label. */
+  @font-face {
+    font-family: "Acadivo Urdu Word";
+    font-display: swap;
+    src: url("./fonts/urdu-word.woff2") format("woff2");
+  }
+
   /* Urdu: Nastaliq needs more vertical room */
   html[lang="ur"] body,
   html[lang="ur"] :is(.font-display, h1, h2, h3) {
@@ -242,6 +250,9 @@
 }
 
 @layer components {
+  .font-urdu-word {
+    font-family: "Acadivo Urdu Word", serif;
+  }
   .page-container {
     @apply mx-auto w-full max-w-7xl px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-10;
   }
@@ -489,3 +500,9 @@
     animation: none !important;
   }
 }
+
+/* Text people typed (homework, questions, remarks, names) carries dir="auto", so an English sentence
+   inside an Urdu page keeps its full stop and brackets on the correct side. Its lines still start
+   on the page's side, with everything around them. Zero specificity: any text-* class still wins. */
+:where(html[dir="rtl"]) :where([dir="auto"]:not(input, textarea, select)) { text-align: right; }
+:where(html[dir="ltr"]) :where([dir="auto"]:not(input, textarea, select)) { text-align: left; }

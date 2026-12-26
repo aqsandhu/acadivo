@@ -59,3 +59,8 @@ export function Dots({ parts, className }: { parts: ReactNode[]; className?: str
 
 /** Wrap a name or class label so it keeps its own direction inside a translated sentence. */
 export const iso = (s: unknown) => `\u2068${String(s ?? "")}\u2069`;
+
+/** Today's period that is running at `now` ("HH:MM", school time), if any. */
+export function classOnNow<T extends { startTime?: unknown; endTime?: unknown }>(today: T[], now: string): T | undefined {
+  return today.find((c) => c.startTime && c.endTime && String(c.startTime).slice(0, 5) <= now && now < String(c.endTime).slice(0, 5));
+}

@@ -91,7 +91,7 @@ void main() {
     expect(find.textContaining('Class 8 - B'), findsOneWidget);
     expect(find.text('92.5%'), findsOneWidget);
     expect(find.text('3'), findsWidgets); // 2 pending + 1 overdue homework, and 3 unread alerts
-    expect(find.text('Rs 4,500'), findsOneWidget);
+    expect(findPlain('Rs 4,500'), findsOneWidget);
     expect(find.text('Mathematics'), findsWidgets);
     expect(find.text('Fractions worksheet'), findsOneWidget);
     expect(find.text('Winter holidays'), findsOneWidget);

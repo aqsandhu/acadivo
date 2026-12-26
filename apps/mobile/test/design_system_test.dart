@@ -112,7 +112,7 @@ void main() {
         'fees': {'outstanding': 4500},
       });
       expect(needs.map((n) => n.id), ['homework-late', 'homework-todo', 'fee-due']);
-      expect(needs.last.args['amount'], contains('Rs 4,500'));
+      expect(plainText('${needs.last.args['amount']}'), 'Rs 4,500');
       expect(needs.last.area, Area.marigold);
     });
 

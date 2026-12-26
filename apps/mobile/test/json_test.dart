@@ -50,7 +50,7 @@ void main() {
     });
 
     test('formatting', () {
-      expect(fmtMoney(12500), 'Rs 12,500');
+      expect(fmtMoney(12500), 'Rs\u00A012,500', reason: 'a no-break space: "Rs" never ends a line alone');
       expect(fmtPercent(92.5), '92.5%');
       expect(fmtPercent(80), '80%');
       expect(fmtPercent(null), '—');

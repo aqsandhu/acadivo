@@ -517,7 +517,7 @@ void main() {
       });
       await tester.pumpWidget(testApp(const _SignedIn(child: AlumniProfileScreen()), adapter: adapter));
       await _settle(tester);
-      expect(find.textContaining('ALM-LHR001-0123'), findsOneWidget);
+      expect(findPlainContaining('ALM-LHR001-0123'), findsOneWidget);
       SwitchListTile sw(String k) => tester.widget<SwitchListTile>(find.byKey(Key('switch-$k')));
       expect(sw('showInDirectory').value, isFalse);
       expect(sw('showCity').onChanged, isNull, reason: 'details cannot be shown while not listed');

@@ -14,6 +14,7 @@ import '../../constants/api_constants.dart';
 import '../../core/api_client.dart';
 import '../../core/json.dart';
 import '../../core/providers.dart';
+import '../../core/repo.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
@@ -56,6 +57,22 @@ IconData dishIcon(Json item) {
 }
 
 /// "Today", "Tomorrow" or the weekday of a `yyyy-MM-dd` day.
+/// A day that can be ordered for: ordering is open and the menu has at least one dish.
+bool canOrderOn(Json menu) => jBool(menu, ['orderingOpen']) && jList(menu['items']).isNotEmpty;
+
+/// Rupees already ordered per day (`yyyy-MM-dd`), cancelled orders left out.
+Map<String, num> orderedPerDay(List<Json> orders) {
+  final out = <String, num>{};
+  for (final o in orders) {
+    if (jStr(o, ['status']).toUpperCase() == 'CANCELLED') continue;
+    final raw = jStr(o, ['forDate', 'date']);
+    if (raw.length < 10) continue;
+    final day = raw.substring(0, 10);
+    out[day] = (out[day] ?? 0) + (jNum(o, ['total', 'totalAmount']) ?? 0);
+  }
+  return out;
+}
+
 String _dayChip(BuildContext context, int offset) {
   if (offset == 0) return context.tr('Today');
   if (offset == 1) return context.tr('Tomorrow');
@@ -72,7 +89,7 @@ class _OrderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final o = order;
-    final who = [jStr(o, ['student.name']), jStr(o, ['className'])].where((x) => x.isNotEmpty).join(' · ');
+    final who = [jStr(o, ['student.name']), jStr(o, ['className'])].where((x) => x.isNotEmpty).dots(context.isUrdu);
     final items = jList(o['items']);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -125,7 +142,7 @@ class CanteenFamilyScreen extends StatelessWidget {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(childName.isEmpty ? context.tr('Canteen') : '${context.tr('Canteen')} · $childName'),
+          title: Text(context.dot([context.tr('Canteen'), childName])),
           bottom: TabBar(tabs: [Tab(text: context.tr('Order lunch')), Tab(text: context.tr('My orders'))]),
         ),
         body: TabBarView(children: [
@@ -152,22 +169,78 @@ class _OrderLunchViewState extends ConsumerState<_OrderLunchView> {
   final _wallet = GlobalKey<_WalletHeaderState>();
   bool _busy = false;
 
+  /// The person chose a day themselves: the screen stops looking for a better one.
+  bool _dayPicked = false;
+
+  /// What is already ordered per day (`yyyy-MM-dd` → rupees), for the line beside the limit.
+  Map<String, num> _ordered = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _openOnFirstOpenDay();
+    _loadOrdered();
+  }
+
+  /// Never open on a closed day: jump to the first day of this week that still takes orders
+  /// and has something on its menu (today after the cut-off, a Sunday … are skipped).
+  Future<void> _openOnFirstOpenDay() async {
+    final repo = ref.read(repoProvider);
+    for (var i = 0; i < 7; i++) {
+      try {
+        final d = await repo.fetch(ApiConstants.canteenMenu, query: {'date': pkDay(i)});
+        if (!mounted || _dayPicked) return;
+        if (canOrderOn(d.map)) {
+          if (_day != pkDay(i)) setState(() => _day = pkDay(i));
+          return;
+        }
+      } catch (_) {
+        return; // offline or an error: stay on today, the page shows what it has
+      }
+    }
+  }
+
+  Future<void> _loadOrdered() async {
+    try {
+      final d = await ref.read(repoProvider).fetch(ApiConstants.canteenOrders, query: {'studentId': widget.studentId, 'limit': 50}, cache: false);
+      if (mounted) setState(() => _ordered = orderedPerDay(d.list()));
+    } catch (_) {/* the line is simply not shown */}
+  }
+
   Future<void> _place(Map<String, Json> byId) async {
     setState(() => _busy = true);
+    final count = _cart.values.fold<int>(0, (a, n) => a + n);
+    final total = _cart.entries.fold<num>(0, (a, e) => a + (jNum(byId[e.key], ['price']) ?? 0) * e.value);
+    final day = _day;
     final ok = await guard(
         context,
         () => ref.read(actionsProvider).placeLunchOrder(
               studentId: widget.isStudent ? null : widget.studentId,
-              forDate: _day,
+              forDate: day,
               items: _cart,
-            ),
-        success: context.tr('Order placed'));
+            ));
     if (!mounted) return;
     setState(() {
       _busy = false;
       if (ok) _cart.clear();
     });
-    if (ok) _wallet.currentState?.reload();
+    if (!ok) return;
+    await Future.wait([_wallet.currentState?.reload() ?? Future<void>.value(), _loadOrdered()]);
+    if (!mounted) return;
+    final balance = jNum(_wallet.currentState?._w, ['balance']);
+    // Says what was ordered, for which day and what is left in the wallet.
+    final seeOrders = await showSuccessSheet(
+      context,
+      title: context.tr('Order placed'),
+      message: context.dot([
+        '${count == 1 ? context.tr('1 item') : context.tr('{n} items', {'n': count})} (${ltrIsolate(fmtMoney(total))})',
+        context.dayWords(DateTime.parse(day)),
+        if (balance != null) context.tr('{amount} left in the wallet', {'amount': fmtMoney(balance)}),
+      ]),
+      nextLabel: context.tr('See my orders'),
+      area: Area.clay,
+    );
+    if (seeOrders && mounted) DefaultTabController.maybeOf(context)?.animateTo(1);
   }
 
   void _change(String id, int by) {
@@ -199,6 +272,15 @@ class _OrderLunchViewState extends ConsumerState<_OrderLunchView> {
         final count = _cart.values.fold<int>(0, (a, n) => a + n);
         final balance = jNum(_wallet.currentState?._w, ['balance']);
         final short = balance != null && total > balance ? total - balance : 0;
+        // "Already ordered Rs 270 · Rs 130 left for this day": why a dish may be refused.
+        final limit = jNum(_wallet.currentState?._w, ['dailyLimit']);
+        final spent = _ordered[_day] ?? (_day == pkDay() ? (jNum(_wallet.currentState?._w, ['todaySpent']) ?? 0) : 0);
+        final spentWords = spent <= 0
+            ? null
+            : context.dot([
+                context.tr('Already ordered for this day: {amount}', {'amount': fmtMoney(spent)}),
+                if (limit != null) context.tr('{amount} left of the daily limit', {'amount': fmtMoney(limit - spent < 0 ? 0 : limit - spent)}),
+              ]);
         final list = ListView(padding: kPagePadding, children: [
           _WalletHeader(key: _wallet, studentId: widget.studentId, canSetLimit: !widget.isStudent, onLoaded: () => setState(() {})),
           const SizedBox(height: 14),
@@ -215,6 +297,7 @@ class _OrderLunchViewState extends ConsumerState<_OrderLunchView> {
                     label: Text(_dayChip(context, i)),
                     selected: _day == pkDay(i),
                     onSelected: (_) => setState(() {
+                      _dayPicked = true;
                       _day = pkDay(i);
                       _cart.clear();
                     }),
@@ -228,6 +311,10 @@ class _OrderLunchViewState extends ConsumerState<_OrderLunchView> {
             icon: open ? Icons.schedule_rounded : Icons.lock_clock_rounded,
             tone: open ? Tone.good : Tone.bad,
           ),
+          if (spentWords != null) ...[
+            const SizedBox(height: 8),
+            HintStrip(spentWords, key: const Key('canteen-day-spent'), icon: Icons.receipt_long_rounded, area: Area.clay),
+          ],
           const SizedBox(height: 12),
           if (items.isEmpty)
             FriendlyEmpty(compact: true, area: Area.clay, message: context.tr('Nothing on the menu for this day')),

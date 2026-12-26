@@ -89,16 +89,17 @@ export function PaymentFields({ value, onChange, errors = {} }: { value: Payment
       </label>
       {value.record && (
         <div className="space-y-4 border-t border-area-marigold/20 p-4">
+          {/* The order people say it in: how much, how it was paid, its number; the rest is optional. */}
+          <Field label={t("platform.grants.amount")} error={err("amount")} className="max-w-xs">
+            <Input type="number" min={0} inputMode="decimal" value={value.amount} onChange={set("amount")} className="h-12 text-lg font-semibold ltr-nums" />
+          </Field>
           <div className="space-y-1.5">
             <p className="text-sm font-medium">{t("platform.grants.method")}</p>
             <ChipGroup single label={t("platform.grants.method")} value={[value.method]} onChange={(v) => onChange({ ...value, method: v[0] ?? value.method })} options={PAYMENT_METHODS.map((m) => ({ value: m as string, label: tx(`enums.payment.${m}`) }))} />
             {err("method") && <p className="text-[13px] font-medium text-[hsl(var(--destructive-ink))]">{err("method")}</p>}
           </div>
           <FormGrid cols={2}>
-            <Field label={t("platform.grants.amount")} error={err("amount")}>
-              <Input type="number" min={0} inputMode="decimal" value={value.amount} onChange={set("amount")} className="ltr-nums" />
-            </Field>
-            <Field label={t("platform.grants.reference")} hint={t("platform.grants.referenceHint")} error={err("reference")}>
+            <Field label={t("platform.grants.reference")} hint={t("platform.grants.referenceHint")} error={err("reference")} className="sm:col-span-2">
               <Input value={value.reference} onChange={set("reference")} maxLength={100} className="ltr-nums" />
             </Field>
             <Field label={t("platform.grants.paidAt")} optional hint={t("platform.grants.paidAtHint")} error={err("paidAt")}>

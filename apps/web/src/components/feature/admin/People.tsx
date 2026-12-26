@@ -34,7 +34,7 @@ import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
-import { Spinner } from "@/components/ui/states";
+import { ErrorState, Spinner } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 
@@ -68,6 +68,7 @@ export function AdminPeople({ kind }: { kind: Kind }) {
   const [link, setLink] = useState<Rec | null>(null);
   const [creds, setCreds] = useState<{ items: Credential[]; phone?: string; created?: boolean } | null>(null);
   const { classOptions, sectionsOf } = useClasses();
+  const [pending, showAll] = usePendingFilter();
   useEffect(() => {
     // Deep links: ?add=1 opens the form, ?q=… starts with a search (from the quick search or another page).
     const sp = new URLSearchParams(window.location.search);
@@ -130,7 +131,7 @@ export function AdminPeople({ kind }: { kind: Kind }) {
           <Avatar name={fullName(r)} src={r.avatar as string | undefined} size={36} />
           <div className="min-w-0">
             <p className="truncate font-medium">{nameOf(r)}</p>
-            <p className="font-mono text-xs font-normal text-muted-foreground ltr-nums">{String(r.uniqueId ?? "")}</p>
+            <p className="text-xs font-normal tabular-nums text-muted-foreground ltr-nums">{String(r.uniqueId ?? "")}</p>
           </div>
         </div>
       ),
@@ -150,7 +151,7 @@ export function AdminPeople({ kind }: { kind: Kind }) {
           const p = asList<Rec>(r.parents)[0];
           return p ? (
             <span className="text-sm">
-              {String(p.fullName ?? fullName(p))} <span className="whitespace-nowrap font-mono text-xs text-muted-foreground ltr-nums">{String(p.uniqueId ?? "")}</span>
+              {String(p.fullName ?? fullName(p))} <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground ltr-nums">{String(p.uniqueId ?? "")}</span>
             </span>
           ) : (
             <Badge tone="warning">{t("data.people.noParent")}</Badge>
@@ -182,13 +183,13 @@ export function AdminPeople({ kind }: { kind: Kind }) {
   columns.push(
     { key: "phone", header: t("common.phone"), cell: (r) => <span className="ltr-nums">{String(r.phone ?? "—")}</span>, mobileHidden: true },
     // Lists carry only the masked number (security review F6); the full one is loaded when editing.
-    { key: "cnic", header: kind === "STUDENT" ? t("school.people.bForm") : t("common.cnic"), cell: (r) => <span className="font-mono text-xs ltr-nums">{String(r.cnicMasked ?? "—")}</span>, mobileHidden: true },
+    { key: "cnic", header: kind === "STUDENT" ? t("school.people.bForm") : t("common.cnic"), cell: (r) => <span className="text-[13px] tabular-nums ltr-nums">{String(r.cnicMasked ?? "—")}</span>, mobileHidden: true },
     {
       key: "status",
       header: t("common.status"),
       trailing: true,
       nowrap: false,
-      cell: (r) => <StatusBadges r={r} />,
+      cell: (r) => <StatusBadges r={r} exceptionsOnly />,
     },
     {
       key: "actions",
@@ -253,6 +254,10 @@ export function AdminPeople({ kind }: { kind: Kind }) {
           </div>
         }
       />
+      {pending ? (
+        <PendingPasswords onShowAll={showAll} />
+      ) : (
+      <>
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
         <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
         {kind !== "TEACHER" && (
@@ -277,6 +282,8 @@ export function AdminPeople({ kind }: { kind: Kind }) {
         columns={columns}
         caption={meta.title}
       />
+      </>
+      )}
       {view && (
         <PersonSheet
           kind={kind}
@@ -337,12 +344,103 @@ export function AdminPeople({ kind }: { kind: Kind }) {
   );
 }
 
+/**
+ * "N people have not made a password yet": exactly those people, whatever their role, each with the one
+ * thing the office can do about it: hand them their ID again (copy, print the slip, WhatsApp).
+ * Opened with ?pending=1 from the dashboards of administration and the principal.
+ */
+export function PendingPasswords({ onShowAll }: { onShowAll: () => void }) {
+  const { t, tx } = useI18n();
+  const params = { limit: 500, status: "active", sortBy: "name", sortOrder: "asc" };
+  const students = useApi<unknown>(E.schoolAdmin.students, params);
+  const teachers = useApi<unknown>(E.schoolAdmin.teachers, params);
+  const parents = useApi<unknown>(E.schoolAdmin.parents, params);
+  const [slip, setSlip] = useState<{ items: Credential[]; phone?: string } | null>(null);
+  const all = [students, teachers, parents];
+  const loading = all.some((q) => q.initialLoading);
+  const error = all.find((q) => q.error && !q.data)?.error;
+  const waiting = (q: typeof students, kind: Kind) => asList<Rec>(q.data, "students", "teachers", "parents").filter((r) => r.passwordSetupRequired).map((r) => ({ r, kind }));
+  const people = [...waiting(students, "STUDENT"), ...waiting(parents, "PARENT"), ...waiting(teachers, "TEACHER")];
+  const about = (r: Rec, kind: Kind) =>
+    kind === "STUDENT"
+      ? [classOf(r), rollOf(r) ? `${t("school.people.rollNo")} ${rollOf(r)}` : ""].filter(Boolean).join(" · ")
+      : kind === "PARENT"
+        ? asList<Rec>(r.children).map((c) => String(c.fullName ?? fullName(c))).join("، ")
+        : pickStr(r, "teacher.specialization", "specialization");
+  /** The sign-in code goes to the parent's phone for a child, to the person's own phone otherwise. */
+  const codePhone = (r: Rec, kind: Kind) => String((kind === "STUDENT" ? asList<Rec>(r.parents).find((p) => p.phone)?.phone : undefined) ?? r.phone ?? "") || undefined;
+  return (
+    <section data-testid="pending-passwords">
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-info/30 bg-info/[.07] px-4 py-3">
+        <KeyRound className="h-5 w-5 shrink-0 text-[hsl(var(--info-ink))]" aria-hidden />
+        <div className="min-w-0 flex-1 basis-56">
+          <p className="font-display font-semibold">{loading ? t("school.people.awaitingSetup") : t("school.dash.needPassword", { n: people.length })}</p>
+          <p className="text-sm text-muted-foreground">{t("data.people.pendingHow")}</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={onShowAll}>
+          {t("data.people.showEveryone")}
+        </Button>
+      </div>
+      {loading ? (
+        <div className="surface">
+          <Spinner />
+        </div>
+      ) : error ? (
+        <div className="surface">
+          <ErrorState error={error} onRetry={() => all.forEach((q) => void q.reload())} />
+        </div>
+      ) : people.length === 0 ? (
+        <div className="surface flex flex-col items-center gap-3 px-6 py-10 text-center">
+          <DrawnTick size={56} />
+          <p className="font-display text-lg font-semibold">{t("data.people.pendingNone")}</p>
+        </div>
+      ) : (
+        <ul className="surface divide-y overflow-hidden">
+          {people.map(({ r, kind }) => (
+            <li key={String(r.id)} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5">
+              <Avatar name={fullName(r)} src={r.avatar as string | undefined} size={40} />
+              <div className="min-w-0 flex-1 basis-48">
+                <p className="font-medium [overflow-wrap:anywhere]">{nameOf(r)}</p>
+                <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{[tx(`enums.role.${kind}`), about(r, kind)].filter(Boolean).join(" · ")}</p>
+              </div>
+              <CopyId id={String(r.uniqueId ?? "")} />
+              <Button size="sm" variant="outline" onClick={() => setSlip({ items: [{ label: `${tx(`enums.role.${kind}`)} — ${nameOf(r)}`, uniqueId: String(r.uniqueId ?? "") }], phone: codePhone(r, kind) })}>
+                <KeyRound /> {t("data.people.giveIdAgain")}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {slip && (
+        <Modal open onOpenChange={(o) => !o && setSlip(null)} title={t("data.people.giveIdAgain")} footer={<Button onClick={() => setSlip(null)}>{t("data.people.done")}</Button>}>
+          <CredentialsCard items={slip.items} phone={slip.phone} hideTitle />
+        </Modal>
+      )}
+    </section>
+  );
+}
+
+/** ?pending=1 in the address: the list shows only people who have not made a password yet. */
+export function usePendingFilter() {
+  const [pending, setPending] = useState(false);
+  useEffect(() => setPending(new URLSearchParams(window.location.search).get("pending") === "1"), []);
+  const showAll = () => {
+    setPending(false);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("pending");
+    window.history.replaceState(window.history.state, "", url);
+  };
+  return [pending, showAll] as const;
+}
+
 /** Only exceptions get colour: an active account is a quiet dot, a locked or waiting one stands out. */
-function StatusBadges({ r }: { r: Rec }) {
+function StatusBadges({ r, exceptionsOnly }: { r: Rec; exceptionsOnly?: boolean }) {
   const { t } = useI18n();
+  // In a list "Active" on all thirty rows says nothing: only the exceptions are written out.
+  if (exceptionsOnly && r.isActive !== false && !r.passwordSetupRequired && !r.isLocked) return null;
   return (
     <div className="flex flex-wrap justify-end gap-1 md:justify-start">
-      <Badge tone={r.isActive === false ? "danger" : "quiet"}>{r.isActive === false ? t("common.inactive") : t("common.active")}</Badge>
+      {(!exceptionsOnly || r.isActive === false) && <Badge tone={r.isActive === false ? "danger" : "quiet"}>{r.isActive === false ? t("common.inactive") : t("common.active")}</Badge>}
       {r.passwordSetupRequired && <Badge tone="info">{t("school.people.awaitingSetup")}</Badge>}
       {r.isLocked && <Badge tone="warning">{t("school.people.locked")}</Badge>}
     </div>
@@ -409,6 +507,15 @@ export function PersonSheet({
   const parents = kind === "STUDENT" ? asList<Rec>(r.parents) : [];
   const children = kind === "PARENT" ? asList<Rec>(r.children ?? r.parent?.children).map((c) => (c.student?.user ? { id: c.id ?? c.student.id, ...(c.student.user as Rec), className: c.student.class?.name } : c) as Rec) : [];
   const facts: Array<[string, ReactNode]> = [];
+  // About a child the school rings the parent, never the child's own number (that one is listed with the details).
+  const guardian = parents.find((p) => p.isPrimary && p.phone) ?? parents.find((p) => p.phone);
+  const callee = guardian
+    ? { phone: String(guardian.phone), label: t("data.people.callParent", { name: String(guardian.fullName ?? fullName(guardian)) }) }
+    : r.phone && kind !== "STUDENT"
+      ? { phone: String(r.phone), label: t("data.people.call") }
+      : r.phone
+        ? { phone: String(r.phone), label: t("data.people.callStudent") }
+        : null;
   if (kind === "STUDENT") {
     if (classOf(r)) facts.push([t("common.class"), classOf(r)]);
     if (rollOf(r)) facts.push([t("school.people.rollNo"), <span key="roll" className="ltr-nums">{rollOf(r)}</span>]);
@@ -422,6 +529,7 @@ export function PersonSheet({
   if (r.cnicMasked) facts.push([kind === "STUDENT" ? t("school.people.bForm") : t("common.cnic"), <span key="cnic" className="font-mono text-[13px] ltr-nums">{String(r.cnicMasked)}</span>]);
   if (r.email) facts.push([t("common.email"), <bdi key="email" dir="ltr">{String(r.email)}</bdi>]);
   if (extraFacts) facts.push(...extraFacts);
+  if (guardian && r.phone && String(r.phone) !== String(guardian.phone)) facts.push([t("data.people.ownPhone"), <bdi key="own" dir="ltr" className="ltr-nums">{String(r.phone)}</bdi>]);
 
   const tile = "flex min-h-[4.25rem] flex-col items-center justify-center gap-1.5 rounded-2xl border bg-card px-2 py-2.5 text-center text-[13px] font-medium leading-tight transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[.98] [&_svg]:h-5 [&_svg]:w-5 [&_svg]:text-primary";
   return (
@@ -438,28 +546,17 @@ export function PersonSheet({
           </div>
         </div>
 
-        {r.phone ? (
-          <a href={telHref(r.phone)} className="flex min-h-12 items-center gap-3 rounded-2xl bg-primary/[.07] px-4 py-2.5 font-medium text-[hsl(var(--primary-ink))] transition hover:bg-primary/[.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {callee ? (
+          <a href={telHref(callee.phone)} data-testid="sheet-call" className="flex min-h-12 items-center gap-3 rounded-2xl bg-primary/[.07] px-4 py-2.5 font-medium text-[hsl(var(--primary-ink))] transition hover:bg-primary/[.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Phone className="h-5 w-5 shrink-0" aria-hidden />
             <span className="min-w-0 flex-1">
-              <span className="block text-xs font-normal text-muted-foreground">{t("data.people.call")}</span>
+              <span className="block text-xs font-normal text-muted-foreground">{callee.label}</span>
               <bdi dir="ltr" className="ltr-nums">
-                {String(r.phone)}
+                {callee.phone}
               </bdi>
             </span>
           </a>
         ) : null}
-
-        {facts.length > 0 && (
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-2xl bg-muted/50 p-4 text-sm">
-            {facts.map(([label, value]) => (
-              <div key={label} className="min-w-0">
-                <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd className="mt-0.5 font-medium [overflow-wrap:anywhere]">{value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
 
         {kind === "STUDENT" && (parents.length > 0 || onLink) && (
           <section>
@@ -496,6 +593,17 @@ export function PersonSheet({
           </section>
         )}
 
+        {facts.length > 0 && (
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-2xl bg-muted/50 p-4 text-sm">
+            {facts.map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="mt-0.5 font-medium [overflow-wrap:anywhere]">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+
         {children.length > 0 && (
           <section>
             <h3 className="mb-2 text-sm font-semibold">{t("school.people.children")}</h3>
@@ -513,7 +621,8 @@ export function PersonSheet({
         )}
 
         <section aria-label={t("common.actions")}>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {/* Rows fill evenly whatever the number of actions (2 for the principal, 5 or 6 for the office): no lone tile on a second row. */}
+          <div className="flex flex-wrap gap-2 [&>*]:min-w-0 [&>*]:flex-1 [&>*]:basis-[5.25rem]">
             <Link href={`/messages?with=${encodeURIComponent(String(r.id))}`} className={tile}>
               <MessageCircle aria-hidden /> {t("school.people.message")}
             </Link>
@@ -982,7 +1091,8 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
             <Button variant="outline" onClick={onClose}>
               {t("common.cancel")}
             </Button>
-            <Button type="button" onClick={goNext}>
+            {/* Its own key: without it React reuses this very button for "Save" (type=submit) and the same click submits step 2. */}
+            <Button key="next" type="button" onClick={goNext}>
               {t("data.people.nextParent")} <ArrowRight className="rtl:rotate-180" />
             </Button>
           </>
@@ -997,7 +1107,7 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
                 {t("common.cancel")}
               </Button>
             )}
-            <Button type="submit" form="student-form" loading={m.pending}>
+            <Button key="save" type="submit" form="student-form" loading={m.pending}>
               {t("common.save")}
             </Button>
           </>

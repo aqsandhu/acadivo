@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown, Search } from "lucide-react";
@@ -104,6 +104,32 @@ export function Sidebar({ badges, onSearch, onSearchIntent }: { badges: Badges; 
   const { user } = useAuth();
   const { t } = useI18n();
   const hint = useShortcutHint();
+  const pathname = usePathname() ?? "";
+  const scroller = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const readMore = useCallback(() => {
+    const el = scroller.current;
+    if (el) setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 6);
+  }, []);
+  // The current page's link is always in view, clear of the fade (scroll padding), also after a group unfolds.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const show = () => {
+      el.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({ block: "nearest" });
+      readMore();
+    };
+    show();
+    const timer = window.setTimeout(show, 350);
+    if (typeof ResizeObserver === "undefined") return () => window.clearTimeout(timer);
+    const ro = new ResizeObserver(readMore);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => {
+      window.clearTimeout(timer);
+      ro.disconnect();
+    };
+  }, [pathname, readMore]);
   if (!user) return null;
   const groups = visibleGroups(user.role, user.permissions);
   const schoolName = user.tenant?.name ?? (user.role === "SUPER_ADMIN" ? t("enums.role.SUPER_ADMIN") : null);
@@ -124,6 +150,7 @@ export function Sidebar({ badges, onSearch, onSearchIntent }: { badges: Badges; 
           aria-haspopup="dialog"
           aria-keyshortcuts="Control+K Meta+K"
           data-testid="sidebar-search"
+          data-quick-search-open
           className="flex h-11 w-full items-center gap-2.5 rounded-xl border border-border/80 bg-card px-3 text-start text-sm text-muted-foreground shadow-soft transition hover:border-primary/40 hover:text-foreground dark:shadow-none"
         >
           <Search className="h-4 w-4 shrink-0" aria-hidden />
@@ -132,10 +159,11 @@ export function Sidebar({ badges, onSearch, onSearchIntent }: { badges: Badges; 
         </button>
       </div>
       <div className="relative min-h-0 flex-1">
-        <div className="h-full overflow-y-auto overscroll-contain px-3 pb-10 pt-1 [scrollbar-width:thin]">
+        <div ref={scroller} onScroll={readMore} className="h-full scroll-pb-14 scroll-pt-3 overflow-y-auto overscroll-contain px-3 pb-10 pt-1 [scrollbar-width:thin]">
           <NavGroups groups={groups} badges={badges} />
         </div>
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-sidebar to-transparent" aria-hidden />
+        {/* The fade says "there is more below": it is not drawn at the end of the list, and never over the current page. */}
+        <div className={cn("pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-sidebar to-transparent transition-opacity", more ? "opacity-100" : "opacity-0")} aria-hidden />
       </div>
       <div className="shrink-0 border-t border-border/70 p-3">
         <Link href="/profile" className="flex items-center gap-3 rounded-xl p-2 transition-colors hover:bg-sidebar-accent">

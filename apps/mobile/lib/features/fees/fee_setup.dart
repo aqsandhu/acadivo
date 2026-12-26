@@ -78,7 +78,7 @@ class FeeStructuresScreen extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(jStr(s, ['name']), textAlign: appStart(context), style: writtenStyle(context, t.textTheme.titleSmall, jStr(s, ['name']))),
-                Text(dotted([context.tr(_label(feeTypeLabels, type)), jStr(s, ['class.name'], context.tr('All classes'))]), style: t.textTheme.bodySmall),
+                Text(context.dot([context.tr(_label(feeTypeLabels, type)), jStr(s, ['class.name'], context.tr('All classes'))]), style: t.textTheme.bodySmall),
               ]),
             ),
             const SizedBox(width: 8),
@@ -185,9 +185,9 @@ class _FeeDiscountsScreenState extends ConsumerState<FeeDiscountsScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(name, style: t.textTheme.titleSmall),
                 Text(
-                    dotted([
+                    context.dot([
                       context.tr(discountCategories.firstWhere((c) => c.value == category, orElse: () => discountCategories.last).label),
-                      ltrIsolate(jStr(r, ['student.user.uniqueId'])),
+                      idText(jStr(r, ['student.user.uniqueId'])),
                     ]),
                     style: t.textTheme.bodySmall),
                 if (jStr(r, ['feeStructure.name']).isNotEmpty) Text(jStr(r, ['feeStructure.name']), style: t.textTheme.bodySmall),
@@ -294,7 +294,7 @@ class AddDiscountScreen extends ConsumerWidget {
           translateOptions: false,
           optionMapper: (s) => Choice(
             jId(s),
-            [jName(s), jStr(s, ['uniqueId']), jStr(s, ['student.class.name'])].where((e) => e.isNotEmpty).join(' · '),
+            [jName(s), idText(jStr(s, ['uniqueId'])), jStr(s, ['student.class.name'])].where((e) => e.isNotEmpty).dots(context.isUrdu),
           ),
         ),
         const FieldSpec('type', 'Discount type', type: FieldType.choice, options: _discountTypes, initial: 'PERCENTAGE'),

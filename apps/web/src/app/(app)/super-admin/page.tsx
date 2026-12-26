@@ -147,7 +147,7 @@ export default function SuperAdminDashboard() {
               {t("platform.dash.pulse")}
             </SectionTitle>
 
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:items-start">
               {/* Lead card: the people on the platform and how they grow. */}
               <div className="surface flex flex-col overflow-hidden lg:col-span-2" data-testid="sa-lead">
                 <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 p-5 pb-2">

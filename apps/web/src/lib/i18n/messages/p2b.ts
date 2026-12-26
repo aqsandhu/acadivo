@@ -165,6 +165,7 @@ export const library = {
     allOnTime: ["Nothing is late. Well done.", "کوئی کتاب لیٹ نہیں۔ شاباش۔"],
     canBorrow: ["{n} more {n|book|books} can be borrowed.", "مزید {n} کتابیں لی جا سکتی ہیں۔"],
     noCurrentBody: ["Find a book in the catalogue and reserve it.", "کیٹلاگ میں کتاب ڈھونڈیں اور ریزرو کریں۔"],
+    renewReserved: ["Another reader is waiting for this book, so it cannot be renewed.", "کوئی اور اس کتاب کا انتظار کر رہا ہے، اس لیے یہ دوبارہ نہیں لی جا سکتی۔"],
   },
   reports: {
     mostBorrowed: ["Most borrowed", "سب سے زیادہ پڑھی گئی"],
@@ -289,6 +290,9 @@ export const canteen = {
     nothing: ["Nothing on the menu for this day", "اس دن مینو میں کچھ نہیں"],
     tomorrow: ["Tomorrow", "کل"],
     seeTomorrow: ["See tomorrow's menu", "کل کا مینو دیکھیں"],
+    closedShort: ["Closed", "بند"],
+    already: ["Already ordered for {day}: {amount}", "{day} کے لیے پہلے سے آرڈر: {amount}"],
+    limitLeft: ["{left} left in the daily limit", "روزانہ حد میں باقی {left}"],
   },
   cart: {
     title: ["Your order", "آپ کا آرڈر"],
@@ -297,6 +301,14 @@ export const canteen = {
     notes: ["Notes for the canteen", "کینٹین کے لیے ہدایات"],
     place: ["Place order", "آرڈر کریں"],
     placed: ["Order placed", "آرڈر ہو گیا"],
+    placedFor: ["Lunch for {day}", "{day} کا کھانا"],
+    walletLeft: ["Left in the canteen wallet: {amount}", "کینٹین والٹ میں باقی: {amount}"],
+    seeOrders: ["See my orders", "میرے آرڈر دیکھیں"],
+    orderMore: ["Order for another day", "کسی اور دن کا آرڈر کریں"],
+    limitDetail: [
+      "The daily limit is {limit}. Already ordered for {day}: {ordered}, so {left} is left. This order is {total}. Remove something or raise the limit.",
+      "روزانہ حد {limit} ہے۔ {day} کے لیے پہلے سے {ordered} کا آرڈر ہو چکا ہے، اس لیے {left} باقی ہیں۔ یہ آرڈر {total} کا ہے۔ کچھ کم کریں یا حد بڑھائیں۔",
+    ],
     add: ["Add", "شامل کریں"],
     remove: ["Remove one", "ایک کم کریں"],
     items: ["{n} {n|item|items}", "{n} چیزیں"],

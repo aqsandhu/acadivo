@@ -130,7 +130,7 @@ export function GradingManager() {
                             style={fail ? undefined : { opacity: 1 - (i / Math.max(1, bands.length)) * 0.45 }}
                           >
                             <p className={cn("font-display text-lg font-semibold leading-tight", fail ? "text-[hsl(var(--destructive-ink))]" : "text-area-violet")}>{b.grade}</p>
-                            <p className="whitespace-nowrap text-xs text-foreground/70 ltr-nums">
+                            <p className="whitespace-nowrap text-xs text-foreground ltr-nums">
                               {Math.round(b.minPercentage)}–{Math.round(b.maxPercentage)}%
                             </p>
                           </li>

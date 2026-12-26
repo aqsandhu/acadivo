@@ -115,6 +115,7 @@ class ApiConstants {
 
   // ── Exams / marks / timetable ──────────────────────────────────────────
   static const String exams = '/exams';
+  static String examMarksSheet(String examId) => '$exams/$examId/marks-sheet';
   static const String marksBulk = '/marks/bulk';
   static const String timetable = '/timetable';
   static String timetableEntry(String id) => '/timetable/$id';

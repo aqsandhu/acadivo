@@ -9,12 +9,12 @@ import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { BarChart } from "@/components/charts/charts";
+import { cn } from "@/lib/utils";
 import { Hero } from "@/components/feature/Hero";
 import { NeedsYou, type NeedItem } from "@/components/feature/dashboard/NeedsYou";
 import { SchoolToday, useTodayAttendance } from "@/components/feature/school/SchoolToday";
 import { ActionTile, TileGrid } from "@/components/ui/action-tile";
 import { Button } from "@/components/ui/button";
-import { Panel } from "@/components/ui/card";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { ErrorState } from "@/components/ui/states";
 
@@ -63,7 +63,7 @@ export default function AdminDashboard() {
       icon: <KeyRound />,
       title: t("school.dash.needPassword", { n: n("accounts.awaitingPasswordSetup") }),
       hint: t("school.dash.needPasswordHint"),
-      href: "/admin/students",
+      href: "/admin/students?pending=1",
       action: t("school.dash.actOpen"),
     });
   if (n("accounts.locked") > 0)
@@ -119,22 +119,30 @@ export default function AdminDashboard() {
             </TileGrid>
           </section>
           <SchoolToday base="/admin" />
-          <section aria-labelledby="school-numbers">
-            <h2 id="school-numbers" className="mb-3 text-base font-semibold">
-              {t("school.dash.schoolNumbers")}
-            </h2>
-            <StatGrid>
-              <StatCard loading={loading} area="slate" icon={<GraduationCap />} label={t("school.dash.students")} value={f.number(n("counts.students"))} href="/admin/students" />
-              <StatCard loading={loading} area="slate" icon={<UserCog />} label={t("school.dash.teachers")} value={f.number(n("counts.teachers"))} href="/admin/teachers" />
-              <StatCard loading={loading} area="slate" icon={<UsersRound />} label={t("school.dash.parents")} value={f.number(n("counts.parents"))} href="/admin/parents" />
-              <StatCard loading={loading} area="pine" icon={<School />} label={t("school.dash.classes")} value={f.number(n("counts.classes"))} hint={t("school.dash.sectionsCount", { n: n("counts.sections") })} href="/admin/classes" />
-            </StatGrid>
-          </section>
-          {enrollment.length > 0 && (
-            <Panel title={t("school.dash.enrollment")}>
-              <BarChart data={enrollment} format={f.number} label={t("school.dash.enrollment")} area="pine" height={200} />
-            </Panel>
-          )}
+          {/* The numbers and the class sizes share one row: three short bars alone on a full-width card looked empty. */}
+          <div className={cn("grid gap-4 lg:items-start", enrollment.length > 0 && "lg:grid-cols-3")}>
+            <section aria-labelledby="school-numbers" className="lg:col-span-2">
+              <h2 id="school-numbers" className="mb-3 text-base font-semibold">
+                {t("school.dash.schoolNumbers")}
+              </h2>
+              <StatGrid cols={enrollment.length > 0 ? 2 : 4}>
+                <StatCard loading={loading} area="slate" icon={<GraduationCap />} label={t("school.dash.students")} value={f.number(n("counts.students"))} href="/admin/students" />
+                <StatCard loading={loading} area="slate" icon={<UserCog />} label={t("school.dash.teachers")} value={f.number(n("counts.teachers"))} href="/admin/teachers" />
+                <StatCard loading={loading} area="slate" icon={<UsersRound />} label={t("school.dash.parents")} value={f.number(n("counts.parents"))} href="/admin/parents" />
+                <StatCard loading={loading} area="pine" icon={<School />} label={t("school.dash.classes")} value={f.number(n("counts.classes"))} hint={t("school.dash.sectionsCount", { n: n("counts.sections") })} href="/admin/classes" />
+              </StatGrid>
+            </section>
+            {enrollment.length > 0 && (
+              <section aria-labelledby="school-enrollment">
+                <h2 id="school-enrollment" className="mb-3 text-base font-semibold">
+                  {t("school.dash.enrollment")}
+                </h2>
+                <div className="surface p-4 sm:p-5">
+                  <BarChart data={enrollment} format={f.number} label={t("school.dash.enrollment")} area="pine" height={200} horizontal />
+                </div>
+              </section>
+            )}
+          </div>
         </div>
       )}
     </div>

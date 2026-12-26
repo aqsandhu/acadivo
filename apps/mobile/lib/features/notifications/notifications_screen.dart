@@ -16,7 +16,7 @@ import '../../models/user.dart';
 import '../../services/app_actions.dart';
 import '../auth/auth_controller.dart';
 import '../shell/child_provider.dart';
-import '../shell/dashboards.dart' show superPermissionsProvider;
+import '../shell/dashboards.dart' show canteenManagerProvider, superPermissionsProvider;
 import '../shell/features.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
@@ -128,7 +128,8 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
       final want = named.isNotEmpty ? named : (ref.read(selectedChildProvider) ?? '');
       if (kids.isNotEmpty) child = kids.firstWhere((c) => jId(c) == want, orElse: () => kids.first);
     }
-    final all = featuresFor(user, child: child, permissions: ref.read(superPermissionsProvider).valueOrNull);
+    final all = featuresFor(user,
+        child: child, permissions: ref.read(superPermissionsProvider).valueOrNull, canteenManager: ref.read(canteenManagerProvider).valueOrNull ?? true);
     for (final id in ids) {
       for (final f in all) {
         if (f.id == id) return f;

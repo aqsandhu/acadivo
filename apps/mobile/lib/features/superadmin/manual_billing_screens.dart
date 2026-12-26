@@ -34,10 +34,12 @@ const paymentMethodChoices = [
 String paymentMethodLabel(String m) =>
     paymentMethodChoices.firstWhere((c) => c.value == m, orElse: () => Choice(m, statusLabel(m))).label;
 
-/// The `payment` object of a grant, or null for a free / complimentary grant (no reference).
-Json? offlinePayment({String? method, String? reference, num? amount, DateTime? paidAt, String? note}) {
+/// The `payment` object of a grant. A payment needs its reference and its amount: without them
+/// this throws (the form shows the sentence), so "Record payment" can never switch a plan on
+/// without the payment being saved. Only an explicit [free] grant returns null (no payment).
+Json? offlinePayment({bool free = false, String? method, String? reference, num? amount, DateTime? paidAt, String? note}) {
+  if (free) return null;
   final ref = (reference ?? '').trim();
-  if (ref.isEmpty) return null;
   if (ref.length < 2) throw ApiException(trKey('Enter the payment reference (at least 2 characters).'));
   if (amount == null || amount < 0) throw ApiException(trKey('Enter the amount received.'));
   return {
@@ -47,6 +49,17 @@ Json? offlinePayment({String? method, String? reference, num? amount, DateTime? 
     if (paidAt != null) 'paidAt': paidAt.toUtc().toIso8601String(),
     if ((note ?? '').trim().isNotEmpty) 'note': note!.trim(),
   };
+}
+
+/// Paid or given free: the first thing a grant form asks, so a free plan is always a choice
+/// somebody made and never a payment form left half empty.
+const payKindPaid = 'PAID', payKindFree = 'FREE';
+const payKindChoices = [Choice(payKindPaid, 'Payment received'), Choice(payKindFree, 'Give free (no payment)')];
+
+/// "CASH-20261226-1405": a reference for money handed over in cash, which has no transaction ID.
+String cashReference(DateTime now) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  return 'CASH-${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}';
 }
 
 /// Runs a grant; on 409 DUPLICATE_PAYMENT_REFERENCE asks whether the same reference really pays
@@ -84,22 +97,36 @@ Future<void> showGrantWarnings(BuildContext context, dynamic warnings) async {
   );
 }
 
-/// The payment fields every grant form shares (used with [FormPage]); [step]
-/// puts them on that step of a multi-step form. The rare ones wait under
-/// "More options".
-List<FieldSpec> paymentFields({int step = 0}) => [
-      FieldSpec('paymentMethod', 'Paid by', type: FieldType.choice, required: false, initial: 'BANK_TRANSFER', options: paymentMethodChoices, step: step),
-      FieldSpec('paymentReference', 'Reference / transaction ID',
-          required: false, help: 'Bank transaction ID, JazzCash / Easypaisa TID, receipt or cheque number.', step: step),
-      FieldSpec('paymentAmount', 'Amount received (Rs)', type: FieldType.number, required: false, step: step),
-      FieldSpec('paidAt', 'Paid on', type: FieldType.date, required: false, advanced: true, step: step),
-      FieldSpec('paymentNote', 'Payment note', required: false, advanced: true, step: step),
-      FieldSpec('note', 'Note (kept in the audit log)', type: FieldType.multiline, required: false, advanced: true, step: step),
-    ];
-
-final paymentFieldSpecs = paymentFields();
+/// The payment fields every grant form shares (used with [FormPage]); [step] puts them on that
+/// step of a multi-step form. First the choice "Payment received" / "Give free": with a payment
+/// the amount ([price] fills it in from the other answers) and the reference are required; a
+/// free grant shows no payment fields at all. The rare ones wait under "More options".
+List<FieldSpec> paymentFields({int step = 0, num? Function(Map<String, dynamic> values, Map<String, Choice> picked)? price, DateTime Function() now = DateTime.now}) {
+  bool paid(Map<String, dynamic> v) => v['payKind'] != payKindFree;
+  return [
+    FieldSpec('payKind', 'Paid or free?',
+        type: FieldType.choice,
+        initial: payKindPaid,
+        options: payKindChoices,
+        help: 'Choose "Give free" only for a complimentary plan. No payment is saved then.',
+        step: step),
+    FieldSpec('paymentMethod', 'Paid by', type: FieldType.choice, initial: 'BANK_TRANSFER', options: paymentMethodChoices, step: step, visibleWhen: paid),
+    FieldSpec('paymentAmount', 'Amount received (Rs)', type: FieldType.number, step: step, visibleWhen: paid, autoValue: price ?? (_, __) => null),
+    FieldSpec('paymentReference', 'Reference / transaction ID',
+        minLength: 2,
+        help: 'Bank transaction ID, JazzCash / Easypaisa TID, receipt or cheque number.',
+        step: step,
+        visibleWhen: paid,
+        // Cash has no transaction ID: a dated reference is filled in (it can be changed).
+        autoValue: (v, _) => v['paymentMethod'] == 'CASH' ? cashReference(now()) : null),
+    FieldSpec('paidAt', 'Paid on', type: FieldType.date, required: false, advanced: true, step: step, visibleWhen: paid),
+    FieldSpec('paymentNote', 'Payment note', required: false, advanced: true, step: step, visibleWhen: paid),
+    FieldSpec('note', 'Note (kept in the audit log)', type: FieldType.multiline, required: false, advanced: true, step: step),
+  ];
+}
 
 Json? paymentFromForm(Map<String, dynamic> v) => offlinePayment(
+      free: v['payKind'] == payKindFree,
       method: v['paymentMethod'] as String?,
       reference: v['paymentReference'] as String?,
       amount: v['paymentAmount'] as num?,
@@ -233,7 +260,7 @@ class _StudentAiPlansScreenState extends ConsumerState<StudentAiPlansScreen> {
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(jName(student, '—'), style: t.textTheme.titleSmall),
-                        Text(dotted([jStr(r, ['school.name']), ltrIsolate(jStr(student, ['uniqueId']))]), style: t.textTheme.bodySmall),
+                        Text(context.dotThenId([jStr(r, ['school.name'])], jStr(student, ['uniqueId'])), style: t.textTheme.bodySmall),
                         const SizedBox(height: 6),
                         IconWords(Icons.date_range_rounded,
                             '${fmtDate(jDate(r, ['periodStart']), context.lang)} – ${fmtDate(jDate(r, ['periodEnd']), context.lang)}'),
@@ -263,7 +290,7 @@ class _StudentAiPlansScreenState extends ConsumerState<StudentAiPlansScreen> {
 String _studentLabel(dynamic s) {
   final j = asJson(s);
   if (j.isEmpty) return '—';
-  return '${jName(j)} · ${jStr(j, ['uniqueId'])}';
+  return nameWithId(j);
 }
 
 class GrantStudentAiScreen extends ConsumerStatefulWidget {
@@ -280,6 +307,14 @@ class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
   final _amount = TextEditingController();
   final _note = TextEditingController();
   String _method = 'BANK_TRANSFER';
+
+  /// false: a payment was received (reference and amount are required);
+  /// true: the plan is given free, no payment is saved.
+  bool _free = false;
+  bool _amountTyped = false;
+  bool _referenceTyped = false;
+  String? _referenceError;
+  String? _amountError;
   Json? _info;
   bool _finding = false;
   bool _saving = false;
@@ -308,22 +343,49 @@ class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
       setState(() {
         _finding = false;
         _info = info;
+        _autofill();
       });
     }
   }
 
+  int get _monthCount => int.tryParse(_months.text.trim()) ?? 1;
+
+  /// Amount and cash reference fill themselves (price × months, "CASH-date") until typed over.
+  void _autofill() {
+    final price = jNum(_info, ['plan.priceMonthly']);
+    if (!_amountTyped && price != null) {
+      final total = price * _monthCount;
+      _amount.text = total == total.roundToDouble() ? '${total.round()}' : '$total';
+    }
+    if (!_referenceTyped) _reference.text = _method == 'CASH' ? cashReference(DateTime.now()) : '';
+  }
+
+  /// A payment needs its reference and amount: says so under the field instead of saving a
+  /// free plan by accident.
+  bool _paymentOk() {
+    if (_free) return true;
+    final amount = num.tryParse(_amount.text.trim());
+    setState(() {
+      _referenceError = _reference.text.trim().length < 2 ? context.tr('Enter the payment reference (at least 2 characters).') : null;
+      _amountError = amount == null || amount < 0 ? context.tr('Enter the amount received.') : null;
+    });
+    return _referenceError == null && _amountError == null;
+  }
+
   Future<void> _save() async {
     final student = asJson(_info?['student']);
+    if (!_paymentOk()) return;
     setState(() => _saving = true);
     Json? result;
+    Json? payment;
     final ok = await guard(context, () async {
-      final payment = offlinePayment(
-          method: _method, reference: _reference.text, amount: num.tryParse(_amount.text.trim()), note: null);
+      payment = offlinePayment(
+          free: _free, method: _method, reference: _reference.text, amount: num.tryParse(_amount.text.trim()), note: null);
       result = await withDuplicateCheck(
         context,
         (dup) => ref.read(actionsProvider).grantStudentAi(
               student: jStr(student, ['uniqueId'], _ref.text.trim().toUpperCase()),
-              months: int.tryParse(_months.text.trim()) ?? 1,
+              months: _monthCount,
               payment: payment,
               allowDuplicateReference: dup,
               note: _note.text,
@@ -333,8 +395,18 @@ class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
     if (!mounted) return;
     setState(() => _saving = false);
     if (!ok) return;
-    showToast(context, context.tr(jBool(result, ['extended']) ? 'Student AI plan extended' : 'Student AI plan switched on'));
     await showGrantWarnings(context, result?['warnings']);
+    if (!mounted) return;
+    await showSuccessSheet(
+      context,
+      title: context.tr(jBool(result, ['extended']) ? 'Student AI plan extended' : 'Student AI plan switched on'),
+      message: context.dot([
+        jName(student),
+        context.tr('{n} months', {'n': _monthCount}),
+        payment == null ? context.tr('No payment was saved') : ltrIsolate(fmtMoney(payment!['amount'] as num)),
+      ]),
+      area: Area.violet,
+    );
     if (mounted) Navigator.of(context).pop(true);
   }
 
@@ -382,10 +454,10 @@ class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
               key: const Key('grant-student'),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(_studentLabel(student), style: t.textTheme.titleSmall, textDirection: TextDirection.ltr),
-                Text([jStr(info, ['school.name']), jStr(student, ['className']), jStr(student, ['sectionName'])].where((e) => e.isNotEmpty).join(' · '),
+                Text([jStr(info, ['school.name']), jStr(student, ['className']), jStr(student, ['sectionName'])].where((e) => e.isNotEmpty).dots(context.isUrdu),
                     style: t.textTheme.bodySmall),
                 if (parents.isNotEmpty)
-                  Text('${context.tr('Parents')}: ${parents.map((p) => '${jName(p)} (${jStr(p, ['uniqueId'])})').join(', ')}',
+                  Text('${context.tr('Parents')}: ${parents.map((p) => '${jName(p)} (${idText(jStr(p, ['uniqueId']))})').join(', ')}',
                       style: t.textTheme.bodySmall),
                 const SizedBox(height: 6),
                 Text(
@@ -421,7 +493,10 @@ class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
                     showCheckmark: false,
                     label: Text('$m', textDirection: TextDirection.ltr),
                     selected: _months.text.trim() == '$m',
-                    onSelected: (_) => setState(() => _months.text = '$m'),
+                    onSelected: (_) => setState(() {
+                      _months.text = '$m';
+                      _autofill();
+                    }),
                   ),
                 SizedBox(
                   width: 96,
@@ -431,7 +506,7 @@ class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
                     textDirection: TextDirection.ltr,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     decoration: InputDecoration(hintText: context.tr('Other'), isDense: true),
-                    onChanged: (_) => setState(() {}),
+                    onChanged: (_) => setState(_autofill),
                   ),
                 ),
               ]),
@@ -445,38 +520,70 @@ class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
                 ),
               ],
               SectionTitle(context.tr('Payment')),
-              HintStrip(context.tr('Without a payment it is saved as a free / complimentary grant.'), area: Area.marigold),
-              const SizedBox(height: 12),
-              Text(context.tr('Paid by'), style: t.textTheme.labelLarge),
-              const SizedBox(height: 8),
               Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final c in paymentMethodChoices)
+                for (final c in payKindChoices)
                   ChoiceChip(
-                    key: Key('grant-method-${c.value}'),
+                    key: Key('grant-kind-${c.value}'),
                     showCheckmark: false,
                     label: Text(context.tr(c.label)),
-                    selected: _method == c.value,
-                    onSelected: (_) => setState(() => _method = c.value),
+                    selected: _free == (c.value == payKindFree),
+                    onSelected: (_) => setState(() {
+                      _free = c.value == payKindFree;
+                      _referenceError = _amountError = null;
+                    }),
                   ),
               ]),
               const SizedBox(height: 12),
-              TextField(
-                key: const Key('grant-reference'),
-                controller: _reference,
-                textDirection: TextDirection.ltr,
-                decoration: InputDecoration(
-                  labelText: context.tr('Reference / transaction ID'),
-                  helperText: context.tr('Bank transaction ID, JazzCash / Easypaisa TID, receipt or cheque number.'),
-                  helperMaxLines: 2,
+              if (_free)
+                HintStrip(context.tr('The plan is given free. No payment is saved.'), key: const Key('grant-free-hint'), area: Area.marigold)
+              else ...[
+                Text(context.tr('Paid by'), style: t.textTheme.labelLarge),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final c in paymentMethodChoices)
+                    ChoiceChip(
+                      key: Key('grant-method-${c.value}'),
+                      showCheckmark: false,
+                      label: Text(context.tr(c.label)),
+                      selected: _method == c.value,
+                      onSelected: (_) => setState(() {
+                        _method = c.value;
+                        _autofill();
+                        if (_reference.text.trim().length >= 2) _referenceError = null;
+                      }),
+                    ),
+                ]),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('grant-amount'),
+                  controller: _amount,
+                  textDirection: TextDirection.ltr,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                  decoration: InputDecoration(labelText: context.tr('Amount received (Rs)'), errorText: _amountError, errorMaxLines: 2),
+                  onChanged: (_) => setState(() {
+                    _amountTyped = true;
+                    _amountError = null;
+                  }),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('grant-amount'),
-                controller: _amount,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(labelText: context.tr('Amount received (Rs)')),
-              ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('grant-reference'),
+                  controller: _reference,
+                  textDirection: TextDirection.ltr,
+                  decoration: InputDecoration(
+                    labelText: context.tr('Reference / transaction ID'),
+                    helperText: context.tr('Bank transaction ID, JazzCash / Easypaisa TID, receipt or cheque number.'),
+                    helperMaxLines: 2,
+                    errorText: _referenceError,
+                    errorMaxLines: 2,
+                  ),
+                  onChanged: (_) => setState(() {
+                    _referenceTyped = true;
+                    _referenceError = null;
+                  }),
+                ),
+              ],
               const SizedBox(height: 12),
               TextField(
                 controller: _note,
@@ -629,14 +736,16 @@ class _PaymentsLedgerScreenState extends ConsumerState<PaymentsLedgerScreen> {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(
-                        dotted([context.tr(ai ? 'Student AI' : 'School plan'), if (jStr(p, ['tier']).isNotEmpty) context.tr(statusLabel(jStr(p, ['tier'])))]),
+                        context.dot([context.tr(ai ? 'Student AI' : 'School plan'), if (jStr(p, ['tier']).isNotEmpty) context.tr(statusLabel(jStr(p, ['tier'])))]),
                         style: t.textTheme.titleSmall,
                       ),
-                      Text(dotted([jStr(p, ['school.name']), if (student.isNotEmpty) jName(student)]), style: t.textTheme.bodySmall),
+                      // Urdu: school and student on their own lines (two Latin names never share a wrapped line).
+                      Text(context.isUrdu ? [jStr(p, ['school.name']), if (student.isNotEmpty) jName(student)].where((e) => e.isNotEmpty).join('\n') : context.dot([jStr(p, ['school.name']), if (student.isNotEmpty) jName(student)]),
+                          style: t.textTheme.bodySmall),
                       const SizedBox(height: 6),
                       IconWords(
                           Icons.event_rounded,
-                          dotted([
+                          context.dot([
                             fmtDate(jDate(p, ['paidAt', 'createdAt']), context.lang),
                             offline ? context.tr(paymentMethodLabel(jStr(p, ['method']))) : context.tr('Online'),
                           ])),

@@ -134,6 +134,17 @@ void main() {
     });
     await tester.pumpWidget(testApp(const _SignedIn(child: ComposeNotificationScreen()), adapter: adapter));
     await tester.pumpAndSettle();
+    // Nothing is chosen for the principal: Send points at step 1 and sends nothing.
+    expect(find.text('First choose who gets it'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('notify-send')));
+    await tester.pump();
+    expect(adapter.to(ApiConstants.notify), isEmpty);
+    await tester.pump(const Duration(seconds: 6)); // the toast leaves
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('aud-everyone')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('aud-everyone')));
+    await tester.pumpAndSettle();
     expect(find.text('Goes to: Everyone in the school: teachers, students and parents'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('aud-classGroup')));
@@ -141,6 +152,9 @@ void main() {
     expect(find.byKey(const Key('notify-who')), findsOneWidget);
     expect(find.text('Choose the class'), findsOneWidget, reason: 'the bar says what is still missing');
     await tester.tap(find.text('Class 5 - B'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('notify-who-PARENTS')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('notify-who-PARENTS')));
     await tester.pumpAndSettle();
     expect(find.text('Goes to: The parents of Class 5 - B'), findsOneWidget);
@@ -214,7 +228,7 @@ void main() {
     await tester.pumpWidget(testApp(const _SignedIn(child: PaymentsLedgerScreen()), adapter: adapter));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('payments-total')), findsOneWidget);
-    expect(find.text('Rs 70,189'), findsOneWidget);
+    expect(findPlain('Rs 70,189'), findsOneWidget);
     expect(find.text('received in 2 payments'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('record-payment')));

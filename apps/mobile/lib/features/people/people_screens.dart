@@ -29,7 +29,7 @@ String personPlace(BuildContext context, Json p) {
       .where((e) => e.isNotEmpty)
       .join(' - ');
   final roll = jStr(p, ['rollNumber', 'student.rollNumber']);
-  return dotted([cls, if (roll.isNotEmpty) context.tr('Roll no. {n}', {'n': roll})]);
+  return context.dot([cls, if (roll.isNotEmpty) context.tr('Roll no. {n}', {'n': roll})]);
 }
 
 /// One person of a list: a compact card with avatar, name, class and ID.
@@ -93,7 +93,7 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
       header: SheetHeader(
         leading: Avatar(name: name, url: jStr(p, ['avatar', 'user.avatar']), radius: 28),
         title: name,
-        subtitle: dotted([context.tr(UserRole.fromApi(role).label), personPlace(context, p), ltrIsolate(jStr(p, ['phone', 'user.phone']))]),
+        subtitle: context.dot([context.tr(UserRole.fromApi(role).label), personPlace(context, p), ltrIsolate(jStr(p, ['phone', 'user.phone']))]),
         copyId: personUniqueId(p),
       ),
       actions: [
@@ -263,7 +263,7 @@ class CreateStudentScreen extends ConsumerWidget {
           final again = await showHandOver(
             context,
             title: context.tr('{name} is admitted', {'name': name}),
-            message: dotted([
+            message: context.dot([
               picked['classSection']?.label ?? '',
               context.tr('Give these IDs to the family. They set their own password at first login with a code sent by SMS.'),
             ]),

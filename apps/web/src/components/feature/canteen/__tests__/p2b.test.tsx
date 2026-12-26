@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-import { CanteenFamily, pkDateKey } from "../CanteenFamily";
+import { CanteenFamily, firstOpenDay, orderedFor, pkDateKey } from "../CanteenFamily";
 import { CatalogueBrowser, ReaderSummary } from "../../library/LibraryParts";
 import { LibraryDesk } from "../../library/LibraryStaff";
 
@@ -131,6 +131,46 @@ describe("canteen", () => {
     fireEvent.click(screen.getByRole("button", { name: /place order/i }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/canteen/orders")).toBe(true));
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ studentId: "s9", forDate: pkDateKey(), items: [{ itemId: "i1", quantity: 2 }, { itemId: "i2", quantity: 1 }] });
+  });
+
+  it("picks the first day that takes orders and has a menu, and adds up what is already ordered for a day", () => {
+    const days = ["d0", "d1", "d2", "d3"];
+    expect(firstOpenDay(days, { d0: { open: false, items: 3 }, d1: { open: false, items: 0 }, d2: { open: true, items: 2 }, d3: { open: true, items: 2 } })).toBe("d2");
+    expect(firstOpenDay(days, { d0: { open: false, items: 3 }, d1: { open: true, items: 0 }, d2: { open: true, items: 4 } })).toBe("d2");
+    expect(firstOpenDay(days, { d0: { open: false, items: 3 }, d1: { open: true, items: 0 } })).toBe("d1");
+    expect(firstOpenDay(days, {})).toBeUndefined();
+    const orders = [
+      { forDate: "2026-12-28T00:00:00.000Z", total: 200, status: "PLACED" },
+      { forDate: "2026-12-28", total: 120, status: "READY" },
+      { forDate: "2026-12-28", total: 90, status: "CANCELLED" },
+      { forDate: "2026-12-29", total: 50, status: "PLACED" },
+    ];
+    expect(orderedFor(orders, "2026-12-28")).toBe(320);
+    expect(orderedFor(orders, "2026-12-30")).toBe(0);
+  });
+
+  it("opens on the next school day when today is closed, says what is already ordered, and sums up the order afterwards", async () => {
+    const open = pkDateKey(2);
+    const { calls } = routeFetch({
+      "GET /canteen/settings": ok({ allowStudentOrders: true, onlineTopupAvailable: true }),
+      "GET /canteen/wallets/s9": ok({ balance: 500, dailyLimit: 400, todaySpent: 0, lowBalance: false, recent: [] }),
+      "GET /canteen/menu": (c: { query: URLSearchParams }) =>
+        c.query.get("date") === open ? menu() : ok({ date: c.query.get("date"), orderingOpen: false, closedCode: "CLOSED_DAY", cutoff: "09:30", items: [] }),
+      "GET /canteen/orders": ok([{ id: "o0", orderNumber: "C-1", forDate: open, total: 320, status: "PLACED", items: [] }], { page: 1, limit: 50, total: 1, totalPages: 1 }),
+      "POST /canteen/orders": fail(409, "DAILY_LIMIT_EXCEEDED", "Daily limit reached"),
+    });
+    wrap(<CanteenFamily studentId="s9" studentName="Ali" />);
+    expect(await screen.findByText("Biryani")).toBeInTheDocument();
+    expect(screen.getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true")).toHaveLength(1);
+    expect(screen.getAllByRole("radio")[2]).toHaveAttribute("aria-checked", "true");
+    expect(screen.getAllByRole("radio")[0]).toHaveAttribute("data-closed");
+    expect(screen.getByTestId("canteen-already").textContent).toMatch(/Rs\.?\s?320.*Rs\.?\s?80 left/);
+    fireEvent.click(screen.getAllByRole("button", { name: /^add$/i })[0]!);
+    // Rs 180 on top of Rs 320 is over the limit of Rs 400: said before the order is sent, with the numbers.
+    expect(screen.getByTestId("canteen-over-limit").textContent).toMatch(/400.*320.*80.*180/);
+    fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/400.*320.*80.*180/);
   });
 
   it("shows dish names in Urdu and hides online top-up when no gateway is configured", async () => {

@@ -18,6 +18,7 @@ import { resolvePlan, startSubscription } from "./subscriptions.service";
 import type { ListSchoolsQuery, OnboardSchoolInput, SchoolAccountInput, UpdateSchoolInput } from "./super-admin.validator";
 import type { Request } from "express";
 import { protectCnic } from "../auth/identity.utils";
+import { ON_ROLL } from "../../lib/onRoll";
 
 const ADMIN_SELECT = {
   id: true,
@@ -101,7 +102,7 @@ export async function listSchools(q: ListSchoolsQuery) {
         isDeleted: true,
         deletedAt: true,
         createdAt: true,
-        _count: { select: { students: true, teachers: true, parents: true, users: true } },
+        _count: { select: { students: { where: ON_ROLL }, teachers: true, parents: true, users: true } },
       },
     }),
   ]);
@@ -112,7 +113,7 @@ export async function getSchool(id: string) {
   const school = await prisma.tenant.findFirst({
     where: { id, ...NOT_PLATFORM, ...INCLUDING_DELETED },
     include: {
-      _count: { select: { users: true, students: true, teachers: true, parents: true, classes: true, admins: true, principals: true } },
+      _count: { select: { users: true, students: { where: ON_ROLL }, teachers: true, parents: true, classes: true, admins: true, principals: true } },
       schoolSubscriptions: {
         where: { isDeleted: false },
         orderBy: { createdAt: "desc" },

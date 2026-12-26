@@ -1,4 +1,4 @@
-import { auth, buildApp, createSchool, notificationsOf, prisma, SchoolFixture } from "./platform.fixtures";
+import { auth, buildApp, createSchool, getPlatform, notificationsOf, prisma, SchoolFixture } from "./platform.fixtures";
 import request from "supertest";
 
 const app = buildApp();
@@ -165,6 +165,35 @@ describe("principal", () => {
       expect(cl.body.data[0].sections[0]._count.students).toBeGreaterThanOrEqual(1);
       const otherList = await request(app).get(`${P}/students`).set(auth(other.principal)).expect(200);
       expect(otherList.body.data.some((x: any) => x.id === s.students[0].id)).toBe(false);
+    });
+
+    it("counts only students on the roll, the same number on every screen", async () => {
+      const f = await createSchool();
+      const { owner } = await getPlatform();
+      const totals = async () => {
+        const pr = await request(app).get(`${P}/classes`).set(auth(f.principal)).expect(200);
+        const list = await request(app).get(`${P}/students`).set(auth(f.principal)).expect(200);
+        const school = await request(app).get(`/api/v1/super-admin/schools/${f.tenantId}`).set(auth(owner)).expect(200);
+        const schools = await request(app).get("/api/v1/super-admin/schools").query({ search: f.code }).set(auth(owner)).expect(200);
+        const sum = (rows: any[], pick: (c: any) => number) => rows.reduce((n, c) => n + pick(c), 0);
+        return {
+          classes: sum(pr.body.data, (c) => c._count.students),
+          sections: sum(pr.body.data, (c) => sum(c.sections, (x) => x._count.students)),
+          studentList: list.body.meta.total,
+          schoolPage: school.body.data._count.students,
+          schoolUsage: school.body.data.limits.usage.students,
+          schoolsList: schools.body.data.find((t: any) => t.id === f.tenantId)._count.students,
+        };
+      };
+      const all = (n: number) => ({ classes: n, sections: n, studentList: n, schoolPage: n, schoolUsage: n, schoolsList: n });
+      expect(await totals()).toEqual(all(3));
+      // One student graduates into the alumni network (the account stays active, the class link stays).
+      await prisma.user.update({ where: { id: f.students[0].id }, data: { role: "ALUMNI" } });
+      await prisma.student.update({ where: { userId: f.students[0].id }, data: { status: "GRADUATED" } });
+      expect(await totals()).toEqual(all(2));
+      // Another one's account is switched off: still in the principal's directory (shown as inactive), not counted.
+      await prisma.user.update({ where: { id: f.students[2].id }, data: { isActive: false } });
+      expect(await totals()).toEqual({ ...all(1), studentList: 2 });
     });
   });
 

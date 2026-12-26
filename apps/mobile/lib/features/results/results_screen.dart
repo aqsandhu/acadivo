@@ -157,7 +157,7 @@ class _MarkRow extends StatelessWidget {
                     [
                       _examName(context, m),
                       fmtDate(jDate(m, ['exam.startDate', 'createdAt']), context.lang),
-                    ].where((e) => e.isNotEmpty).join(' · '),
+                    ].where((e) => e.isNotEmpty).dots(context.isUrdu),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: t.textTheme.bodySmall,

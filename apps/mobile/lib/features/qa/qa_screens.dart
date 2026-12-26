@@ -89,7 +89,7 @@ class QuestionCard extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text(who.isEmpty ? subject : who, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
-              Text([if (who.isNotEmpty) subject, fmtAgo(jDate(q, ['createdAt']), context.lang)].where((e) => e.isNotEmpty).join(' · '),
+              Text([if (who.isNotEmpty) subject, fmtAgo(jDate(q, ['createdAt']), context.lang)].where((e) => e.isNotEmpty).dots(context.isUrdu),
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
             ]),
           ),
@@ -370,14 +370,14 @@ class _AskQuestionScreenState extends ConsumerState<AskQuestionScreen> {
                     ]),
                   ],
                   StepTitle(2, context.tr('Your question'), area: Area.coral),
-                  TextField(
+                  TypedDirection(controller: _text, builder: (context, typed) => TextField(textDirection: typed, 
                     key: const Key('qa-text'),
                     controller: _text,
                     minLines: 4,
                     maxLines: 10,
                     textCapitalization: TextCapitalization.sentences,
                     decoration: InputDecoration(hintText: context.tr('Write what you did not understand. Short is fine.')),
-                  ),
+                  )),
                 ]),
     );
   }
@@ -421,7 +421,7 @@ class _TeacherQaScreenState extends ConsumerState<TeacherQaScreen> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(jName(q['student']), style: Theme.of(c).textTheme.titleSmall),
-                    Text([jStr(q, ['subject.name']), fmtAgo(jDate(q, ['createdAt']), c.lang)].where((e) => e.isNotEmpty).join(' · '),
+                    Text([jStr(q, ['subject.name']), fmtAgo(jDate(q, ['createdAt']), c.lang)].dots(c.isUrdu),
                         style: Theme.of(c).textTheme.bodySmall),
                   ]),
                 ),
@@ -429,7 +429,7 @@ class _TeacherQaScreenState extends ConsumerState<TeacherQaScreen> {
               const SizedBox(height: 10),
               _Bubble(text: jStr(q, ['content', 'question']), mine: false, area: Area.coral),
               const SizedBox(height: 14),
-              TextField(
+              TypedDirection(controller: ctrl, builder: (context, typed) => TextField(textDirection: typed, 
                 key: const Key('qa-answer'),
                 controller: ctrl,
                 minLines: 3,
@@ -437,7 +437,7 @@ class _TeacherQaScreenState extends ConsumerState<TeacherQaScreen> {
                 autofocus: true,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: InputDecoration(labelText: c.tr('Your answer')),
-              ),
+              )),
               const SizedBox(height: 10),
               TeacherAiPanel(questionId: jId(q), controller: ctrl, onAiUsed: (v) => aiUsed = v),
               SwitchListTile(

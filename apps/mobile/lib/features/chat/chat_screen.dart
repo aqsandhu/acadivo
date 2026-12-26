@@ -403,7 +403,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       ),
                     ),
                     Expanded(
-                      child: TextField(
+                      child: TypedDirection(controller: _input, builder: (context, typed) => TextField(textDirection: typed, 
                         key: const Key('chat-input'),
                         controller: _input,
                         minLines: 1,
@@ -425,7 +425,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                           focusedBorder: InputBorder.none,
                           disabledBorder: InputBorder.none,
                         ),
-                      ),
+                      )),
                     ),
                   ]),
                 ),

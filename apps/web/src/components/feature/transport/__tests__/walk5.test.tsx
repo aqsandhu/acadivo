@@ -18,7 +18,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("../LiveMap", () => ({ LiveMap: (p: { label: string }) => <div data-testid="map" aria-label={p.label} /> }));
 
-import { DriverHome, ridersByStop } from "../DriverHome";
+import { DriverHome, GpsBox, ridersByStop } from "../DriverHome";
 import { gpsSupport, toPoint } from "../useBrowserGps";
 import { MentorList } from "../../alumni/AlumniParts";
 
@@ -86,6 +86,21 @@ describe("driver trip console (web)", () => {
     expect(screen.getByRole("button", { name: /reached school/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^boarded$/i }));
     await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ status: "BOARDED" }));
+  });
+
+  it("GPS box: says when the place was last sent, and leaves that line out when there is no time yet", () => {
+    const { rerender } = wrap(<GpsBox state="sharing" lastSentAt={Date.now() - 5000} sendFailed={false} onRetry={() => {}} />);
+    expect(screen.getByTestId("driver-gps-last").textContent).toBe("Last sent: Just now");
+    expect(screen.getByTestId("driver-gps").textContent).not.toContain("—");
+    rerender(
+      <I18nProvider initialLocale="en">
+        <ToastProvider>
+          <GpsBox state="sharing" lastSentAt={null} sendFailed={false} onRetry={() => {}} />
+        </ToastProvider>
+      </I18nProvider>
+    );
+    expect(screen.queryByTestId("driver-gps-last")).toBeNull();
+    expect(screen.getByText(/Keep this page open/)).toBeTruthy();
   });
 
   it("groups riders under stops in route order", () => {

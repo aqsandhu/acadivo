@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { AlertTriangle, Archive, CalendarDays, ChevronDown, GraduationCap, Megaphone, PartyPopper, Pencil, Pin, PinOff, Plus, Trash2, TreePalm, Users, type LucideIcon } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
@@ -25,6 +25,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
+import { MenuItem, MenuSeparator, RowMenu } from "@/components/feature/school/RowMenu";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
@@ -107,6 +108,12 @@ export default function NoticesPage() {
   const canPost = user?.role === "PRINCIPAL" || user?.role === "ADMIN" || user?.role === "TEACHER";
   const canPin = user?.role === "PRINCIPAL" || user?.role === "ADMIN";
   const nApi = noticeApi(user?.role);
+  // ?new=1 (quick search "post a notice", dashboard tiles) opens the form; the address is tidied so a refresh does not reopen it.
+  useEffect(() => {
+    if (!canPost || new URLSearchParams(window.location.search).get("new") !== "1") return;
+    setEditing(null);
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+  }, [canPost]);
 
   const q = useApi<unknown>(nApi.list, { page, limit: 15, search: search || undefined, category: category || undefined, ...nApi.query(tab) });
   const notices = asList<Rec>(q.data, "announcements", "notices");
@@ -139,16 +146,16 @@ export default function NoticesPage() {
         className={cn(
           "relative flex flex-col overflow-hidden rounded-[20px] border bg-card p-5 shadow-soft transition-transform duration-200 dark:shadow-none",
           onBoard
-            ? cn("notice-paper border-marigold/40 bg-marigold/[.08] pt-7 dark:bg-marigold/[.07]", board.length > 1 ? cn("hover:rotate-0", i % 2 ? "rotate-[0.5deg]" : "-rotate-[0.6deg]") : "max-sm:-rotate-[0.5deg]")
+            ? cn("notice-paper border-marigold/40 bg-marigold/[.08] pe-12 ps-6 dark:bg-marigold/[.07]", board.length > 1 ? cn("hover:rotate-0", i % 2 ? "rotate-[0.5deg]" : "-rotate-[0.6deg]") : "max-sm:-rotate-[0.5deg]")
             : "ps-6"
         )}
       >
-        {onBoard ? (
-          <span aria-hidden className="absolute start-1/2 top-2 flex h-6 w-6 -translate-x-1/2 items-center justify-center rounded-full bg-area-rose text-area-on shadow-tile rtl:translate-x-1/2">
+        {/* Every notice keeps its kind's coloured edge; a pinned one also wears its pin in the top corner. */}
+        <span aria-hidden className={cn("absolute inset-y-0 start-0 w-1.5", area.bar)} />
+        {onBoard && (
+          <span aria-hidden className="absolute end-3.5 top-3.5 flex h-7 w-7 rotate-[18deg] items-center justify-center rounded-full bg-area-rose text-area-on shadow-tile rtl:-rotate-[18deg]">
             <Pin className="h-3.5 w-3.5" />
           </span>
-        ) : (
-          <span aria-hidden className={cn("absolute inset-y-0 start-0 w-1.5", area.bar)} />
         )}
         <div className="flex items-start gap-3">
           <span aria-hidden className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px]", area.soft, area.text)}>
@@ -211,23 +218,27 @@ export default function NoticesPage() {
                 {pinned ? <PinOff /> : <Pin />} {pinned ? t("comms.notices.unpin") : t("comms.notices.pin")}
               </Button>
             )}
-            {tab !== "archived" && (
-              <Button variant="ghost" size="sm" aria-label={t("comms.notices.archive")} title={t("comms.notices.archive")} onClick={() => void act(() => nApi.archive(String(n.id)), t("comms.notices.archivedOk"))}>
-                <Archive /> <span className="max-sm:sr-only">{t("comms.notices.archiveShort")}</span>
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="ms-auto text-[hsl(var(--destructive-ink))] hover:bg-destructive/10 hover:text-[hsl(var(--destructive-ink))]"
-              aria-label={t("common.delete")}
-              onClick={async () => {
-                if (await confirm({ title: t("common.confirmDelete"), danger: true, confirmLabel: t("common.delete") }))
-                  void act(() => nApi.remove(String(n.id)), t("common.deletedOk"));
-              }}
-            >
-              <Trash2 /> <span className="max-sm:sr-only">{t("common.delete")}</span>
-            </Button>
+            {/* Archive and Delete are rare and not the same thing: both are spelled out in the menu, Delete last and red. */}
+            <span className="ms-auto">
+              <RowMenu label={`${t("common.more")} — ${String(n.title ?? "")}`} words>
+                {tab !== "archived" && (
+                  <MenuItem icon={<Archive />} onSelect={() => void act(() => nApi.archive(String(n.id)), t("comms.notices.archivedOk"))}>
+                    {t("comms.notices.archive")}
+                  </MenuItem>
+                )}
+                {tab !== "archived" && <MenuSeparator />}
+                <MenuItem
+                  danger
+                  icon={<Trash2 />}
+                  onSelect={async () => {
+                    if (await confirm({ title: t("common.confirmDelete"), danger: true, confirmLabel: t("common.delete") }))
+                      void act(() => nApi.remove(String(n.id)), t("common.deletedOk"));
+                  }}
+                >
+                  {t("common.delete")}
+                </MenuItem>
+              </RowMenu>
+            </span>
           </div>
         )}
       </article>
@@ -240,7 +251,7 @@ export default function NoticesPage() {
   const filtered = Boolean(search || category);
 
   return (
-    <div className="page-container max-w-5xl">
+    <div className="page-container [&>*]:max-w-[60rem]">
       <PageHeader
         icon={<Megaphone />}
         title={t("comms.notices.title")}

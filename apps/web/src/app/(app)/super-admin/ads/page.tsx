@@ -12,6 +12,7 @@ import { useFormat } from "@/lib/i18n/format";
 import { PK_MAJOR_CITIES, PK_PROVINCES, provinceKey } from "@/lib/pakistan";
 import { cn, dateInputToISO, isoToDateInput, todayISODate, isHttpUrl } from "@/lib/utils";
 import { AreaChart, BarChart } from "@/components/charts/charts";
+import { MenuItem, MenuSeparator, RowMenu } from "@/components/feature/school/RowMenu";
 import { AreaIcon } from "@/components/ui/area-icon";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -241,30 +242,31 @@ export default function AdsPage() {
                         <Play className="rtl:-scale-x-100" /> {t("platform.ads.resume")}
                       </Button>
                     )}
+                    {/* One worded button and a worded menu (it used to be four bare icons, Delete next to Archive). */}
                     <div className="ms-auto flex items-center gap-0.5">
-                      <Button size="icon-sm" variant="ghost" aria-label={t("platform.ads.stats")} title={t("platform.ads.stats")} onClick={() => setStats(ad)}>
-                        <BarChart3 />
+                      <Button size="sm" variant="ghost" onClick={() => setEdit(ad)}>
+                        <Pencil /> {t("common.edit")}
                       </Button>
-                      <Button size="icon-sm" variant="ghost" aria-label={t("common.edit")} title={t("common.edit")} onClick={() => setEdit(ad)}>
-                        <Pencil />
-                      </Button>
-                      {ad.status !== "ARCHIVED" && (
-                        <Button size="icon-sm" variant="ghost" aria-label={t("platform.ads.archive")} title={t("platform.ads.archive")} onClick={() => void act(() => api.patch(E.superAdmin.adStatus(id), { status: "ARCHIVED" }), t("common.savedOk"))}>
-                          <Archive />
-                        </Button>
-                      )}
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        className="text-[hsl(var(--destructive-ink))] hover:bg-destructive/10 hover:text-[hsl(var(--destructive-ink))]"
-                        aria-label={t("common.delete")}
-                        title={t("common.delete")}
-                        onClick={async () => {
-                          if (await confirm({ title: t("common.confirmDelete"), body: String(ad.title), danger: true, confirmLabel: t("common.delete") })) void act(() => api.delete(E.superAdmin.ad(id)), t("common.deletedOk"));
-                        }}
-                      >
-                        <Trash2 />
-                      </Button>
+                      <RowMenu label={`${t("common.more")} — ${String(ad.title)}`} words>
+                        <MenuItem icon={<BarChart3 />} onSelect={() => setStats(ad)}>
+                          {t("platform.ads.stats")}
+                        </MenuItem>
+                        {ad.status !== "ARCHIVED" && (
+                          <MenuItem icon={<Archive />} onSelect={() => void act(() => api.patch(E.superAdmin.adStatus(id), { status: "ARCHIVED" }), t("common.savedOk"))}>
+                            {t("platform.ads.archive")}
+                          </MenuItem>
+                        )}
+                        <MenuSeparator />
+                        <MenuItem
+                          danger
+                          icon={<Trash2 />}
+                          onSelect={async () => {
+                            if (await confirm({ title: t("common.confirmDelete"), body: String(ad.title), danger: true, confirmLabel: t("common.delete") })) void act(() => api.delete(E.superAdmin.ad(id)), t("common.deletedOk"));
+                          }}
+                        >
+                          {t("common.delete")}
+                        </MenuItem>
+                      </RowMenu>
                     </div>
                   </div>
                 </div>

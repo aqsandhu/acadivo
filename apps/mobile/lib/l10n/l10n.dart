@@ -5,13 +5,20 @@ library;
 
 import 'package:flutter/widgets.dart';
 
+import '../core/json.dart';
 import 'ur.dart';
 import 'ur_reports.dart';
 
 String translate(String languageCode, String en, [Map<String, Object?>? args]) {
   var s = languageCode == 'ur' ? (urduStrings[en] ?? urduReportLabels[en] ?? en) : en;
   if (args != null) {
-    args.forEach((k, v) => s = s.replaceAll('{$k}', '${v ?? ''}'));
+    // A Latin value (a name, class, ID or "Rs 500") dropped into an Urdu sentence is sealed as a
+    // left-to-right island, so the Urdu words and numbers around it keep their order.
+    final seal = languageCode == 'ur';
+    args.forEach((k, v) {
+      final text = '${v ?? ''}';
+      s = s.replaceAll('{$k}', seal && v is String && startsRtl(text) == false ? ltrIsolate(text) : text);
+    });
   }
   return s;
 }
@@ -25,4 +32,17 @@ extension L10nX on BuildContext {
 
   /// Translates [en]; `{name}` placeholders are filled from [args].
   String tr(String en, [Map<String, Object?>? args]) => translate(lang, en, args);
+
+  /// Parts joined with " · "; in Urdu every part is sealed in its own direction (see [joinDot]).
+  String dot(Iterable<String?> parts) => joinDot(parts, rtl: isUrdu);
+
+  /// A line of facts that ends in an ID ("Class 5 - B · Roll no. 35" + "STD-LHR001-0035"). English:
+  /// one dotted line. Urdu: the ID on a line of its own, so the Urdu words never wrap around a
+  /// Latin code and no dot is left hanging at the end of a line.
+  String dotThenId(Iterable<String?> parts, String id) {
+    final facts = dot(parts);
+    if (id.isEmpty) return facts;
+    if (facts.isEmpty) return idText(id);
+    return isUrdu ? '$facts\n${idText(id)}' : joinDot([facts, idText(id)]);
+  }
 }

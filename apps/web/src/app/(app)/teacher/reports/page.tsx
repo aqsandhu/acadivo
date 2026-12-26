@@ -8,6 +8,7 @@ import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, fullName, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { dropUrlParams } from "@/lib/hooks/urlParams";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
@@ -53,7 +54,11 @@ export default function TeacherReports() {
     if (r && r.status === "PENDING") {
       setWriting(r as Rec);
       setOpenedWant(true);
-    } else if (r || wanted.error) setOpenedWant(true);
+      dropUrlParams("write");
+    } else if (r || wanted.error) {
+      setOpenedWant(true);
+      dropUrlParams("write");
+    }
   }, [want, items, wanted.data, wanted.error, openedWant]);
 
   const download = async (r: Rec) => {
@@ -312,7 +317,7 @@ function ReportForm({ request, onClose }: { request?: Rec; onClose: () => void }
         <ol className="flex items-center gap-2" aria-label={t("data.people.steps")} data-testid="report-steps">
           {steps.map((s, i) => (
             <li key={s} className="flex min-w-0 flex-1 items-center gap-2" aria-current={i === stepIx ? "step" : undefined}>
-              <button type="button" disabled={i >= stepIx} onClick={() => setStepIx(i)} className="flex min-w-0 items-center gap-2 text-start">
+              <button type="button" disabled={i >= stepIx} onClick={() => setStepIx(i)} aria-label={`${i + 1}. ${stepLabel[s]}`} className="flex min-w-0 items-center gap-2 text-start">
                 <span className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-display text-[13px] font-semibold ltr-nums", i < stepIx ? "bg-success text-white" : i === stepIx ? "bg-area-violet text-area-on" : "bg-muted text-muted-foreground")}>
                   {i < stepIx ? <Check className="h-4 w-4" strokeWidth={3} aria-hidden /> : i + 1}
                 </span>

@@ -77,7 +77,7 @@ export default function PrincipalDashboard() {
       icon: <KeyRound />,
       title: t("school.dash.needPassword", { n: awaiting }),
       hint: t("school.dash.needPasswordHint"),
-      href: "/principal/students",
+      href: "/principal/students?pending=1",
       action: t("school.dash.actOpen"),
     });
   if (n("unreadMessages") > 0)

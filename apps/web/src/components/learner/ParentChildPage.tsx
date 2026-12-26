@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import { UsersRound } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { ChildSwitcher, useChild, type Child } from "./ChildContext";
@@ -13,17 +14,20 @@ export function ParentChildPage({
   description,
   actions,
   children,
+  narrow,
 }: {
   icon: ReactNode;
   title: ReactNode;
   description?: ReactNode;
   actions?: (child: Child) => ReactNode;
   children: (child: Child) => ReactNode;
+  /** Reading / single-list pages: the centred 1024px column also used by notices, instead of one small card on a wide blank page. */
+  narrow?: boolean;
 }) {
   const { t } = useI18n();
   const ctx = useChild();
   return (
-    <div className="page-container">
+    <div className={cn("page-container", narrow && "max-w-5xl")}>
       <PageHeader icon={icon} title={title} description={ctx.child && ctx.children.length > 1 ? t("family.child.viewing", { name: ctx.child.name }) : description} actions={ctx.child && actions ? actions(ctx.child) : undefined} />
       <ChildSwitcher />
       {ctx.loading ? (

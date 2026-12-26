@@ -11,6 +11,7 @@ import { audit } from "../auth/auth.audit";
 import type { Actor } from "./people.service";
 import { isOwnPublicLogo } from "../academic-common/branding";
 import { schoolYearMonth } from "../academic-common/dates";
+import { ON_ROLL } from "../../lib/onRoll";
 
 /** Explicit isDeleted filter that matches deleted and live rows (opt out of the soft-delete read filter). */
 const INCLUDE_DELETED: Prisma.BoolFilter = {};
@@ -31,11 +32,11 @@ const classInclude = {
     where: { isDeleted: false },
     orderBy: { name: "asc" },
     include: {
-      _count: { select: { students: { where: { isDeleted: false, user: { isActive: true } } } } },
+      _count: { select: { students: { where: ON_ROLL } } },
       sectionTeachers: { where: { isClassTeacher: true }, select: { userId: true, user: { select: { uniqueId: true, firstName: true, lastName: true } } } },
     },
   },
-  _count: { select: { students: { where: { isDeleted: false, user: { isActive: true } } } } },
+  _count: { select: { students: { where: ON_ROLL } } },
 } satisfies Prisma.ClassInclude;
 
 function presentClass(c: Prisma.ClassGetPayload<{ include: typeof classInclude }>) {
