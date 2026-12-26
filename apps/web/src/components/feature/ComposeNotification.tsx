@@ -4,8 +4,8 @@
  * class/section). Used by principal, administration and teachers; the API
  * limits teachers to their own classes.
  */
-import { useState, type FormEvent } from "react";
-import { BellRing, Send, UserPlus, Users, X } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { BellRing, Check, Send, UserPlus, Users, X } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { useApi, useMutation } from "@/lib/api/hooks";
@@ -20,9 +20,10 @@ import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Panel } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChipGroup } from "@/components/ui/chips";
+import { useConfirm } from "@/components/ui/confirm";
+import { DrawnTick } from "@/components/ui/drawn-tick";
 import { Field, FormError, FormGrid } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
@@ -33,11 +34,31 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 
 type Mode = "group" | "individual";
+const CLASS_CHIPS_MAX = 8;
+
+/** One numbered step: "1 Who should receive it?" */
+function Step({ n, title, children, className, id }: { n: number; title: string; children: ReactNode; className?: string; id?: string }) {
+  return (
+    <section id={id} aria-label={title} className={cn("surface scroll-mt-24 p-4 sm:p-6", className)}>
+      <h2 className="mb-4 flex items-center gap-3 font-display text-[17px] font-semibold leading-tight">
+        <span aria-hidden className="num-block flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-area-coral text-sm font-semibold text-white dark:text-background">
+          {n}
+        </span>
+        <span>
+          <span className="sr-only">{n}. </span>
+          {title}
+        </span>
+      </h2>
+      {children}
+    </section>
+  );
+}
 
 export function ComposeNotification({ initial }: { initial?: { userIds?: Rec[]; title?: string; body?: string } }) {
   const { t, tx } = useI18n();
   const { user } = useAuth();
   const toast = useToast();
+  const { confirm, dialog } = useConfirm();
   const isTeacher = user?.role === "TEACHER";
   const isPrincipal = user?.role === "PRINCIPAL";
   const groupRoles = isTeacher ? ["STUDENT", "PARENT"] : ["TEACHER", "STUDENT", "PARENT", ...(isPrincipal ? ["ADMIN"] : ["PRINCIPAL"])];
@@ -53,8 +74,12 @@ export function ComposeNotification({ initial }: { initial?: { userIds?: Rec[]; 
   const [title, setTitle] = useState(initial?.title ?? "");
   const [body, setBody] = useState(initial?.body ?? "");
   const [priority, setPriority] = useState("NORMAL");
-  const [localErr, setLocalErr] = useState<string | null>(null);
+  /** What the last tap on Send found missing: shown at that field. */
+  const [missing, setMissing] = useState<"who" | "title" | "body" | null>(null);
+  const [sent, setSent] = useState<number | null>(null);
   const { classOptions, sectionsOf } = useClasses();
+
+  const principalAudience = () => ({ roles: roles.filter((r) => r !== "PRINCIPAL"), classIds: classId && !sectionId ? [classId] : [], sectionIds: sectionId ? [sectionId] : [] });
 
   /** Each role's module takes its own audience shape; build the right one. */
   const request = () => {
@@ -69,9 +94,7 @@ export function ComposeNotification({ initial }: { initial?: { userIds?: Rec[]; 
       return api.post<Rec>(E.principal.notifications, {
         ...base,
         channels: sms ? ["IN_APP", "PUSH", "SMS"] : ["IN_APP", "PUSH"],
-        audience: individual
-          ? { userIds }
-          : { roles: roles.filter((r) => r !== "PRINCIPAL"), classIds: classId && !sectionId ? [classId] : [], sectionIds: sectionId ? [sectionId] : [] },
+        audience: individual ? { userIds } : principalAudience(),
       });
     }
     const target = individual
@@ -84,92 +107,177 @@ export function ComposeNotification({ initial }: { initial?: { userIds?: Rec[]; 
 
   const send = useMutation(request, {
     onSuccess: ({ data }) => {
-      toast.success(t("common.sentOk"), t("comms.compose.sentTo", { n: pickNum(data, "recipients", "recipientCount", "broadcast.recipientCount", "sent", "count") }));
+      const n = pickNum(data, "recipients", "recipientCount", "broadcast.recipientCount", "sent", "count");
+      toast.success(t("common.sentOk"), t("comms.compose.sentTo", { n }));
+      setSent(n);
       setTitle("");
       setBody("");
     },
   });
 
-  const submit = (e: FormEvent) => {
+  // ── The audience in words, and (where the API can tell) how many people that is ──
+  const roleLabel = (r: string) => (isTeacher ? (r === "STUDENT" ? t("comms.compose.myClassStudents") : t("comms.compose.myClassParents")) : tx(`enums.audience.${r === "ADMIN" ? "ADMIN" : r === "PRINCIPAL" ? "PRINCIPALS" : `${r}S`}`));
+  const chosen = mode === "group" ? roles.length > 0 : people.length > 0;
+  const className = classOptions.find((c) => c.value === classId)?.label;
+  const sectionName = sectionsOf(classId).find((x) => x.value === sectionId)?.label;
+  const scope = classId ? `${className ?? ""}${sectionName ? ` – ${sectionName}` : ""}` : isTeacher ? t("classroom.send.scopeMine") : t("comms.compose.wholeSchool");
+  const names = people.slice(0, 3).map((p) => fullName(p));
+  const whoText = !chosen
+    ? ""
+    : mode === "individual"
+      ? `${names.join(t("classroom.send.comma"))}${people.length > 3 ? t("classroom.send.andMore", { n: people.length - 3 }) : ""}`
+      : `${groupRoles.filter((r) => roles.includes(r)).map(roleLabel).join(t("classroom.send.and"))} · ${scope}`;
+
+  const previewKey = isPrincipal && mode === "group" && roles.length > 0 ? JSON.stringify(principalAudience()) : "";
+  const [counted, setCounted] = useState<{ key: string; n: number } | null>(null);
+  const seq = useRef(0);
+  useEffect(() => {
+    if (!previewKey) return;
+    const mine = ++seq.current;
+    const id = window.setTimeout(() => {
+      api
+        .post<Rec>(E.principal.notificationsPreview, { audience: JSON.parse(previewKey) })
+        .then((r) => mine === seq.current && setCounted({ key: previewKey, n: pickNum(r.data, "recipients") }))
+        .catch(() => undefined);
+    }, 250);
+    return () => window.clearTimeout(id);
+  }, [previewKey]);
+  const count = mode === "individual" ? (people.length > 0 ? people.length : null) : counted && counted.key === previewKey ? counted.n : null;
+
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setLocalErr(null);
-    if ((mode === "group" && roles.length === 0) || (mode === "individual" && people.length === 0)) return setLocalErr(t("comms.compose.noneSelected"));
+    // The button is never greyed out: a tap with something missing shows what, at its place.
+    const miss = !chosen ? "who" : !title.trim() ? "title" : !body.trim() ? "body" : null;
+    setMissing(miss);
+    if (miss) {
+      document.getElementById(miss === "who" ? "send-step-who" : "send-step-message")?.scrollIntoView({ block: "start", behavior: "smooth" });
+      return;
+    }
+    // A whole group (or SMS) cannot be taken back: ask once, saying who gets it.
+    if (mode === "group" || sms) {
+      const ok = await confirm({
+        title: t("classroom.send.confirmTitle"),
+        body: (
+          <>
+            {t("classroom.send.confirmBody", { who: whoText })}
+            {count != null ? ` ${t("classroom.send.confirmCount", { n: count })}` : ""}
+            {sms ? ` ${t("classroom.send.confirmSms")}` : ""}
+          </>
+        ),
+        confirmLabel: t("classroom.send.confirmYes"),
+        cancelLabel: t("classroom.send.confirmNo"),
+      });
+      if (!ok) return;
+    }
     void send.run();
   };
   const fe = send.fieldErrors;
+  const whoErr = missing === "who" && !chosen ? t("comms.compose.noneSelected") : null;
+  const classChips = classOptions.length > 0 && classOptions.length <= CLASS_CHIPS_MAX;
+  const allLabel = isTeacher ? t("common.all") : t("comms.compose.wholeSchool");
+  const typing = (fn: () => void) => {
+    fn();
+    if (sent != null) setSent(null);
+  };
 
   return (
     <div className="page-container max-w-5xl">
       <PageHeader icon={<BellRing />} title={t("comms.compose.title")} description={t("comms.compose.subtitle")} />
-      <form onSubmit={submit} className="grid gap-6 lg:grid-cols-5" noValidate>
-        <Panel title={`1. ${t("comms.compose.step1")}`} className="lg:col-span-3">
-          <div className="space-y-5">
-            <div className="grid grid-cols-2 gap-2" role="radiogroup">
-              {(["group", "individual"] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  role="radio"
-                  aria-checked={mode === m}
-                  onClick={() => setMode(m)}
-                  className={cn("flex items-center gap-3 rounded-xl border p-4 text-start transition", mode === m ? "border-primary bg-primary/5 ring-2 ring-primary/25" : "hover:bg-muted/50")}
-                >
-                  {m === "group" ? <Users className="h-5 w-5 text-primary" /> : <UserPlus className="h-5 w-5 text-primary" />}
-                  <span className="font-semibold">{m === "group" ? t("comms.compose.modeGroup") : t("comms.compose.modeIndividual")}</span>
-                </button>
-              ))}
-            </div>
-            {mode === "group" ? (
-              <div className="space-y-4">
-                <p className="text-sm text-muted-foreground">{t("comms.compose.groupHint")}</p>
-                <ChipGroup
-                  value={roles}
-                  onChange={setRoles}
-                  options={groupRoles.map((r) => ({
-                    value: r,
-                    label: isTeacher ? (r === "STUDENT" ? t("comms.compose.myClassStudents") : t("comms.compose.myClassParents")) : tx(`enums.audience.${r === "ADMIN" ? "ADMIN" : r === "PRINCIPAL" ? "PRINCIPALS" : `${r}S`}`),
-                  }))}
-                />
-                <FormGrid>
-                  <Field label={t("comms.compose.onlyClass")} optional={!isTeacher} error={fe.classId}>
-                    <Select
-                      value={classId}
-                      onChange={(e) => {
-                        setClassId(e.target.value);
-                        setSectionId("");
-                      }}
-                      options={classOptions}
-                      placeholder={isTeacher ? t("common.all") : t("comms.compose.wholeSchool")}
-                    />
-                  </Field>
-                  {classId && (
-                    <Field label={t("common.section")} optional error={fe.sectionId}>
-                      <Select value={sectionId} onChange={(e) => setSectionId(e.target.value)} options={sectionsOf(classId)} placeholder={t("comms.compose.allSections")} />
-                    </Field>
-                  )}
-                </FormGrid>
+      <form onSubmit={(e) => void submit(e)} className="grid items-start gap-4 sm:gap-5 lg:grid-cols-5" noValidate>
+        <div className="space-y-4 sm:space-y-5 lg:col-span-3">
+          <Step n={1} id="send-step-who" title={t("comms.compose.step1")}>
+            <div className="space-y-5">
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={t("comms.compose.step1")}>
+                {(["group", "individual"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={mode === m}
+                    onClick={() => setMode(m)}
+                    className={cn(
+                      "flex min-h-14 items-center gap-3 rounded-[14px] border p-3.5 text-start transition duration-150 active:scale-[0.98]",
+                      mode === m ? "border-primary bg-primary/[.06] ring-2 ring-primary/25" : "bg-card hover:border-primary/40 hover:bg-primary/[.04]"
+                    )}
+                  >
+                    {m === "group" ? <Users className="h-5 w-5 shrink-0 text-primary" aria-hidden /> : <UserPlus className="h-5 w-5 shrink-0 text-primary" aria-hidden />}
+                    <span className="font-semibold">{m === "group" ? t("comms.compose.modeGroup") : t("comms.compose.modeIndividual")}</span>
+                  </button>
+                ))}
               </div>
-            ) : (
-              <PeoplePicker value={people} onChange={setPeople} roles={groupRoles} />
-            )}
-          </div>
-        </Panel>
-        <div className="space-y-6 lg:col-span-2">
-          <Panel title={`2. ${t("comms.compose.step2")}`}>
+              <FormError message={whoErr} />
+              {mode === "group" ? (
+                <div className="space-y-5">
+                  <div>
+                    <p className="mb-2 text-sm text-muted-foreground">{t("comms.compose.groupHint")}</p>
+                    <ChipGroup label={t("comms.compose.step1")} value={roles} onChange={setRoles} options={groupRoles.map((r) => ({ value: r, label: roleLabel(r) }))} />
+                  </div>
+                  {classChips ? (
+                    <div>
+                      <p className="mb-2 text-sm font-medium">{t("classroom.send.whichClass")}</p>
+                      <ChipGroup
+                        single
+                        label={t("classroom.send.whichClass")}
+                        value={[classId]}
+                        onChange={(v) => {
+                          setClassId(v[0] ?? "");
+                          setSectionId("");
+                        }}
+                        options={[{ value: "", label: allLabel }, ...classOptions]}
+                      />
+                      {fe.classId && <FormError message={fe.classId} />}
+                      {classId && sectionsOf(classId).length > 1 && (
+                        <div className="mt-3">
+                          <p className="mb-2 text-sm font-medium">{t("common.section")}</p>
+                          <ChipGroup single label={t("common.section")} value={[sectionId]} onChange={(v) => setSectionId(v[0] ?? "")} options={[{ value: "", label: t("comms.compose.allSections") }, ...sectionsOf(classId)]} />
+                          {fe.sectionId && <FormError message={fe.sectionId} />}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <FormGrid>
+                      <Field label={t("comms.compose.onlyClass")} optional={!isTeacher} error={fe.classId}>
+                        <Select
+                          value={classId}
+                          onChange={(e) => {
+                            setClassId(e.target.value);
+                            setSectionId("");
+                          }}
+                          options={classOptions}
+                          placeholder={allLabel}
+                        />
+                      </Field>
+                      {classId && (
+                        <Field label={t("common.section")} optional error={fe.sectionId}>
+                          <Select value={sectionId} onChange={(e) => setSectionId(e.target.value)} options={sectionsOf(classId)} placeholder={t("comms.compose.allSections")} />
+                        </Field>
+                      )}
+                    </FormGrid>
+                  )}
+                </div>
+              ) : (
+                <PeoplePicker value={people} onChange={setPeople} roles={groupRoles} />
+              )}
+            </div>
+          </Step>
+          <Step n={2} id="send-step-message" title={t("comms.compose.step2")}>
             <div className="space-y-4">
-              <FormError message={localErr ?? (send.error && Object.keys(fe).length === 0 ? send.error.message : null)} />
-              <Field label={t("comms.compose.notifTitle")} error={fe.title}>
-                <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder={t("comms.compose.notifTitlePh")} />
+              <Field label={t("comms.compose.notifTitle")} error={fe.title ?? (missing === "title" && !title.trim() ? t("classroom.send.needTitle") : undefined)}>
+                <Input value={title} onChange={(e) => typing(() => setTitle(e.target.value))} maxLength={200} placeholder={t("comms.compose.notifTitlePh")} />
               </Field>
-              <Field label={t("comms.compose.notifBody")} error={fe.body ?? fe.roles ?? fe.userIds ?? fe.audience ?? fe["target.roles"] ?? fe["target.userIds"]}>
-                <Textarea rows={6} value={body} onChange={(e) => setBody(e.target.value)} maxLength={2000} placeholder={t("comms.compose.notifBodyPh")} />
+              <Field
+                label={t("comms.compose.notifBody")}
+                error={fe.body ?? fe.roles ?? fe.userIds ?? fe.audience ?? fe["target.roles"] ?? fe["target.userIds"] ?? (missing === "body" && !body.trim() ? t("classroom.send.needBody") : undefined)}
+              >
+                <Textarea rows={5} value={body} onChange={(e) => typing(() => setBody(e.target.value))} maxLength={2000} placeholder={t("comms.compose.notifBodyPh")} />
               </Field>
-              <Field label={t("comms.compose.priority")}>
-                <Select value={priority} onChange={(e) => setPriority(e.target.value)} options={["LOW", "NORMAL", "HIGH", "URGENT"].map((p) => ({ value: p, label: tx(`enums.priority.${p}`) }))} />
-              </Field>
+              <div>
+                <p className="mb-2 text-sm font-medium">{t("comms.compose.priority")}</p>
+                <ChipGroup single label={t("comms.compose.priority")} value={[priority]} onChange={(v) => setPriority(v[0] ?? "NORMAL")} options={["LOW", "NORMAL", "HIGH", "URGENT"].map((p) => ({ value: p, label: tx(`enums.priority.${p}`) }))} />
+              </div>
               {!isTeacher && (
                 <div>
-                  <label className={cn("flex items-center gap-3 text-sm font-medium", !smsAllowed && "text-muted-foreground")}>
+                  <label className={cn("flex min-h-11 items-center gap-3 text-sm font-medium", !smsAllowed && "text-muted-foreground")}>
                     <Checkbox checked={sms} disabled={!smsAllowed} onChange={(e) => setSms(e.target.checked)} /> {t("comms.compose.alsoSms")}
                     {!smsAllowed && <Badge tone="warning">{t("ai.premium.needsPlan")}</Badge>}
                   </label>
@@ -185,25 +293,62 @@ export function ComposeNotification({ initial }: { initial?: { userIds?: Rec[]; 
                   )}
                 </div>
               )}
-              <Button type="submit" size="lg" className="w-full" loading={send.pending} disabled={!title.trim() || !body.trim()}>
-                <Send className="rtl:rotate-180" /> {t("comms.compose.sendNow")}
-              </Button>
             </div>
-          </Panel>
-          {(title || body) && (
-            <div className="surface p-4" aria-label={t("comms.compose.preview")}>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("comms.compose.preview")}</p>
-              <div className="flex gap-3 rounded-xl bg-muted/50 p-3">
-                <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
+          </Step>
+        </div>
+        <Step n={3} title={t("classroom.send.step3")} className="lg:sticky lg:top-24 lg:col-span-2">
+          <div className="space-y-4">
+            {sent != null && !title && !body ? (
+              <div className="flex items-center gap-3 rounded-[14px] bg-success/10 p-3.5" role="status" data-testid="send-done">
+                <DrawnTick size={44} />
                 <div className="min-w-0">
-                  <p className="font-semibold">{title || "…"}</p>
-                  <p className="whitespace-pre-line text-sm text-muted-foreground">{body}</p>
+                  <p className="font-display font-semibold">{t("comms.compose.sentTo", { n: sent })}</p>
+                  <p className="text-sm text-muted-foreground">{t("classroom.send.sentNext")}</p>
+                </div>
+              </div>
+            ) : null}
+            <div className="rounded-[14px] border border-dashed p-3.5" data-testid="send-audience">
+              <p className="text-xs font-semibold text-muted-foreground">{t("classroom.send.goesTo")}</p>
+              {chosen ? (
+                <>
+                  <p className="mt-1 font-display text-[15px] font-semibold leading-snug" dir="auto">
+                    {whoText}
+                  </p>
+                  {count != null && (
+                    <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-area-coral" data-testid="send-count">
+                      <Users className="h-4 w-4" aria-hidden />
+                      {t("classroom.send.people", { n: count })}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="mt-1 text-sm text-muted-foreground">{t("classroom.send.nobody")}</p>
+              )}
+            </div>
+            <div aria-label={t("comms.compose.preview")}>
+              <p className="mb-1.5 text-xs font-semibold text-muted-foreground">{t("classroom.send.previewHint")}</p>
+              <div className="flex gap-3 rounded-[14px] bg-muted/60 p-3.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-area-coral text-white dark:text-background">
+                  <BellRing className="h-4 w-4" aria-hidden />
+                </span>
+                <div className="min-w-0">
+                  <p className={cn("font-semibold leading-snug", !title && "text-muted-foreground")} dir="auto">
+                    {title || t("comms.compose.notifTitle")}
+                  </p>
+                  <p className="whitespace-pre-line break-words text-sm text-muted-foreground" dir="auto">
+                    {body || t("comms.compose.notifBody")}
+                  </p>
                 </div>
               </div>
             </div>
-          )}
-        </div>
+            <FormError message={send.error && Object.keys(fe).length === 0 ? send.error.message : null} />
+            <Button type="submit" size="lg" className="w-full" loading={send.pending}>
+              <Send className="rtl:-scale-x-100" /> {count != null ? t("classroom.send.sendToN", { n: count }) : t("comms.compose.sendNow")}
+            </Button>
+          </div>
+        </Step>
       </form>
+      {dialog}
     </div>
   );
 }
@@ -224,8 +369,8 @@ function PeoplePicker({ value, onChange, roles }: { value: Rec[]; onChange: (v: 
             <Badge key={String(p.id)} tone="primary" className="gap-1 py-1 ps-1">
               <Avatar name={fullName(p)} size={20} />
               {fullName(p)}
-              <button type="button" aria-label={t("common.delete")} onClick={() => onChange(value.filter((x) => x.id !== p.id))}>
-                <X className="h-3 w-3" />
+              <button type="button" className="-me-1 flex h-7 w-7 items-center justify-center rounded-full hover:bg-primary/15" aria-label={`${t("common.delete")}: ${fullName(p)}`} onClick={() => onChange(value.filter((x) => x.id !== p.id))}>
+                <X className="h-3.5 w-3.5" />
               </button>
             </Badge>
           ))}
@@ -254,7 +399,7 @@ function PeoplePicker({ value, onChange, roles }: { value: Rec[]; onChange: (v: 
                     type="button"
                     aria-pressed={on}
                     onClick={() => onChange(on ? value.filter((x) => String(x.id) !== String(p.id)) : [...value, p])}
-                    className={cn("flex w-full items-center gap-3 px-3 py-2.5 text-start hover:bg-muted/50", on && "bg-primary/5")}
+                    className={cn("flex min-h-12 w-full items-center gap-3 px-3 py-2.5 text-start hover:bg-muted/50", on && "bg-primary/5")}
                   >
                     <Avatar name={fullName(p)} size={34} />
                     <div className="min-w-0 flex-1">
@@ -264,8 +409,8 @@ function PeoplePicker({ value, onChange, roles }: { value: Rec[]; onChange: (v: 
                         {asList<Rec>(p.children).length > 0 && ` · ${t("comms.compose.parentOf", { names: asList<Rec>(p.children).map((c) => fullName(c)).join(", ") })}`}
                       </p>
                     </div>
-                    <span className={cn("flex h-5 w-5 items-center justify-center rounded border", on ? "border-primary bg-primary text-primary-foreground" : "border-input")} aria-hidden>
-                      {on ? "✓" : ""}
+                    <span className={cn("flex h-6 w-6 shrink-0 items-center justify-center rounded-full border", on ? "border-primary bg-primary text-primary-foreground" : "border-input")} aria-hidden>
+                      {on && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
                     </span>
                   </button>
                 </li>

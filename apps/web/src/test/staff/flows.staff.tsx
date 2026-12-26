@@ -60,11 +60,13 @@ describe("staff flows against the live API", () => {
     expect(code).toMatch(/^[A-Z]{3}\d{3}$/);
     fill(d, "common.address", "22 Jail Road, Faisalabad");
     fill(d, "common.phone", "041-2654321", 0);
-    fill(d, "common.email", `office.${RUN}@iqra.edu.pk`, 0);
+    // The form is three short steps now: the school, its plan (Free is preselected), its principal.
+    await click(d, tr("common.next"));
+    await click(d, tr("common.next"));
     fill(d, "common.firstName", "Samina");
     fill(d, "common.lastName", "Tariq");
-    fill(d, "common.email", `principal.${RUN}@iqra.edu.pk`, 1);
-    fill(d, "common.phone", "0301-5556677", 1);
+    fill(d, "common.email", `principal.${RUN}@iqra.edu.pk`);
+    fill(d, "common.phone", "0301-5556677");
     await click(d, tr("platform.schools.onboard"));
     await waitText(new RegExp(`PRN-${code}-0001`));
     const schools = await call<Array<{ code: string; status: string }>>(SA, "GET", `/super-admin/schools?search=${code}`);
@@ -138,6 +140,11 @@ describe("staff flows against the live API", () => {
     fill(r.container, "comms.compose.notifTitle", title);
     fill(r.container, "comms.compose.notifBody", "Meeting in the hall at 2 PM.");
     await click(r.container, new RegExp(esc(tr("comms.compose.sendNow"))));
+    // A whole group asks "Send it now?" first, naming who will get it.
+    if (screen.queryAllByRole("dialog").length) {
+      expect(dialog().textContent).toContain(tr("enums.audience.TEACHERS"));
+      await click(dialog(), tr("classroom.send.confirmYes"));
+    }
     await waitText(/Sent to [1-9]\d* people/);
     const notes = await call<Array<{ title: string }>>("TCH-LHR001-0001", "GET", "/notifications?limit=5");
     expect(notes.data.map((n) => n.title)).toContain(title);
@@ -182,7 +189,11 @@ describe("staff flows against the live API", () => {
 
     const { default: Builder } = await import("@/app/(app)/admin/timetable/page");
     const r = await renderPage(Builder, { path: "/admin/timetable" });
-    fireEvent.change(within(r.container).getByLabelText(tr("common.class")), { target: { value: c8.id } });
+    // Classes are tappable chips; the first class is already chosen, so pick Class 8's first section.
+    const chip = await within(r.container).findByRole("radio", { name: `Class 8 – ${c8.sections[0]!.name}` }, { timeout: 15_000 });
+    await act(async () => {
+      fireEvent.click(chip);
+    });
     await settle();
     // Find a free Monday slot in Class 8 and book the busy teacher at the same time.
     const addMon = within(r.container).getAllByRole("button", { name: new RegExp(`^${esc(tr("classroom.timetable.addPeriod"))} — ${esc(tr("enums.day.1"))}`) });
@@ -208,7 +219,11 @@ describe("staff flows against the live API", () => {
 
     const { default: Page } = await import("@/app/(app)/principal/timetable/page");
     const r = await renderPage(Page, { path: "/principal/timetable" });
-    fireEvent.change(within(r.container).getByLabelText(tr("common.class")), { target: { value: c8.id } });
+    // Classes are tappable chips; the first class is already chosen, so pick Class 8's first section.
+    const chip = await within(r.container).findByRole("radio", { name: `Class 8 – ${c8.sections[0]!.name}` }, { timeout: 15_000 });
+    await act(async () => {
+      fireEvent.click(chip);
+    });
     await settle();
     const addMon = within(r.container).getAllByRole("button", { name: new RegExp(`^${esc(tr("classroom.timetable.addPeriod"))} — ${esc(tr("enums.day.1"))}`) });
     await click(r.container, addMon[0]!.getAttribute("aria-label")!);
@@ -257,6 +272,11 @@ describe("staff flows against the live API", () => {
       const after = await call<{ id: string; balance: number; paidAmount: number }>(PRN, "GET", `/fee/records/${target.id}`);
       expect(Number(after.data.paidAmount)).toBe(Number(target.paidAmount) + 100);
     }, { timeout: 15_000 });
+    // The receipt sheet takes the place of the form: amount, receipt number, print / share, then "Done".
+    await waitFor(() => expect(within(dialog()).getByTestId("payment-success").textContent).toMatch(/RCP-[A-Z0-9]+-\d{6}-\d{4}/), { timeout: 15_000 });
+    expect(within(dialog()).getByRole("button", { name: new RegExp(esc(tr("school.fees.printReceipt"))) })).toBeTruthy();
+    await click(dialog(), tr("school.fees.done"));
+    await waitFor(() => expect(screen.queryAllByRole("dialog").length).toBe(0), { timeout: 15_000 });
 
     await act(async () => {
       fireEvent.click(within(r.container).getByRole("tab", { name: tr("school.fees.discounts") }));
@@ -348,7 +368,7 @@ describe("staff flows against the live API", () => {
     const sat = within(r.container).getByRole("button", { name: tr("enums.day.6") });
     fireEvent.click(sat);
     const satOn = sat.getAttribute("aria-pressed") === "true";
-    await click(r.container, tr("common.saveChanges"));
+    await click(r.container, tr("school.settings.saveAll"));
     const saved = await call<Record<string, { value: string }>>(ADM, "GET", "/school-admin/settings");
     expect(saved.data.fee_due_day?.value).toBe("12");
     expect(saved.data.school_days?.value.split(",").includes("SAT")).toBe(satOn);

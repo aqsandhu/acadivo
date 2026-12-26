@@ -482,7 +482,13 @@ class _FormPageState extends ConsumerState<FormPage> {
             padding: EdgeInsets.fromLTRB(16, 8, 16, 12 + MediaQuery.viewInsetsOf(context).bottom),
             child: Row(children: [
               if (_step > 0) ...[
-                OutlinedButton(key: const Key('form-back'), onPressed: _busy ? null : _back, child: Text(context.tr('Back'))),
+                OutlinedButton(
+                  key: const Key('form-back'),
+                  // The theme's buttons are full width: inside this row the button needs a width of its own.
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(96, 52)),
+                  onPressed: _busy ? null : _back,
+                  child: Text(context.tr('Back')),
+                ),
                 const SizedBox(width: 12),
               ],
               Expanded(

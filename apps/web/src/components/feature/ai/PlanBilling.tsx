@@ -191,17 +191,6 @@ export function PlanBilling() {
                         : t("ai.billing.renews", { date: f.date(info.renewsAt) })
                       : null}
                 </p>
-                {paid && !info?.cancelAtPeriodEnd && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="mt-3 text-destructive"
-                    onClick={() => void askCancel()}
-                    loading={cancel.pending}
-                  >
-                    {t("ai.billing.cancel")}
-                  </Button>
-                )}
               </>
             )}
           </section>
@@ -279,6 +268,7 @@ export function PlanBilling() {
                   </Badge>
                 )}
                 <h3 className="text-lg font-bold">{tx(`enums.plan.${p.tier}`)}</h3>
+                <p className="mt-0.5 min-h-10 text-sm text-muted-foreground">{tx(`school.plan.for.${p.tier}`, "")}</p>
                 <p className="mt-2">
                   {p.priceMonthly > 0 ? (
                     <>
@@ -404,6 +394,15 @@ export function PlanBilling() {
           },
         ]}
       />
+      {/* The one risky choice sits last and apart, and asks before it does anything. */}
+      {paid && !info?.cancelAtPeriodEnd && !sub.initialLoading && (
+        <section className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed p-4" aria-label={t("ai.billing.cancel")}>
+          <p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">{t("school.plan.cancelHint")}</p>
+          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => void askCancel()} loading={cancel.pending}>
+            {t("ai.billing.cancel")}
+          </Button>
+        </section>
+      )}
       {dialog}
     </div>
   );

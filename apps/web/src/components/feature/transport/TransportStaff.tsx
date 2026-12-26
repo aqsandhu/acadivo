@@ -4,7 +4,7 @@
  * routes with ordered stops, student ↔ stop assignment, trip history and van attendance.
  */
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowUp, Bus, MapPin, Pencil, Plus, Power, Route as RouteIcon, StopCircle, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, Bus, Check, ChevronRight, IdCard, MapPin, Pencil, Plus, Power, Radio, Route as RouteIcon, StopCircle, Trash2, UserPlus, Users } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -12,9 +12,12 @@ import { asList, fullName, uniqueIdOf, userIdOf } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useFormat } from "@/lib/i18n/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { compact, todayISODate } from "@/lib/utils";
+import { AREA } from "@/lib/areas";
+import { cn, compact, todayISODate } from "@/lib/utils";
+import { AreaIcon } from "@/components/ui/area-icon";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ChipGroup } from "@/components/ui/chips";
 import { Panel } from "@/components/ui/card";
 import { useConfirm } from "@/components/ui/confirm";
 import { DataTable } from "@/components/ui/data-table";
@@ -41,15 +44,15 @@ export function TransportStaff() {
   const [tab, setTab] = useState<Tab>("live");
   return (
     <div className="page-container">
-      <PageHeader icon={<Bus />} title={t("transport.title")} description={t("transport.subStaff")} />
+      <PageHeader icon={<Bus />} area="marigold" title={t("transport.title")} description={t("transport.subStaff")} />
       <Tabs
         className="mb-5"
         label={t("transport.title")}
         value={tab}
         onChange={setTab}
-        items={(["live", "vehicles", "drivers", "routes", "students", "trips", "report"] as Tab[]).map((v) => ({ value: v, label: t(`transport.tabs.${v}`) }))}
+        items={(["live", "drivers", "vehicles", "routes", "students", "trips", "report"] as Tab[]).map((v) => ({ value: v, label: t(`transport.tabs.${v}`) }))}
       />
-      {tab === "live" && <LiveTab />}
+      {tab === "live" && <LiveTab go={setTab} />}
       {tab === "vehicles" && <VehiclesTab />}
       {tab === "drivers" && <DriversTab />}
       {tab === "routes" && <RoutesTab />}
@@ -71,7 +74,71 @@ interface StaffTrip extends TripState {
   endedReason?: string | null;
 }
 
-function LiveTab() {
+/**
+ * The four things a school sets up once, in order. Each tile opens its tab; the first one still
+ * empty says "start here", finished ones carry a tick and their number.
+ */
+function SetupSteps({ go, vehiclesTotal }: { go: (tab: Tab) => void; vehiclesTotal: number | undefined }) {
+  const { t } = useI18n();
+  const fmt = useFormat();
+  const drivers = useApi<Rec[]>(E.transport.drivers, { limit: 200 });
+  const routes = useApi<Rec[]>(E.transport.routes, { limit: 200 });
+  const loading = drivers.initialLoading || routes.initialLoading || vehiclesTotal === undefined;
+  const steps: Array<{ tab: Tab; icon: React.ReactNode; n: number }> = [
+    { tab: "drivers", icon: <IdCard />, n: (drivers.data ?? []).length },
+    { tab: "vehicles", icon: <Bus />, n: vehiclesTotal ?? 0 },
+    { tab: "routes", icon: <RouteIcon />, n: (routes.data ?? []).length },
+    { tab: "students", icon: <Users />, n: (routes.data ?? []).reduce((sum, r) => sum + Number(r.students ?? 0), 0) },
+  ];
+  const next = loading ? -1 : steps.findIndex((x) => x.n === 0);
+  return (
+    <section aria-label={t("transport.setup.title")}>
+      {next >= 0 && (
+        <div className="mb-3">
+          <h2 className="font-display text-lg font-semibold">{t("transport.setup.title")}</h2>
+          <p className="text-sm text-muted-foreground">{t("transport.setup.hint")}</p>
+        </div>
+      )}
+      <ol className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
+        {steps.map((x, i) => {
+          const done = x.n > 0;
+          const isNext = i === next;
+          return (
+            <li key={x.tab}>
+              <button
+                type="button"
+                data-testid={`transport-step-${x.tab}`}
+                onClick={() => go(x.tab)}
+                className={cn(
+                  "surface group flex h-full w-full items-center gap-3 p-3.5 text-start transition duration-200 hover:-translate-y-0.5 hover:shadow-lift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:translate-y-0 active:scale-[0.98] sm:p-4",
+                  isNext && "border-2 border-area-marigold/60"
+                )}
+              >
+                <span className="relative shrink-0">
+                  <AreaIcon area="marigold" solid={isNext} size={44}>
+                    {x.icon}
+                  </AreaIcon>
+                  {done && (
+                    <span aria-hidden className="absolute -end-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-card bg-success text-success-foreground">
+                      <Check className="h-3 w-3" strokeWidth={3.5} />
+                    </span>
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs font-medium text-muted-foreground">{isNext ? t("transport.setup.startHere") : t("transport.setup.step", { n: i + 1 })}</span>
+                  <span className="font-display block truncate text-[15px] font-semibold leading-snug">{t(`transport.tabs.${x.tab}`)}</span>
+                </span>
+                <span className={cn("font-display shrink-0 text-xl font-semibold ltr-nums", !done && "text-muted-foreground/60")}>{loading ? "–" : fmt.number(x.n)}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+function LiveTab({ go }: { go: (tab: Tab) => void }) {
   const { t, tx } = useI18n();
   const fmt = useFormat();
   const toast = useToast();
@@ -108,37 +175,62 @@ function LiveTab() {
 
   return (
     <div className="space-y-5">
-      <StatGrid cols={2}>
-        <StatCard icon={<Bus />} tone="amber" label={t("transport.live.onTrip")} value={fmt.number(fleet.data?.onTrip ?? 0)} loading={fleet.initialLoading} />
-        <StatCard icon={<Bus />} label={t("transport.live.vehiclesTotal")} value={fmt.number(fleet.data?.vehiclesTotal ?? 0)} loading={fleet.initialLoading} hint={t("transport.live.safety")} />
-      </StatGrid>
+      <SetupSteps go={go} vehiclesTotal={fleet.data?.vehiclesTotal} />
       <div className="grid gap-5 lg:grid-cols-5">
-        <LiveMap className="h-[420px] lg:col-span-3" label={t("transport.live.mapLabel")} vehicles={vans} />
-        <Panel className="lg:col-span-2" title={t("transport.live.onTrip")} bodyClassName="p-0">
+        <Panel
+          className="lg:order-2 lg:col-span-2"
+          title={t("transport.live.onTrip")}
+          description={t("transport.live.safety")}
+          action={
+            <Badge tone={trips.length ? "success" : "neutral"} data-testid="transport-on-trip">
+              {trips.length > 0 && <Radio className="h-3 w-3" aria-hidden />} {t("transport.live.onTripOf", { n: fmt.number(fleet.data?.onTrip ?? 0), total: fmt.number(fleet.data?.vehiclesTotal ?? 0) })}
+            </Badge>
+          }
+          bodyClassName="p-0"
+        >
           {trips.length === 0 ? (
-            <EmptyState compact icon={<Bus className="h-7 w-7" aria-hidden />} title={t("transport.live.noTrips")} description={t("transport.live.noTripsHint")} />
+            <EmptyState compact area="marigold" icon={<Bus className="h-7 w-7" aria-hidden />} title={t("transport.live.noTrips")} description={t("transport.live.noTripsHint")} />
           ) : (
             <ul className="divide-y">
               {trips.map((trip) => {
                 const p = posOf(trip);
                 return (
-                  <li key={trip.id} className="space-y-1.5 p-4">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold">{trip.vehicle.name || trip.vehicle.plateNumber}</p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {trip.route.name} · {tx(`transport.trip.${trip.type}`, trip.type)}
-                          {trip.driver ? ` · ${trip.driver.name}` : ""}
+                  <li key={trip.id} className="space-y-2.5 p-4">
+                    <div className="flex items-center gap-3">
+                      <AreaIcon area="marigold" size={40}>
+                        <Bus />
+                      </AreaIcon>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-semibold">
+                          <bdi>{trip.vehicle.name || trip.vehicle.plateNumber}</bdi>
+                        </p>
+                        <p className="flex flex-wrap gap-x-1.5 text-xs text-muted-foreground">
+                          <span>{tx(`transport.trip.${trip.type}`, trip.type)}</span>
+                          <span aria-hidden>·</span>
+                          <bdi>{trip.route.name}</bdi>
+                          {trip.driver && (
+                            <>
+                              <span aria-hidden>·</span>
+                              <bdi>{trip.driver.name}</bdi>
+                            </>
+                          )}
                         </p>
                       </div>
+                    </div>
+                    {trip.counts.total > 0 && (
+                      <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+                        <div className={cn("h-full rounded-full", AREA.marigold.bar)} style={{ width: `${Math.round(((trip.counts.total - trip.counts.waiting) / trip.counts.total) * 100)}%` }} />
+                      </div>
+                    )}
+                    <p className="text-sm text-foreground/80">{t("transport.live.riders", { boarded: trip.counts.boarded, waiting: trip.counts.waiting, dropped: trip.counts.dropped, absent: trip.counts.absent })}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="flex flex-wrap items-center gap-2">
+                        {trip.delayMinutes > 0 && <Badge tone="warning">{t("transport.trip.delay", { n: trip.delayMinutes })}</Badge>}
+                        <span className="text-muted-foreground">{p ? t("transport.live.updated", { when: fmt.relative(p.recordedAt) }) : t("transport.live.waitingGps")}</span>
+                      </span>
                       <Button size="sm" variant="outline" onClick={() => void end(trip)}>
                         <StopCircle /> {t("transport.live.endTrip")}
                       </Button>
-                    </div>
-                    <p className="text-xs text-muted-foreground">{t("transport.live.riders", { boarded: trip.counts.boarded, waiting: trip.counts.waiting, dropped: trip.counts.dropped, absent: trip.counts.absent })}</p>
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      {trip.delayMinutes > 0 && <Badge tone="warning">{t("transport.trip.delay", { n: trip.delayMinutes })}</Badge>}
-                      <span className="text-muted-foreground">{p ? t("transport.live.updated", { when: fmt.relative(p.recordedAt) }) : t("transport.live.waitingGps")}</span>
                     </div>
                   </li>
                 );
@@ -146,6 +238,7 @@ function LiveTab() {
             </ul>
           )}
         </Panel>
+        <LiveMap className="h-[320px] sm:h-[420px] lg:order-1 lg:col-span-3" label={t("transport.live.mapLabel")} vehicles={vans} />
       </div>
       {dialog}
     </div>
@@ -189,7 +282,20 @@ function VehiclesTab() {
         error={vehicles.error}
         onRetry={() => void vehicles.reload()}
         rowKey={(r) => str(r.id)}
-        empty={<EmptyState icon={<Bus className="h-7 w-7" aria-hidden />} title={t("transport.vehicle.none")} description={t("transport.vehicle.noneHint")} />}
+        onRowClick={(r) => setEdit(r)}
+        empty={
+          <EmptyState
+            area="marigold"
+            icon={<Bus className="h-7 w-7" aria-hidden />}
+            title={t("transport.vehicle.none")}
+            description={t("transport.vehicle.noneHint")}
+            action={
+              <Button onClick={() => setEdit(null)}>
+                <Plus /> {t("transport.vehicle.add")}
+              </Button>
+            }
+          />
+        }
         columns={[
           {
             key: "plate",
@@ -340,7 +446,20 @@ function DriversTab() {
         error={drivers.error}
         onRetry={() => void drivers.reload()}
         rowKey={(r) => str(r.id)}
-        empty={<EmptyState icon={<Users className="h-7 w-7" aria-hidden />} title={t("transport.driver.none")} />}
+        onRowClick={(r) => setEdit(r)}
+        empty={
+          <EmptyState
+            area="marigold"
+            icon={<IdCard className="h-7 w-7" aria-hidden />}
+            title={t("transport.driver.none")}
+            description={t("transport.driver.noneHint")}
+            action={
+              <Button onClick={() => setEdit(null)}>
+                <UserPlus /> {t("transport.driver.add")}
+              </Button>
+            }
+          />
+        }
         columns={[
           {
             key: "name",
@@ -493,7 +612,20 @@ function RoutesTab() {
         error={routes.error}
         onRetry={() => void routes.reload()}
         rowKey={(r) => str(r.id)}
-        empty={<EmptyState icon={<RouteIcon className="h-7 w-7" aria-hidden />} title={t("transport.route.none")} />}
+        onRowClick={(r) => setEdit(r)}
+        empty={
+          <EmptyState
+            area="marigold"
+            icon={<RouteIcon className="h-7 w-7" aria-hidden />}
+            title={t("transport.route.none")}
+            description={t("transport.route.noneHint")}
+            action={
+              <Button onClick={() => setEdit(null)}>
+                <Plus /> {t("transport.route.add")}
+              </Button>
+            }
+          />
+        }
         columns={[
           { key: "name", header: t("transport.route.name"), primary: true, cell: (r) => <span className="font-medium">{str(r.name)}</span> },
           { key: "vehicle", header: t("transport.route.vehicle"), cell: (r) => str((r.vehicle as Rec | null)?.plateNumber) || <span className="text-muted-foreground">{t("transport.route.noVehicle")}</span> },
@@ -647,7 +779,7 @@ function RouteForm({ route, onClose }: { route: Rec | null; onClose: () => void 
               {stops.map((s, i) => (
                 <li key={s.key} className={`space-y-2 rounded-xl border p-3 ${placing === s.key ? "border-primary ring-1 ring-primary" : ""}`}>
                   <div className="flex items-center gap-2">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold ltr-nums">{i + 1}</span>
+                    <span className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ltr-nums", AREA.marigold.soft, AREA.marigold.text)}>{i + 1}</span>
                     <Input aria-label={t("transport.route.stopName")} placeholder={t("transport.route.stopName")} value={s.name} onChange={(e) => setStop(s.key, { name: e.target.value })} maxLength={120} />
                     <Button type="button" size="icon-sm" variant="ghost" aria-label={t("transport.route.moveUp")} disabled={i === 0} onClick={() => move(i, -1)}>
                       <ArrowUp />
@@ -659,15 +791,38 @@ function RouteForm({ route, onClose }: { route: Rec | null; onClose: () => void 
                       <Trash2 />
                     </Button>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <Input aria-label={t("transport.route.lat")} placeholder={t("transport.route.lat")} dir="ltr" inputMode="decimal" value={s.lat} onChange={(e) => setStop(s.key, { lat: e.target.value })} />
-                    <Input aria-label={t("transport.route.lng")} placeholder={t("transport.route.lng")} dir="ltr" inputMode="decimal" value={s.lng} onChange={(e) => setStop(s.key, { lng: e.target.value })} />
-                    <Input aria-label={t("transport.route.pickup")} title={t("transport.route.pickup")} type="time" value={s.pickupTime} onChange={(e) => setStop(s.key, { pickupTime: e.target.value })} />
-                    <Input aria-label={t("transport.route.drop")} title={t("transport.route.drop")} type="time" value={s.dropTime} onChange={(e) => setStop(s.key, { dropTime: e.target.value })} />
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block text-xs font-medium text-muted-foreground">
+                      {t("transport.route.pickup")}
+                      <Input className="mt-1" aria-label={t("transport.route.pickup")} type="time" value={s.pickupTime} onChange={(e) => setStop(s.key, { pickupTime: e.target.value })} />
+                    </label>
+                    <label className="block text-xs font-medium text-muted-foreground">
+                      {t("transport.route.drop")}
+                      <Input className="mt-1" aria-label={t("transport.route.drop")} type="time" value={s.dropTime} onChange={(e) => setStop(s.key, { dropTime: e.target.value })} />
+                    </label>
                   </div>
-                  <Button type="button" size="sm" variant={placing === s.key ? "default" : "soft"} onClick={() => setPlacing(placing === s.key ? null : s.key)}>
-                    <MapPin /> {t("transport.route.placeOnMap")}
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="button" size="sm" variant={placing === s.key ? "default" : "soft"} onClick={() => setPlacing(placing === s.key ? null : s.key)}>
+                      <MapPin /> {t("transport.route.placeOnMap")}
+                    </Button>
+                    {s.lat !== "" && s.lng !== "" ? (
+                      <Badge tone="success">
+                        <Check className="h-3 w-3" aria-hidden /> {t("transport.route.placed")}
+                      </Badge>
+                    ) : (
+                      <Badge tone="warning">{t("transport.route.notPlaced")}</Badge>
+                    )}
+                  </div>
+                  {/* Typing coordinates is for the few who have them; tapping the map is the normal way. */}
+                  <details className="group">
+                    <summary className="flex min-h-9 w-fit cursor-pointer list-none items-center gap-1 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+                      <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90 rtl:-scale-x-100 rtl:group-open:rotate-90" aria-hidden /> {t("transport.route.coords")}
+                    </summary>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <Input aria-label={t("transport.route.lat")} placeholder={t("transport.route.lat")} dir="ltr" inputMode="decimal" value={s.lat} onChange={(e) => setStop(s.key, { lat: e.target.value })} />
+                      <Input aria-label={t("transport.route.lng")} placeholder={t("transport.route.lng")} dir="ltr" inputMode="decimal" value={s.lng} onChange={(e) => setStop(s.key, { lng: e.target.value })} />
+                    </div>
+                  </details>
                 </li>
               ))}
             </ol>
@@ -738,7 +893,19 @@ function StudentsTab() {
         meta={list.meta}
         onPage={setPage}
         rowKey={(r) => str(r.id)}
-        empty={<EmptyState icon={<Users className="h-7 w-7" aria-hidden />} title={t("transport.assign.none")} />}
+        empty={
+          <EmptyState
+            area="marigold"
+            icon={<Users className="h-7 w-7" aria-hidden />}
+            title={t("transport.assign.none")}
+            description={t("transport.assign.noneHint")}
+            action={
+              <Button onClick={() => setAdd(true)}>
+                <UserPlus /> {t("transport.assign.add")}
+              </Button>
+            }
+          />
+        }
         columns={[
           {
             key: "student",
@@ -793,7 +960,22 @@ function AssignForm({ routes, onClose }: { routes: Rec[]; onClose: () => void })
       onClose();
     },
   });
-  const studentOptions = asList<Rec>(students.data, "students").map((s) => ({ value: userIdOf(s), label: `${fullName(s)} (${uniqueIdOf(s)})` }));
+  const found = asList<Rec>(students.data, "students");
+  const picked = found.find((x) => userIdOf(x) === studentId);
+  const [pickedLabel, setPickedLabel] = useState("");
+  const [missing, setMissing] = useState<"student" | "route" | "stop" | null>(null);
+  const routeOptions = routes.map((r) => ({ value: str(r.id), label: str(r.name) }));
+  const stopOptions = stops.map((x) => ({ value: str(x.id), label: `${str(x.sequence)}. ${str(x.name)}` }));
+  const pickRoute = (id: string) => {
+    setRouteId(id);
+    setStopId("");
+    setMissing(null);
+  };
+  const stepNo = (n: number, ok: boolean) => (
+    <span aria-hidden className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ltr-nums", ok ? "bg-success/15 text-[hsl(var(--success-ink))]" : cn(AREA.marigold.soft, AREA.marigold.text))}>
+      {ok ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : n}
+    </span>
+  );
   return (
     <Modal
       open
@@ -804,8 +986,8 @@ function AssignForm({ routes, onClose }: { routes: Rec[]; onClose: () => void })
           <Button variant="outline" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" form="assign-form" loading={m.pending} disabled={!studentId || !routeId || !stopId}>
-            {t("common.save")}
+          <Button type="submit" form="assign-form" loading={m.pending}>
+            {t("transport.assign.save")}
           </Button>
         </>
       }
@@ -814,31 +996,88 @@ function AssignForm({ routes, onClose }: { routes: Rec[]; onClose: () => void })
         id="assign-form"
         onSubmit={(e) => {
           e.preventDefault();
-          void m.run();
+          // The button stays enabled: say what is still missing instead of a dead grey button.
+          const gap = !studentId ? "student" : !routeId ? "route" : !stopId ? "stop" : null;
+          setMissing(gap);
+          if (!gap) void m.run();
         }}
-        className="space-y-4"
+        className="space-y-5"
       >
-        <FormError message={m.error?.message} />
-        <Field label={t("common.student")} hint={t("transport.assign.findStudent")} error={m.fieldErrors.studentId}>
-          <SearchInput value={search} onChange={setSearch} />
-        </Field>
-        {studentOptions.length > 0 && <Select aria-label={t("common.selectStudent")} value={studentId} onChange={(e) => setStudentId(e.target.value)} options={studentOptions} placeholder={t("common.selectStudent")} />}
-        <FormGrid>
-          <Field label={t("transport.assign.route")} error={m.fieldErrors.routeId}>
-            <Select
-              value={routeId}
-              onChange={(e) => {
-                setRouteId(e.target.value);
-                setStopId("");
-              }}
-              options={routes.map((r) => ({ value: str(r.id), label: str(r.name) }))}
-              placeholder={t("transport.assign.selectRoute")}
-            />
-          </Field>
-          <Field label={t("transport.assign.stop")} error={m.fieldErrors.stopId}>
-            <Select value={stopId} onChange={(e) => setStopId(e.target.value)} options={stops.map((s) => ({ value: str(s.id), label: `${str(s.sequence)}. ${str(s.name)}` }))} placeholder={t("transport.assign.selectStop")} disabled={!routeId} />
-          </Field>
-        </FormGrid>
+        <FormError message={missing ? t(`transport.assign.need.${missing}`) : m.error?.message} />
+        <div className="flex gap-3">
+          {stepNo(1, !!studentId)}
+          <div className="min-w-0 flex-1 space-y-2">
+            <Field label={t("common.student")} hint={studentId ? undefined : t("transport.assign.findStudent")} error={m.fieldErrors.studentId}>
+              <SearchInput value={search} onChange={setSearch} />
+            </Field>
+            {studentId && (picked || pickedLabel) && (
+              <p className="flex items-center gap-2 rounded-xl bg-success/[.08] px-3 py-2 text-sm font-medium">
+                <Check className="h-4 w-4 shrink-0 text-success" aria-hidden />
+                <bdi className="min-w-0 truncate">{picked ? `${fullName(picked)} (${uniqueIdOf(picked)})` : pickedLabel}</bdi>
+              </p>
+            )}
+            {found.length > 0 && (
+              <ul role="listbox" aria-label={t("common.selectStudent")} className="max-h-56 divide-y overflow-y-auto rounded-xl border">
+                {found.map((x) => {
+                  const id = userIdOf(x);
+                  const on = id === studentId;
+                  return (
+                    <li key={id} role="option" aria-selected={on}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStudentId(id);
+                          setPickedLabel(`${fullName(x)} (${uniqueIdOf(x)})`);
+                          setMissing(null);
+                        }}
+                        className={cn("flex min-h-[48px] w-full items-center gap-3 px-3 py-2 text-start text-sm transition-colors hover:bg-muted", on && "bg-primary/[.07] font-semibold")}
+                      >
+                        <span className="min-w-0 flex-1">
+                          <bdi className="block truncate">{fullName(x)}</bdi>
+                          <bdi className="block text-xs font-normal text-muted-foreground ltr-nums">{uniqueIdOf(x)}</bdi>
+                        </span>
+                        {on && <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden />}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
+        <div className="flex gap-3">
+          {stepNo(2, !!routeId)}
+          <div className="min-w-0 flex-1">
+            <Field label={t("transport.assign.route")} error={m.fieldErrors.routeId}>
+              {routeOptions.length > 0 && routeOptions.length <= 8 ? (
+                <ChipGroup single label={t("transport.assign.route")} value={routeId ? [routeId] : []} onChange={(v) => pickRoute(v[0] ?? "")} options={routeOptions} />
+              ) : (
+                <Select value={routeId} onChange={(e) => pickRoute(e.target.value)} options={routeOptions} placeholder={t("transport.assign.selectRoute")} />
+              )}
+            </Field>
+          </div>
+        </div>
+        <div className="flex gap-3">
+          {stepNo(3, !!stopId)}
+          <div className="min-w-0 flex-1">
+            <Field label={t("transport.assign.stop")} hint={routeId ? undefined : t("transport.assign.stopAfterRoute")} error={m.fieldErrors.stopId}>
+              {routeId && stopOptions.length > 0 && stopOptions.length <= 8 ? (
+                <ChipGroup
+                  single
+                  label={t("transport.assign.stop")}
+                  value={stopId ? [stopId] : []}
+                  onChange={(v) => {
+                    setStopId(v[0] ?? "");
+                    setMissing(null);
+                  }}
+                  options={stopOptions}
+                />
+              ) : (
+                <Select value={stopId} onChange={(e) => setStopId(e.target.value)} options={stopOptions} placeholder={t("transport.assign.selectStop")} disabled={!routeId} />
+              )}
+            </Field>
+          </div>
+        </div>
       </form>
     </Modal>
   );
@@ -876,7 +1115,7 @@ function TripsTab() {
         onPage={setPage}
         rowKey={(r) => r.id}
         onRowClick={(r) => setOpen(r.id)}
-        empty={<EmptyState icon={<RouteIcon className="h-7 w-7" aria-hidden />} title={t("transport.trip.none")} />}
+        empty={<EmptyState area="marigold" icon={<RouteIcon className="h-7 w-7" aria-hidden />} title={t("transport.trip.none")} description={t("transport.live.noTripsHint")} />}
         columns={[
           { key: "date", header: t("transport.trip.started"), primary: true, cell: (r) => fmt.dateTime(r.startedAt) },
           { key: "type", header: t("common.type"), cell: (r) => tx(`transport.trip.${r.type}`, r.type) },
@@ -956,7 +1195,7 @@ function ReportTab() {
         </Field>
       </div>
       <StatGrid cols={4}>
-        <StatCard label={t("transport.report.trips")} value={fmt.number(report.data?.totals.trips)} loading={report.initialLoading} />
+        <StatCard area="marigold" icon={<RouteIcon />} label={t("transport.report.trips")} value={fmt.number(report.data?.totals.trips)} loading={report.initialLoading} />
         <StatCard label={t("transport.report.records")} value={fmt.number(report.data?.totals.records)} loading={report.initialLoading} />
         <StatCard tone="blue" label={t("transport.report.rode")} value={fmt.number(report.data?.totals.rode)} loading={report.initialLoading} />
         <StatCard tone="rose" label={t("transport.report.absent")} value={fmt.number(report.data?.totals.absent)} loading={report.initialLoading} />

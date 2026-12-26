@@ -43,7 +43,7 @@ const nextConfig = {
       { key: 'X-Content-Type-Options', value: 'nosniff' },
       { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
       // Same value as src/lib/security/csp.ts permissionsPolicy(): camera/mic/screen only for the embedded Jitsi room.
-      { key: 'Permissions-Policy', value: `geolocation=(), microphone=("${JITSI_ORIGIN}"), camera=("${JITSI_ORIGIN}"), display-capture=("${JITSI_ORIGIN}"), payment=(), usb=(), interest-cohort=()` },
+      { key: 'Permissions-Policy', value: `geolocation=(self), microphone=("${JITSI_ORIGIN}"), camera=("${JITSI_ORIGIN}"), display-capture=("${JITSI_ORIGIN}"), payment=(), usb=(), interest-cohort=()` },
       { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
     ];
     return [

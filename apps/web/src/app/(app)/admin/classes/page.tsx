@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Pencil, Plus, School, Trash2, UserCheck, Users } from "lucide-react";
+import { Pencil, Plus, School, Trash2, UserCheck } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -11,7 +11,9 @@ import { useTeachersList } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { compact, currentAcademicYear } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
+import { AreaIcon } from "@/components/ui/area-icon";
+import { shortClassLabel } from "@/components/feature/ClassSectionPicker";
+import { MenuItem, MenuSeparator, RowMenu } from "@/components/feature/school/RowMenu";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
 import { Modal } from "@/components/ui/dialog";
@@ -73,51 +75,75 @@ export default function ClassesPage() {
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {classes.map((c) => (
-            <article key={String(c.id)} className="surface flex flex-col p-5">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-lg font-bold">{String(c.name)}</h2>
-                  <p className="text-sm text-muted-foreground">
-                    {String(c.academicYear ?? "")} {c.roomNumber ? `· ${t("school.structure.room")} ${c.roomNumber}` : ""}
-                  </p>
-                </div>
-                <div className="flex">
-                  <Button size="icon-sm" variant="ghost" aria-label={t("common.edit")} onClick={() => setEditClass(c)}>
-                    <Pencil />
+          {classes.map((c) => {
+            const sections = asList<Rec>(c.sections);
+            return (
+              <article key={String(c.id)} className="surface flex flex-col overflow-hidden" data-testid="class-card">
+                <header className="flex items-center gap-3 border-b bg-area-pine/[.06] px-4 py-3.5 sm:px-5">
+                  <AreaIcon area="pine" solid size={44}>
+                    <span className="font-display text-base font-semibold ltr-nums">{shortClassLabel(String(c.name)).slice(0, 3)}</span>
+                  </AreaIcon>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="truncate text-lg font-semibold leading-tight">{String(c.name)}</h2>
+                    <p className="text-sm text-muted-foreground">
+                      {[t("school.structure.studentsCount", { n: f.number(pickNum(c, "studentCount", "_count.students")) }), t("school.dash.sectionsCount", { n: sections.length }), c.roomNumber ? `${t("school.structure.room")} ${c.roomNumber}` : ""].filter(Boolean).join(" · ")}
+                    </p>
+                  </div>
+                  <RowMenu words label={`${t("common.more")} — ${String(c.name)}`}>
+                    <MenuItem icon={<Pencil />} onSelect={() => setEditClass(c)}>
+                      {t("school.structure.editClass")}
+                    </MenuItem>
+                    <MenuItem icon={<Plus />} onSelect={() => setAddSection(c)}>
+                      {t("school.structure.addSection")}
+                    </MenuItem>
+                    <MenuSeparator />
+                    <MenuItem icon={<Trash2 />} danger onSelect={() => void remove(E.schoolAdmin.class(String(c.id)), String(c.name))}>
+                      {t("school.structure.deleteClass")}
+                    </MenuItem>
+                  </RowMenu>
+                </header>
+                <ul className="flex-1 divide-y">
+                  {sections.map((s) => {
+                    const teacher = pickStr(s, "classTeacher.fullName");
+                    return (
+                      <li key={String(s.id)} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-area-pine/[.12] font-display font-semibold text-area-pine dark:bg-area-pine/[.16]">{String(s.name)}</span>
+                        <button type="button" onClick={() => setTeacherFor(s)} className="min-w-0 flex-1 rounded-lg text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={t("school.structure.setClassTeacher")}>
+                          <span className="flex items-center gap-1.5 text-sm font-medium">
+                            {teacher ? (
+                              <span className="truncate">{teacher}</span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[hsl(var(--primary-ink))]">
+                                <UserCheck className="h-4 w-4" aria-hidden /> {t("school.structure.setClassTeacher")}
+                              </span>
+                            )}
+                          </span>
+                          <span className="block text-xs text-muted-foreground">
+                            {teacher ? `${t("school.structure.classTeacher")} · ` : ""}
+                            {t("school.structure.studentsCount", { n: f.number(pickNum(s, "studentCount", "_count.students")) })}
+                          </span>
+                        </button>
+                        <RowMenu words label={`${t("common.more")} — ${c.name} – ${s.name}`}>
+                          <MenuItem icon={<UserCheck />} onSelect={() => setTeacherFor(s)}>
+                            {teacher ? t("school.structure.changeClassTeacher") : t("school.structure.setClassTeacher")}
+                          </MenuItem>
+                          <MenuSeparator />
+                          <MenuItem icon={<Trash2 />} danger onSelect={() => void remove(E.schoolAdmin.section(String(s.id)), `${c.name} – ${s.name}`)}>
+                            {t("school.structure.deleteSection")}
+                          </MenuItem>
+                        </RowMenu>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="border-t p-3">
+                  <Button variant="ghost" size="sm" className="w-full text-[hsl(var(--primary-ink))]" onClick={() => setAddSection(c)}>
+                    <Plus /> {t("school.structure.addSection")}
                   </Button>
-                  <Button size="icon-sm" variant="ghost" aria-label={t("common.delete")} onClick={() => void remove(E.schoolAdmin.class(String(c.id)), String(c.name))}>
-                    <Trash2 />
-                  </Button>
                 </div>
-              </div>
-              <p className="mt-2 flex items-center gap-1.5 text-sm">
-                <Users className="h-4 w-4 text-muted-foreground" /> {t("school.structure.studentsCount", { n: f.number(pickNum(c, "studentCount", "_count.students")) })}
-              </p>
-              <ul className="mt-4 flex-1 space-y-2">
-                {asList<Rec>(c.sections).map((s) => (
-                  <li key={String(s.id)} className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2">
-                    <Badge tone="primary" className="min-w-8 justify-center">
-                      {String(s.name)}
-                    </Badge>
-                    <div className="min-w-0 flex-1 text-sm">
-                      <p className="truncate">{pickStr(s, "classTeacher.fullName") || <span className="text-muted-foreground">{t("school.structure.noClassTeacher")}</span>}</p>
-                      <p className="text-xs text-muted-foreground">{t("school.structure.studentsCount", { n: f.number(pickNum(s, "studentCount", "_count.students")) })}</p>
-                    </div>
-                    <Button size="icon-sm" variant="ghost" aria-label={t("school.structure.setClassTeacher")} title={t("school.structure.setClassTeacher")} onClick={() => setTeacherFor(s)}>
-                      <UserCheck />
-                    </Button>
-                    <Button size="icon-sm" variant="ghost" aria-label={t("common.delete")} onClick={() => void remove(E.schoolAdmin.section(String(s.id)), `${c.name} – ${s.name}`)}>
-                      <Trash2 />
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => setAddSection(c)}>
-                <Plus /> {t("school.structure.addSection")}
-              </Button>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
       {editClass !== undefined && <ClassForm cls={editClass} onClose={() => setEditClass(undefined)} />}
@@ -206,6 +232,7 @@ function SectionForm({ cls, onClose }: { cls: Rec; onClose: () => void }) {
   const [name, setName] = useState("");
   const [room, setRoom] = useState("");
   const [capacity, setCapacity] = useState("40");
+  const [need, setNeed] = useState(false);
   const m = useMutation(() => api.post(E.schoolAdmin.classSections(String(cls.id)), compact({ name, roomNumber: room, capacity: capacity ? Number(capacity) : undefined })), {
     onSuccess: () => {
       toast.success(t("common.savedOk"));
@@ -223,7 +250,7 @@ function SectionForm({ cls, onClose }: { cls: Rec; onClose: () => void }) {
           <Button variant="outline" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button loading={m.pending} disabled={!name.trim()} onClick={() => void m.run()}>
+          <Button loading={m.pending} onClick={() => (name.trim() ? void m.run() : setNeed(true))}>
             {t("common.save")}
           </Button>
         </>
@@ -232,8 +259,8 @@ function SectionForm({ cls, onClose }: { cls: Rec; onClose: () => void }) {
       <div className="space-y-4">
         <FormError message={m.error?.message} />
         <FormGrid cols={3}>
-          <Field label={t("school.structure.sectionName")} error={m.fieldErrors.name}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="B" />
+          <Field label={t("school.structure.sectionName")} error={m.fieldErrors.name ?? (need && !name.trim() ? t("school.structure.needSectionName") : undefined)}>
+            <Input value={name} autoFocus onChange={(e) => setName(e.target.value)} placeholder="B" />
           </Field>
           <Field label={t("school.structure.room")} optional>
             <Input value={room} onChange={(e) => setRoom(e.target.value)} />

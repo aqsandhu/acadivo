@@ -12,7 +12,9 @@ import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
 import '../common/resource.dart';
+import '../common/report_charts.dart' show FactPill;
 import '../common/widgets.dart';
+import '../school/admin_parts.dart';
 import 'ai_models.dart';
 import 'ai_widgets.dart';
 
@@ -30,30 +32,40 @@ String featureName(String f) => switch (f) {
       _ => trKey('Online classes'),
     };
 
+/// One colour per plan level, the same on every plan screen.
+Area tierArea(String tier) => switch (tier) {
+      'BASIC' => Area.sky,
+      'STANDARD' => Area.pine,
+      'PREMIUM' => Area.marigold,
+      _ => Area.slate,
+    };
+
 /// "Normal use of Acadivo is free" — shown first on every pricing screen.
 class FreeBanner extends StatelessWidget {
   const FreeBanner({super.key});
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final tone = context.area(Area.leaf);
     return Container(
       key: const Key('free-banner'),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppTheme.success.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.success.withValues(alpha: 0.3)),
+        color: Color.alphaBlend(tone.soft, AppTheme.cardColor(t.colorScheme)),
+        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+        border: Border.all(color: tone.solid.withValues(alpha: 0.2)),
       ),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Icon(Icons.volunteer_activism_rounded, color: AppTheme.success, size: 30),
+        const AreaIcon(Area.leaf, Icons.volunteer_activism_rounded, size: 46),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(context.tr('Normal use of Acadivo is free'),
-                style: t.textTheme.titleMedium?.copyWith(color: AppTheme.success, fontWeight: FontWeight.w800)),
+            Text(context.tr('Normal use of Acadivo is free'), style: t.textTheme.titleMedium?.copyWith(color: tone.text)),
             const SizedBox(height: 4),
-            Text(context.tr(
-                'Attendance, homework, results, fees, messages and notices are free for every school, college and university — with no limit on students or teachers. You pay only for AI and premium features.')),
+            Text(
+                context.tr(
+                    'Attendance, homework, results, fees, messages and notices are free for every school, college and university — with no limit on students or teachers. You pay only for AI and premium features.'),
+                style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurface)),
           ]),
         ),
       ]),
@@ -127,54 +139,54 @@ class _PlanBillingScreenState extends ConsumerState<PlanBillingScreen> {
           final ending = jBool(s, ['cancelAtPeriodEnd']);
           final payments = jList(s['payments']);
           final plan = plans.valueOrNull?.institution.where((p) => p.tier == tier).firstOrNull;
+          final area = tierArea(tier);
+          final tone = context.area(area);
+          final percent = limit > 0 ? used * 100 / limit : 0.0;
           return ListView(padding: kPagePadding, children: [
-            const FreeBanner(),
-            const SizedBox(height: 14),
-            AppCard(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(context.tr('Current plan'), style: t.textTheme.labelLarge),
-                const SizedBox(height: 4),
+            // Where the school stands now: its plan, what it costs, how much AI is used.
+            Container(
+              key: const Key('current-plan'),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Color.alphaBlend(tone.soft, AppTheme.cardColor(t.colorScheme)),
+                borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+                border: Border.all(color: tone.solid.withValues(alpha: 0.2)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(children: [
+                  AreaIcon(area, Icons.workspace_premium_rounded, size: 52),
+                  const SizedBox(width: 14),
                   Expanded(
-                      child: Text(context.tr(tierName(tier)),
-                          key: const Key('current-tier'), style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800))),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(context.tr('Current plan'), style: t.textTheme.labelMedium?.copyWith(color: tone.text)),
+                      Text(context.tr(tierName(tier)), key: const Key('current-tier'), style: t.textTheme.headlineSmall),
+                      if (plan != null && paid) Text('${fmtMoney(plan.priceMonthly)} ${context.tr('/ month')}', style: t.textTheme.bodyMedium),
+                    ]),
+                  ),
                   if (paid) StatusChip(jStr(s, ['status'], 'ACTIVE')),
                 ]),
-                if (plan != null && paid) Text('${fmtMoney(plan.priceMonthly)} ${context.tr('/ month')}'),
-                const SizedBox(height: 4),
-                Text(
+                const SizedBox(height: 10),
+                IconWords(
+                  paid ? Icons.event_repeat_rounded : Icons.all_inclusive_rounded,
                   !paid
                       ? context.tr('Free, for as long as you like')
                       : renews == null
-                          ? ''
+                          ? context.tr(statusLabel(jStr(s, ['status'], 'ACTIVE')))
                           : ending
                               ? context.tr('Ends on {date}, then moves to Free', {'date': fmtDate(renews.toLocal(), context.lang)})
                               : context.tr('Renews on {date}', {'date': fmtDate(renews.toLocal(), context.lang)}),
-                  style: t.textTheme.bodySmall,
+                  color: t.colorScheme.onSurface,
                 ),
-                if (paid && !ending)
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: TextButton(
-                      key: const Key('plan-cancel'),
-                      style: TextButton.styleFrom(foregroundColor: AppTheme.danger),
-                      onPressed: _cancel,
-                      child: Text(context.tr('Cancel plan')),
-                    ),
-                  ),
-              ]),
-            ),
-            AppCard(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Divider(height: 24),
                 Text(context.tr('AI use this month'), style: t.textTheme.labelLarge),
                 const SizedBox(height: 6),
                 if (!paid && used == 0)
-                  Text(context.tr('AI is not part of the Free plan.'))
+                  Text(context.tr('AI is not part of the Free plan.'), style: t.textTheme.bodyMedium)
                 else ...[
                   Text(context.tr('{used} of {limit} requests', {'used': used, 'limit': limit}),
                       key: const Key('ai-usage-text'), style: t.textTheme.titleMedium),
                   const SizedBox(height: 8),
-                  PercentBar(percent: limit > 0 ? used * 100 / limit : 0, color: t.colorScheme.primary),
+                  PercentBar(percent: percent, color: percent >= 90 ? Tone.warn.color(t.colorScheme) : tone.solid),
                   if (jDate(s, ['aiUsage.resetsAt']) != null) ...[
                     const SizedBox(height: 6),
                     Text(
@@ -186,38 +198,54 @@ class _PlanBillingScreenState extends ConsumerState<PlanBillingScreen> {
                 ],
               ]),
             ),
+            const SizedBox(height: 12),
+            const FreeBanner(),
             SectionTitle(context.tr('Compare plans')),
             plans.when(
               loading: () => const SkeletonList(rows: 3),
               error: (e, _) => ErrorState(error: e, onRetry: () => ref.invalidate(plansProvider)),
               data: (p) => Column(children: [
                 for (final plan in p.institution)
-                  _PlanCard(
-                      plan: plan,
-                      current: plan.tier == tier,
-                      busy: _going == plan.tier,
-                      studentPlanOn: p.studentEnabled,
-                      onChoose: _going == null ? () => _choose(plan) : null),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _PlanCard(
+                        plan: plan,
+                        current: plan.tier == tier,
+                        busy: _going == plan.tier,
+                        studentPlanOn: p.studentEnabled,
+                        onChoose: _going == null ? () => _choose(plan) : null),
+                  ),
               ]),
             ),
             SectionTitle(context.tr('Payments')),
             if (payments.isEmpty)
               Text(context.tr('No payments yet'), style: t.textTheme.bodyMedium)
             else
-              for (final pay in payments)
-                AppCard(
-                  child: Row(children: [
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(context.tr(tierName(jStr(pay, ['tier'])))),
-                        Text(fmtDate(jDate(pay, ['paidAt', 'createdAt'])?.toLocal(), context.lang), style: t.textTheme.bodySmall),
-                      ]),
-                    ),
-                    Text(fmtMoney(jNum(pay, ['amount']))),
-                    const SizedBox(width: 8),
-                    StatusChip(jStr(pay, ['status'])),
-                  ]),
+              RowGroup(children: [
+                for (final pay in payments)
+                  ListRow(
+                    area: Area.marigold,
+                    icon: Icons.receipt_long_rounded,
+                    title: context.tr(tierName(jStr(pay, ['tier']))),
+                    subtitle: fmtDate(jDate(pay, ['paidAt', 'createdAt'])?.toLocal(), context.lang),
+                    trailing: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+                      BigNumber(fmtMoney(jNum(pay, ['amount'])), size: 15),
+                      const SizedBox(height: 2),
+                      StatusChip(jStr(pay, ['status'])),
+                    ]),
+                  ),
+              ]),
+            if (paid && !ending)
+              CarefulZone(children: [
+                ListRow(
+                  key: const Key('plan-cancel'),
+                  danger: true,
+                  icon: Icons.cancel_outlined,
+                  title: context.tr('Cancel plan'),
+                  subtitle: context.tr('AI features stay on until the end of the paid period. Normal use stays free.'),
+                  onTap: _cancel,
                 ),
+              ]),
           ]);
         },
       ),
@@ -235,48 +263,67 @@ class _PlanCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final s = t.colorScheme;
     final name = context.tr(tierName(plan.tier));
-    return Card(
+    final area = tierArea(plan.tier);
+    final tone = context.area(area);
+    return Container(
       key: Key('plan-${plan.tier}'),
-      shape: current
-          ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: t.colorScheme.primary, width: 2))
-          : null,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text(name, style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
-            if (current) StatusChip(context.tr('Your plan'), tone: Tone.good),
-          ]),
-          const SizedBox(height: 4),
-          Text(
-            // The Free plan's name already says "Free": show its price as Rs 0, not "Free" twice.
-            plan.priceMonthly > 0 ? '${fmtMoney(plan.priceMonthly)} ${context.tr('/ month')}' : '${fmtMoney(0)} ${context.tr('/ month')}',
-            style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 8),
-          InfoRow(context.tr('AI quality'), plan.modelLabel.isEmpty ? context.tr('No AI') : plan.modelLabel),
-          InfoRow(context.tr('AI requests a month'), plan.monthlyRequests > 0 ? '${plan.monthlyRequests}' : '—'),
-          const SizedBox(height: 6),
-          _Feature(text: context.tr('All school work, free'), on: true),
-          // The student AI plan is each student's own purchase: offered on every tier while the platform sells it.
-          for (final f in premiumFeatures)
-            _Feature(text: context.tr(featureName(f)), on: f == 'AI_STUDENT_VERIFY' ? studentPlanOn : plan.features.contains(f)),
-          if (!current && plan.priceMonthly > 0) ...[
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: BusyButton(
-                key: Key('choose-${plan.tier}'),
-                label: context.tr('Choose {plan}', {'plan': name}),
-                icon: Icons.auto_awesome_rounded,
-                busy: busy,
-                onPressed: onChoose,
-              ),
-            ),
-          ],
-        ]),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: AppTheme.cardColor(s),
+        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+        border: Border.all(color: current ? tone.solid : s.outlineVariant, width: current ? 2 : 1),
+        boxShadow: AppTheme.cardShadow(s),
       ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 12, 12),
+          color: Color.alphaBlend(tone.soft, AppTheme.cardColor(s)),
+          child: Row(children: [
+            AreaIcon(area, Icons.workspace_premium_rounded, size: 44),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, style: t.textTheme.titleLarge),
+                // The Free plan's name already says "Free": show its price as Rs 0, not "Free" twice.
+                Text('${fmtMoney(plan.priceMonthly > 0 ? plan.priceMonthly : 0)} ${context.tr('/ month')}',
+                    style: t.textTheme.titleSmall?.copyWith(color: tone.text)),
+              ]),
+            ),
+            if (current) StatusChip(context.tr('Your plan'), tone: Tone.good, icon: Icons.check_circle_rounded),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Wrap(spacing: 8, runSpacing: 6, children: [
+              FactPill(Icons.auto_awesome_rounded, plan.modelLabel.isEmpty ? context.tr('No AI') : plan.modelLabel,
+                  area: plan.modelLabel.isEmpty ? Area.slate : Area.violet),
+              if (plan.monthlyRequests > 0)
+                FactPill(Icons.bolt_rounded, context.tr('{n} AI requests a month', {'n': fmtCount(plan.monthlyRequests)}), area: Area.violet),
+            ]),
+            const SizedBox(height: 8),
+            _Feature(text: context.tr('All school work, free'), on: true),
+            // The student AI plan is each student's own purchase: offered on every tier while the platform sells it.
+            for (final f in premiumFeatures)
+              _Feature(text: context.tr(featureName(f)), on: f == 'AI_STUDENT_VERIFY' ? studentPlanOn : plan.features.contains(f)),
+            if (!current && plan.priceMonthly > 0) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: BusyButton(
+                  key: Key('choose-${plan.tier}'),
+                  label: context.tr('Choose {plan}', {'plan': name}),
+                  icon: Icons.auto_awesome_rounded,
+                  busy: busy,
+                  onPressed: onChoose,
+                ),
+              ),
+            ],
+          ]),
+        ),
+      ]),
     );
   }
 }
@@ -287,13 +334,14 @@ class _Feature extends StatelessWidget {
   final bool on;
   @override
   Widget build(BuildContext context) {
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final t = Theme.of(context);
+    final muted = t.colorScheme.onSurfaceVariant;
     return Padding(
-      padding: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.only(top: 6),
       child: Row(children: [
-        Icon(on ? Icons.check_rounded : Icons.remove_rounded, size: 18, color: on ? AppTheme.success : muted),
-        const SizedBox(width: 6),
-        Expanded(child: Text(text, style: TextStyle(color: on ? null : muted))),
+        Icon(on ? Icons.check_circle_rounded : Icons.remove_circle_outline_rounded, size: 18, color: on ? Tone.good.color(t.colorScheme) : muted.withValues(alpha: 0.6)),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: t.textTheme.bodyMedium?.copyWith(color: on ? null : muted))),
       ]),
     );
   }
@@ -326,7 +374,13 @@ class SuperAiSettingsScreen extends StatelessWidget {
         child: Scaffold(
           appBar: AppBar(
             title: Text(context.tr('AI models & pricing')),
-            bottom: TabBar(tabs: [Tab(text: context.tr('Settings')), Tab(text: context.tr('Usage by school'))]),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(52),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: TabBar(tabs: [Tab(height: 40, text: context.tr('Settings')), Tab(height: 40, text: context.tr('Usage by school'))]),
+              ),
+            ),
           ),
           body: const TabBarView(children: [_AiSettingsForm(), _AiUsage()]),
         ),
@@ -451,6 +505,41 @@ class _AiSettingsFormState extends ConsumerState<_AiSettingsForm> {
     setState(() => target[parts.last] = list);
   }
 
+  Widget _num_(String key, String label, Object? value, {Key? fieldKey, String? help, String? unit}) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextField(
+          key: fieldKey,
+          controller: _c(key, value),
+          keyboardType: TextInputType.number,
+          textDirection: TextDirection.ltr,
+          textAlign: appStart(context),
+          decoration: InputDecoration(labelText: context.tr(label), helperText: help == null ? null : context.tr(help), helperMaxLines: 5, suffixText: unit),
+        ),
+      );
+
+  /// The AI companies as chips; only the ones switched on can be chosen.
+  Widget _providerChips(Key key, List<String> ids, String? value, ValueChanged<String> onPicked, String Function(String) name) =>
+      Wrap(key: key, spacing: 8, runSpacing: 8, children: [
+        for (final id in ids)
+          ChoiceChip(
+            key: Key('${(key as ValueKey<String>).value}-$id'),
+            showCheckmark: false,
+            label: Text(name(id)),
+            selected: value == id,
+            onSelected: (_) => onPicked(id),
+          ),
+      ]);
+
+  Widget _tick(String title, bool value, ValueChanged<bool> onChanged, {String? subtitle}) => CheckboxListTile(
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        dense: true,
+        value: value,
+        title: Text(title, style: Theme.of(context).textTheme.bodyLarge),
+        subtitle: subtitle == null ? null : Text(subtitle),
+        onChanged: (v) => onChanged(v ?? false),
+      );
+
   @override
   Widget build(BuildContext context) {
     final s = _s;
@@ -463,137 +552,150 @@ class _AiSettingsFormState extends ConsumerState<_AiSettingsForm> {
           ]
         : asJson(s['providersEnabled']).keys.toList();
     final enabled = asJson(s['providersEnabled']);
-    return ListView(padding: kPagePadding, children: [
-      const FreeBanner(),
-      if (jStr(s, ['mode']).isNotEmpty) ...[
-        const SizedBox(height: 10),
-        StatusChip(
-          context.tr(jStr(s, ['mode']) == 'live'
-              ? 'Live: real AI providers are used.'
-              : 'Test mode: AI answers are simulated, nothing is charged.'),
-          tone: jStr(s, ['mode']) == 'live' ? Tone.good : Tone.info,
-        ),
-      ],
-      SectionTitle(context.tr('Premium features')),
-      Text(context.tr('Ticked features need a paid plan. Everything else is free for every school.'), style: t.textTheme.bodySmall),
-      for (final f in premiumFeatures)
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          value: _list(s['premiumFeatures']).contains(f),
-          title: Text(context.tr(featureName(f))),
-          onChanged: (v) => _toggle('premiumFeatures', f, v ?? false),
-        ),
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        value: jBool(s, ['teacherAiEnabled'], true),
-        title: Text(context.tr('Teacher AI helper is on')),
-        onChanged: (v) => setState(() => s['teacherAiEnabled'] = v),
-      ),
-      SectionTitle(context.tr('AI providers')),
-      for (final id in providerIds)
-        SwitchListTile(
-          key: Key('provider-$id'),
-          contentPadding: EdgeInsets.zero,
-          value: enabled[id] != false,
-          // Brand names stay as they are; the two descriptive entries read in the app language.
-          title: Text(switch (id) {
-            'MOCK' => context.tr('Mock (no network)'),
-            'CUSTOM' => context.tr('Custom OpenAI-compatible endpoint'),
-            _ => jStr(providers.where((p) => jStr(p, ['id']) == id).firstOrNull, ['label'], id),
-          }),
-          subtitle: providers.isEmpty
-              ? null
-              : Text(context
-                  .tr(jBool(providers.firstWhere((p) => jStr(p, ['id']) == id), ['configured']) ? 'Ready' : 'No API key on the server')),
-          onChanged: (v) => setState(() => enabled[id] = v),
-        ),
-      SectionTitle(context.tr('AI model for each plan')),
-      for (final tier in _paid) ...[
-        AppCard(
-          key: Key('ai-tier-$tier'),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(context.tr(tierName(tier)), style: t.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            AppDropdown<String>(
-              value: providerIds.contains(jStr(s, ['tiers.$tier.provider'])) ? jStr(s, ['tiers.$tier.provider']) : null,
-              decoration: InputDecoration(labelText: context.tr('Provider')),
-              items: [for (final id in providerIds) DropdownMenuItem(value: id, child: Text(id))],
-              onChanged: (v) => setState(() => asJson(s['tiers'])[tier]['provider'] = v),
+    // Brand names stay as they are; the two descriptive entries read in the app language.
+    String providerName(String id) => switch (id) {
+          'MOCK' => context.tr('Mock (no network)'),
+          'CUSTOM' => context.tr('Custom OpenAI-compatible endpoint'),
+          _ => jStr(providers.where((p) => jStr(p, ['id']) == id).firstOrNull, ['label'], id),
+        };
+    final live = jStr(s, ['mode']) == 'live';
+    return Column(children: [
+      Expanded(
+        child: ListView(padding: kPagePadding, children: [
+          if (jStr(s, ['mode']).isNotEmpty) ...[
+            HintStrip(
+              context.tr(live ? 'Live: real AI providers are used.' : 'Test mode: AI answers are simulated, nothing is charged.'),
+              icon: live ? Icons.bolt_rounded : Icons.science_rounded,
+              tone: live ? Tone.good : Tone.info,
             ),
-            const SizedBox(height: 10),
-            TextField(
-                controller: _c('$tier.model', jStr(s, ['tiers.$tier.model'])),
-                textDirection: TextDirection.ltr,
-                decoration: InputDecoration(labelText: context.tr('Model'))),
-            const SizedBox(height: 10),
-            TextField(
-                controller: _c('$tier.label', jStr(s, ['tiers.$tier.label'])),
-                decoration: InputDecoration(labelText: context.tr('Name shown to schools'))),
-            const SizedBox(height: 10),
-            TextField(
-                key: Key('ai-tier-$tier-requests'),
-                controller: _c('$tier.requests', jInt(s, ['tiers.$tier.monthlyRequests'])),
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(labelText: context.tr('Requests a month'))),
-            const SizedBox(height: 6),
-            for (final f in _institutionFeatures)
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: _list(jAt(s, 'tiers.$tier.features')).contains(f),
-                title: Text(context.tr(featureName(f))),
-                onChanged: (v) => _toggle('tiers.$tier.features', f, v ?? false),
+            const SizedBox(height: 12),
+          ],
+          const FreeBanner(),
+          const SizedBox(height: 14),
+          SettingsCard(
+            title: context.tr('Premium features'),
+            about: context.tr('Ticked features need a paid plan. Everything else is free for every school.'),
+            icon: Icons.workspace_premium_rounded,
+            area: Area.marigold,
+            children: [
+              for (final f in premiumFeatures)
+                _tick(context.tr(featureName(f)), _list(s['premiumFeatures']).contains(f), (v) => _toggle('premiumFeatures', f, v)),
+              const Divider(height: 16),
+              PlainSwitch(
+                title: context.tr('Teacher AI helper is on'),
+                subtitle: context.tr('Switch off to stop AI help for teachers in every school at once.'),
+                value: jBool(s, ['teacherAiEnabled'], true),
+                onChanged: (v) => setState(() => s['teacherAiEnabled'] = v),
               ),
-          ]),
-        ),
-      ],
-      SectionTitle(context.tr('Student AI plan')),
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        value: jBool(s, ['student.enabled'], true),
-        title: Text(context.tr('Student AI plan is on sale')),
-        onChanged: (v) => setState(() => asJson(s['student'])['enabled'] = v),
+            ],
+          ),
+          SettingsCard(
+            title: context.tr('AI providers'),
+            about: context.tr('The companies whose AI answers the questions. Switch on the ones you have a key for.'),
+            icon: Icons.hub_rounded,
+            area: Area.violet,
+            children: [
+              for (final id in providerIds)
+                SwitchListTile(
+                  key: Key('provider-$id'),
+                  contentPadding: EdgeInsets.zero,
+                  value: enabled[id] != false,
+                  title: Text(providerName(id), style: t.textTheme.titleSmall),
+                  subtitle: providers.isEmpty
+                      ? null
+                      : Builder(builder: (context) {
+                          final ready = jBool(providers.firstWhere((p) => jStr(p, ['id']) == id), ['configured']);
+                          return Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: StatusChip(context.tr(ready ? 'Ready' : 'No API key on the server'),
+                                  tone: ready ? Tone.good : Tone.warn, icon: ready ? Icons.check_rounded : Icons.key_off_rounded),
+                            ),
+                          );
+                        }),
+                  onChanged: (v) => setState(() => enabled[id] = v),
+                ),
+              const SizedBox(height: 6),
+            ],
+          ),
+          SectionTitle(context.tr('AI model for each plan')),
+          for (final tier in _paid)
+            SettingsCard(
+              key: Key('ai-tier-$tier'),
+              title: context.tr(tierName(tier)),
+              about: context.tr('Which AI answers for schools on this plan, and how much they may use.'),
+              icon: Icons.workspace_premium_rounded,
+              area: tierArea(tier),
+              children: [
+                Text(context.tr('Provider'), style: t.textTheme.labelLarge),
+                const SizedBox(height: 8),
+                _providerChips(Key('ai-tier-$tier-provider'), providerIds, jStr(s, ['tiers.$tier.provider']),
+                    (v) => setState(() => asJson(s['tiers'])[tier]['provider'] = v), providerName),
+                const SizedBox(height: 14),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: TextField(
+                      controller: _c('$tier.label', jStr(s, ['tiers.$tier.label'])),
+                      decoration: InputDecoration(labelText: context.tr('Name shown to schools'))),
+                ),
+                _num_('$tier.requests', 'Requests a month', jInt(s, ['tiers.$tier.monthlyRequests']), fieldKey: Key('ai-tier-$tier-requests')),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: TextField(
+                      controller: _c('$tier.model', jStr(s, ['tiers.$tier.model'])),
+                      textDirection: TextDirection.ltr,
+                      textAlign: appStart(context),
+                      decoration: InputDecoration(
+                          labelText: context.tr('Model'), helperText: context.tr("The model's exact name, as the provider writes it."), helperMaxLines: 2)),
+                ),
+                const SizedBox(height: 6),
+                Text(context.tr('This plan includes'), style: t.textTheme.labelLarge),
+                for (final f in _institutionFeatures)
+                  _tick(context.tr(featureName(f)), _list(jAt(s, 'tiers.$tier.features')).contains(f), (v) => _toggle('tiers.$tier.features', f, v)),
+                const SizedBox(height: 6),
+              ],
+            ),
+          SettingsCard(
+            title: context.tr('Student AI plan'),
+            about: context.tr("A family buys this for one child: AI checks and explains the teacher's answers."),
+            icon: Icons.auto_awesome_rounded,
+            area: Area.violet,
+            children: [
+              PlainSwitch(
+                title: context.tr('Student AI plan is on sale'),
+                value: jBool(s, ['student.enabled'], true),
+                onChanged: (v) => setState(() => asJson(s['student'])['enabled'] = v),
+              ),
+              const SizedBox(height: 8),
+              _num_('student.price', 'Price a month (Rs)', jNum(s, ['student.priceMonthly']), fieldKey: const Key('ai-student-price')),
+              _num_('student.daily', 'Checks a day on the main model', jInt(s, ['student.dailySoftLimit']),
+                  fieldKey: const Key('ai-student-daily'),
+                  help:
+                      'No monthly count. After this many checks in a day (Pakistan time, resets at midnight) checks continue on the fallback model — the student is never stopped.'),
+              _num_('student.cap', 'Safety cap a day (then paused till midnight)', jInt(s, ['student.dailyHardCap']), fieldKey: const Key('ai-student-cap')),
+              Text(context.tr('Fallback model after the daily limit'), style: t.textTheme.labelLarge),
+              Text(context.tr('Usually the cheapest model you have (for example DeepSeek).'), style: t.textTheme.bodySmall),
+              const SizedBox(height: 8),
+              _providerChips(const Key('ai-student-fallback-provider'), providerIds, jStr(s, ['student.fallbackProvider']),
+                  (v) => setState(() => asJson(s['student'])['fallbackProvider'] = v), providerName),
+              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: TextField(
+                    key: const Key('ai-student-fallback-model'),
+                    controller: _c('student.fallbackModel', jStr(s, ['student.fallbackModel'])),
+                    textDirection: TextDirection.ltr,
+                    textAlign: appStart(context),
+                    decoration: InputDecoration(labelText: context.tr('Model'))),
+              ),
+            ],
+          ),
+        ]),
       ),
-      TextField(
-          key: const Key('ai-student-price'),
-          controller: _c('student.price', jNum(s, ['student.priceMonthly'])),
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(labelText: context.tr('Price a month (Rs)'))),
-      const SizedBox(height: 10),
-      TextField(
-          key: const Key('ai-student-daily'),
-          controller: _c('student.daily', jInt(s, ['student.dailySoftLimit'])),
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-              labelText: context.tr('Checks a day on the main model'),
-              helperMaxLines: 4,
-              helperText: context.tr(
-                  'No monthly count. After this many checks in a day (Pakistan time, resets at midnight) checks continue on the fallback model — the student is never stopped.'))),
-      const SizedBox(height: 10),
-      TextField(
-          key: const Key('ai-student-cap'),
-          controller: _c('student.cap', jInt(s, ['student.dailyHardCap'])),
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(labelText: context.tr('Safety cap a day (then paused till midnight)'))),
-      const SizedBox(height: 10),
-      AppDropdown<String>(
-        key: const Key('ai-student-fallback-provider'),
-        value: providerIds.contains(jStr(s, ['student.fallbackProvider'])) ? jStr(s, ['student.fallbackProvider']) : null,
-        decoration: InputDecoration(
-            labelText: context.tr('Fallback model after the daily limit'),
-            helperText: context.tr('Usually the cheapest model you have (for example DeepSeek).')),
-        items: [for (final id in providerIds) DropdownMenuItem(value: id, child: Text(id))],
-        onChanged: (v) => setState(() => asJson(s['student'])['fallbackProvider'] = v),
+      StickyBar(
+        child: BusyButton(key: const Key('ai-settings-save'), label: context.tr('Save'), icon: Icons.save_rounded, busy: _saving, onPressed: _save),
       ),
-      const SizedBox(height: 10),
-      TextField(
-          key: const Key('ai-student-fallback-model'),
-          controller: _c('student.fallbackModel', jStr(s, ['student.fallbackModel'])),
-          textDirection: TextDirection.ltr,
-          decoration: InputDecoration(labelText: context.tr('Model'))),
-      const SizedBox(height: 20),
-      BusyButton(key: const Key('ai-settings-save'), label: context.tr('Save'), icon: Icons.save_rounded, busy: _saving, onPressed: _save),
-      const SizedBox(height: 24),
     ]);
   }
 }
@@ -608,42 +710,64 @@ class _AiUsage extends StatelessWidget {
           final t = Theme.of(context);
           final schools = jList(d['schools']);
           return ListView(padding: kPagePadding, children: [
-            Row(children: [
-              Expanded(
-                  child: StatTile(
-                      label: context.tr('AI requests this month'),
-                      value: '${jInt(d, ['totals.requests'])}',
-                      icon: Icons.smart_toy_outlined)),
-              const SizedBox(width: 10),
-              Expanded(
-                  child: StatTile(
-                      label: context.tr('Estimated AI cost this month'),
-                      value: fmtMoney(jNum(d, ['totals.costPkr'])),
-                      icon: Icons.payments_outlined)),
+            StatGrid([
+              StatTile(
+                  label: context.tr('AI requests this month'),
+                  value: fmtCount(jInt(d, ['totals.requests'])),
+                  icon: Icons.auto_awesome_rounded,
+                  area: Area.violet),
+              StatTile(
+                  label: context.tr('Estimated AI cost this month'),
+                  value: fmtMoney(jNum(d, ['totals.costPkr'])),
+                  icon: Icons.payments_rounded,
+                  area: Area.marigold),
             ]),
-            const SizedBox(height: 10),
+            const SizedBox(height: 4),
             if (schools.isEmpty)
-              EmptyState(message: context.tr('No AI use yet this month'), icon: Icons.smart_toy_outlined)
-            else
+              FriendlyEmpty(compact: true, area: Area.violet, message: context.tr('No AI use yet this month'))
+            else ...[
+              SectionTitle(context.tr('Usage by school')),
               for (final s in schools)
-                AppCard(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Expanded(child: Text('${jStr(s, ['name'])} · ${jStr(s, ['code'])}', style: t.textTheme.titleSmall)),
-                      StatusChip(context.tr(tierName(jStr(s, ['tier']))), tone: Tone.info),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: AppCard(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(jStr(s, ['name']), style: t.textTheme.titleSmall),
+                            Text(dotted([ltrIsolate(jStr(s, ['code'])), context.tr(tierName(jStr(s, ['tier'])))]), style: t.textTheme.bodySmall),
+                          ]),
+                        ),
+                        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                          BigNumber(fmtMoney(jNum(s, ['costPkr'])), size: 16),
+                          Text(context.tr('Est. cost'), style: t.textTheme.labelSmall),
+                        ]),
+                      ]),
+                      const SizedBox(height: 10),
+                      Row(children: [
+                        Expanded(child: Text(context.tr('Teacher AI'), style: t.textTheme.bodySmall)),
+                        Text(
+                            jInt(s, ['teacher.limit']) > 0
+                                ? '${fmtCount(jInt(s, ['teacher.requests']))} / ${fmtCount(jInt(s, ['teacher.limit']))}'
+                                : fmtCount(jInt(s, ['teacher.requests'])),
+                            textDirection: TextDirection.ltr,
+                            style: t.textTheme.labelMedium),
+                      ]),
+                      if (jInt(s, ['teacher.limit']) > 0) ...[
+                        const SizedBox(height: 4),
+                        PercentBar(percent: jInt(s, ['teacher.requests']) * 100 / jInt(s, ['teacher.limit']), color: context.area(tierArea(jStr(s, ['tier']))).solid),
+                      ],
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 8, runSpacing: 6, children: [
+                        FactPill(Icons.school_rounded, '${context.tr('Student checks')}: ${fmtCount(jInt(s, ['student.requests']))}', area: Area.violet),
+                        if (jInt(s, ['student.fallbackChecks']) > 0)
+                          FactPill(Icons.swap_horiz_rounded, '${context.tr('On the fallback model')}: ${fmtCount(jInt(s, ['student.fallbackChecks']))}', area: Area.slate),
+                      ]),
                     ]),
-                    const SizedBox(height: 6),
-                    InfoRow(
-                        context.tr('Teacher AI'),
-                        jInt(s, ['teacher.limit']) > 0
-                            ? '${jInt(s, ['teacher.requests'])} / ${jInt(s, ['teacher.limit'])}'
-                            : '${jInt(s, ['teacher.requests'])}'),
-                    InfoRow(context.tr('Student checks'), '${jInt(s, ['student.requests'])}'),
-                    if (jInt(s, ['student.fallbackChecks']) > 0)
-                      InfoRow(context.tr('On the fallback model'), '${jInt(s, ['student.fallbackChecks'])}'),
-                    InfoRow(context.tr('Est. cost'), fmtMoney(jNum(s, ['costPkr']))),
-                  ]),
+                  ),
                 ),
+            ],
           ]);
         },
       );

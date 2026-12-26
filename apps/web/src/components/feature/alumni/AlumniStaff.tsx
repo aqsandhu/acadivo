@@ -4,7 +4,7 @@
  * post events and news, review alumni job posts, approve mentorship requests.
  */
 import { useMemo, useState } from "react";
-import { GraduationCap, Pencil, Plus, Trash2, Undo2, Users } from "lucide-react";
+import { Check, ChevronRight, ClipboardCheck, GraduationCap, HeartHandshake, Megaphone, Pencil, Plus, Trash2, Undo2, Users, X } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -14,7 +14,9 @@ import { useClasses } from "@/lib/hooks/school";
 import { useFormat } from "@/lib/i18n/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { Badge } from "@/components/ui/badge";
+import { AreaIcon } from "@/components/ui/area-icon";
 import { Button } from "@/components/ui/button";
+import { ChipGroup } from "@/components/ui/chips";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useConfirm } from "@/components/ui/confirm";
 import { DataTable } from "@/components/ui/data-table";
@@ -27,7 +29,7 @@ import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toaster";
-import { NoteDialog, PostFeed, PostForm, RequestList, str } from "./AlumniParts";
+import { Byline, NoteDialog, PostFeed, PostForm, RequestList, str } from "./AlumniParts";
 
 type Tab = "members" | "posts" | "review" | "mentorship";
 
@@ -36,17 +38,40 @@ export function AlumniStaff() {
   const [tab, setTab] = useState<Tab>("members");
   const pending = useApi<Rec[]>(E.alumni.posts, { status: "PENDING", limit: 1 });
   const waiting = useApi<Rec[]>(E.alumni.requests, { status: "PENDING_ADMIN", limit: 1 });
+  const nPosts = pending.meta?.total ?? 0;
+  const nRequests = waiting.meta?.total ?? 0;
   return (
     <div className="page-container">
       <PageHeader icon={<GraduationCap />} title={t("alumni.title")} description={t("alumni.subStaff")} />
+      {/* What waits for the office, said plainly; each row opens its tab. */}
+      {(nPosts > 0 || nRequests > 0) && (
+        <ul className="surface mb-5 divide-y overflow-hidden" data-testid="alumni-needs-you">
+          {[
+            ...(nPosts > 0 ? [{ tab: "review" as Tab, area: "rose" as const, icon: <ClipboardCheck />, title: t("alumni.staff.postsWaiting", { n: nPosts }) }] : []),
+            ...(nRequests > 0 ? [{ tab: "mentorship" as Tab, area: "coral" as const, icon: <HeartHandshake />, title: t("alumni.staff.requestsWaiting", { n: nRequests }) }] : []),
+          ].map((x) => (
+            <li key={x.tab}>
+              <button type="button" onClick={() => setTab(x.tab)} className="flex min-h-[60px] w-full items-center gap-3 p-3.5 text-start transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                <AreaIcon area={x.area} size={40}>
+                  {x.icon}
+                </AreaIcon>
+                <span className="min-w-0 flex-1 font-medium leading-snug">{x.title}</span>
+                <span className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-primary">
+                  {t("alumni.staff.review")} <ChevronRight className="h-4 w-4 rtl:-scale-x-100" aria-hidden />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <Tabs
         className="mb-5"
         label={t("alumni.title")}
         value={tab}
         onChange={setTab}
         items={[
-          { value: "members", label: t("alumni.tabs.members") },
-          { value: "posts", label: t("alumni.tabs.posts") },
+          { value: "members", label: t("alumni.tabs.members"), icon: <Users /> },
+          { value: "posts", label: t("alumni.tabs.posts"), icon: <Megaphone /> },
           { value: "review", label: t("alumni.tabs.review"), count: pending.meta?.total || undefined },
           { value: "mentorship", label: t("alumni.tabs.mentorship"), count: waiting.meta?.total || undefined },
         ]}
@@ -116,7 +141,19 @@ function MembersTab() {
         meta={members.meta}
         onPage={setPage}
         rowKey={(r) => str(r.id)}
-        empty={<EmptyState icon={<Users className="h-7 w-7" aria-hidden />} title={t("alumni.members.none")} description={t("alumni.members.noneHint")} />}
+        empty={
+          <EmptyState
+            area="indigo"
+            icon={<GraduationCap className="h-7 w-7" aria-hidden />}
+            title={t("alumni.members.none")}
+            description={t("alumni.members.noneHint")}
+            action={
+              <Button onClick={() => setMove(true)}>
+                <GraduationCap /> {t("alumni.members.move")}
+              </Button>
+            }
+          />
+        }
         columns={[
           {
             key: "name",
@@ -283,9 +320,7 @@ function PostsTab() {
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="w-full sm:w-56">
-          <Select aria-label={t("alumni.post.kind")} value={kind} onChange={(e) => setKind(e.target.value)} options={["EVENT", "NEWS", "JOB", "INTERNSHIP"].map((k) => ({ value: k, label: tx(`alumni.post.${k}`, k) }))} placeholder={t("common.all")} />
-        </div>
+        <ChipGroup single label={t("alumni.post.kind")} value={[kind]} onChange={(v) => setKind(v[0] ?? "")} options={[{ value: "", label: t("common.all") }, ...["EVENT", "NEWS", "JOB", "INTERNSHIP"].map((k) => ({ value: k, label: tx(`alumni.post.${k}`, k) }))]} />
         <Button onClick={() => setEdit(null)}>
           <Plus /> {t("alumni.post.add")}
         </Button>
@@ -293,7 +328,19 @@ function PostsTab() {
       <PostFeed
         query={{ kind: kind || undefined, status: "APPROVED" }}
         canDiscuss
-        empty={<EmptyState title={t("alumni.post.none")} />}
+        empty={
+          <EmptyState
+            illustration="plane"
+            area="indigo"
+            title={t("alumni.post.none")}
+            description={t("alumni.staff.noPostsHint")}
+            action={
+              <Button onClick={() => setEdit(null)}>
+                <Plus /> {t("alumni.post.add")}
+              </Button>
+            }
+          />
+        }
         actionsFor={(p) => (
           <>
             {p.kind === "EVENT" && (
@@ -323,9 +370,7 @@ function PostsTab() {
                 <li key={str(a.userId)} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                   <div className="min-w-0">
                     <p className="truncate font-medium">{str(a.name)}</p>
-                    <p className="text-xs text-muted-foreground ltr-nums">
-                      {a.batchYear ? t("alumni.batchOf", { year: str(a.batchYear) }) : ""} · {fmt.relative(a.at)}
-                    </p>
+                    <Byline parts={[a.batchYear ? t("alumni.batchOf", { year: str(a.batchYear) }) : null, fmt.relative(a.at)]} />
                   </div>
                   <Badge tone={a.status === "GOING" ? "success" : a.status === "MAYBE" ? "warning" : "neutral"}>{tx(`alumni.post.${a.status}`, str(a.status))}</Badge>
                 </li>
@@ -347,14 +392,14 @@ function ReviewTab() {
       <PostFeed
         query={{ status: "PENDING" }}
         canDiscuss={false}
-        empty={<EmptyState title={t("alumni.post.noneReview")} />}
-        actionsFor={(p) => (
+        empty={<EmptyState illustration="done" area="leaf" title={t("alumni.post.noneReview")} description={t("alumni.staff.noReviewHint")} />}
+        decisionFor={(p) => (
           <>
-            <Button size="sm" onClick={() => setDecide({ post: p, decision: "APPROVED" })}>
-              {t("alumni.post.approve")}
+            <Button variant="outline" className="min-h-[48px] sm:order-1" onClick={() => setDecide({ post: p, decision: "REJECTED" })}>
+              <X aria-hidden /> {t("alumni.post.reject")}
             </Button>
-            <Button size="sm" variant="outline" onClick={() => setDecide({ post: p, decision: "REJECTED" })}>
-              {t("alumni.post.reject")}
+            <Button className="min-h-[48px] sm:order-2" onClick={() => setDecide({ post: p, decision: "APPROVED" })}>
+              <Check aria-hidden /> {t("alumni.post.approve")}
             </Button>
           </>
         )}

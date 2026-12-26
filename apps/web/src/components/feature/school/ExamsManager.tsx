@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Pencil, Plus, Trash2, Trophy } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { Ban, CalendarClock, CircleCheck, Pencil, PlayCircle, Plus, Trash2, Trophy } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -10,10 +10,14 @@ import type { Rec } from "@/lib/api/types";
 import { useClasses, useSubjects } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { currentAcademicYear, isoToDateInput } from "@/lib/utils";
+import { cn, currentAcademicYear, isoToDateInput } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
-import { DataTable } from "@/components/ui/data-table";
+import { AreaIcon } from "@/components/ui/area-icon";
+import { ChipGroup } from "@/components/ui/chips";
+import { Pagination } from "@/components/ui/pagination";
+import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
+import { MenuItem, MenuSeparator, RowMenu } from "@/components/feature/school/RowMenu";
 import { Modal } from "@/components/ui/dialog";
 import { Field, FormError, FormGrid } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -31,6 +35,8 @@ const STATUS_CLASS: Record<string, string> = {
   CANCELLED: "bg-destructive/10 text-destructive",
 };
 
+const STATUS_ICON: Record<string, ReactNode> = { SCHEDULED: <CalendarClock />, ONGOING: <PlayCircle />, COMPLETED: <CircleCheck /> };
+
 export function ExamsManager() {
   const { t, tx } = useI18n();
   const f = useFormat();
@@ -39,12 +45,15 @@ export function ExamsManager() {
   const { classOptions } = useClasses();
   const [classId, setClassId] = useState("");
   const [page, setPage] = useState(1);
-  const q = useApi<unknown>(E.exams.list, { classId: classId || undefined, page, limit: 20 });
+  const q = useApi<unknown>(E.exams.list, { classId: classId || undefined, page, limit: 60 });
   const [edit, setEdit] = useState<Rec | null | undefined>(undefined);
+  const rows = q.data ? asList<Rec>(q.data) : undefined;
 
   const setStatus = async (r: Rec, status: string) => {
+    if (status === "CANCELLED" && !(await confirm({ title: t("school.exams.cancelAsk"), body: String(r.name), danger: true, confirmLabel: t("school.exams.markAs", { status: tx("enums.examStatus.CANCELLED") }) }))) return;
     try {
       await api.patch(E.exams.status(String(r.id)), { status });
+      toast.success(t("school.exams.statusSaved", { name: String(r.name), status: tx(`enums.examStatus.${status}`) }));
       invalidate(E.exams.list);
     } catch (e) {
       toast.error((e as Error).message);
@@ -61,6 +70,18 @@ export function ExamsManager() {
     }
   };
 
+  // One card per class and exam round ("Class 5 · Mid-term · First term"), its papers inside.
+  const groups = useMemo(() => {
+    const map = new Map<string, { key: string; className: string; type: string; term: string; rows: Rec[] }>();
+    for (const r of rows ?? []) {
+      const key = [r.classId ?? r.class?.id, r.type, r.term ?? "", r.academicYear ?? ""].join("|");
+      if (!map.has(key)) map.set(key, { key, className: pickStr(r, "class.name"), type: String(r.type), term: String(r.term ?? ""), rows: [] });
+      map.get(key)!.rows.push(r);
+    }
+    return [...map.values()];
+  }, [rows]);
+  const classChips = [{ value: "", label: t("school.people.allClasses") }, ...classOptions];
+
   return (
     <div className="page-container">
       <PageHeader
@@ -68,79 +89,111 @@ export function ExamsManager() {
         title={t("classroom.marks.examsTitle")}
         description={t("classroom.marks.examsSub")}
         actions={
-          <>
-            <div className="w-44">
-              <Select aria-label={t("common.class")} className="h-10" value={classId} onChange={(e) => { setClassId(e.target.value); setPage(1); }} options={classOptions} placeholder={t("school.people.allClasses")} />
-            </div>
-            <Button onClick={() => setEdit(null)}>
-              <Plus /> {t("classroom.marks.addExam")}
-            </Button>
-          </>
+          <Button onClick={() => setEdit(null)}>
+            <Plus /> {t("classroom.marks.addExam")}
+          </Button>
         }
       />
-      <DataTable
-        rows={q.data ? asList<Rec>(q.data) : undefined}
-        loading={q.loading}
-        error={q.error}
-        onRetry={() => void q.reload()}
-        meta={q.meta}
-        onPage={setPage}
-        rowKey={(r) => String(r.id)}
-        columns={[
-          {
-            key: "name",
-            header: t("classroom.marks.examName"),
-            primary: true,
-            cell: (r) => (
-              <div>
-                <p className="font-medium">{String(r.name)}</p>
-                <p className="text-xs text-muted-foreground">
-                  {tx(`enums.examType.${r.type}`)}
-                  {r.term ? ` · ${tx(`classroom.terms.${r.term}`)}` : ""}
-                </p>
-              </div>
-            ),
-          },
-          { key: "class", header: t("common.class"), cell: (r) => pickStr(r, "class.name") },
-          { key: "subject", header: t("common.subject"), cell: (r) => (r.subject ? pickStr(r, "subject.name") : t("classroom.marks.allSubjects")) },
-          { key: "date", header: t("classroom.marks.startDate"), mobileHidden: true, cell: (r) => f.date(r.startDate) },
-          { key: "max", header: t("classroom.homework.maxMarks"), mobileHidden: true, cell: (r) => <span className="ltr-nums">{String(r.maxMarks)}</span> },
-          { key: "entered", header: t("classroom.marks.marksEntered"), mobileHidden: true, cell: (r) => <span className="ltr-nums">{f.number(pickNum(r, "_count.marks"))}</span> },
-          {
-            key: "status",
-            header: t("common.status"),
-            cell: (r) => (
-              <select
-                aria-label={t("common.status")}
-                className={`cursor-pointer rounded-full border-0 px-2.5 py-1 text-xs font-semibold focus:ring-2 focus:ring-ring ${STATUS_CLASS[String(r.status)] ?? "bg-muted"}`}
-                value={String(r.status)}
-                onChange={(e) => void setStatus(r, e.target.value)}
-              >
-                {STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {tx(`enums.examStatus.${s}`)}
-                  </option>
-                ))}
-              </select>
-            ),
-          },
-          {
-            key: "actions",
-            header: "",
-            align: "end",
-            cell: (r) => (
-              <div className="flex justify-end">
-                <Button size="icon-sm" variant="ghost" aria-label={t("common.edit")} onClick={() => setEdit(r)}>
-                  <Pencil />
-                </Button>
-                <Button size="icon-sm" variant="ghost" aria-label={t("common.delete")} onClick={() => void remove(r)}>
-                  <Trash2 />
-                </Button>
-              </div>
-            ),
-          },
-        ]}
-      />
+      {classOptions.length > 0 &&
+        (classOptions.length <= 8 ? (
+          <ChipGroup single className="mb-5" label={t("common.class")} value={[classId]} onChange={(v) => { setClassId(v[0] ?? ""); setPage(1); }} options={classChips} />
+        ) : (
+          <div className="mb-5 w-full sm:w-56">
+            <Select aria-label={t("common.class")} className="h-10" value={classId} onChange={(e) => { setClassId(e.target.value); setPage(1); }} options={classOptions} placeholder={t("school.people.allClasses")} />
+          </div>
+        ))}
+      {!rows && q.error ? (
+        <div className="surface p-5">
+          <ErrorState error={q.error} onRetry={() => void q.reload()} />
+        </div>
+      ) : !rows ? (
+        <div className="surface p-5">
+          <ListSkeleton rows={6} />
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="surface p-5">
+          <EmptyState
+            title={t("school.exams.none")}
+            description={t("school.exams.noneBody")}
+            action={
+              <Button onClick={() => setEdit(null)}>
+                <Plus /> {t("classroom.marks.addExam")}
+              </Button>
+            }
+          />
+        </div>
+      ) : (
+        <div className="grid items-start gap-5 xl:grid-cols-2" data-testid="exam-groups">
+          {groups.map((g) => {
+            const dates = g.rows.map((r) => String(r.startDate ?? "")).filter(Boolean).sort();
+            const done = g.rows.filter((r) => r.status === "COMPLETED").length;
+            return (
+              <section key={g.key} className="surface overflow-hidden" aria-label={`${g.className} — ${tx(`enums.examType.${g.type}`)}`}>
+                <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-area-violet/[.06] px-4 py-3 sm:px-5">
+                  <AreaIcon area="violet" size={40}>
+                    <Trophy />
+                  </AreaIcon>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-base font-semibold leading-tight">
+                      {g.className} · {tx(`enums.examType.${g.type}`)}
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                      {[g.term ? tx(`classroom.terms.${g.term}`) : "", dates.length ? (dates[0] === dates[dates.length - 1] ? f.date(dates[0]) : `${f.date(dates[0])} – ${f.date(dates[dates.length - 1])}`) : ""].filter(Boolean).join(" · ")}
+                    </p>
+                  </div>
+                  <span className="text-sm text-muted-foreground">{t("school.exams.papersDone", { done, n: g.rows.length })}</span>
+                </header>
+                <ul className="divide-y">
+                  {g.rows.map((r) => {
+                    const subject = r.subject ? pickStr(r, "subject.name") : t("classroom.marks.allSubjects");
+                    const entered = pickNum(r, "_count.marks");
+                    return (
+                      <li key={String(r.id)} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5" data-testid="exam-row">
+                        <button type="button" onClick={() => setEdit(r)} className="min-w-0 flex-1 basis-56 rounded-lg text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t("common.edit")} — ${String(r.name)}`}>
+                          <span className="block font-medium [overflow-wrap:anywhere]">{String(r.name)}</span>
+                          <span className="block text-sm text-muted-foreground">
+                            <bdi>{subject}</bdi> · <bdi className="whitespace-nowrap">{f.date(r.startDate)}</bdi> · {t("school.exams.outOf", { n: String(r.maxMarks) })}
+                            {entered > 0 ? ` · ${t("school.exams.entered", { n: f.number(entered) })}` : ""}
+                          </span>
+                        </button>
+                        <span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", STATUS_CLASS[String(r.status)] ?? "bg-muted")} data-testid="exam-status">
+                          {tx(`enums.examStatus.${r.status}`)}
+                        </span>
+                        <div className="flex items-center">
+                          <Button size="sm" variant="ghost" onClick={() => setEdit(r)}>
+                            <Pencil /> {t("common.edit")}
+                          </Button>
+                          <RowMenu words label={`${t("common.more")} — ${String(r.name)}`}>
+                            {STATUSES.filter((x) => x !== r.status && x !== "CANCELLED").map((x) => (
+                              <MenuItem key={x} icon={STATUS_ICON[x]} onSelect={() => void setStatus(r, x)}>
+                                {t("school.exams.markAs", { status: tx(`enums.examStatus.${x}`) })}
+                              </MenuItem>
+                            ))}
+                            <MenuSeparator />
+                            {r.status !== "CANCELLED" && (
+                              <MenuItem icon={<Ban />} danger onSelect={() => void setStatus(r, "CANCELLED")}>
+                                {t("school.exams.markAs", { status: tx("enums.examStatus.CANCELLED") })}
+                              </MenuItem>
+                            )}
+                            <MenuItem icon={<Trash2 />} danger onSelect={() => void remove(r)}>
+                              {t("common.delete")}
+                            </MenuItem>
+                          </RowMenu>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      )}
+      {q.meta && q.meta.totalPages > 1 && (
+        <div className="surface mt-5">
+          <Pagination page={q.meta.page} totalPages={q.meta.totalPages} total={q.meta.total} onPage={setPage} />
+        </div>
+      )}
       {edit !== undefined && <ExamForm exam={edit} onClose={() => setEdit(undefined)} />}
       {dialog}
     </div>
@@ -191,7 +244,19 @@ function ExamForm({ exam, onClose }: { exam: Rec | null; onClose: () => void }) 
       },
     }
   );
-  const fe = m.fieldErrors;
+  const [checked, setChecked] = useState(false);
+  const fe = { ...m.fieldErrors };
+  const need = { name: form.name.trim().length < 2, classId: !form.classId, startDate: !form.startDate, maxMarks: !Number(form.maxMarks) };
+  if (checked) {
+    if (need.name) fe.name ??= t("school.exams.needName");
+    if (need.classId) fe.classId ??= t("school.exams.needClass");
+    if (need.startDate) fe.startDate ??= t("school.exams.needDate");
+    if (need.maxMarks) fe.maxMarks ??= t("school.exams.needMax");
+  }
+  const trySave = () => {
+    if (Object.values(need).some(Boolean)) return setChecked(true);
+    void m.run();
+  };
   return (
     <Modal
       open
@@ -203,7 +268,7 @@ function ExamForm({ exam, onClose }: { exam: Rec | null; onClose: () => void }) 
           <Button variant="outline" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button onClick={() => void m.run()} loading={m.pending} disabled={form.name.trim().length < 2 || !form.classId || !form.startDate || !Number(form.maxMarks)}>
+          <Button onClick={trySave} loading={m.pending}>
             {t("common.save")}
           </Button>
         </>

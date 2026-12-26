@@ -56,10 +56,13 @@ export function VerifyCard({
   const { t } = useI18n();
   const f = useFormat();
   return (
-    <div data-testid="ai-verify-card" className="rounded-xl border bg-card p-4 shadow-sm">
+    <div data-testid="ai-verify-card" className="surface relative overflow-hidden p-4 ps-5">
+      <span aria-hidden className="absolute inset-y-0 start-0 w-1 bg-area-violet" />
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <Sparkles className="h-4 w-4 text-primary" aria-hidden />
-        <p className="text-sm font-semibold">{t("ai.student.resultTitle")}</p>
+        <span className="flex h-7 w-7 items-center justify-center rounded-[10px] bg-area-violet/[.14] text-area-violet">
+          <Sparkles className="h-4 w-4" aria-hidden />
+        </span>
+        <p className="font-display text-sm font-semibold">{t("ai.student.resultTitle")}</p>
         <VerdictChip verdict={r.verdict} />
         {r.onFallbackModel && showRemaining && (
           <Badge tone="neutral" data-testid="ai-fallback-badge">
@@ -68,7 +71,7 @@ export function VerifyCard({
         )}
       </div>
       {showRemaining && r.dailyLimit > 0 && (
-        <p className="mb-2 text-xs text-muted-foreground ltr-nums" data-testid="ai-daily-usage">
+        <p className="mb-2 text-xs text-muted-foreground" data-testid="ai-daily-usage">
           {t(r.usedToday > r.dailyLimit ? "ai.student.todayFallback" : "ai.student.today", {
             used: f.number(r.usedToday),
             limit: f.number(r.dailyLimit),
@@ -76,13 +79,13 @@ export function VerifyCard({
         </p>
       )}
       {r.verdict === "NEEDS_REVIEW" && (
-        <p className="mb-2 rounded-lg bg-info/10 p-2 text-sm text-info">
+        <p className="mb-2 rounded-xl bg-info/10 px-3 py-2 text-sm text-info">
           {t("ai.student.needsReview")}
         </p>
       )}
       {r.explanation && (
         <>
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <p className="text-xs font-semibold text-muted-foreground">
             {t("ai.student.explanation")}
           </p>
           <p className="mt-1 whitespace-pre-wrap text-[15px] leading-relaxed" dir="auto">
@@ -92,7 +95,7 @@ export function VerifyCard({
       )}
       {r.keyPoints.length > 0 && (
         <>
-          <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <p className="mt-3 text-xs font-semibold text-muted-foreground">
             {t("ai.student.keyPoints")}
           </p>
           <ul className="mt-1 space-y-1">
@@ -171,8 +174,9 @@ export function StudentAiCheck({
     <div className={cn("mt-3 space-y-2", className)} data-testid="student-ai-check">
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          size="sm"
+          size={result ? "sm" : "default"}
           variant={result ? "ghost" : "soft"}
+          className={result ? undefined : "bg-area-violet/[.14] text-area-violet hover:bg-area-violet/20"}
           onClick={() => void check()}
           loading={busy}
         >
@@ -194,10 +198,10 @@ export function StudentAiCheck({
         <p
           role="status"
           aria-live="polite"
-          className="flex items-center gap-2 text-sm text-primary"
+          className="flex items-center gap-2 text-sm text-area-violet"
         >
           <span
-            className="inline-block h-2 w-2 animate-pulse rounded-full bg-primary"
+            className="inline-block h-2 w-2 animate-pulse rounded-full bg-area-violet motion-reduce:animate-none"
             aria-hidden
           />{" "}
           {t("ai.student.checking")}

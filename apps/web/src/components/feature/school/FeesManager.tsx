@@ -2,8 +2,7 @@
 
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { BellRing, Download, FilePlus2, HandCoins, Layers, MoreHorizontal, Pencil, Percent, Plus, Trash2, Users, Wallet } from "lucide-react";
+import { BellRing, Download, FilePlus2, HandCoins, Layers, Pencil, Percent, Plus, Trash2, Users, Wallet } from "lucide-react";
 import { api, downloadFile } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -17,6 +16,7 @@ import { AreaChart, BarChart, ChartEmpty, DonutChart, monthLabel, statusColor } 
 import { shortClassLabel } from "@/components/feature/ClassSectionPicker";
 import { CollectFee, PaymentModal, usePeriodLabel } from "@/components/feature/school/CollectFee";
 import { FeeDefaulters } from "@/components/feature/SchoolReports";
+import { MenuItem, RowMenu } from "@/components/feature/school/RowMenu";
 import { ExportMenu } from "@/components/feature/admin/PeopleImportExport";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -253,7 +253,7 @@ function Records({ initialQuery = "", initialStatus = "" }: { initialQuery?: str
                   <Button size="sm" onClick={() => setPay(r)}>
                     <HandCoins /> {t("school.fees.recordPayment")}
                   </Button>
-                  <RowMenu label={`${t("common.more")} — ${fullName(r.student?.user as Rec)}`}>
+                  <RowMenu words label={`${t("common.more")} — ${fullName(r.student?.user as Rec)}`}>
                     <MenuItem icon={<Layers />} onSelect={() => setPlan(r)}>
                       {t("school.fees.installments")}
                     </MenuItem>
@@ -274,33 +274,6 @@ function Records({ initialQuery = "", initialStatus = "" }: { initialQuery?: str
       {waive && <WaiveModal record={waive} onClose={() => setWaive(null)} />}
       {generate && <GenerateModal onClose={() => setGenerate(false)} />}
     </div>
-  );
-}
-
-/** "More" on a row: every choice has words, the risky one is last and red. */
-function RowMenu({ label, children }: { label: string; children: ReactNode }) {
-  const { t } = useI18n();
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <Button size="sm" variant="ghost" aria-label={label}>
-          <MoreHorizontal /> <span className="hidden xl:inline">{t("common.more")}</span>
-        </Button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" className="z-50 min-w-[220px] rounded-xl border bg-popover p-1.5 shadow-lift">
-          {children}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  );
-}
-
-function MenuItem({ children, icon, onSelect, danger }: { children: ReactNode; icon: ReactNode; onSelect: () => void; danger?: boolean }) {
-  return (
-    <DropdownMenu.Item onSelect={onSelect} className={cn("flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm outline-none [&_svg]:h-4 [&_svg]:w-4", danger ? "text-destructive data-[highlighted]:bg-destructive/10" : "data-[highlighted]:bg-muted")}>
-      {icon} {children}
-    </DropdownMenu.Item>
   );
 }
 
@@ -500,7 +473,7 @@ function Structures() {
                 <Button size="sm" variant="outline" onClick={() => setEdit(r)}>
                   <Pencil /> {t("common.edit")}
                 </Button>
-                <RowMenu label={`${t("common.more")} — ${String(r.name)}`}>
+                <RowMenu words label={`${t("common.more")} — ${String(r.name)}`}>
                   <MenuItem
                     danger
                     icon={<Trash2 />}

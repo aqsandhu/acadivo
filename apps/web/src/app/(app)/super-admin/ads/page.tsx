@@ -1,17 +1,18 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Archive, BarChart3, BellRing, Eye, Megaphone, MousePointerClick, Pause, Pencil, Play, Plus, Send, Trash2, Users } from "lucide-react";
+import { Archive, BarChart3, BellRing, CalendarDays, ExternalLink, Eye, Gift, Megaphone, MousePointerClick, Pause, Pencil, Play, Plus, Send, Trash2, Users } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, pickNum } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
-import { useI18n } from "@/lib/i18n/I18nProvider";
+import { useI18n, type TKey } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { PK_MAJOR_CITIES, PK_PROVINCES, provinceKey } from "@/lib/pakistan";
 import { cn, dateInputToISO, isoToDateInput, todayISODate, isHttpUrl } from "@/lib/utils";
 import { AreaChart, BarChart } from "@/components/charts/charts";
+import { AreaIcon } from "@/components/ui/area-icon";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChipGroup } from "@/components/ui/chips";
@@ -27,9 +28,56 @@ import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { MoreOptions } from "../_parts";
 
 const ROLES = ["STUDENT", "PARENT", "TEACHER", "PRINCIPAL", "ADMIN"] as const;
 const TYPES = ["SCHOOL", "COLLEGE", "UNIVERSITY"] as const;
+const STATUSES = ["ACTIVE", "DRAFT", "PAUSED", "EXPIRED", "ARCHIVED"] as const;
+const DAY = 86_400_000;
+const safeUrl = (u: unknown): u is string => typeof u === "string" && /^https?:\/\//i.test(u);
+
+/**
+ * The ad exactly as the Offers page shows it (same shape, same words), so what is typed
+ * can be judged before anyone gets a notification.
+ */
+function AdPreview({ ad, className }: { ad: { title: string; description: string; advertiserName?: string; imageUrl?: string | null; linkUrl?: string; ctaLabel?: string; endDate?: unknown; mediaType?: string }; className?: string }) {
+  const { t } = useI18n();
+  const f = useFormat();
+  return (
+    <article className={cn("surface flex flex-col overflow-hidden", className)} data-testid="ad-preview">
+      {ad.mediaType !== "TEXT" && safeUrl(ad.imageUrl) ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={ad.imageUrl} alt="" className="aspect-[16/9] w-full bg-muted object-cover" />
+      ) : (
+        <div className="flex aspect-[16/6] w-full items-center justify-center bg-gradient-to-br from-area-rose/[.16] via-area-rose/[.07] to-area-marigold/[.12]" aria-hidden>
+          <AreaIcon area="rose" solid size={52}>
+            <Gift />
+          </AreaIcon>
+        </div>
+      )}
+      <div className="flex flex-1 flex-col p-5">
+        <div className="mb-2 flex items-center gap-2">
+          <Badge tone="warning">{t("comms.offers.sponsored")}</Badge>
+          {ad.advertiserName && <span className="truncate text-xs text-muted-foreground">{ad.advertiserName}</span>}
+        </div>
+        <p className={cn("break-words text-lg font-semibold leading-snug", !ad.title.trim() && "text-muted-foreground/60")} dir="auto">
+          {ad.title.trim() || t("platform.ads.previewTitlePh")}
+        </p>
+        <p className={cn("mt-1.5 whitespace-pre-line break-words text-sm leading-relaxed", ad.description.trim() ? "text-muted-foreground" : "text-muted-foreground/60")} dir="auto">
+          {ad.description.trim() || t("platform.ads.previewBodyPh")}
+        </p>
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-5">
+          <span className="text-xs text-muted-foreground">{t("comms.offers.validUntil", { date: f.date(ad.endDate) })}</span>
+          {safeUrl(ad.linkUrl) && (
+            <span className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-[18px] text-sm font-semibold text-primary-foreground shadow-tile" aria-hidden>
+              {ad.ctaLabel?.trim() || t("comms.offers.learnMore")} <ExternalLink className="h-4 w-4 rtl:-scale-x-100" />
+            </span>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}
 
 export default function AdsPage() {
   const { t, tx } = useI18n();
@@ -53,6 +101,18 @@ export default function AdsPage() {
     }
   };
 
+  /** "5 days left", "Starts 2 Jan", "Ended 3 Dec": the schedule in one glance. */
+  const when = (ad: Rec): { text: string; tone: "muted" | "warn" } => {
+    const start = new Date(String(ad.startDate)).getTime();
+    const end = new Date(String(ad.endDate)).getTime();
+    const now = Date.now();
+    if (Number.isFinite(end) && end < now) return { text: t("platform.ads.ended", { date: f.date(ad.endDate) }), tone: "muted" };
+    if (Number.isFinite(start) && start > now) return { text: t("platform.ads.startsOn", { date: f.date(ad.startDate) }), tone: "muted" };
+    if (!Number.isFinite(end)) return { text: t("platform.ads.runs", { from: f.date(ad.startDate), to: f.date(ad.endDate) }), tone: "muted" };
+    const left = Math.floor((end - now) / DAY);
+    return left <= 0 ? { text: t("platform.ads.endsToday"), tone: "warn" } : { text: t("platform.ads.daysLeft", { n: left }), tone: left <= 3 ? "warn" : "muted" };
+  };
+
   return (
     <div className="page-container">
       <PageHeader
@@ -65,9 +125,17 @@ export default function AdsPage() {
           </Button>
         }
       />
-      <div className="mb-4 w-56">
-        <Select aria-label={t("common.status")} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} placeholder={t("platform.schools.allStatuses")} options={["ACTIVE", "DRAFT", "PAUSED", "EXPIRED", "ARCHIVED"].map((s) => ({ value: s, label: tx(`enums.adStatus.${s}`) }))} className="h-10" />
-      </div>
+      <ChipGroup
+        single
+        label={t("common.status")}
+        className="mb-5 flex-nowrap overflow-x-auto pb-1 [scrollbar-width:none] sm:flex-wrap [&>button]:shrink-0"
+        value={[status]}
+        onChange={(v) => {
+          setStatus(v[0] ?? "");
+          setPage(1);
+        }}
+        options={[{ value: "", label: t("platform.ads.all") }, ...STATUSES.map((s) => ({ value: s as string, label: tx(`enums.adStatus.${s}`) }))]}
+      />
       {q.initialLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
@@ -80,32 +148,56 @@ export default function AdsPage() {
         </div>
       ) : ads.length === 0 ? (
         <div className="surface">
-          <EmptyState icon={<Megaphone className="h-7 w-7" />} title={t("platform.ads.noAds")} action={<Button onClick={() => setEdit(null)}>{t("platform.ads.newAd")}</Button>} />
+          {status ? (
+            <EmptyState
+              icon={<Megaphone className="h-7 w-7" />}
+              title={t("platform.ads.noneInStatus")}
+              action={
+                <Button variant="outline" onClick={() => setStatus("")}>
+                  {t("platform.ui.clearFilters")}
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState icon={<Megaphone className="h-7 w-7" />} title={t("platform.ads.noAds")} description={t("platform.ads.emptyBody")} action={<Button onClick={() => setEdit(null)}>{t("platform.ads.newAd")}</Button>} />
+          )}
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className={cn("grid gap-4 transition-opacity sm:grid-cols-2 xl:grid-cols-3", q.loading && "opacity-60")}>
           {ads.map((ad) => {
             const id = String(ad.id);
             const roles = asList<string>(ad.targetRoles);
             const cities = asList<string>(ad.targetCities);
+            const w = when(ad);
+            const quiet = ad.status === "ARCHIVED" || ad.status === "EXPIRED";
             return (
-              <article key={id} className="surface flex flex-col overflow-hidden">
-                <div className="relative aspect-[16/8] bg-muted">
-                  {ad.imageUrl ? (
+              <article key={id} className="surface flex flex-col overflow-hidden" data-testid="ad-card">
+                <div className={cn("relative", quiet && "opacity-70 saturate-50")}>
+                  {safeUrl(ad.imageUrl) ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={String(ad.imageUrl)} alt="" loading="lazy" className="h-full w-full object-cover" />
+                    <img src={String(ad.imageUrl)} alt="" loading="lazy" className="aspect-[16/8] w-full bg-muted object-cover" />
                   ) : (
-                    <div className="flex h-full items-center justify-center bg-gradient-to-br from-primary/20 to-chart-2/20 p-4 text-center text-lg font-bold">{String(ad.title)}</div>
+                    <div className="flex aspect-[16/6] w-full items-center justify-center bg-gradient-to-br from-area-rose/[.16] via-area-rose/[.07] to-area-marigold/[.12]" aria-hidden>
+                      <AreaIcon area="rose" solid size={48}>
+                        <Gift />
+                      </AreaIcon>
+                    </div>
                   )}
-                  <Badge tone={toneFor(String(ad.status))} className="absolute start-3 top-3 bg-card/95 shadow backdrop-blur-sm">
+                  <span className={cn("absolute start-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-card/95 px-2.5 py-1 text-xs font-semibold shadow-soft backdrop-blur-sm", ad.status === "ACTIVE" ? "text-[hsl(var(--success-ink))]" : ad.status === "PAUSED" ? "text-[hsl(var(--warning-ink))]" : "text-muted-foreground")}>
+                    <span aria-hidden className={cn("h-2 w-2 rounded-full", ad.status === "ACTIVE" ? "bg-success" : ad.status === "PAUSED" ? "bg-warning" : "bg-muted-foreground/50")} />
                     {tx(`enums.adStatus.${ad.status}`)}
-                  </Badge>
+                  </span>
                 </div>
-                <div className="flex flex-1 flex-col p-4">
-                  <h3 className="font-semibold leading-snug">{String(ad.title)}</h3>
-                  {ad.advertiserName && <p className="text-xs text-muted-foreground">{String(ad.advertiserName)}</p>}
-                  <p className="mt-1 text-xs text-muted-foreground">{t("platform.ads.runs", { from: f.date(ad.startDate), to: f.date(ad.endDate) })}</p>
-                  <div className="mt-2 flex flex-wrap gap-1">
+                <div className="flex flex-1 flex-col p-4 sm:p-5">
+                  <h3 className="font-display text-[17px] font-semibold leading-snug" dir="auto">{String(ad.title)}</h3>
+                  {ad.advertiserName && <p className="mt-0.5 text-[13px] text-muted-foreground">{String(ad.advertiserName)}</p>}
+                  <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+                    <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    <span>{t("platform.ads.runs", { from: f.date(ad.startDate), to: f.date(ad.endDate) })}</span>
+                    {ad.status !== "ARCHIVED" && <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", w.tone === "warn" ? "bg-warning/15 text-[hsl(var(--warning-ink))]" : "bg-muted")}>{w.text}</span>}
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[13px] text-muted-foreground">{t("platform.ads.seenBy")}:</span>
                     {roles.length === 0 ? <Badge tone="neutral">{t("platform.ads.everyone")}</Badge> : roles.map((r) => <Badge key={r} tone="neutral">{tx(`enums.role.${r}`)}</Badge>)}
                     {cities.slice(0, 3).map((c) => (
                       <Badge key={c} tone="info">
@@ -114,24 +206,24 @@ export default function AdsPage() {
                     ))}
                     {cities.length > 3 && <Badge tone="info">+{cities.length - 3}</Badge>}
                   </div>
-                  <div className="mt-3 grid grid-cols-3 gap-2 rounded-lg bg-muted/50 p-2 text-center text-xs">
-                    <div>
-                      <p className="font-bold ltr-nums">{f.number(ad.impressionCount)}</p>
-                      <p className="text-muted-foreground">{t("platform.ads.views")}</p>
-                    </div>
-                    <div>
-                      <p className="font-bold ltr-nums">{f.number(ad.clickCount)}</p>
-                      <p className="text-muted-foreground">{t("platform.ads.clicks")}</p>
-                    </div>
-                    <div>
-                      <p className="font-bold ltr-nums">{f.percent(ad.ctr)}</p>
-                      <p className="text-muted-foreground">{t("platform.ads.ctr")}</p>
-                    </div>
-                  </div>
-                  <div className="mt-auto flex flex-wrap gap-1 pt-3">
+                  <button type="button" onClick={() => setStats(ad)} title={t("platform.ads.stats")} className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-muted/50 p-2.5 text-center text-xs transition hover:bg-area-rose/[.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <span>
+                      <span className="font-display block text-base font-semibold ltr-nums">{f.number(ad.impressionCount)}</span>
+                      <span className="text-muted-foreground">{t("platform.ads.views")}</span>
+                    </span>
+                    <span>
+                      <span className="font-display block text-base font-semibold ltr-nums">{f.number(ad.clickCount)}</span>
+                      <span className="text-muted-foreground">{t("platform.ads.clicks")}</span>
+                    </span>
+                    <span>
+                      <span className="font-display block text-base font-semibold ltr-nums">{f.percent(ad.ctr)}</span>
+                      <span className="text-muted-foreground">{t("platform.ads.ctr")}</span>
+                    </span>
+                  </button>
+                  <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-4">
                     {(ad.status === "DRAFT" || ad.status === "PENDING") && (
                       <Button size="sm" onClick={() => void act(() => api.post(E.superAdmin.adPublish(id), { renotify: false }), t("platform.ads.published"))}>
-                        <Send className="rtl:rotate-180" /> {t("platform.ads.publish")}
+                        <Send className="rtl:-scale-x-100" /> {t("platform.ads.publish")}
                       </Button>
                     )}
                     {ad.status === "ACTIVE" && (
@@ -145,33 +237,34 @@ export default function AdsPage() {
                       </>
                     )}
                     {ad.status === "PAUSED" && (
-                      <Button size="sm" variant="outline" onClick={() => void act(() => api.patch(E.superAdmin.adStatus(id), { status: "ACTIVE" }), t("common.savedOk"))}>
-                        <Play /> {t("platform.ads.resume")}
+                      <Button size="sm" onClick={() => void act(() => api.patch(E.superAdmin.adStatus(id), { status: "ACTIVE" }), t("common.savedOk"))}>
+                        <Play className="rtl:-scale-x-100" /> {t("platform.ads.resume")}
                       </Button>
                     )}
                     <div className="ms-auto flex items-center gap-0.5">
-                    <Button size="icon-sm" variant="ghost" aria-label={t("platform.ads.stats")} title={t("platform.ads.stats")} onClick={() => setStats(ad)}>
-                      <BarChart3 />
-                    </Button>
-                    <Button size="icon-sm" variant="ghost" aria-label={t("common.edit")} title={t("common.edit")} onClick={() => setEdit(ad)}>
-                      <Pencil />
-                    </Button>
-                    {ad.status !== "ARCHIVED" && (
-                      <Button size="icon-sm" variant="ghost" aria-label={t("platform.ads.archive")} title={t("platform.ads.archive")} onClick={() => void act(() => api.patch(E.superAdmin.adStatus(id), { status: "ARCHIVED" }), t("common.savedOk"))}>
-                        <Archive />
+                      <Button size="icon-sm" variant="ghost" aria-label={t("platform.ads.stats")} title={t("platform.ads.stats")} onClick={() => setStats(ad)}>
+                        <BarChart3 />
                       </Button>
-                    )}
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label={t("common.delete")}
-                      title={t("common.delete")}
-                      onClick={async () => {
-                        if (await confirm({ title: t("common.confirmDelete"), danger: true, confirmLabel: t("common.delete") })) void act(() => api.delete(E.superAdmin.ad(id)), t("common.deletedOk"));
-                      }}
-                    >
-                      <Trash2 />
-                    </Button>
+                      <Button size="icon-sm" variant="ghost" aria-label={t("common.edit")} title={t("common.edit")} onClick={() => setEdit(ad)}>
+                        <Pencil />
+                      </Button>
+                      {ad.status !== "ARCHIVED" && (
+                        <Button size="icon-sm" variant="ghost" aria-label={t("platform.ads.archive")} title={t("platform.ads.archive")} onClick={() => void act(() => api.patch(E.superAdmin.adStatus(id), { status: "ARCHIVED" }), t("common.savedOk"))}>
+                          <Archive />
+                        </Button>
+                      )}
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        className="text-[hsl(var(--destructive-ink))] hover:bg-destructive/10 hover:text-[hsl(var(--destructive-ink))]"
+                        aria-label={t("common.delete")}
+                        title={t("common.delete")}
+                        onClick={async () => {
+                          if (await confirm({ title: t("common.confirmDelete"), body: String(ad.title), danger: true, confirmLabel: t("common.delete") })) void act(() => api.delete(E.superAdmin.ad(id)), t("common.deletedOk"));
+                        }}
+                      >
+                        <Trash2 />
+                      </Button>
                     </div>
                   </div>
                 </div>
@@ -181,7 +274,7 @@ export default function AdsPage() {
         </div>
       )}
       {q.meta && q.meta.totalPages > 1 && (
-        <div className="mt-4 flex justify-center gap-2">
+        <div className="mt-5 flex justify-center gap-2">
           <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
             {t("common.previous")}
           </Button>
@@ -261,6 +354,34 @@ function AdForm({ ad, onClose }: { ad: Rec | null; onClose: () => void }) {
     }
   );
   const fe = save.fieldErrors;
+  const [needTitle, setNeedTitle] = useState(false);
+  const days = form.startDate && form.endDate ? Math.round((new Date(form.endDate).getTime() - new Date(form.startDate).getTime()) / DAY) + 1 : 0;
+  const endBeforeStart = Boolean(form.startDate && form.endDate) && days < 1;
+  const runFor = (n: number) => setForm((p) => ({ ...p, endDate: isoToDateInput(new Date(new Date(p.startDate || todayISODate()).getTime() + (n - 1) * DAY + DAY / 2).toISOString()) }));
+  const go = (publish: boolean) => {
+    // Point at what is missing instead of sending a form that cannot be saved.
+    if (!form.title.trim()) {
+      setNeedTitle(true);
+      document.getElementById("ad-title")?.focus();
+      return;
+    }
+    if (endBeforeStart) return document.getElementById("ad-end")?.focus();
+    void save.run(publish);
+  };
+  const SPANS: [number, TKey][] = [
+    [7, "platform.ads.week1"],
+    [14, "platform.ads.week2"],
+    [30, "platform.ads.month1"],
+    [90, "platform.ads.month3"],
+  ];
+  const heading = (n: number, label: string) => (
+    <h3 className="mb-3 flex items-center gap-2.5 font-display text-[15px] font-semibold">
+      <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-area-rose/[.14] text-xs font-semibold text-area-rose ltr-nums">
+        {n}
+      </span>
+      {label}
+    </h3>
+  );
   const allCities = Array.from(new Set([...PK_MAJOR_CITIES, ...cities]));
 
   return (
@@ -275,109 +396,144 @@ function AdForm({ ad, onClose }: { ad: Rec | null; onClose: () => void }) {
             {t("common.cancel")}
           </Button>
           {ad ? (
-            <Button loading={save.pending} onClick={() => void save.run(false)}>
+            <Button loading={save.pending} onClick={() => go(false)}>
               {t("common.saveChanges")}
             </Button>
           ) : (
             <>
-              <Button variant="secondary" loading={save.pending} onClick={() => void save.run(false)}>
+              <Button variant="secondary" loading={save.pending} onClick={() => go(false)}>
                 {t("platform.ads.saveDraft")}
               </Button>
-              <Button loading={save.pending} onClick={() => void save.run(true)}>
-                <Send className="rtl:rotate-180" /> {t("platform.ads.publishNow")}
+              <Button loading={save.pending} onClick={() => go(true)}>
+                <Send className="rtl:-scale-x-100" /> {t("platform.ads.publishNow")}
               </Button>
             </>
           )}
         </>
       }
     >
-      <form className="grid grid-cols-1 gap-6 lg:grid-cols-2" onSubmit={(e: FormEvent) => e.preventDefault()} noValidate>
-        <div className="space-y-4">
+      <form className="grid grid-cols-1 gap-6 lg:grid-cols-5" onSubmit={(e: FormEvent) => e.preventDefault()} noValidate>
+        <div className="space-y-7 lg:col-span-3">
           <FormError message={save.error?.message} />
-          <Field label={t("common.title")} error={fe.title}>
-            <Input value={form.title} onChange={set("title")} maxLength={200} />
-          </Field>
-          <Field label={t("common.description")} error={fe.description}>
-            <Textarea rows={4} value={form.description} onChange={set("description")} />
-          </Field>
-          <FormGrid>
-            <Field label={t("platform.ads.advertiser")} optional>
-              <Input value={form.advertiserName} onChange={set("advertiserName")} />
+          <section className="space-y-4">
+            {heading(1, t("platform.ads.secWhat"))}
+            <Field id="ad-title" label={t("common.title")} error={fe.title ?? (needTitle && !form.title.trim() ? t("platform.ads.needTitle") : undefined)}>
+              <Input value={form.title} onChange={set("title")} maxLength={200} />
+            </Field>
+            <Field label={t("common.description")} error={fe.description}>
+              <Textarea rows={3} value={form.description} onChange={set("description")} />
             </Field>
             <Field label={t("platform.ads.media")}>
               <Select value={form.mediaType} onChange={set("mediaType")} options={[{ value: "IMAGE", label: t("platform.ads.mediaImage") }, { value: "VIDEO", label: t("platform.ads.mediaVideo") }, { value: "TEXT", label: t("platform.ads.mediaText") }]} />
             </Field>
-          </FormGrid>
-          {form.mediaType !== "TEXT" && (
-            <Field label={t("platform.ads.image")} hint={t("platform.ads.imageHint")} error={fe.imageUrl} optional={form.mediaType === "VIDEO"}>
-              <div>
-                <FilePicker value={image} onChange={setImage} max={1} accept="image/*" kind="image" />
+            {form.mediaType !== "TEXT" && (
+              <Field label={t("platform.ads.image")} hint={t("platform.ads.imageHint")} error={fe.imageUrl} optional={form.mediaType === "VIDEO"}>
+                <div>
+                  <FilePicker value={image} onChange={setImage} max={1} accept="image/*" kind="image" />
+                </div>
+              </Field>
+            )}
+            {form.mediaType === "VIDEO" && (
+              <Field label={t("platform.ads.videoUrl")} error={fe.videoUrl ?? (form.videoUrl && !isHttpUrl(form.videoUrl) ? t("common.httpUrlOnly") : undefined)}>
+                <Input type="url" dir="ltr" value={form.videoUrl} onChange={set("videoUrl")} placeholder="https://" />
+              </Field>
+            )}
+            <FormGrid>
+              <Field label={t("platform.ads.linkUrl")} optional error={fe.linkUrl ?? (form.linkUrl && !isHttpUrl(form.linkUrl) ? t("common.httpUrlOnly") : undefined)}>
+                <Input type="url" dir="ltr" value={form.linkUrl} onChange={set("linkUrl")} placeholder="https://" />
+              </Field>
+              <Field label={t("platform.ads.cta")} optional error={fe.ctaLabel}>
+                <Input value={form.ctaLabel} onChange={set("ctaLabel")} placeholder={t("platform.ads.ctaPh")} maxLength={40} />
+              </Field>
+            </FormGrid>
+          </section>
+
+          <section className="space-y-4">
+            {heading(2, t("platform.ads.secWho"))}
+            <p className="-mt-1 text-sm text-muted-foreground">{t("platform.ads.targetingHint")}</p>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">{t("platform.broadcast.roles")}</p>
+              <ChipGroup label={t("platform.broadcast.roles")} value={roles} onChange={setRoles} options={ROLES.map((r) => ({ value: r, label: tx(`enums.role.${r}`) }))} />
+            </div>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">{t("platform.broadcast.cities")}</p>
+              <ChipGroup label={t("platform.broadcast.cities")} value={cities} onChange={setCities} options={allCities.map((c) => ({ value: c, label: c }))} />
+              <div className="flex max-w-sm gap-2">
+                <Input value={extraCity} onChange={(e) => setExtraCity(e.target.value)} placeholder={t("platform.ads.addCity")} className="h-10" aria-label={t("common.city")} />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-10"
+                  onClick={() => {
+                    const c = extraCity.trim();
+                    if (c && !cities.includes(c)) setCities([...cities, c]);
+                    setExtraCity("");
+                  }}
+                >
+                  <Plus /> {t("common.add")}
+                </Button>
               </div>
-            </Field>
-          )}
-          {form.mediaType === "VIDEO" && (
-            <Field label={t("platform.ads.videoUrl")} error={fe.videoUrl ?? (form.videoUrl && !isHttpUrl(form.videoUrl) ? t("common.httpUrlOnly") : undefined)}>
-              <Input type="url" value={form.videoUrl} onChange={set("videoUrl")} placeholder="https://" />
-            </Field>
-          )}
-          <FormGrid>
-            <Field label={t("platform.ads.linkUrl")} optional error={fe.linkUrl ?? (form.linkUrl && !isHttpUrl(form.linkUrl) ? t("common.httpUrlOnly") : undefined)}>
-              <Input type="url" value={form.linkUrl} onChange={set("linkUrl")} placeholder="https://" />
-            </Field>
-            <Field label={t("platform.ads.cta")} optional error={fe.ctaLabel}>
-              <Input value={form.ctaLabel} onChange={set("ctaLabel")} placeholder={t("platform.ads.ctaPh")} maxLength={40} />
-            </Field>
-            <Field label={t("platform.ads.startDate")} error={fe.startDate}>
-              <Input type="date" value={form.startDate} onChange={set("startDate")} />
-            </Field>
-            <Field label={t("platform.ads.endDate")} error={fe.endDate}>
-              <Input type="date" value={form.endDate} onChange={set("endDate")} />
-            </Field>
-            <Field label={t("platform.ads.priority")}>
-              <Input type="number" min={0} max={100} value={form.priority} onChange={set("priority")} />
-            </Field>
-          </FormGrid>
+            </div>
+            <MoreOptions label={t("platform.ads.morePlaces")} count={types.length + provinces.length} defaultOpen={types.length + provinces.length > 0}>
+              <div className="space-y-4 rounded-2xl bg-muted/40 p-4">
+                <div className="space-y-2">
+                  <p className="text-sm font-medium">{t("platform.broadcast.types")}</p>
+                  <ChipGroup label={t("platform.broadcast.types")} value={types} onChange={setTypes} options={TYPES.map((r) => ({ value: r, label: tx(`enums.tenantType.${r}`) }))} />
+                </div>
+                <div className="space-y-2">
+                  <p className="text-sm font-medium">{t("platform.broadcast.provinces")}</p>
+                  <ChipGroup label={t("platform.broadcast.provinces")} value={provinces} onChange={setProvinces} options={PK_PROVINCES.map((p) => ({ value: p as string, label: tx(provinceKey(p)) }))} />
+                </div>
+              </div>
+            </MoreOptions>
+          </section>
+
+          <section className="space-y-4">
+            {heading(3, t("platform.ads.secWhen"))}
+            <FormGrid>
+              <Field label={t("platform.ads.startDate")} error={fe.startDate}>
+                <Input type="date" value={form.startDate} onChange={set("startDate")} />
+              </Field>
+              <Field id="ad-end" label={t("platform.ads.endDate")} error={fe.endDate ?? (endBeforeStart ? t("platform.ads.endBeforeStart") : undefined)} hint={days >= 1 ? t("platform.ads.runsDays", { n: days }) : undefined}>
+                <Input type="date" value={form.endDate} min={form.startDate || undefined} onChange={set("endDate")} />
+              </Field>
+            </FormGrid>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-muted-foreground">{t("platform.ads.runFor")}:</span>
+              {SPANS.map(([n, key]) => (
+                <button key={n} type="button" aria-pressed={days === n} onClick={() => runFor(n)} className={cn("min-h-9 rounded-full border px-3.5 text-[13px] font-medium transition [@media(pointer:coarse)]:min-h-11", days === n ? "border-primary bg-primary/10 text-[hsl(var(--primary-ink))]" : "bg-card hover:border-primary/40")}>
+                  {t(key)}
+                </button>
+              ))}
+            </div>
+            <MoreOptions label={t("platform.ads.moreDetails")} count={(form.advertiserName ? 1 : 0) + (Number(form.priority) > 0 ? 1 : 0)} keepMounted>
+              <FormGrid className="rounded-2xl bg-muted/40 p-4">
+                <Field label={t("platform.ads.advertiser")} optional>
+                  <Input value={form.advertiserName} onChange={set("advertiserName")} />
+                </Field>
+                <Field label={t("platform.ads.priority")} hint={t("platform.ads.priorityHint")}>
+                  <Input type="number" min={0} max={100} value={form.priority} onChange={set("priority")} />
+                </Field>
+              </FormGrid>
+            </MoreOptions>
+          </section>
         </div>
-        <div className="space-y-5 rounded-xl bg-muted/40 p-4">
-          <div>
-            <h3 className="font-semibold">{t("platform.ads.targeting")}</h3>
-            <p className="text-sm text-muted-foreground">{t("platform.ads.targetingHint")}</p>
-          </div>
-          <div className="space-y-2">
-            <p className="text-sm font-medium">{t("platform.broadcast.roles")}</p>
-            <ChipGroup value={roles} onChange={setRoles} options={ROLES.map((r) => ({ value: r, label: tx(`enums.role.${r}`) }))} />
-          </div>
-          <div className="space-y-2">
-            <p className="text-sm font-medium">{t("platform.broadcast.types")}</p>
-            <ChipGroup value={types} onChange={setTypes} options={TYPES.map((r) => ({ value: r, label: tx(`enums.tenantType.${r}`) }))} />
-          </div>
-          <div className="space-y-2">
-            <p className="text-sm font-medium">{t("platform.broadcast.provinces")}</p>
-            <ChipGroup value={provinces} onChange={setProvinces} options={PK_PROVINCES.map((p) => ({ value: p as string, label: tx(provinceKey(p)) }))} />
-          </div>
-          <div className="space-y-2">
-            <p className="text-sm font-medium">{t("platform.broadcast.cities")}</p>
-            <ChipGroup value={cities} onChange={setCities} options={allCities.map((c) => ({ value: c, label: c }))} />
-            <div className="flex gap-2">
-              <Input value={extraCity} onChange={(e) => setExtraCity(e.target.value)} placeholder="Okara" className="h-10" aria-label={t("common.city")} />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  const c = extraCity.trim();
-                  if (c && !cities.includes(c)) setCities([...cities, c]);
-                  setExtraCity("");
-                }}
-              >
-                <Plus /> {t("common.add")}
-              </Button>
+
+        <aside className="lg:col-span-2">
+          <div className="space-y-3 lg:sticky lg:top-0">
+            <div>
+              <h3 className="font-display text-[15px] font-semibold">{t("platform.ads.previewTitle")}</h3>
+              <p className="text-sm text-muted-foreground">{t("platform.ads.previewHint")}</p>
+            </div>
+            <div className="rounded-[26px] bg-gradient-to-br from-area-rose/[.10] via-muted/50 to-area-marigold/[.10] p-3">
+              <AdPreview ad={{ title: form.title, description: form.description, advertiserName: form.advertiserName, imageUrl: image[0]?.url, linkUrl: form.linkUrl, ctaLabel: form.ctaLabel, endDate: form.endDate ? dateInputToISO(form.endDate) : undefined, mediaType: form.mediaType }} />
+            </div>
+            <div className={cn("flex items-center gap-2.5 rounded-2xl border bg-card px-3.5 py-3 text-sm font-medium", reach === null && "opacity-60")} aria-live="polite">
+              <Users className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+              {reach === null ? t("common.loading") : t("platform.ads.audiencePreview", { n: f.number(reach) })}
             </div>
           </div>
-          <div className={cn("flex items-center gap-2 rounded-lg border bg-card px-3 py-2.5 text-sm font-medium", reach === null && "opacity-60")}>
-            <Users className="h-4 w-4 text-primary" aria-hidden />
-            {reach === null ? t("common.loading") : t("platform.ads.audiencePreview", { n: f.number(reach) })}
-          </div>
-        </div>
+        </aside>
       </form>
     </Modal>
   );
@@ -399,10 +555,10 @@ function AdStats({ ad, onClose }: { ad: Rec; onClose: () => void }) {
       ) : (
         <div className="space-y-6">
           <StatGrid>
-            <StatCard icon={<BellRing />} label={t("platform.ads.reach")} value={f.number(pickNum(d, "notifiedCount"))} />
-            <StatCard tone="blue" icon={<Eye />} label={t("platform.ads.views")} value={f.number(pickNum(d, "impressions"))} hint={t("platform.ads.uniqueViewers", { n: f.number(pickNum(d, "uniqueViewers")) })} />
-            <StatCard tone="violet" icon={<MousePointerClick />} label={t("platform.ads.clicks")} value={f.number(pickNum(d, "clicks"))} />
-            <StatCard tone="amber" icon={<BarChart3 />} label={t("platform.ads.ctr")} value={f.percent(pickNum(d, "ctr"))} />
+            <StatCard area="rose" icon={<BellRing />} label={t("platform.ads.reach")} value={f.number(pickNum(d, "notifiedCount"))} />
+            <StatCard area="sky" icon={<Eye />} label={t("platform.ads.views")} value={f.number(pickNum(d, "impressions"))} hint={t("platform.ads.uniqueViewers", { n: f.number(pickNum(d, "uniqueViewers")) })} />
+            <StatCard area="violet" icon={<MousePointerClick />} label={t("platform.ads.clicks")} value={f.number(pickNum(d, "clicks"))} />
+            <StatCard area="marigold" icon={<BarChart3 />} label={t("platform.ads.ctr")} value={f.percent(pickNum(d, "ctr"))} />
           </StatGrid>
           {daily.length > 0 && (
             <section>

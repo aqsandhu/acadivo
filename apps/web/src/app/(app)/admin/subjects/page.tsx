@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { BookOpen, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
+import { BookOpen, Pencil, Plus, Trash2, UserMinus, UserPlus } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -10,11 +10,14 @@ import type { Rec } from "@/lib/api/types";
 import { useClasses, useSubjects, useTeachersList } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { compact, currentAcademicYear } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
+import { AreaIcon } from "@/components/ui/area-icon";
+import { ClassSectionPicker, type ClassSel } from "@/components/feature/ClassSectionPicker";
+import { subjectArea } from "@/components/feature/TimetableGrid";
+import { MenuItem, MenuSeparator, RowMenu } from "@/components/feature/school/RowMenu";
+import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
 import { useConfirm } from "@/components/ui/confirm";
-import { DataTable } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/dialog";
 import { Field, FormError, FormGrid } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -27,11 +30,11 @@ export default function SubjectsPage() {
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
   const subjects = useSubjects();
-  const [classFilter, setClassFilter] = useState("");
-  const assignments = useApi<unknown>(E.schoolAdmin.assignments, { classId: classFilter || undefined });
-  const { classOptions } = useClasses();
+  const [sel, setSel] = useState<ClassSel>({ classId: "", sectionId: "" });
+  const assignments = useApi<unknown>(sel.classId ? E.schoolAdmin.assignments : null, { classId: sel.classId, limit: 200 });
+  const { classes } = useClasses();
   const [edit, setEdit] = useState<Rec | null | undefined>(undefined);
-  const [assign, setAssign] = useState(false);
+  const [assign, setAssign] = useState<Partial<AssignInit> | null>(null);
 
   const remove = async (path: string, label: string, refresh: string) => {
     if (!(await confirm({ title: t("common.confirmDelete"), body: label, danger: true, confirmLabel: t("common.delete") }))) return;
@@ -44,6 +47,12 @@ export default function SubjectsPage() {
     }
   };
 
+  const cls = classes.find((c) => c.id === sel.classId);
+  const sectionLabel = cls ? [cls.name, cls.sections.find((x) => x.id === sel.sectionId)?.name].filter(Boolean).join(" – ") : "";
+  const here = (assignments.data ? asList<Rec>(assignments.data) : []).filter((r) => !sel.sectionId || String(r.sectionId ?? r.section?.id) === sel.sectionId);
+  const taught = new Set(here.map((r) => String(r.subjectId ?? r.subject?.id)));
+  const open = subjects.subjects.filter((x) => !taught.has(String(x.id)));
+
   return (
     <div className="page-container">
       <PageHeader
@@ -51,85 +60,131 @@ export default function SubjectsPage() {
         title={t("school.structure.subjectsTitle")}
         description={t("school.structure.subjectsSub")}
         actions={
-          <>
-            <Button variant="outline" onClick={() => setAssign(true)}>
-              <UserPlus /> {t("school.structure.assign")}
-            </Button>
-            <Button onClick={() => setEdit(null)}>
-              <Plus /> {t("school.structure.addSubject")}
-            </Button>
-          </>
+          <Button onClick={() => setEdit(null)}>
+            <Plus /> {t("school.structure.addSubject")}
+          </Button>
         }
       />
-      <div className="grid gap-6 lg:grid-cols-5">
-        <div className="lg:col-span-2">
-          <DataTable
-            rows={subjects.data ? subjects.subjects : undefined}
-            loading={subjects.loading}
-            error={subjects.error}
-            onRetry={() => void subjects.reload()}
-            rowKey={(r) => String(r.id)}
-            columns={[
-              { key: "name", header: t("common.name"), primary: true, cell: (r) => <span className="font-medium">{String(r.name)}</span> },
-              { key: "code", header: t("school.structure.code"), cell: (r) => <Badge tone="outline">{String(r.code ?? "")}</Badge> },
-              {
-                key: "actions",
-                header: "",
-                align: "end",
-                cell: (r) => (
-                  <div className="flex justify-end">
-                    <Button size="icon-sm" variant="ghost" aria-label={t("common.edit")} onClick={() => setEdit(r)}>
-                      <Pencil />
-                    </Button>
-                    <Button size="icon-sm" variant="ghost" aria-label={t("common.delete")} onClick={() => void remove(E.schoolAdmin.subject(String(r.id)), String(r.name), E.schoolAdmin.subjects)}>
-                      <Trash2 />
-                    </Button>
-                  </div>
-                ),
-              },
-            ]}
-          />
-        </div>
+      <div className="grid items-start gap-6 lg:grid-cols-5">
+        <Panel className="lg:col-span-2" title={t("school.structure.subjectsTitle")} description={subjects.data ? t("school.structure.subjectsCount", { n: subjects.subjects.length }) : undefined} bodyClassName="p-0">
+          {subjects.error && !subjects.data ? (
+            <ErrorState error={subjects.error} onRetry={() => void subjects.reload()} />
+          ) : !subjects.data ? (
+            <div className="p-5 pt-0">
+              <ListSkeleton rows={5} />
+            </div>
+          ) : subjects.subjects.length === 0 ? (
+            <EmptyState compact title={t("school.structure.noSubjects")} description={t("school.structure.noSubjectsBody")} action={<Button onClick={() => setEdit(null)}>{t("school.structure.addSubject")}</Button>} className="pb-6" />
+          ) : (
+            <ul className="divide-y border-t" data-testid="subject-list">
+              {subjects.subjects.map((r) => (
+                <li key={String(r.id)} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
+                  <AreaIcon area={subjectArea(String(r.name))} size={40}>
+                    <BookOpen />
+                  </AreaIcon>
+                  <button type="button" onClick={() => setEdit(r)} className="min-w-0 flex-1 rounded-lg text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t("common.edit")} — ${String(r.name)}`}>
+                    <span className="block truncate font-medium">{String(r.name)}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      <bdi className="ltr-nums">{String(r.code ?? "")}</bdi>
+                      {r.creditHours ? ` · ${t("classroom.timetable.weeklyPeriods", { n: String(r.creditHours) })}` : ""}
+                    </span>
+                  </button>
+                  <RowMenu words label={`${t("common.more")} — ${String(r.name)}`}>
+                    <MenuItem icon={<Pencil />} onSelect={() => setEdit(r)}>
+                      {t("school.structure.editSubject")}
+                    </MenuItem>
+                    <MenuItem icon={<UserPlus />} onSelect={() => setAssign({ subjectId: String(r.id), classId: sel.classId, sectionId: sel.sectionId })}>
+                      {t("school.structure.assign")}
+                    </MenuItem>
+                    <MenuSeparator />
+                    <MenuItem icon={<Trash2 />} danger onSelect={() => void remove(E.schoolAdmin.subject(String(r.id)), String(r.name), E.schoolAdmin.subjects)}>
+                      {t("school.structure.deleteSubject")}
+                    </MenuItem>
+                  </RowMenu>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
         <Panel
           className="lg:col-span-3"
           title={t("school.structure.assignments")}
+          description={t("school.structure.assignmentsSub")}
           action={
-            <div className="w-44">
-              <Select aria-label={t("common.class")} value={classFilter} onChange={(e) => setClassFilter(e.target.value)} options={classOptions} placeholder={t("school.people.allClasses")} className="h-9" />
-            </div>
+            <Button variant="outline" onClick={() => setAssign({ classId: sel.classId, sectionId: sel.sectionId })}>
+              <UserPlus /> {t("school.structure.assign")}
+            </Button>
           }
           bodyClassName="p-0"
         >
-          <DataTable
-            className="rounded-none border-0 shadow-none"
-            rows={assignments.data ? asList<Rec>(assignments.data) : undefined}
-            loading={assignments.loading}
-            error={assignments.error}
-            onRetry={() => void assignments.reload()}
-            rowKey={(r) => String(r.id)}
-            columns={[
-              { key: "subject", header: t("common.subject"), primary: true, cell: (r) => pickStr(r, "subject.name") },
-              { key: "class", header: t("common.class"), cell: (r) => `${pickStr(r, "class.name")} – ${pickStr(r, "section.name")}` },
-              { key: "teacher", header: t("common.teacher"), cell: (r) => fullName((r.teacher?.user ?? r.teacher) as Rec) },
-              {
-                key: "actions",
-                header: "",
-                align: "end",
-                cell: (r) => (
-                  <Button size="icon-sm" variant="ghost" aria-label={t("common.delete")} onClick={() => void remove(E.schoolAdmin.assignment(String(r.id)), pickStr(r, "subject.name"), E.schoolAdmin.assignments)}>
-                    <Trash2 />
-                  </Button>
-                ),
-              },
-            ]}
-          />
+          <div className="grid gap-3 px-4 pb-4 sm:px-5">
+            <ClassSectionPicker compact value={sel} onChange={(v) => setSel({ classId: v.classId, sectionId: v.sectionId })} />
+          </div>
+          {assignments.error && !assignments.data ? (
+            <ErrorState error={assignments.error} onRetry={() => void assignments.reload()} />
+          ) : !sel.classId || !assignments.data ? (
+            <div className="p-5 pt-0">
+              <ListSkeleton rows={5} />
+            </div>
+          ) : (
+            <>
+              <ul className="divide-y border-t" aria-label={sectionLabel} data-testid="assignment-list">
+                {here.map((r) => {
+                  const subject = pickStr(r, "subject.name");
+                  const teacher = fullName((r.teacher?.user ?? r.teacher) as Rec);
+                  return (
+                    <li key={String(r.id)} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
+                      <AreaIcon area={subjectArea(subject)} size={40}>
+                        <BookOpen />
+                      </AreaIcon>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{subject}</p>
+                        <p className="truncate text-sm text-muted-foreground">
+                          {teacher}
+                          {!sel.sectionId ? ` · ${pickStr(r, "class.name")} – ${pickStr(r, "section.name")}` : ""}
+                        </p>
+                      </div>
+                      <RowMenu words label={`${t("common.more")} — ${subject} · ${teacher}`}>
+                        <MenuItem icon={<UserMinus />} danger onSelect={() => void remove(E.schoolAdmin.assignment(String(r.id)), `${subject} · ${teacher}`, E.schoolAdmin.assignments)}>
+                          {t("school.structure.removeTeacher")}
+                        </MenuItem>
+                      </RowMenu>
+                    </li>
+                  );
+                })}
+                {sel.sectionId &&
+                  open.map((x) => (
+                    <li key={String(x.id)} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px] border border-dashed text-muted-foreground">
+                        <BookOpen className="h-[18px] w-[18px]" aria-hidden />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{String(x.name)}</p>
+                        <p className="text-sm text-muted-foreground">{t("school.structure.noTeacherYet")}</p>
+                      </div>
+                      <Button size="sm" variant="outline" onClick={() => setAssign({ subjectId: String(x.id), classId: sel.classId, sectionId: sel.sectionId })} aria-label={`${t("school.structure.assign")} — ${String(x.name)}`}>
+                        <UserPlus /> {t("school.structure.assign")}
+                      </Button>
+                    </li>
+                  ))}
+              </ul>
+              {here.length === 0 && (!sel.sectionId || open.length === 0) && <EmptyState compact title={t("school.structure.noAssignments")} className="py-6" />}
+            </>
+          )}
         </Panel>
       </div>
       {edit !== undefined && <SubjectForm subject={edit} onClose={() => setEdit(undefined)} />}
-      {assign && <AssignForm onClose={() => setAssign(false)} />}
+      {assign && <AssignForm init={assign} onClose={() => setAssign(null)} />}
       {dialog}
     </div>
   );
+}
+
+interface AssignInit {
+  teacherId: string;
+  subjectId: string;
+  classId: string;
+  sectionId: string;
 }
 
 function SubjectForm({ subject, onClose }: { subject: Rec | null; onClose: () => void }) {
@@ -187,21 +242,31 @@ function SubjectForm({ subject, onClose }: { subject: Rec | null; onClose: () =>
   );
 }
 
-function AssignForm({ onClose }: { onClose: () => void }) {
+function AssignForm({ init, onClose }: { init?: Partial<AssignInit>; onClose: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
   const { classOptions, sectionsOf } = useClasses();
   const { subjectOptions } = useSubjects();
   const { teacherOptions } = useTeachersList();
-  const [form, setForm] = useState({ teacherId: "", subjectId: "", classId: "", sectionId: "", academicYear: currentAcademicYear() });
+  const [form, setForm] = useState({ teacherId: "", subjectId: init?.subjectId ?? "", classId: init?.classId ?? "", sectionId: init?.sectionId ?? "", academicYear: currentAcademicYear() });
+  const [checked, setChecked] = useState(false);
   const m = useMutation(() => api.post(E.schoolAdmin.assignments, form), {
     onSuccess: () => {
       toast.success(t("school.structure.assigned"));
       invalidate(E.schoolAdmin.assignments);
-      setForm((p) => ({ ...p, sectionId: "" }));
+      setChecked(false);
+      // Asked for one subject in one section: that job is done. Otherwise stay open for the next section.
+      if (init?.subjectId && init?.sectionId) onClose();
+      else setForm((p) => ({ ...p, sectionId: "" }));
     },
   });
-  const fe = m.fieldErrors;
+  const fe = { ...m.fieldErrors };
+  if (checked) {
+    if (!form.teacherId) fe.teacherId ??= t("school.structure.ttNeedTeacher");
+    if (!form.subjectId) fe.subjectId ??= t("school.structure.ttNeedSubject");
+    if (!form.classId) fe.classId ??= t("school.exams.needClass");
+    else if (!form.sectionId) fe.sectionId ??= t("school.structure.needSection");
+  }
   return (
     <Modal
       open
@@ -212,7 +277,7 @@ function AssignForm({ onClose }: { onClose: () => void }) {
           <Button variant="outline" onClick={onClose}>
             {t("common.close")}
           </Button>
-          <Button loading={m.pending} disabled={!form.teacherId || !form.subjectId || !form.sectionId} onClick={() => void m.run()}>
+          <Button loading={m.pending} onClick={() => (!form.teacherId || !form.subjectId || !form.sectionId ? setChecked(true) : void m.run())}>
             {t("school.structure.assign")}
           </Button>
         </>

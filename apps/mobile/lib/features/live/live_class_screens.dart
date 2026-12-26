@@ -12,10 +12,12 @@ import '../../constants/api_constants.dart';
 import '../../core/api_client.dart';
 import '../../core/json.dart';
 import '../../core/providers.dart';
+import '../../core/repo.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../models/class_section.dart';
 import '../../services/app_actions.dart';
+import '../attendance/class_life.dart';
 import '../attendance/mark_attendance.dart';
 import '../auth/auth_controller.dart';
 import '../common/resource.dart';
@@ -63,21 +65,16 @@ Tone attendanceTone(String status) => switch (status) {
       _ => Tone.neutral,
     };
 
-String _when(BuildContext context, Json lc) {
-  final s = jDate(lc, ['startAt']);
-  final e = jDate(lc, ['endAt']);
-  return '${fmtDate(s, context.lang)} · ${fmtTime(s)} – ${fmtTime(e)}';
-}
-
 /// Shown instead of the list when the school has not enabled online classes (402).
 class LiveUpsell extends StatelessWidget {
   const LiveUpsell({super.key, this.manager = false});
   final bool manager;
   @override
   Widget build(BuildContext context) => ListView(padding: kPagePadding, children: [
-        const SizedBox(height: 60),
-        EmptyState(
-          icon: Icons.workspace_premium_outlined,
+        const SizedBox(height: 40),
+        FriendlyEmpty(
+          area: Area.teal,
+          title: context.tr('Online classes are not on yet'),
           message: context.tr(manager
               ? 'Online classes are a premium feature. Choose a paid plan in Our plan & billing to let teachers hold live video classes.'
               : 'Your school has not turned on online classes yet. Please ask the school administration.'),
@@ -154,8 +151,14 @@ class _LiveClassesScreenState extends ConsumerState<LiveClassesScreen> {
           key: key,
           path: ApiConstants.liveClasses,
           query: {'when': when, if (widget.studentId != null) 'studentId': widget.studentId},
-          emptyMessage: context.tr(isTeacher && when == 'upcoming' ? 'Schedule your first live class — it takes a minute.' : 'No online classes here yet'),
-          emptyIcon: Icons.videocam_outlined,
+          emptyBuilder: (context) => FriendlyEmpty(
+            area: Area.teal,
+            title: context.tr(when == 'upcoming' ? 'No class coming up' : 'No past classes'),
+            message: context.tr(isTeacher && when == 'upcoming' ? 'Schedule your first live class — it takes a minute.' : 'No online classes here yet'),
+            actionLabel: isTeacher && when == 'upcoming' ? context.tr('Schedule a class') : null,
+            actionIcon: Icons.videocam_rounded,
+            onAction: isTeacher && when == 'upcoming' ? _schedule : null,
+          ),
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
           header: widget.manage && when == 'upcoming' ? const _Overview() : null,
           itemBuilder: (context, lc, reload) => LiveClassCard(
@@ -182,29 +185,43 @@ class _LiveClassesScreenState extends ConsumerState<LiveClassesScreen> {
   }
 }
 
-class _Overview extends StatelessWidget {
+class _Overview extends ConsumerStatefulWidget {
   const _Overview();
   @override
-  Widget build(BuildContext context) => SizedBox(
-        // Room for a whole StatTile (icon, value and label; Nastaliq lines are taller).
-        height: context.isUrdu ? 136 : 122,
-        child: ResourceView(
-          path: ApiConstants.liveClassesOverview,
-          builder: (context, d, _) {
-            final t = asJson(d.map['totals']);
-            final avg = t['averageAttendancePercent'];
-            return ListView(scrollDirection: Axis.horizontal, children: [
-              for (final s in [
-                (context.tr('Live now'), '${jInt(t, ['liveNow'])}', Icons.sensors_rounded, AppTheme.danger),
-                (context.tr('Upcoming'), '${jInt(t, ['upcoming'])}', Icons.event_rounded, AppTheme.info),
-                (context.tr('Held'), '${jInt(t, ['held'])}', Icons.videocam_rounded, AppTheme.success),
-                (context.tr('Average attendance'), avg is num ? fmtPercent(avg) : '—', Icons.groups_rounded, AppTheme.warning),
-              ])
-                SizedBox(width: 150, child: Padding(padding: const EdgeInsetsDirectional.only(end: 8), child: StatTile(label: s.$1, value: s.$2, icon: s.$3, color: s.$4))),
-            ]);
-          },
-        ),
-      );
+  ConsumerState<_Overview> createState() => _OverviewState();
+}
+
+class _OverviewState extends ConsumerState<_Overview> {
+  Json? _totals;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final d = await ref.read(repoProvider).fetch(ApiConstants.liveClassesOverview);
+      if (mounted) setState(() => _totals = asJson(d.map['totals']));
+    } catch (_) {/* the list below still works without the numbers */}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = _totals;
+    if (t == null) return const SizedBox.shrink();
+    final avg = t['averageAttendancePercent'];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: StatGrid([
+        StatTile(label: context.tr('Live now'), value: '${jInt(t, ['liveNow'])}', icon: Icons.sensors_rounded, area: Area.coral),
+        StatTile(label: context.tr('Upcoming'), value: '${jInt(t, ['upcoming'])}', icon: Icons.event_rounded, area: Area.teal),
+        StatTile(label: context.tr('Held'), value: '${jInt(t, ['held'])}', icon: Icons.videocam_rounded, area: Area.indigo),
+        StatTile(label: context.tr('Average attendance'), value: avg is num ? fmtPercent(avg) : '—', icon: Icons.groups_rounded, area: Area.leaf),
+      ]),
+    );
+  }
 }
 
 class LiveClassCard extends ConsumerWidget {
@@ -237,41 +254,92 @@ class LiveClassCard extends ConsumerWidget {
     Future<void> join({String? childId}) => openMeeting(
         context, ref, () => ref.read(actionsProvider).joinLiveClass(id, studentId: childId ?? (role == 'PARENT' ? studentId : null)));
 
+    final s = t.colorScheme;
+    final live = status == 'LIVE';
+    final start = jDate(lc, ['startAt']);
+    final end = jDate(lc, ['endAt']);
+    final mins = start?.difference(DateTime.now()).inMinutes;
+    // Big, filled Join when the class is on or about to start; quieter before that.
+    final soon = live || (status == 'SCHEDULED' && mins != null && mins <= 15);
+    final teal = context.area(Area.teal);
+    final subject = jStr(lc, ['subject.name']);
+    final about = [subject, cls, if (role != 'TEACHER' || !owner) jStr(lc, ['teacher.name'])].where((e) => e.isNotEmpty).join(' · ');
+    Widget joinButton(String label, VoidCallback onPressed) {
+      final child = Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
+        Icon(live ? Icons.sensors_rounded : Icons.videocam_rounded, size: 22),
+        const SizedBox(width: 8),
+        Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      ]);
+      const size = Size(double.infinity, 52);
+      return soon
+          ? FilledButton(style: FilledButton.styleFrom(minimumSize: size), onPressed: onPressed, child: child)
+          : FilledButton.tonal(style: FilledButton.styleFrom(minimumSize: size), onPressed: onPressed, child: child);
+    }
+
     return AppCard(
-      color: status == 'LIVE' ? AppTheme.danger.withValues(alpha: 0.06) : null,
+      color: live ? teal.soft : null,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (live) AreaIcon(Area.teal, Icons.sensors_rounded, size: 52) else DateTile(start, area: Area.teal, size: 52),
+          const SizedBox(width: 12),
           Expanded(
-            child: Text('${jStr(lc, ['subject.name'])}${cls.isEmpty ? '' : ' · $cls'}',
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.labelMedium?.copyWith(color: t.colorScheme.primary)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(jStr(lc, ['title']),
+                  textDirection: textDirectionOf(jStr(lc, ['title'])), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
+              if (about.isNotEmpty) Text(about, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+            ]),
           ),
-          StatusChip(status, tone: liveTone(status)),
+          const SizedBox(width: 8),
+          if (live) const _LiveDot() else if (status != 'SCHEDULED') StatusChip(status, tone: liveTone(status)),
         ]),
-        const SizedBox(height: 4),
-        Text(jStr(lc, ['title']), textDirection: textDirectionOf(jStr(lc, ['title'])), style: t.textTheme.titleSmall),
-        Text(_when(context, lc), style: t.textTheme.bodySmall),
-        if (jStr(lc, ['teacher.name']).isNotEmpty) Text(jStr(lc, ['teacher.name']), style: t.textTheme.bodySmall),
+        const SizedBox(height: 10),
+        Row(children: [
+          Icon(Icons.schedule_rounded, size: 18, color: live || soon ? teal.text : s.onSurfaceVariant),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(
+                    text: live
+                        ? context.tr('Live now')
+                        : status == 'SCHEDULED'
+                            ? (start == null ? '—' : startsInWordsFor(context.lang, start))
+                            : fmtDate(start, context.lang),
+                    style: t.textTheme.titleSmall?.copyWith(color: live || soon ? teal.text : null)),
+                TextSpan(
+                    text: live
+                        ? ' · ${context.tr('until {time}', {'time': ltrIsolate(fmtTime(end))})}'
+                        : status == 'SCHEDULED' && start != null && end != null
+                            ? ' · ${context.tr('{n} min', {'n': end.difference(start).inMinutes})}'
+                            : ' · ${ltrIsolate('${fmtTime(start)} – ${fmtTime(end)}')}',
+                    style: t.textTheme.bodySmall),
+              ]),
+            ),
+          ),
+        ]),
         if (jStr(lc, ['description']).isNotEmpty) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           Text(jStr(lc, ['description']), textDirection: textDirectionOf(jStr(lc, ['description'])), maxLines: 3, overflow: TextOverflow.ellipsis),
         ],
         if (myAtt.isNotEmpty) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Wrap(spacing: 6, runSpacing: 6, children: [
             for (final a in myAtt) StatusChip(jStr(a, ['status']), tone: attendanceTone(jStr(a, ['status']))),
           ]),
         ],
-        Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          if (open && role == 'PARENT' && kids.length > 1)
+        if (open) ...[
+          const SizedBox(height: 12),
+          if (role == 'PARENT' && kids.length > 1)
             for (final k in kids)
-              FilledButton.icon(
-                style: compactButton,
-                onPressed: () => join(childId: jId(k)),
-                icon: const Icon(Icons.play_circle_outline_rounded),
-                label: Text(context.tr('Join as {name}', {'name': jName(k).split(' ').first})),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: joinButton(context.tr('Join as {name}', {'name': jName(k).split(' ').first}), () => join(childId: jId(k))),
               )
-          else if (open)
-            FilledButton.icon(style: compactButton, onPressed: join, icon: const Icon(Icons.play_circle_outline_rounded), label: Text(joinLabel())),
+          else
+            joinButton(joinLabel(), join),
+        ],
+        Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
           if (recording.isNotEmpty && isSafeMeetingLink(recording))
             TextButton.icon(
               onPressed: () => launchUrl(Uri.parse(recording), mode: LaunchMode.externalApplication),
@@ -321,6 +389,52 @@ class LiveClassCard extends ConsumerWidget {
               ],
             ),
         ]),
+      ]),
+    );
+  }
+}
+
+/// "Live" with a softly pulsing dot.
+class _LiveDot extends StatefulWidget {
+  const _LiveDot();
+  @override
+  State<_LiveDot> createState() => _LiveDotState();
+}
+
+class _LiveDotState extends State<_LiveDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+  bool _loops = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final loops = Motion.loops(context);
+    if (loops != _loops) {
+      _loops = loops;
+      loops ? _c.repeat(reverse: true) : _c.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final c = Tone.bad.color(s);
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10, vertical: context.isUrdu ? 0 : 4),
+      decoration: BoxDecoration(color: Tone.bad.soft(s), borderRadius: BorderRadius.circular(20)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        FadeTransition(
+          opacity: Tween<double>(begin: 1, end: 0.35).animate(_c),
+          child: Container(width: 8, height: 8, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+        ),
+        const SizedBox(width: 6),
+        Text(context.tr('Live'), style: Theme.of(context).textTheme.labelSmall?.copyWith(color: c, fontWeight: FontWeight.w700)),
       ]),
     );
   }
@@ -411,11 +525,17 @@ class _ScheduleLiveClassScreenState extends ConsumerState<ScheduleLiveClassScree
         if (_external) 'externalUrl': _link.text.trim(),
         if (_repeat) 'repeatWeeks': _weeks,
       }),
-      success: context.tr('Class scheduled. Students and parents have been told.'),
     );
     if (!mounted) return;
     setState(() => _busy = false);
-    if (ok) Navigator.of(context).pop(true);
+    if (!ok) return;
+    await showSuccessSheet(
+      context,
+      title: context.tr('Class scheduled'),
+      message: '${context.tr('Class scheduled. Students and parents have been told.')}\n${context.dayTimeWords(start)}',
+      area: Area.teal,
+    );
+    if (mounted) Navigator.of(context).pop(true);
   }
 
   @override
@@ -426,15 +546,50 @@ class _ScheduleLiveClassScreenState extends ConsumerState<ScheduleLiveClassScree
       body: Form(
         key: _form,
         child: ListView(padding: kPagePadding, children: [
-          AppDropdown<String>(
-            value: _subjectId,
-            isExpanded: true,
-            decoration: InputDecoration(labelText: context.tr('Subject')),
-            items: [for (final s in cs.subjects) DropdownMenuItem(value: s.id, child: Text(s.name))],
-            validator: (v) => v == null ? context.tr('Required') : null,
-            onChanged: (v) => setState(() => _subjectId = v),
-          ),
-          const SizedBox(height: 14),
+          if (cs.subjects.length > 1 && cs.subjects.length <= 8) ...[
+            FieldLabel(context.tr('Subject')),
+            FormField<String>(
+              initialValue: _subjectId,
+              validator: (_) => _subjectId == null ? context.tr('Choose the subject') : null,
+              builder: (f) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final sub in cs.subjects)
+                    PickChip(
+                      label: sub.name,
+                      area: Area.teal,
+                      selected: sub.id == _subjectId,
+                      onTap: () => setState(() {
+                        _subjectId = sub.id;
+                        f.didChange(sub.id);
+                      }),
+                    ),
+                ]),
+                if (f.hasError)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(f.errorText!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
+                  ),
+              ]),
+            ),
+            const SizedBox(height: 16),
+          ] else if (cs.subjects.length != 1) ...[
+            AppDropdown<String>(
+              value: _subjectId,
+              isExpanded: true,
+              decoration: InputDecoration(labelText: context.tr('Subject')),
+              items: [for (final s in cs.subjects) DropdownMenuItem(value: s.id, child: Text(s.name))],
+              validator: (v) => v == null ? context.tr('Required') : null,
+              onChanged: (v) => setState(() => _subjectId = v),
+            ),
+            const SizedBox(height: 14),
+          ] else ...[
+            Row(children: [
+              SubjectIcon(cs.subjects.first.name),
+              const SizedBox(width: 12),
+              Expanded(child: Text(cs.subjects.first.name, style: Theme.of(context).textTheme.titleMedium)),
+            ]),
+            const SizedBox(height: 16),
+          ],
           TextFormField(
             controller: _title,
             textCapitalization: TextCapitalization.sentences,
@@ -480,13 +635,16 @@ class _ScheduleLiveClassScreenState extends ConsumerState<ScheduleLiveClassScree
             ),
           ]),
           const SizedBox(height: 14),
-          AppDropdown<int>(
-            value: _minutes,
-            isExpanded: true,
-            decoration: InputDecoration(labelText: context.tr('Length')),
-            items: [for (final m in const [30, 40, 45, 60, 90, 120]) DropdownMenuItem(value: m, child: Text(context.tr('{n} min', {'n': m})))],
-            onChanged: (v) => setState(() => _minutes = v ?? 40),
-          ),
+          FieldLabel(context.tr('Length')),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final m in const [30, 40, 45, 60, 90, 120])
+              PickChip(
+                label: context.tr('{n} min', {'n': m}),
+                area: Area.teal,
+                selected: _minutes == m,
+                onTap: () => setState(() => _minutes = m),
+              ),
+          ]),
           const SizedBox(height: 8),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -508,17 +666,17 @@ class _ScheduleLiveClassScreenState extends ConsumerState<ScheduleLiveClassScree
             onChanged: (v) => setState(() => _repeat = v),
             title: Text(context.tr('Repeat every week')),
           ),
-          if (_repeat)
-            AppDropdown<int>(
-              value: _weeks,
-              isExpanded: true,
-              decoration: InputDecoration(labelText: context.tr('Number of weeks')),
-              items: [for (final w in const [2, 4, 8, 12, 16, 26]) DropdownMenuItem(value: w, child: Text('$w'))],
-              onChanged: (v) => setState(() => _weeks = v ?? 4),
-            ),
-          const SizedBox(height: 20),
-          BusyButton(label: context.tr('Schedule a class'), busy: _busy, onPressed: _save, icon: Icons.videocam_rounded),
+          if (_repeat) ...[
+            FieldLabel(context.tr('Number of weeks')),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final w in const [2, 4, 8, 12, 16, 26])
+                PickChip(label: '$w', area: Area.teal, selected: _weeks == w, onTap: () => setState(() => _weeks = w)),
+            ]),
+          ],
         ]),
+      ),
+      bottomNavigationBar: StickyBar(
+        child: BusyButton(label: context.tr('Schedule a class'), busy: _busy, onPressed: _save, icon: Icons.videocam_rounded),
       ),
     );
   }
@@ -555,12 +713,7 @@ class _LiveAttendanceScreenState extends ConsumerState<LiveAttendanceScreen> {
       appBar: AppBar(title: Text('${context.tr('Attendance')} · ${widget.title}')),
       bottomNavigationBar: _edits.isEmpty
           ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: BusyButton(label: context.tr('Save attendance'), busy: _busy, onPressed: _save, icon: Icons.check_rounded),
-              ),
-            ),
+          : StickyBar(child: BusyButton(label: context.tr('Save attendance'), busy: _busy, onPressed: _save, icon: Icons.check_rounded)),
       body: ResourceView(
         key: _view,
         path: ApiConstants.liveClassAttendance(widget.liveClassId),
@@ -568,14 +721,19 @@ class _LiveAttendanceScreenState extends ConsumerState<LiveAttendanceScreen> {
           final rows = jList(d.map['students']);
           final s = asJson(d.map['summary']);
           return ListView(padding: kPagePadding, children: [
-            Text(context.tr('Taken automatically when students join. You can correct it.'), style: Theme.of(context).textTheme.bodySmall),
-            const SizedBox(height: 6),
-            Text(
-              context.tr('{present} present · {late} late · {absent} absent',
+            HintStrip(context.tr('Taken automatically when students join. You can correct it.'), area: Area.teal, icon: Icons.auto_awesome_rounded),
+            const SizedBox(height: 12),
+            Semantics(
+              label: context.tr('{present} present · {late} late · {absent} absent',
                   {'present': jInt(s, ['present']), 'late': jInt(s, ['late']), 'absent': jInt(s, ['absent'])}),
-              style: Theme.of(context).textTheme.titleSmall,
+              excludeSemantics: true,
+              child: Wrap(spacing: 8, runSpacing: 8, children: [
+                StatusChip('${jInt(s, ['present'])} ${context.tr('Present')}', tone: Tone.good),
+                StatusChip('${jInt(s, ['late'])} ${context.tr('Late')}', tone: Tone.warn),
+                StatusChip('${jInt(s, ['absent'])} ${context.tr('Absent')}', tone: Tone.bad),
+              ]),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             for (final st in rows) _row(context, st),
           ]);
         },
@@ -587,27 +745,62 @@ class _LiveAttendanceScreenState extends ConsumerState<LiveAttendanceScreen> {
     final id = jStr(st, ['studentId']);
     final cur = _edits[id] ?? jStr(st, ['status']);
     final joined = jDate(st, ['firstJoinedAt']);
+    final t = Theme.of(context);
+    final sc = t.colorScheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: AppCard(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(jStr(st, ['name']), style: Theme.of(context).textTheme.titleSmall),
-          Text(
-            [
-              if (jStr(st, ['rollNumber']).isNotEmpty) '#${jStr(st, ['rollNumber'])}',
-              if (joined != null) context.tr('Joined {time}', {'time': fmtTime(joined)}),
-              if (cur.isEmpty) context.tr('Not joined yet'),
-            ].join(' · '),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 6),
-          Wrap(spacing: 6, children: [
-            for (final v in const ['PRESENT', 'LATE', 'ABSENT', 'EXCUSED'])
-              ChoiceChip(
-                label: Text(context.tr(statusLabel(v))),
-                selected: cur == v,
-                onSelected: (_) => setState(() => _edits[id] = v),
+          Row(children: [
+            Avatar(name: jStr(st, ['name']), radius: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(jStr(st, ['name']), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
+                Text(
+                  [
+                    if (jStr(st, ['rollNumber']).isNotEmpty) ltrIsolate('#${jStr(st, ['rollNumber'])}'),
+                    if (joined != null) context.tr('Joined {time}', {'time': fmtTime(joined)}),
+                    if (cur.isEmpty) context.tr('Not joined yet'),
+                  ].join(' · '),
+                  style: t.textTheme.bodySmall,
+                ),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            for (final v in const ['PRESENT', 'LATE', 'ABSENT', 'EXCUSED']) ...[
+              if (v != 'PRESENT') const SizedBox(width: 6),
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: cur == v,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => setState(() => _edits[id] = v),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      decoration: BoxDecoration(
+                        color: cur == v ? attendanceTone(v).soft(sc) : null,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: cur == v ? attendanceTone(v).color(sc) : sc.outlineVariant, width: cur == v ? 1.5 : 1),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(context.tr(statusLabel(v)),
+                            style: t.textTheme.labelMedium?.copyWith(
+                                color: cur == v ? attendanceTone(v).color(sc) : sc.onSurfaceVariant,
+                                fontWeight: cur == v ? FontWeight.w700 : FontWeight.w500)),
+                      ),
+                    ),
+                  ),
+                ),
               ),
+            ],
           ]),
         ]),
       ),

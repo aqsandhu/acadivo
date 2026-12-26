@@ -16,6 +16,7 @@ import '../../core/json.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
+import '../attendance/class_life.dart';
 import '../common/form_page.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
@@ -63,10 +64,17 @@ Tone requestTone(String s) => switch (s) {
     };
 
 IconData _kindIcon(String kind) => switch (kind) {
-      'EVENT' => Icons.event_outlined,
-      'NEWS' => Icons.newspaper_outlined,
-      'INTERNSHIP' => Icons.school_outlined,
-      _ => Icons.work_outline_rounded,
+      'EVENT' => Icons.event_rounded,
+      'NEWS' => Icons.newspaper_rounded,
+      'INTERNSHIP' => Icons.school_rounded,
+      _ => Icons.work_rounded,
+    };
+
+Area _kindArea(String kind) => switch (kind) {
+      'EVENT' => Area.indigo,
+      'NEWS' => Area.rose,
+      'INTERNSHIP' => Area.sky,
+      _ => Area.clay,
     };
 
 // ── Posts ──────────────────────────────────────────────────────────────────
@@ -91,53 +99,85 @@ class AlumniPostCard extends ConsumerWidget {
     final status = jStr(p, ['status'], 'APPROVED');
     final link = safeHttps(jStr(p, ['applyUrl']));
     final my = jStr(p, ['myRsvp']);
-    final meta = [
-      if (jDate(p, ['eventAt']) != null) fmtDateTime(jDate(p, ['eventAt']), context.lang),
-      jStr(p, ['location']),
-      jStr(p, ['company']),
-    ].where((x) => x.isNotEmpty).join(' · ');
+    final s = t.colorScheme;
+    final at = jDate(p, ['eventAt']);
+    final area = _kindArea(kind);
+    final open = canDiscuss && status == 'APPROVED';
+    final content = jStr(p, ['content']);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: AppCard(
-        onTap: canDiscuss && status == 'APPROVED' ? () => push(context, AlumniPostScreen(id: jId(p))).then((_) => reload()) : null,
+        onTap: open ? () => push(context, AlumniPostScreen(id: jId(p))).then((_) => reload()) : null,
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Icon(_kindIcon(kind), color: t.colorScheme.primary),
-            const SizedBox(width: 8),
-            Expanded(child: Text(context.tr(postKindLabel(kind)), style: t.textTheme.labelLarge)),
-            if (status != 'APPROVED') StatusChip(postStatusLabel(status), tone: postTone(status)),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (kind == 'EVENT' && at != null) DateTile(at, area: area, size: 52) else AreaIcon(area, _kindIcon(kind), size: 48, solid: false),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(context.tr(postKindLabel(kind)), style: t.textTheme.labelSmall?.copyWith(color: context.area(area).text, fontWeight: FontWeight.w700)),
+                Text(jStr(p, ['title']),
+                    style: t.textTheme.titleMedium, maxLines: 3, overflow: TextOverflow.ellipsis, textDirection: textDirectionOf(jStr(p, ['title']))),
+                Text([jStr(p, ['author.name']), fmtAgo(jDate(p, ['createdAt']), context.lang)].where((x) => x.isNotEmpty).join(' · '),
+                    style: t.textTheme.bodySmall),
+              ]),
+            ),
           ]),
-          const SizedBox(height: 6),
-          Text(jStr(p, ['title']), style: t.textTheme.titleMedium, textDirection: textDirectionOf(jStr(p, ['title']))),
-          Text([jStr(p, ['author.name']), fmtAgo(jDate(p, ['createdAt']), context.lang)].where((x) => x.isNotEmpty).join(' · '), style: t.textTheme.bodySmall),
-          if (meta.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(meta, style: t.textTheme.bodyMedium)),
-          const SizedBox(height: 6),
-          Text(jStr(p, ['content']), textDirection: textDirectionOf(jStr(p, ['content']))),
+          if (status != 'APPROVED') ...[const SizedBox(height: 8), StatusChip(postStatusLabel(status), tone: postTone(status))],
+          if (at != null || jStr(p, ['location']).isNotEmpty || jStr(p, ['company']).isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(spacing: 14, runSpacing: 4, children: [
+              if (at != null) IconWords(Icons.schedule_rounded, context.dayTimeWords(at), bold: true),
+              if (jStr(p, ['company']).isNotEmpty) IconWords(Icons.apartment_rounded, jStr(p, ['company']), bold: true),
+              if (jStr(p, ['location']).isNotEmpty) IconWords(Icons.place_rounded, jStr(p, ['location'])),
+            ]),
+          ],
+          if (content.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(content, textDirection: textDirectionOf(content), maxLines: open ? 4 : null, overflow: open ? TextOverflow.ellipsis : null),
+          ],
           if (jStr(p, ['moderationNote']).isNotEmpty)
-            Padding(padding: const EdgeInsets.only(top: 6), child: Text('${context.tr('Note')}: ${jStr(p, ['moderationNote'])}', style: t.textTheme.bodySmall)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            if (link != null)
-              OutlinedButton.icon(
-                  onPressed: () => launchUrl(link, mode: LaunchMode.externalApplication),
-                  icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                  label: Text(context.tr('Apply / learn more'))),
-            if (kind == 'EVENT' && status == 'APPROVED') ...[
-              if (canRsvp)
-                for (final (value, label) in const [('GOING', 'Going'), ('MAYBE', 'Maybe'), ('NOT_GOING', "Can't go")])
-                  ChoiceChip(
-                    key: Key('rsvp-${jId(p)}-$value'),
-                    label: Text(context.tr(label)),
-                    selected: my == value,
-                    onSelected: (_) async {
-                      if (await guard(context, () => ref.read(actionsProvider).rsvpAlumniEvent(jId(p), value))) reload();
-                    },
-                  ),
-              Text(context.tr('{n} going', {'n': jInt(p, ['goingCount'])}), style: t.textTheme.bodySmall),
-            ],
-            if (canDiscuss && status == 'APPROVED') Text(context.tr('{n} comments', {'n': jInt(p, ['commentCount'])}), style: t.textTheme.bodySmall),
-            ...actions,
-          ]),
+            Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: HintStrip('${context.tr('Note')}: ${jStr(p, ['moderationNote'])}', tone: status == 'REJECTED' ? Tone.bad : Tone.info)),
+          if (kind == 'EVENT' && status == 'APPROVED' && canRsvp) ...[
+            const SizedBox(height: 12),
+            Text(context.tr('Will you come?'), style: t.textTheme.labelMedium?.copyWith(color: s.onSurfaceVariant)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final (value, label, icon, tone) in const [
+                ('GOING', 'Going', Icons.check_circle_rounded, Area.leaf),
+                ('MAYBE', 'Maybe', Icons.help_rounded, Area.marigold),
+                ('NOT_GOING', "Can't go", Icons.cancel_rounded, Area.slate),
+              ])
+                PickChip(
+                  key: Key('rsvp-${jId(p)}-$value'),
+                  label: context.tr(label),
+                  icon: icon,
+                  area: tone,
+                  selected: my == value,
+                  onTap: () async {
+                    if (await guard(context, () => ref.read(actionsProvider).rsvpAlumniEvent(jId(p), value))) reload();
+                  },
+                ),
+            ]),
+          ],
+          if (link != null) ...[
+            const SizedBox(height: 12),
+            FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(minimumSize: const Size(double.infinity, 48)),
+                onPressed: () => launchUrl(link, mode: LaunchMode.externalApplication),
+                icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                label: Text(context.tr('Apply / learn more'))),
+          ],
+          if ((kind == 'EVENT' && status == 'APPROVED') || open || actions.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(spacing: 14, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              if (kind == 'EVENT' && status == 'APPROVED') IconWords(Icons.groups_rounded, context.tr('{n} going', {'n': jInt(p, ['goingCount'])})),
+              if (open) IconWords(Icons.chat_bubble_outline_rounded, context.tr('{n} comments', {'n': jInt(p, ['commentCount'])})),
+              ...actions,
+            ]),
+          ],
         ]),
       ),
     );
@@ -191,23 +231,37 @@ class _AlumniPostScreenState extends ConsumerState<AlumniPostScreen> {
               return ListView(padding: kPagePadding, children: [
                 AlumniPostCard(post: data.map, reload: refresh),
                 SectionTitle(context.tr('Comments')),
-                if (comments.isEmpty) Text(context.tr('No comments yet'), style: t.textTheme.bodySmall),
-                for (final c in comments)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Avatar(name: jStr(c, ['author.name']), url: jStr(c, ['author.avatar']), radius: 16),
-                    title: Text(jStr(c, ['content']), textDirection: textDirectionOf(jStr(c, ['content']))),
-                    subtitle: Text('${jStr(c, ['author.name'])} · ${fmtAgo(jDate(c, ['createdAt']), context.lang)}'),
+                if (comments.isEmpty)
+                  HintStrip(context.tr('No comments yet'), area: Area.indigo, icon: Icons.chat_bubble_outline_rounded)
+                else
+                  AppCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    child: Column(children: [
+                      for (var i = 0; i < comments.length; i++) ...[
+                        if (i > 0) const Divider(height: 1),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Avatar(name: jStr(comments[i], ['author.name']), url: jStr(comments[i], ['author.avatar']), radius: 16),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text('${jStr(comments[i], ['author.name'])} · ${fmtAgo(jDate(comments[i], ['createdAt']), context.lang)}',
+                                    style: t.textTheme.bodySmall),
+                                Text(jStr(comments[i], ['content']), textDirection: textDirectionOf(jStr(comments[i], ['content']))),
+                              ]),
+                            ),
+                          ]),
+                        ),
+                      ],
+                    ]),
                   ),
               ]);
             },
           ),
         ),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-            child: Row(children: [
+        StickyBar(
+          child: Row(children: [
               Expanded(
                 child: TextField(
                   key: const Key('comment-field'),
@@ -221,8 +275,7 @@ class _AlumniPostScreenState extends ConsumerState<AlumniPostScreen> {
               const SizedBox(width: 8),
               IconButton.filled(
                   key: const Key('comment-send'), tooltip: context.tr('Send'), onPressed: _sending ? null : _send, icon: const Icon(Icons.send_rounded)),
-            ]),
-          ),
+          ]),
         ),
       ]),
     );
@@ -245,8 +298,7 @@ class _PostList extends StatelessWidget {
         path: ApiConstants.alumniPosts,
         query: query,
         pageSize: 15,
-        emptyMessage: context.tr(empty),
-        emptyIcon: jobsOnly ? Icons.work_outline_rounded : Icons.feed_outlined,
+        emptyBuilder: (context) => FriendlyEmpty(area: jobsOnly ? Area.clay : Area.indigo, message: context.tr(empty)),
         filter: jobsOnly ? (p) => const ['JOB', 'INTERNSHIP'].contains(jStr(p, ['kind'])) : null,
         itemBuilder: (c, p, reload) =>
             AlumniPostCard(post: p, reload: reload, canRsvp: canRsvp, canDiscuss: canDiscuss, actions: actionsFor?.call(c, p, reload) ?? const []),
@@ -371,36 +423,49 @@ class AlumnusCard extends StatelessWidget {
     final p = person;
     final work = [jStr(p, ['occupation']), jStr(p, ['organization'])].where((x) => x.isNotEmpty).join(' · ');
     final link = safeHttps(jStr(p, ['linkedinUrl']));
+    final mentor = jBool(p, ['mentorshipOptIn']);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: AppCard(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Avatar(name: jStr(p, ['name']), url: jStr(p, ['avatar']), radius: 22),
+            Avatar(name: jStr(p, ['name']), url: jStr(p, ['avatar']), radius: 26),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(jStr(p, ['name']), style: t.textTheme.titleSmall),
-                Text(context.tr('Batch of {year}', {'year': jInt(p, ['batchYear'])}), style: t.textTheme.bodySmall),
+                Text(jStr(p, ['name']), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
+                const SizedBox(height: 4),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  StatusChip(context.tr('Batch of {year}', {'year': jInt(p, ['batchYear'])}), tone: Tone.neutral, icon: Icons.school_rounded),
+                  if (mentor) StatusChip(context.tr('Mentor'), tone: Tone.info, icon: Icons.volunteer_activism_rounded),
+                ]),
               ]),
             ),
-            if (jBool(p, ['mentorshipOptIn'])) const Icon(Icons.volunteer_activism_outlined, color: AppTheme.info),
           ]),
-          if (work.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(work)),
-          if (jStr(p, ['university']).isNotEmpty) Text(jStr(p, ['university']), style: t.textTheme.bodySmall),
-          if (jStr(p, ['currentCity']).isNotEmpty) Text(jStr(p, ['currentCity']), style: t.textTheme.bodySmall),
+          if (work.isNotEmpty || jStr(p, ['university']).isNotEmpty || jStr(p, ['currentCity']).isNotEmpty) ...[
+            const SizedBox(height: 10),
+            if (work.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 4), child: IconWords(Icons.work_rounded, work, color: t.colorScheme.onSurface, bold: true)),
+            if (jStr(p, ['university']).isNotEmpty)
+              Padding(padding: const EdgeInsets.only(bottom: 4), child: IconWords(Icons.account_balance_rounded, jStr(p, ['university']))),
+            if (jStr(p, ['currentCity']).isNotEmpty) IconWords(Icons.place_rounded, jStr(p, ['currentCity'])),
+          ],
           if (jStr(p, ['mentorshipTopics']).isNotEmpty)
-            Padding(padding: const EdgeInsets.only(top: 4), child: Text('${context.tr('Can help with')}: ${jStr(p, ['mentorshipTopics'])}', style: t.textTheme.bodySmall)),
+            Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: HintStrip('${context.tr('Can help with')}: ${jStr(p, ['mentorshipTopics'])}', area: Area.coral, icon: Icons.lightbulb_rounded)),
           if (link != null || action != null)
             Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Wrap(spacing: 8, children: [
+              padding: const EdgeInsets.only(top: 12),
+              child: Row(children: [
                 if (link != null)
                   OutlinedButton.icon(
+                      style: compactOutlined,
                       onPressed: () => launchUrl(link, mode: LaunchMode.externalApplication),
                       icon: const Icon(Icons.open_in_new_rounded, size: 18),
                       label: const Text('LinkedIn')),
-                if (action != null) action!,
+                if (link != null && action != null) const SizedBox(width: 8),
+                if (action != null) Expanded(child: action!),
               ]),
             ),
         ]),
@@ -408,6 +473,9 @@ class AlumnusCard extends StatelessWidget {
     );
   }
 }
+
+/// A side button inside a card (the theme's buttons are full width).
+final ButtonStyle compactOutlined = OutlinedButton.styleFrom(minimumSize: const Size(64, 48), padding: const EdgeInsets.symmetric(horizontal: 14));
 
 class AlumniDirectoryScreen extends StatefulWidget {
   const AlumniDirectoryScreen({super.key});
@@ -439,7 +507,7 @@ class _AlumniDirectoryScreenState extends State<AlumniDirectoryScreen> {
               Expanded(
                 child: TextField(
                   textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(hintText: context.tr('City')),
+                  decoration: InputDecoration(prefixIcon: const Icon(Icons.place_outlined, size: 20), hintText: context.tr('City')),
                   onSubmitted: (v) => setState(() => _city = v.trim()),
                 ),
               ),
@@ -448,7 +516,7 @@ class _AlumniDirectoryScreenState extends State<AlumniDirectoryScreen> {
                 child: TextField(
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(hintText: context.tr('Batch year')),
+                  decoration: InputDecoration(prefixIcon: const Icon(Icons.school_outlined, size: 20), hintText: context.tr('Batch year')),
                   onSubmitted: (v) => setState(() => _batch = RegExp(r'^\d{4}$').hasMatch(v.trim()) ? v.trim() : ''),
                 ),
               ),
@@ -459,8 +527,13 @@ class _AlumniDirectoryScreenState extends State<AlumniDirectoryScreen> {
           child: PagedList(
             path: ApiConstants.alumniDirectory,
             query: {if (_q.isNotEmpty) 'q': _q, if (_city.isNotEmpty) 'city': _city, if (_batch.isNotEmpty) 'batch': _batch},
-            emptyMessage: context.tr('Nobody to show yet. Alumni appear here once they switch the directory on in their profile.'),
-            emptyIcon: Icons.groups_2_outlined,
+            emptyBuilder: (context) => FriendlyEmpty(
+              area: Area.slate,
+              title: context.tr(_q.isEmpty && _city.isEmpty && _batch.isEmpty ? 'Nobody to show yet' : 'Nobody found'),
+              message: context.tr(_q.isEmpty && _city.isEmpty && _batch.isEmpty
+                  ? 'Nobody to show yet. Alumni appear here once they switch the directory on in their profile.'
+                  : 'Try another name, city or batch year.'),
+            ),
             itemBuilder: (c, p, _) => AlumnusCard(person: p),
           ),
         ),
@@ -490,22 +563,39 @@ class _RequestCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: AppCard(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text(jStr(r, ['topic']), style: t.textTheme.titleSmall)),
-            StatusChip(requestStatusLabel(status), tone: requestTone(status)),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const AreaIcon(Area.coral, Icons.volunteer_activism_rounded, size: 44, solid: false),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(jStr(r, ['topic']), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
+                Text(who, style: t.textTheme.bodySmall),
+              ]),
+            ),
           ]),
-          Text(who, style: t.textTheme.bodySmall),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
+          StatusChip(requestStatusLabel(status), tone: requestTone(status)),
+          const SizedBox(height: 8),
           Text(jStr(r, ['message']), textDirection: textDirectionOf(jStr(r, ['message']))),
           if (jStr(r, ['adminNote']).isNotEmpty)
-            Padding(padding: const EdgeInsets.only(top: 6), child: Text('${context.tr('Note from the school')}: ${jStr(r, ['adminNote'])}', style: t.textTheme.bodySmall)),
+            Padding(padding: const EdgeInsets.only(top: 8), child: HintStrip('${context.tr('Note from the school')}: ${jStr(r, ['adminNote'])}', tone: Tone.info)),
           if (jStr(r, ['mentorReply']).isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: Tone.good.soft(t.colorScheme), borderRadius: BorderRadius.circular(12)),
               child: Text('${context.tr("Mentor's reply")}: ${jStr(r, ['mentorReply'])}', key: const Key('mentor-reply'), style: t.textTheme.bodyMedium),
             ),
-          if (actions.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 8, runSpacing: 8, children: actions)),
+          if (actions.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Row(children: [
+                for (var i = 0; i < actions.length; i++) ...[if (i > 0) const SizedBox(width: 8), Expanded(child: actions[i])],
+              ]),
+            ),
         ]),
       ),
     );
@@ -542,8 +632,14 @@ class MentorInboxScreen extends ConsumerWidget {
         appBar: AppBar(title: Text(context.tr('Mentorship'))),
         body: PagedList(
           path: ApiConstants.alumniRequests,
-          emptyMessage: context.tr('No requests yet. Switch mentorship on in your profile to hear from students.'),
-          emptyIcon: Icons.volunteer_activism_outlined,
+          emptyBuilder: (context) => FriendlyEmpty(
+            area: Area.coral,
+            title: context.tr('No requests yet'),
+            message: context.tr('No requests yet. Switch mentorship on in your profile to hear from students.'),
+            actionLabel: context.tr('My alumni profile'),
+            actionIcon: Icons.badge_rounded,
+            onAction: () => push(context, const AlumniProfileScreen()),
+          ),
           itemBuilder: (c, r, reload) {
             Future<void> answer(bool accept) async {
               final reply = await _askNote(c, c.tr(accept ? 'Accept' : 'Decline'), c.tr('Your reply to the student'),
@@ -593,8 +689,8 @@ class StudentAlumniScreen extends ConsumerWidget {
           body: TabBarView(children: [
             PagedList(
               path: ApiConstants.alumniMentors,
-              emptyMessage: context.tr('No mentors yet. Alumni who offer guidance appear here.'),
-              emptyIcon: Icons.volunteer_activism_outlined,
+              emptyBuilder: (context) =>
+                  FriendlyEmpty(area: Area.coral, title: context.tr('No mentors yet'), message: context.tr('No mentors yet. Alumni who offer guidance appear here.')),
               itemBuilder: (c, p, _) => AlumnusCard(
                 person: p,
                 action: FilledButton(key: Key('ask-${jId(p)}'), onPressed: () => _ask(c, ref, p), child: Text(c.tr('Ask for guidance'))),
@@ -603,8 +699,13 @@ class StudentAlumniScreen extends ConsumerWidget {
             const _PostList(query: {'status': 'APPROVED'}, empty: 'No jobs or internships right now', jobsOnly: true),
             PagedList(
               path: ApiConstants.alumniRequests,
-              emptyMessage: context.tr('You have not asked a mentor yet'),
-              emptyIcon: Icons.forum_outlined,
+              emptyBuilder: (context) => FriendlyEmpty(
+                area: Area.coral,
+                message: context.tr('You have not asked a mentor yet'),
+                actionLabel: context.tr('Mentors'),
+                actionIcon: Icons.volunteer_activism_rounded,
+                onAction: () => DefaultTabController.of(context).animateTo(0),
+              ),
               itemBuilder: (c, r, reload) => _RequestCard(request: r, viewer: 'STUDENT', actions: [
                 if (const ['PENDING_ADMIN', 'PENDING_MENTOR'].contains(jStr(r, ['status'])))
                   OutlinedButton(
@@ -650,8 +751,7 @@ class AlumniReviewScreen extends ConsumerWidget {
             ),
             PagedList(
               path: ApiConstants.alumniRequests,
-              emptyMessage: context.tr('No mentorship requests yet'),
-              emptyIcon: Icons.volunteer_activism_outlined,
+              emptyBuilder: (context) => FriendlyEmpty(area: Area.coral, message: context.tr('No mentorship requests yet')),
               itemBuilder: (c, r, reload) {
                 Future<void> decide(bool approve) async {
                   final note = await _askNote(c, c.tr(approve ? 'Approve' : 'Reject'), c.tr('Note to the student'));
@@ -743,7 +843,6 @@ class _AlumniProfileScreenState extends ConsumerState<AlumniProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context);
     Widget field(String key, String label, {int lines = 1, TextInputType? keyboard, String? error, String? hint}) => Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: TextField(
@@ -765,12 +864,12 @@ class _AlumniProfileScreenState extends ConsumerState<AlumniProfileScreen> {
           _fill(data.map);
           final listed = _flags['showInDirectory'] == true;
           return ListView(padding: kPagePadding, children: [
-            AppCard(
-              child: Text(
-                  context.tr('Your ID is now {id}. Your old ID {old} still signs in.', {'id': ltrIsolate(jStr(data.map, ['uniqueId'])), 'old': ltrIsolate(jStr(data.map, ['formerStudentId']))}),
-                  style: t.textTheme.bodySmall),
-            ),
-            const SizedBox(height: 12),
+            HintStrip(
+                context.tr('Your ID is now {id}. Your old ID {old} still signs in.',
+                    {'id': ltrIsolate(jStr(data.map, ['uniqueId'])), 'old': ltrIsolate(jStr(data.map, ['formerStudentId']))}),
+                area: Area.slate,
+                icon: Icons.badge_rounded),
+            const SizedBox(height: 16),
             field('currentCity', 'Current city'),
             field('occupation', 'Occupation'),
             field('organization', 'Company / organisation'),
@@ -778,7 +877,11 @@ class _AlumniProfileScreenState extends ConsumerState<AlumniProfileScreen> {
             field('linkedinUrl', 'LinkedIn link', keyboard: TextInputType.url, error: _linkError, hint: context.tr('Must start with https:// and be on linkedin.com')),
             field('bio', 'About you', lines: 3),
             SectionTitle(context.tr('What other alumni can see')),
-            Text(context.tr('Nothing is shown until you switch the directory on. Your phone, email and address are never shown.'), style: t.textTheme.bodySmall),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: HintStrip(context.tr('Nothing is shown until you switch the directory on. Your phone, email and address are never shown.'),
+                  tone: Tone.good, icon: Icons.lock_rounded),
+            ),
             AppCard(
               padding: EdgeInsets.zero,
               child: Column(children: [
@@ -804,9 +907,11 @@ class _AlumniProfileScreenState extends ConsumerState<AlumniProfileScreen> {
             ),
             const SizedBox(height: 12),
             if (_flags['mentorshipOptIn'] == true) field('mentorshipTopics', 'Topics you can help with'),
-            BusyButton(key: const Key('profile-save'), label: context.tr('Save'), busy: _saving, onPressed: _save, icon: Icons.check_rounded),
           ]);
         },
+      ),
+      bottomNavigationBar: StickyBar(
+        child: BusyButton(key: const Key('profile-save'), label: context.tr('Save'), busy: _saving, onPressed: _save, icon: Icons.check_rounded),
       ),
     );
   }

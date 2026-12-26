@@ -145,6 +145,10 @@ void main() {
       await tester.tap(find.byKey(const Key('attendance-save')));
       await _settle(tester);
       expect(adapter.to(ApiConstants.attendanceMark), hasLength(1));
+      // It says what was saved; "Done" closes the screen.
+      expect(find.text('Attendance saved'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('success-done')));
+      await _settle(tester);
       expect(find.byType(MarkAttendanceScreen), findsNothing);
     });
 
@@ -240,9 +244,8 @@ void main() {
       await _settle(tester);
       expect(find.text('Class 5'), findsOneWidget);
       expect(find.textContaining('Sadia Malik'), findsOneWidget);
-      await tester.tap(find.byTooltip('More').first);
-      await _settle(tester);
-      await tester.tap(find.text('Add section'));
+      // "Add section" is a visible button under the class's sections.
+      await tester.tap(find.byKey(const Key('add-section-c1')));
       await _settle(tester);
       await tester.enterText(find.byType(TextFormField).first, 'B');
       await tester.tap(find.text('Save'));
@@ -363,12 +366,10 @@ void main() {
       expect(find.text('No teacher has been given a subject yet'), findsOneWidget);
       await tester.tap(find.byKey(const Key('subjects-fab')));
       await _settle(tester);
-      for (final (label, option) in [('Teacher', 'Sadia Malik · TCH-LHR001-0001'), ('Subject', 'English'), ('Class & section', 'Class 5 - A')]) {
-        await tester.tap(find.widgetWithText(DropdownButtonFormField<String>, label));
-        await _settle(tester);
-        await tester.tap(find.text(option).last);
-        await _settle(tester);
-      }
+      // The only teacher and the only subject are chosen already; the class is a chip.
+      expect(find.text('Sadia Malik · TCH-LHR001-0001'), findsOneWidget);
+      await tester.tap(find.text('Class 5 - A'));
+      await _settle(tester);
       await tester.tap(find.text('Assign').last);
       await _settle(tester);
       expect(adapter.to(ApiConstants.adminAssignments).where((r) => r.method == 'POST').single.data,

@@ -8,6 +8,7 @@ import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import type { Rec } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import { AreaIcon } from "@/components/ui/area-icon";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
 import { Field, FormError, FormGrid } from "@/components/ui/field";
@@ -88,15 +89,15 @@ export function SchoolProfilePanel() {
   return (
     <Panel
       title={
-        <span className="flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <Building2 className="h-4 w-4" />
-          </span>
+        <span className="flex items-center gap-3">
+          <AreaIcon area="pine" size={36}>
+            <Building2 />
+          </AreaIcon>
           {t("school.settings.profileTitle")}
         </span>
       }
+      description={t("school.settings.profileHint")}
     >
-      <p className="-mt-1 mb-4 text-sm text-muted-foreground">{t("school.settings.profileHint")}</p>
       {q.initialLoading || (!p && !q.error) ? (
         <Spinner />
       ) : q.error && !p ? (
@@ -111,6 +112,27 @@ export function SchoolProfilePanel() {
           }}
         >
           <FormError message={m.error && Object.keys(fe).length === 0 ? m.error.message : null} />
+          {/* The letterhead as it prints at the top of a receipt or result card: changes as you type. */}
+          <figure className="rounded-2xl border border-dashed bg-muted/40 p-3" data-testid="letterhead-preview">
+            <figcaption className="mb-2 text-xs font-medium text-muted-foreground">{t("school.settings.preview")}</figcaption>
+            <div className="flex items-center gap-3 rounded-xl border bg-white p-3 text-[hsl(170_32%_11%)] shadow-soft dark:shadow-none">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-white">
+                {p.logo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={p.logo} alt="" className="h-full w-full object-contain p-0.5" referrerPolicy="no-referrer" />
+                ) : (
+                  <Building2 className="h-6 w-6 opacity-40" aria-hidden />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="font-display text-base font-semibold leading-tight [overflow-wrap:anywhere]">{p.name}</p>
+                {p.motto.trim() && <p className="text-xs italic opacity-70" dir="auto">{p.motto}</p>}
+                <p className="mt-0.5 text-xs opacity-70 [overflow-wrap:anywhere]" dir="auto">
+                  {[p.address.trim(), p.phone.trim(), p.email.trim()].filter(Boolean).join(" · ")}
+                </p>
+              </div>
+            </div>
+          </figure>
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border bg-white">
               {p.logo ? (

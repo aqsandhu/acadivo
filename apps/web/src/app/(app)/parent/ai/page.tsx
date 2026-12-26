@@ -1,6 +1,6 @@
 "use client";
 
-import { Sparkles } from "lucide-react";
+import { Heart, Sparkles } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { ParentChildPage } from "@/components/learner/ParentChildPage";
 import { StudentAiPlanCard } from "@/components/feature/ai/StudentAiPlan";
@@ -15,9 +15,21 @@ export default function ParentAiPage() {
       description={t("ai.plan.pageSub")}
     >
       {(child) => (
-        <div className="mx-auto max-w-xl">
+        <div className="max-w-xl space-y-4">
           <StudentAiPlanCard studentId={child.id} childName={child.firstName || child.name} />
-          <p className="mt-4 text-center text-sm text-muted-foreground">
+          <ol className="surface space-y-3 p-4 sm:p-5" aria-label={t("ai.plan.howTitle")}>
+            <li className="font-display text-sm font-semibold text-muted-foreground">{t("ai.plan.howTitle")}</li>
+            {[t("ai.plan.how1"), t("ai.plan.how2"), t("ai.plan.how3")].map((x, i) => (
+              <li key={i} className="flex items-start gap-3 text-sm">
+                <span aria-hidden className="num-block flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-area-violet/[.14] text-xs font-semibold text-area-violet">
+                  {i + 1}
+                </span>
+                <span className="pt-0.5">{x}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="flex items-start gap-2 px-1 text-sm text-muted-foreground">
+            <Heart className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
             {t("ai.billing.freeBanner")}
           </p>
         </div>

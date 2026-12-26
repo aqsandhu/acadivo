@@ -10,6 +10,7 @@ import '../../core/json.dart';
 import '../../core/providers.dart';
 import '../../core/settings.dart';
 import '../../l10n/l10n.dart';
+import '../../core/theme.dart';
 import '../../services/app_actions.dart';
 import '../auth/auth_controller.dart';
 import '../auth/password_otp_screen.dart';
@@ -70,14 +71,14 @@ Future<void> saveLanguage(WidgetRef ref, String code) async {
 }
 
 const _categoryLabels = {
-  NotificationCategories.message: ('Messages', Icons.chat_bubble_outline_rounded),
-  NotificationCategories.announcement: ('Announcements and notices', Icons.campaign_outlined),
-  NotificationCategories.homework: ('Homework', Icons.menu_book_outlined),
-  NotificationCategories.attendance: ('Attendance alerts', Icons.event_busy_outlined),
-  NotificationCategories.fee: ('Fee reminders', Icons.payments_outlined),
-  NotificationCategories.result: ('Results and reports', Icons.emoji_events_outlined),
-  NotificationCategories.event: ('Timetable changes', Icons.schedule_rounded),
-  NotificationCategories.system: ('Offers and other', Icons.local_offer_outlined),
+  NotificationCategories.message: ('Messages', Icons.chat_bubble_rounded, Area.teal),
+  NotificationCategories.announcement: ('Announcements and notices', Icons.campaign_rounded, Area.rose),
+  NotificationCategories.homework: ('Homework', Icons.menu_book_rounded, Area.sky),
+  NotificationCategories.attendance: ('Attendance alerts', Icons.event_available_rounded, Area.leaf),
+  NotificationCategories.fee: ('Fee reminders', Icons.account_balance_wallet_rounded, Area.marigold),
+  NotificationCategories.result: ('Results and reports', Icons.emoji_events_rounded, Area.violet),
+  NotificationCategories.event: ('Timetable changes', Icons.calendar_view_week_rounded, Area.indigo),
+  NotificationCategories.system: ('Offers and other', Icons.local_offer_rounded, Area.slate),
 };
 
 /// "Notification settings": the user turns the SOUND on/off, per kind of
@@ -92,11 +93,11 @@ class NotificationSettingsScreen extends ConsumerWidget {
       appBar: AppBar(title: Text(context.tr('Notification sound'))),
       body: ListView(padding: kPagePadding, children: [
         AppCard(
-          padding: EdgeInsets.zero,
+          padding: const EdgeInsets.symmetric(vertical: 6),
           child: SwitchListTile(
             key: const Key('sound-master'),
-            secondary: Icon(s.soundEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded),
-            title: Text(context.tr('Notification sound')),
+            secondary: AreaIcon(Area.rose, s.soundEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded, size: 48, solid: s.soundEnabled),
+            title: Text(context.tr('Notification sound'), style: Theme.of(context).textTheme.titleMedium),
             subtitle: Text(context.tr('Turn off to receive all notifications silently')),
             value: s.soundEnabled,
             onChanged: (v) {
@@ -105,29 +106,31 @@ class NotificationSettingsScreen extends ConsumerWidget {
             },
           ),
         ),
+        const SizedBox(height: 12),
+        HintStrip(context.tr('You will still receive every notification. This only changes the sound.'), tone: Tone.info),
         SectionTitle(context.tr('Sound for each kind')),
         AppCard(
-          padding: EdgeInsets.zero,
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(children: [
-            for (final c in NotificationCategories.all)
-              SwitchListTile(
-                key: Key('sound-$c'),
-                secondary: Icon(_categoryLabels[c]!.$2),
-                title: Text(context.tr(_categoryLabels[c]!.$1)),
-                value: s.soundEnabled && s.categorySound(c),
-                onChanged: s.soundEnabled
-                    ? (v) {
-                        ctrl.setCategorySound(c, v);
-                        syncSoundSettings(ref, ref.read(settingsProvider));
-                      }
-                    : null,
+            for (final (i, c) in NotificationCategories.all.indexed) ...[
+              if (i > 0) const Divider(height: 1, indent: 68, endIndent: 14),
+              Opacity(
+                opacity: s.soundEnabled ? 1 : 0.6,
+                child: SwitchListTile(
+                  key: Key('sound-$c'),
+                  secondary: AreaIcon.soft(_categoryLabels[c]!.$3, _categoryLabels[c]!.$2),
+                  title: Text(context.tr(_categoryLabels[c]!.$1)),
+                  value: s.soundEnabled && s.categorySound(c),
+                  onChanged: s.soundEnabled
+                      ? (v) {
+                          ctrl.setCategorySound(c, v);
+                          syncSoundSettings(ref, ref.read(settingsProvider));
+                        }
+                      : null,
+                ),
               ),
+            ],
           ]),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          context.tr('You will still receive every notification. This only changes the sound.'),
-          style: Theme.of(context).textTheme.bodySmall,
         ),
       ]),
     );
@@ -211,13 +214,19 @@ class _TwoFactorSettingsScreenState extends ConsumerState<TwoFactorSettingsScree
       appBar: AppBar(title: Text(context.tr('Two-step sign in'))),
       body: ListView(padding: kPagePadding, children: [
         AppCard(
-          child: Row(children: [
-            Icon(enabled ? Icons.verified_user_rounded : Icons.shield_outlined, color: t.colorScheme.primary, size: 32),
-            const SizedBox(width: 12),
+          color: enabled ? Tone.good.soft(t.colorScheme) : null,
+          padding: const EdgeInsets.all(16),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            AreaIcon(enabled ? Area.leaf : Area.slate, enabled ? Icons.verified_user_rounded : Icons.shield_rounded, size: 52, solid: enabled),
+            const SizedBox(width: 14),
             Expanded(
-              child: Text(context.tr(enabled
-                  ? 'Two-step sign in is ON. A code from your authenticator app is needed at sign in.'
-                  : 'Extra safety (optional): besides your password, a code from an authenticator app is asked at sign in.')),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                StatusChip(enabled ? 'On' : 'Off', tone: enabled ? Tone.good : Tone.neutral),
+                const SizedBox(height: 6),
+                Text(context.tr(enabled
+                    ? 'Two-step sign in is ON. A code from your authenticator app is needed at sign in.'
+                    : 'Extra safety (optional): besides your password, a code from an authenticator app is asked at sign in.')),
+              ]),
             ),
           ]),
         ),
@@ -287,6 +296,7 @@ class _TwoFactorSettingsScreenState extends ConsumerState<TwoFactorSettingsScree
           OtpField(controller: _code),
           const SizedBox(height: 12),
           OutlinedButton(
+            style: OutlinedButton.styleFrom(foregroundColor: Tone.bad.color(t.colorScheme), side: BorderSide(color: Tone.bad.color(t.colorScheme).withValues(alpha: 0.5))),
             onPressed: _busy
                 ? null
                 : () => _run(() async {

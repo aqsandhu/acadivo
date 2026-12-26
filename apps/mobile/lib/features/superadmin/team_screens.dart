@@ -15,6 +15,7 @@ import '../../services/app_actions.dart';
 import '../common/form_page.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
+import '../school/admin_parts.dart';
 
 /// Label of a permission in the current language (the API sends both).
 String permissionLabel(BuildContext context, Json p) => context.isUrdu ? jStr(p, ['labelUr', 'label', 'key']) : jStr(p, ['label', 'key']);
@@ -53,16 +54,18 @@ class _SuperAdminsScreenState extends ConsumerState<SuperAdminsScreen> {
     }
   }
 
+  Future<void> _add() async {
+    if (await push<bool>(context, CreateSuperAdminScreen(catalog: _catalog)) == true) _view.currentState?.reload();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('Super admin team'))),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('team-add'),
-        onPressed: () async {
-          if (await push<bool>(context, CreateSuperAdminScreen(catalog: _catalog)) == true) _view.currentState?.reload();
-        },
-        icon: const Icon(Icons.person_add_alt_1_outlined),
+        onPressed: _add,
+        icon: const Icon(Icons.person_add_alt_1_rounded),
         label: Text(context.tr('Add super admin')),
       ),
       body: ResourceView(
@@ -72,39 +75,50 @@ class _SuperAdminsScreenState extends ConsumerState<SuperAdminsScreen> {
           final rows = d.list(const ['admins']);
           final t = Theme.of(context);
           return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [
+            HintStrip(context.tr('Each person can do only what you allow. Tap a person to change it.'), area: Area.slate),
+            const SizedBox(height: 12),
             for (final a in rows)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Builder(builder: (context) {
                   final owner = jBool(a, ['isOwner']);
-                  final perms = jAt(a, 'permissions');
-                  return AppCard(
-                    onTap: owner || d.fromCache ? null : () => _open(a),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Row(children: [
-                        Avatar(name: jName(a), radius: 18),
+                  final blocked = !jBool(a, ['isActive'], true);
+                  final perms = [for (final p in (jAt(a, 'permissions') is List ? jAt(a, 'permissions') as List : const [])) '$p'];
+                  return Opacity(
+                    opacity: blocked ? 0.7 : 1,
+                    child: AppCard(
+                      key: Key('team-${jId(a)}'),
+                      padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 10, 12),
+                      onTap: owner || d.fromCache ? null : () => _open(a),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Avatar(name: jName(a), radius: 22),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(jName(a, jStr(a, ['uniqueId'])), style: t.textTheme.titleSmall),
                             Text(jStr(a, ['uniqueId']), textDirection: TextDirection.ltr, style: t.textTheme.bodySmall),
+                            const SizedBox(height: 6),
+                            if (owner)
+                              IconWords(Icons.verified_user_rounded, context.tr('The owner can do everything.'))
+                            else if (perms.isEmpty)
+                              IconWords(Icons.lock_outline_rounded, context.tr('No permissions yet'), color: Tone.warn.color(t.colorScheme))
+                            else
+                              for (final p in perms)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: IconWords(Icons.check_rounded, _label(p), color: t.colorScheme.onSurface),
+                                ),
                           ]),
                         ),
+                        const SizedBox(width: 8),
                         if (owner)
-                          StatusChip('Owner', tone: Tone.info)
-                        else if (!jBool(a, ['isActive'], true))
-                          StatusChip('INACTIVE')
+                          const StatusChip('Owner', tone: Tone.info)
+                        else if (blocked)
+                          const StatusChip('Blocked', tone: Tone.bad)
                         else
-                          Icon(Icons.chevron_right_rounded, color: t.colorScheme.onSurfaceVariant),
+                          const Chevron(),
                       ]),
-                      const SizedBox(height: 8),
-                      if (owner)
-                        Text(context.tr('The owner can do everything.'), style: t.textTheme.bodySmall)
-                      else if (perms is List && perms.isNotEmpty)
-                        Wrap(spacing: 6, runSpacing: 6, children: [for (final p in perms) StatusChip(_label('$p'), tone: null)])
-                      else
-                        Text(context.tr('No permissions yet'), style: t.textTheme.bodySmall),
-                    ]),
+                    ),
                   );
                 }),
               ),
@@ -115,20 +129,21 @@ class _SuperAdminsScreenState extends ConsumerState<SuperAdminsScreen> {
   }
 }
 
-/// Tick list of permissions; shared by "edit" and "create".
+/// Tick list of permissions; shared by "edit" and "create". Every line is a
+/// whole-row tap target with what it allows in plain words.
 class PermissionChecklist extends StatelessWidget {
   const PermissionChecklist({super.key, required this.catalog, required this.selected, required this.onChanged});
   final List<Json> catalog;
   final Set<String> selected;
   final ValueChanged<Set<String>> onChanged;
   @override
-  Widget build(BuildContext context) => Column(children: [
+  Widget build(BuildContext context) => RowGroup(indent: 14, children: [
         for (final p in catalog)
           CheckboxListTile(
             key: Key('perm-${jStr(p, ['key'])}'),
-            contentPadding: EdgeInsets.zero,
+            contentPadding: const EdgeInsetsDirectional.fromSTEB(6, 0, 10, 0),
             controlAffinity: ListTileControlAffinity.leading,
-            title: Text(permissionLabel(context, p)),
+            title: Text(permissionLabel(context, p), style: Theme.of(context).textTheme.titleSmall),
             subtitle: context.isUrdu || jStr(p, ['description']).isEmpty ? null : Text(jStr(p, ['description'])),
             value: selected.contains(jStr(p, ['key'])),
             onChanged: (v) {
@@ -175,21 +190,39 @@ class _SuperAdminPermissionsScreenState extends ConsumerState<SuperAdminPermissi
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final name = jName(widget.admin, context.tr('Permissions'));
     return Scaffold(
-      appBar: AppBar(title: Text(jName(widget.admin, context.tr('Permissions')))),
+      appBar: AppBar(title: Text(context.tr('Permissions'))),
+      bottomNavigationBar: StickyBar(
+        child: BusyButton(key: const Key('perm-save'), label: context.tr('Save'), icon: Icons.check_rounded, busy: _busy, onPressed: _save),
+      ),
       body: ListView(padding: kPagePadding, children: [
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(context.tr('Account is active')),
-          subtitle: Text(context.tr('Turn off to block this person from signing in.')),
-          value: _active,
-          onChanged: _toggleActive,
+        AppCard(
+          padding: EdgeInsets.zero,
+          child: PersonRow(
+            name: name,
+            uniqueId: jStr(widget.admin, ['uniqueId']),
+            avatar: Avatar(name: name, radius: 22),
+            trailing: _active ? const StatusChip('Active', tone: Tone.good) : const StatusChip('Blocked', tone: Tone.bad),
+          ),
         ),
-        const Divider(height: 24),
-        Text(context.tr('This person may:'), style: t.textTheme.labelLarge),
-        PermissionChecklist(catalog: widget.catalog, selected: _selected, onChanged: (s) => setState(() => _selected = s)),
-        const SizedBox(height: 16),
-        BusyButton(key: const Key('perm-save'), label: context.tr('Save'), icon: Icons.check_rounded, busy: _busy, onPressed: _save),
+        SectionTitle(context.tr('This person may:')),
+        if (widget.catalog.isEmpty)
+          Text(context.tr('No options available'), style: t.textTheme.bodySmall)
+        else
+          PermissionChecklist(catalog: widget.catalog, selected: _selected, onChanged: (s) => setState(() => _selected = s)),
+        const SizedBox(height: 6),
+        Text(context.tr('{n} of {total} allowed', {'n': _selected.length, 'total': widget.catalog.length}), style: t.textTheme.bodySmall),
+        CarefulZone(children: [
+          SwitchListTile(
+            key: const Key('perm-active'),
+            contentPadding: const EdgeInsetsDirectional.fromSTEB(14, 2, 8, 2),
+            title: Text(context.tr('Account is active'), style: t.textTheme.titleSmall),
+            subtitle: Text(context.tr('Turn off to block this person from signing in.')),
+            value: _active,
+            onChanged: _toggleActive,
+          ),
+        ]),
       ]),
     );
   }
@@ -217,8 +250,9 @@ class _CreateSuperAdminScreenState extends ConsumerState<CreateSuperAdminScreen>
           FieldSpec('phone', 'Mobile number', type: FieldType.phone, hint: '03001234567'),
           FieldSpec('password', 'Password', type: FieldType.password),
         ],
-        extra: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(context.tr('This person may:'), style: Theme.of(context).textTheme.labelLarge),
+        extra: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(context.tr('This person may:'), style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
           PermissionChecklist(catalog: widget.catalog, selected: _selected, onChanged: (s) => setState(() => _selected = s)),
         ]),
         onSubmit: (v, _) async {
@@ -234,13 +268,12 @@ class _CreateSuperAdminScreenState extends ConsumerState<CreateSuperAdminScreen>
           if (!context.mounted) return;
           final id = jStr(r, ['uniqueId', 'user.uniqueId', 'admin.uniqueId']);
           if (id.isNotEmpty) {
-            await showDialog<void>(
-              context: context,
-              builder: (c) => AlertDialog(
-                title: Text(c.tr('Account created')),
-                content: SelectableText('${c.tr('Login ID')}: $id', textDirection: TextDirection.ltr),
-                actions: [FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(88, 44)), onPressed: () => Navigator.pop(c), child: Text(c.tr('Done')))],
-              ),
+            await showHandOver(
+              context,
+              title: context.tr('Account created'),
+              message: context.tr('Give this ID to {name}. They sign in with it and the password you just set.', {'name': '${v['firstName']}'}),
+              lines: [(label: context.tr('Login ID'), value: id)],
+              area: Area.slate,
             );
           }
         },

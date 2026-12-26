@@ -59,7 +59,15 @@ export function TimetableGrid({
   }, []);
   const today = now ? now.getDay() : -1;
   const [picked, setPicked] = useState<number | null>(null);
-  const day = picked ?? (DAYS.includes(today) ? today : 1);
+  // Today when it is a school day with periods; on a day off, the next day that has periods (never an empty weekend).
+  const day = useMemo(() => {
+    if (picked !== null) return picked;
+    const start = DAYS.includes(today) ? today : 1;
+    const busy = (d: number) => entries.some((e) => Number(e.dayOfWeek) === d);
+    if (busy(start) || entries.length === 0) return start;
+    const order = DAYS.map((_, i) => DAYS[(DAYS.indexOf(start) + 1 + i) % DAYS.length]!);
+    return order.find(busy) ?? start;
+  }, [picked, today, entries]);
   const periods = useMemo(() => {
     const max = Math.max(onAdd ? 8 : 0, ...entries.map((e) => Number(e.periodNumber) || 0));
     return Array.from({ length: max }, (_, i) => i + 1);

@@ -215,9 +215,10 @@ describe("UI flows (live)", () => {
     await renderPage("STUDENT", "/student/questions", StudentQuestions, "en");
     fireEvent.click(screen.getAllByRole("button", { name: /Ask a question/i })[0]!);
     const dialog = await screen.findByRole("dialog");
-    const teacherSelect = within(dialog).getByLabelText(/Ask/i) as HTMLSelectElement;
-    await waitFor(() => expect(teacherSelect.options.length).toBeGreaterThan(1), { timeout: 10_000 });
-    fireEvent.change(teacherSelect, { target: { value: teacherSelect.options[1]!.value } });
+    // Teachers are tappable rows now (face, name, subject); a long list falls back to a drop-down.
+    const picker = await within(dialog).findByTestId("teacher-picker", undefined, { timeout: 10_000 });
+    await waitFor(() => expect(within(picker).getAllByRole("radio").length).toBeGreaterThan(0), { timeout: 10_000 });
+    fireEvent.click(within(picker).getAllByRole("radio")[0]!);
     const text = `UI question ${Date.now()}`;
     fireEvent.change(within(dialog).getByLabelText(/Your question/i), { target: { value: text } });
     await act(async () => {

@@ -516,7 +516,7 @@ void main() {
     final daily = find.byKey(const Key('ai-student-daily'));
     await tester.dragUntilVisible(daily, find.byType(ListView).first, const Offset(0, -300));
     expect(tester.widget<TextField>(daily).controller!.text, '20');
-    await tester.dragUntilVisible(find.byKey(const Key('ai-settings-save')), find.byType(ListView).first, const Offset(0, -300));
+    await tester.dragUntilVisible(find.byKey(const Key('ai-student-cap')), find.byType(ListView).first, const Offset(0, -300));
     expect(tester.widget<TextField>(find.byKey(const Key('ai-student-cap'))).controller!.text, '200');
 
     // A cap below the daily limit is refused before anything is sent.

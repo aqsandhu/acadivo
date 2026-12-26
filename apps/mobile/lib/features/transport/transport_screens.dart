@@ -991,13 +991,18 @@ class _VanCard extends StatelessWidget {
                     style: t.textTheme.bodySmall),
               ]),
             ),
-            if (phone.isNotEmpty)
-              FilledButton.tonalIcon(
-                  key: const Key('call-driver'),
-                  style: FilledButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 14)),
-                  onPressed: () => launchUrl(Uri(scheme: 'tel', path: phone)),
-                  icon: const Icon(Icons.call_rounded, size: 20),
-                  label: Text(context.tr('Call the driver'))),
+            if (phone.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              // May take up to half the row; a long label shrinks instead of pushing past the edge.
+              Flexible(
+                child: FilledButton.tonalIcon(
+                    key: const Key('call-driver'),
+                    style: FilledButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 14)),
+                    onPressed: () => launchUrl(Uri(scheme: 'tel', path: phone)),
+                    icon: const Icon(Icons.call_rounded, size: 20),
+                    label: FittedBox(fit: BoxFit.scaleDown, child: Text(context.tr('Call the driver')))),
+              ),
+            ],
           ]),
         ),
         const SizedBox(height: 10),

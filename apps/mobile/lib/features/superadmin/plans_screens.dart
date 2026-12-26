@@ -10,9 +10,12 @@ import '../../core/json.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
+import '../ai/billing_screens.dart' show tierArea;
 import '../common/form_page.dart';
 import '../common/resource.dart';
+import '../common/report_charts.dart' show FactPill;
 import '../common/widgets.dart';
+import '../school/admin_parts.dart';
 import 'manual_billing_screens.dart';
 
 String _planName(BuildContext context, Object? plan) {
@@ -41,27 +44,21 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
   Future<void> _manage(Json sub) async {
     final name = jStr(sub, ['tenant.name']);
     final status = jStr(sub, ['status']);
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(title: Text(name, style: Theme.of(c).textTheme.titleMedium), subtitle: Text(jStr(sub, ['plan.name']))),
-          ListTile(
-            key: const Key('sub-change-plan'),
-            leading: const Icon(Icons.swap_vert_rounded),
-            title: Text(c.tr('Change or renew plan')),
-            onTap: () => Navigator.pop(c, 'change'),
-          ),
-          if (status == 'ACTIVE' || status == 'TRIAL')
-            ListTile(
-              leading: const Icon(Icons.block_rounded, color: AppTheme.danger),
-              title: Text(c.tr('Cancel subscription')),
-              onTap: () => Navigator.pop(c, 'cancel'),
-            ),
-          const SizedBox(height: 8),
-        ]),
+    final action = await showActionSheet<String>(
+      context,
+      header: SheetHeader(
+        leading: const AreaIcon(Area.marigold, Icons.workspace_premium_rounded, size: 52),
+        title: name,
+        subtitle: dotted([_planName(context, sub['plan']), jStr(sub, ['tenant.city'])]),
+        copyId: jStr(sub, ['tenant.code']),
       ),
+      actions: [
+        SheetAction('change', context.tr('Change or renew plan'), Icons.swap_vert_rounded,
+            area: Area.marigold, subtitle: context.tr('Record a payment and switch the plan on'), key: const Key('sub-change-plan')),
+        if (status == 'ACTIVE' || status == 'TRIAL')
+          SheetAction('cancel', context.tr('Cancel subscription'), Icons.block_rounded,
+              danger: true, subtitle: context.tr('The school goes back to free use.'), key: const Key('sub-cancel')),
+      ],
     );
     if (action == null || !mounted) return;
     if (action == 'change') {
@@ -86,7 +83,13 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(context.tr('Platform plans & subscriptions')),
-          bottom: TabBar(tabs: [Tab(text: context.tr('Plans')), Tab(text: context.tr('Subscriptions'))]),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(52),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: TabBar(tabs: [Tab(height: 40, text: context.tr('Plans')), Tab(height: 40, text: context.tr('Subscriptions'))]),
+            ),
+          ),
         ),
         body: TabBarView(children: [
           ResourceView(
@@ -95,10 +98,16 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
             query: const {'includeInactive': 'true'},
             builder: (context, d, _) {
               final plans = d.list(const ['plans']);
-              return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
-                if (plans.isEmpty) EmptyState(message: context.tr('No plans yet'), icon: Icons.workspace_premium_outlined),
+              return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+                if (plans.isEmpty)
+                  FriendlyEmpty(compact: true, area: Area.marigold, message: context.tr('No plans yet'))
+                else
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: HintStrip(context.tr('Normal use is free for every school. Plans add AI and premium features.'), area: Area.marigold),
+                  ),
                 for (final p in plans)
-                  Padding(padding: const EdgeInsets.only(bottom: 10), child: _PlanCard(plan: p, onTap: d.fromCache ? null : () => _editPlan(p))),
+                  Padding(padding: const EdgeInsets.only(bottom: 12), child: _PlanCard(plan: p, onTap: d.fromCache ? null : () => _editPlan(p))),
                 const SizedBox(height: 4),
                 OutlinedButton.icon(
                   key: const Key('plan-add'),
@@ -110,22 +119,12 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
             },
           ),
           Column(children: [
-            SizedBox(
-              height: 52,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                children: [
-                  for (final s in const ['', 'ACTIVE', 'TRIAL', 'EXPIRED', 'CANCELLED'])
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(end: 8),
-                      child: ChoiceChip(
-                        label: Text(context.tr(s.isEmpty ? 'All' : statusLabel(s))),
-                        selected: _status == s,
-                        onSelected: (_) => setState(() => _status = s),
-                      ),
-                    ),
-                ],
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FilterBar<String>(
+                options: const [('', 'All'), ('ACTIVE', 'Active'), ('TRIAL', 'Trial'), ('EXPIRED', 'Expired'), ('CANCELLED', 'Cancelled')],
+                value: _status,
+                onChanged: (v) => setState(() => _status = v),
               ),
             ),
             Expanded(
@@ -134,39 +133,50 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
                 path: ApiConstants.superSubscriptions,
                 query: {'status': _status},
                 hints: const ['subscriptions'],
-                emptyMessage: context.tr('No subscriptions found'),
-                emptyIcon: Icons.receipt_long_outlined,
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+                emptyBuilder: (context) => Padding(
+                  padding: const EdgeInsets.only(top: 24),
+                  child: FriendlyEmpty(area: Area.marigold, message: context.tr('No subscriptions found')),
+                ),
                 itemBuilder: (context, s, _) {
                   final t = Theme.of(context);
                   final days = jNum(s, ['daysLeft'])?.toInt();
-                  final ending = days != null && days <= 30 && jStr(s, ['status']) == 'ACTIVE';
+                  final status = jStr(s, ['status'], 'ACTIVE');
+                  final ending = days != null && days <= 30 && status == 'ACTIVE';
+                  final date = fmtDate(jDate(s, ['endDate']), context.lang);
                   return AppCard(
+                    padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 10, 12),
                     onTap: () => _manage(s),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Row(children: [
-                        Expanded(child: Text(jStr(s, ['tenant.name']), style: t.textTheme.titleSmall)),
-                        StatusChip(jStr(s, ['status'], 'ACTIVE')),
-                      ]),
-                      const SizedBox(height: 2),
-                      Text(
-                          [jStr(s, ['tenant.code']), jStr(s, ['tenant.city']), context.tr(statusLabel(jStr(s, ['plan.tier'])))]
-                              .where((e) => e.isNotEmpty)
-                              .join(' · '),
-                          style: t.textTheme.bodySmall),
-                      const SizedBox(height: 6),
-                      Row(children: [
-                        Icon(Icons.event_outlined, size: 16, color: ending ? AppTheme.warning : t.colorScheme.onSurfaceVariant),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                              days == null
-                                  ? context.tr('Until {date}', {'date': fmtDate(jDate(s, ['endDate']), context.lang)})
-                                  : context.tr('Until {date} · {n} days left',
-                                      {'date': fmtDate(jDate(s, ['endDate']), context.lang), 'n': days < 0 ? 0 : days}),
-                              style: t.textTheme.labelMedium?.copyWith(color: ending ? AppTheme.warning : null)),
-                        ),
-                        Text(fmtMoney(jNum(s, ['amountPaid'])), style: t.textTheme.labelLarge),
-                      ]),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      AreaIcon.soft(tierArea(jStr(s, ['plan.tier'])), Icons.workspace_premium_rounded, size: 44),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(jStr(s, ['tenant.name']), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
+                          Text(
+                              dotted([_planName(context, s['plan']), ltrIsolate(jStr(s, ['tenant.code'])), jStr(s, ['tenant.city'])]),
+                              style: t.textTheme.bodySmall),
+                          const SizedBox(height: 6),
+                          StatusChip(status),
+                          const SizedBox(height: 6),
+                          IconWords(
+                            Icons.event_rounded,
+                            days == null || days < 0 || status != 'ACTIVE'
+                                ? context.tr('Until {date}', {'date': date})
+                                : context.tr('Until {date} · {n} days left', {'date': date, 'n': days}),
+                            color: ending ? Tone.warn.color(t.colorScheme) : null,
+                            bold: ending,
+                          ),
+                        ]),
+                      ),
+                      const SizedBox(width: 6),
+                      if ((jNum(s, ['amountPaid']) ?? 0) > 0)
+                        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                          BigNumber(fmtMoney(jNum(s, ['amountPaid'])), size: 15),
+                          Text(context.tr('paid'), style: t.textTheme.labelSmall),
+                        ])
+                      else
+                        const Chevron(),
                     ]),
                   );
                 },
@@ -188,33 +198,73 @@ class _PlanCard extends StatelessWidget {
     final t = Theme.of(context);
     final features = jAt(plan, 'features');
     final active = jBool(plan, ['isActive'], true);
-    return AppCard(
-      onTap: onTap,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(Icons.workspace_premium_outlined, color: t.colorScheme.primary),
-          const SizedBox(width: 8),
-          // A plan still called by its level's English name reads in the app language.
-          Expanded(child: Text(_planName(context, plan), style: t.textTheme.titleMedium)),
-          if (!active) StatusChip('INACTIVE'),
-          if (onTap != null) ...[const SizedBox(width: 6), Icon(Icons.edit_outlined, size: 18, color: t.colorScheme.onSurfaceVariant)],
+    final area = tierArea(jStr(plan, ['tier']));
+    final tone = context.area(area);
+    final monthly = jNum(plan, ['priceMonthly']) ?? 0;
+    final schools = jInt(plan, ['_count.subscriptions', 'subscriptionCount']);
+    return Opacity(
+      opacity: active ? 1 : 0.7,
+      child: AppCard(
+        key: Key('plan-card-${jStr(plan, ['tier'])}'),
+        onTap: onTap,
+        padding: EdgeInsets.zero,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(
+            padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 12, 12),
+            color: Color.alphaBlend(tone.soft, AppTheme.cardColor(t.colorScheme)),
+            child: Row(children: [
+              AreaIcon(area, Icons.workspace_premium_rounded, size: 44),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  // A plan still called by its level's English name reads in the app language.
+                  Text(_planName(context, plan), style: t.textTheme.titleMedium),
+                  Text(context.tr('{n} schools on this plan', {'n': schools}), style: t.textTheme.bodySmall?.copyWith(color: tone.text)),
+                ]),
+              ),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                BigNumber(fmtMoney(monthly), size: 20),
+                Text(context.tr('/ month'), style: t.textTheme.bodySmall),
+              ]),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Wrap(spacing: 8, runSpacing: 6, children: [
+                if (!active) const StatusChip('INACTIVE', tone: Tone.neutral),
+                FactPill(Icons.calendar_month_rounded, context.tr('{y} per year', {'y': fmtMoney(jNum(plan, ['priceYearly']))}), area: Area.slate),
+                FactPill(
+                    Icons.groups_rounded,
+                    context.tr('Up to {s} students · {t} teachers',
+                        {'s': fmtCount(jInt(plan, ['maxStudents'])), 't': fmtCount(jInt(plan, ['maxTeachers']))}),
+                    area: Area.slate),
+              ]),
+              if (features is List && features.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                for (final f in features.take(6))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Padding(padding: const EdgeInsets.only(top: 2), child: Icon(Icons.check_circle_rounded, size: 16, color: tone.solid)),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text('$f', textAlign: appStart(context), style: writtenStyle(context, t.textTheme.bodyMedium, '$f'))),
+                    ]),
+                  ),
+              ],
+              if (onTap != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(children: [
+                    Icon(Icons.edit_rounded, size: 16, color: t.colorScheme.primary),
+                    const SizedBox(width: 6),
+                    Text(context.tr('Change plan'), style: t.textTheme.labelLarge?.copyWith(color: t.colorScheme.primary)),
+                  ]),
+                ),
+            ]),
+          ),
         ]),
-        const SizedBox(height: 6),
-        Text(
-            context.tr('{m} per month · {y} per year',
-                {'m': fmtMoney(jNum(plan, ['priceMonthly'])), 'y': fmtMoney(jNum(plan, ['priceYearly']))}),
-            style: t.textTheme.titleSmall?.copyWith(color: t.colorScheme.primary)),
-        const SizedBox(height: 4),
-        Text(
-            context.tr('Up to {s} students · {t} teachers', {'s': fmtCount(jInt(plan, ['maxStudents'])), 't': fmtCount(jInt(plan, ['maxTeachers']))}),
-            style: t.textTheme.bodySmall),
-        Text(context.tr('{n} schools on this plan', {'n': jInt(plan, ['_count.subscriptions', 'subscriptionCount'])}),
-            style: t.textTheme.bodySmall),
-        if (features is List && features.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Wrap(spacing: 6, runSpacing: 6, children: [for (final f in features.take(8)) StatusChip('$f', tone: null)]),
-        ],
-      ]),
+      ),
     );
   }
 }
@@ -234,14 +284,14 @@ class PlanFormScreen extends ConsumerWidget {
       fields: [
         FieldSpec('name', 'Plan name', minLength: 2, initial: jStr(p, ['name'])),
         FieldSpec('tier', 'Level', type: FieldType.choice, options: _tiers, initial: jStr(p, ['tier'], 'BASIC')),
-        FieldSpec('priceMonthly', 'Price per month (Rs)', type: FieldType.number, initial: n('priceMonthly') ?? 0),
+        FieldSpec('priceMonthly', 'Price per month (Rs)', type: FieldType.number, initial: n('priceMonthly') ?? 0, section: 'Price'),
         FieldSpec('priceYearly', 'Price per year (Rs)', type: FieldType.number, initial: n('priceYearly') ?? 0),
-        FieldSpec('maxStudents', 'Maximum students', type: FieldType.number, initial: n('maxStudents') ?? 100),
+        FieldSpec('maxStudents', 'Maximum students', type: FieldType.number, initial: n('maxStudents') ?? 100, section: 'Limits'),
         FieldSpec('maxTeachers', 'Maximum teachers', type: FieldType.number, initial: n('maxTeachers') ?? 10),
         FieldSpec('smsQuotaMonthly', 'SMS per month', type: FieldType.number, initial: n('smsQuotaMonthly') ?? 0),
         FieldSpec('features', 'Features (one per line)',
-            type: FieldType.multiline, required: false, initial: features is List ? features.join('\n') : ''),
-        FieldSpec('isActive', 'Schools can be put on this plan', type: FieldType.toggle, initial: p == null || jBool(p, ['isActive'], true)),
+            type: FieldType.multiline, required: false, initial: features is List ? features.join('\n') : '', section: 'What schools read on the plan card'),
+        FieldSpec('isActive', 'Schools can be put on this plan', type: FieldType.toggle, help: 'Switch off to stop offering it. Schools already on it keep it.', initial: p == null || jBool(p, ['isActive'], true)),
       ],
       onSubmit: (v, _) => ref.read(actionsProvider).savePlan({
         'name': v['name'],
@@ -261,18 +311,29 @@ class PlanFormScreen extends ConsumerWidget {
   }
 }
 
-/// Put a school on a plan (upgrade, downgrade or renew).
+/// Put a school on a plan (upgrade, downgrade or renew) and record what was
+/// paid, in two steps. Without [schoolId] the school is chosen first
+/// ("Record payment" on the payments page).
 class AssignPlanScreen extends ConsumerWidget {
-  const AssignPlanScreen({super.key, required this.schoolId, required this.schoolName});
-  final String schoolId;
+  const AssignPlanScreen({super.key, this.schoolId, this.schoolName = ''});
+  final String? schoolId;
   final String schoolName;
   @override
   Widget build(BuildContext context, WidgetRef ref) => FormPage(
-        title: context.tr('Change or renew plan'),
-        intro: schoolName,
+        title: context.tr(schoolId == null ? 'Record payment' : 'Change or renew plan'),
+        intro: schoolId == null ? context.tr('Recording the payment also switches the plan on.') : schoolName,
         submitLabel: 'Save',
         successMessage: context.tr('Subscription updated'),
+        steps: const ['The plan', 'The payment'],
         fields: [
+          if (schoolId == null)
+            FieldSpec('schoolId', 'School',
+                type: FieldType.choice,
+                optionsPath: ApiConstants.superSchools,
+                optionsQuery: const {'limit': 100},
+                optionsHints: const ['schools', 'tenants'],
+                translateOptions: false,
+                optionMapper: (s) => Choice(jId(s), dotted([jStr(s, ['name']), jStr(s, ['code']), jStr(s, ['city'])]))),
           FieldSpec('planId', 'Plan',
               type: FieldType.choice,
               optionsPath: ApiConstants.superPlans,
@@ -282,15 +343,16 @@ class AssignPlanScreen extends ConsumerWidget {
             Choice('YEARLY', 'Yearly'),
             Choice('MONTHLY', 'Monthly'),
           ]),
-          const FieldSpec('extend', 'Same plan already running: add the new period after the current one', type: FieldType.toggle, initial: false),
-          ...paymentFieldSpecs,
+          const FieldSpec('extend', 'Add the new period after the current one',
+              type: FieldType.toggle, initial: false, help: 'Use this when the same plan is already running and the school renews early.'),
+          ...paymentFields(step: 1),
         ],
         onSubmit: (v, _) async {
           final payment = paymentFromForm(v);
           final r = await withDuplicateCheck(
             context,
             (dup) => ref.read(actionsProvider).assignSubscription(
-                  schoolId,
+                  schoolId ?? '${v['schoolId']}',
                   planId: '${v['planId']}',
                   billingCycle: '${v['billingCycle'] ?? 'YEARLY'}',
                   extend: v['extend'] == true,

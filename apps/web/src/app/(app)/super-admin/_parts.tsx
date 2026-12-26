@@ -4,7 +4,7 @@
  * Small building blocks shared by the super admin pages: the school mark (logo or initials),
  * the plan pill in the colour of its tier, section headings and the "More options" fold.
  */
-import { useId, useState, type ReactNode } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 import { Check, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { AREA, type Area } from "@/lib/areas";
 import { useI18n } from "@/lib/i18n/I18nProvider";
@@ -63,7 +63,7 @@ export function SectionTitle({ children, action, className, id }: { children: Re
  * Rare settings stay out of the way until asked for. `count` shows how many of them are in use,
  * `forceOpen` opens the fold when something inside needs attention (a field error).
  */
-export function MoreOptions({ label, children, count, forceOpen, defaultOpen, icon, className, testId }: { label?: ReactNode; children: ReactNode; count?: number; forceOpen?: boolean; defaultOpen?: boolean; icon?: "filter" | "chevron"; className?: string; testId?: string }) {
+export function MoreOptions({ label, children, count, forceOpen, defaultOpen, icon, className, testId, keepMounted }: { label?: ReactNode; children: ReactNode; count?: number; forceOpen?: boolean; defaultOpen?: boolean; icon?: "filter" | "chevron"; className?: string; testId?: string; /** Keep the fields in the page while folded (their values still belong to the form). */ keepMounted?: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(Boolean(defaultOpen));
   const id = useId();
@@ -84,7 +84,7 @@ export function MoreOptions({ label, children, count, forceOpen, defaultOpen, ic
         <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform duration-200", shown && "rotate-180")} aria-hidden />
       </button>
       <div id={id} hidden={!shown} className={cn(shown && "mt-3 animate-in fade-in slide-in-from-top-1 duration-200")}>
-        {shown ? children : null}
+        {shown || keepMounted ? children : null}
       </div>
     </div>
   );
@@ -134,5 +134,48 @@ export function Steps({ step, labels }: { step: number; labels: string[] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** One colour per kind of person, the same on every super admin page. */
+export const ROLE_AREA: Record<string, Area> = { SUPER_ADMIN: "indigo", PRINCIPAL: "pine", ADMIN: "slate", TEACHER: "sky", STUDENT: "violet", PARENT: "teal", DRIVER: "marigold", ALUMNI: "clay" };
+export const roleArea = (role: unknown): Area => ROLE_AREA[String(role ?? "").toUpperCase()] ?? "slate";
+
+/** A person's role in the colour of that role. */
+export function RolePill({ role, className }: { role: unknown; className?: string }) {
+  const { tx } = useI18n();
+  const a = roleArea(role);
+  return <span className={cn("inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", AREA[a].soft, AREA[a].text, className)}>{tx(`enums.role.${String(role)}`)}</span>;
+}
+
+/**
+ * A translated sentence with parts shown as elements: `rich(t("x", { who: "{{who}}" }), { who: <b>Ali</b> })`.
+ * The sentence keeps its own word order in each language.
+ */
+/** Placeholder for `rich`; give the count too when the sentence picks singular or plural by it. */
+export const slot = (name: string, n?: number) => (n === undefined ? `{{${name}}}` : `{{${name}=${n}}}`);
+
+export function rich(sentence: string, parts: Record<string, ReactNode>): ReactNode {
+  return sentence.split(/(\{\{[a-z]+(?:=[^{}]*)?\}\})/g).map((bit, i) => {
+    const m = /^\{\{([a-z]+)(?:=[^{}]*)?\}\}$/.exec(bit);
+    return <Fragment key={i}>{m ? parts[m[1]!] : bit}</Fragment>;
+  });
+}
+
+/** A numbered block of a guided page ("1 Who gets it"). */
+export function StepCard({ n, title, hint, children, area = "pine", className, done }: { n: number; title: ReactNode; hint?: ReactNode; children: ReactNode; area?: Area; className?: string; done?: boolean }) {
+  return (
+    <section className={cn("surface p-4 sm:p-6", className)}>
+      <header className="mb-4 flex items-start gap-3">
+        <span aria-hidden className={cn("font-display flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold ltr-nums", done ? "bg-success/15 text-[hsl(var(--success-ink))]" : cn(AREA[area].soft, AREA[area].text))}>
+          {done ? <Check className="h-4 w-4" strokeWidth={3} /> : n}
+        </span>
+        <div className="min-w-0">
+          <h2 className="font-display text-base font-semibold sm:text-[17px]">{title}</h2>
+          {hint && <p className="mt-0.5 text-sm text-muted-foreground">{hint}</p>}
+        </div>
+      </header>
+      {children}
+    </section>
   );
 }

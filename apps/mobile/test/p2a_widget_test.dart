@@ -126,7 +126,7 @@ void main() {
     expect(find.text('Class teacher · English'), findsOneWidget);
     await tester.tap(find.text('Book'));
     await _settle(tester);
-    await tester.tap(find.byType(ChoiceChip).last);
+    await tester.tap(find.byKey(const Key('slot-sl2')));
     await _settle(tester);
     await tester.enterText(find.byType(TextField), 'Reading progress');
     await tester.tap(find.text('Book this time'));
@@ -140,6 +140,6 @@ void main() {
     await tester.pumpWidget(testApp(const _SignedIn(child: TeacherPtmScreen()), adapter: adapter, locale: const Locale('ur')));
     await _settle(tester);
     expect(find.text('والدین سے ملاقاتیں'), findsOneWidget);
-    expect(find.text('دستیاب اوقات شامل کریں'), findsOneWidget);
+    expect(find.text('دستیاب اوقات شامل کریں'), findsWidgets); // the button, and the empty list's first step
   });
 }

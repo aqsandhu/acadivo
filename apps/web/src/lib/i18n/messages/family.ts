@@ -216,6 +216,7 @@ export const family = {
     mockTitle: ["Test payment", "ٹیسٹ ادائیگی"],
     mockBody: ["This is the test payment screen. No real money moves. Choose what should happen.", "یہ ٹیسٹ ادائیگی کی اسکرین ہے۔ کوئی اصل رقم منتقل نہیں ہوتی۔ منتخب کریں کہ کیا ہونا چاہیے۔"],
     mockPaying: ["You are paying", "آپ ادا کر رہے ہیں"],
+    mockBadge: ["Test mode: no real money", "ٹیسٹ موڈ: اصل رقم نہیں کٹے گی"],
     mockForFee: ["School fee: {name}", "اسکول فیس: {name}"],
     mockForFeeNoName: ["School fee", "اسکول فیس"],
     mockForPlan: ["Acadivo {name} plan, 1 month", "Acadivo {name} پلان، 1 ماہ"],

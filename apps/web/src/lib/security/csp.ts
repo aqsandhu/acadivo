@@ -29,7 +29,7 @@ export function jitsiOrigin(domain: string | undefined = process.env.NEXT_PUBLIC
 /** Camera, microphone and screen sharing only for the embedded Jitsi room; everything else off. */
 export function permissionsPolicy(jitsi: string = jitsiOrigin()): string {
   const room = `("${jitsi}")`;
-  return `geolocation=(), microphone=${room}, camera=${room}, display-capture=${room}, payment=(), usb=(), interest-cohort=()`;
+  return `geolocation=(self), microphone=${room}, camera=${room}, display-capture=${room}, payment=(), usb=(), interest-cohort=()`;
 }
 
 /** Static headers sent with every page (also set in next.config.js for /_next and /public). */

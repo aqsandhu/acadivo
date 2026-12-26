@@ -5,7 +5,7 @@
  * opt-in directory, mentorship requests and the alumni profile form.
  */
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Briefcase, CalendarDays, ExternalLink, GraduationCap, HeartHandshake, Linkedin, MapPin, MessageSquare, Newspaper, Send, Trash2, Users } from "lucide-react";
+import { Briefcase, Building2, CalendarDays, Check, Clock, ExternalLink, GraduationCap, HeartHandshake, Linkedin, MapPin, MessageSquare, Newspaper, Send, Trash2, Users } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -13,7 +13,10 @@ import type { Rec } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { dateInputToISO, initials, isoToDateTimeInput } from "@/lib/utils";
+import type { Area } from "@/lib/areas";
+import { cn, dateInputToISO, isoToDateTimeInput } from "@/lib/utils";
+import { AreaIcon } from "@/components/ui/area-icon";
+import { Avatar } from "@/components/ui/avatar";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
@@ -44,6 +47,39 @@ export function safeHttps(url: unknown): string | null {
 }
 
 const KIND_ICON: Record<string, ReactNode> = { EVENT: <CalendarDays />, NEWS: <Newspaper />, JOB: <Briefcase />, INTERNSHIP: <GraduationCap /> };
+const KIND_AREA: Record<string, Area> = { EVENT: "indigo", NEWS: "rose", JOB: "clay", INTERNSHIP: "sky" };
+
+/**
+ * "By Farah Naqvi · 4 days ago" as separate pieces. In Urdu a Latin name next to a number used to
+ * come out scrambled ("از 4 · Farah Naqvi دن پہلے"); each piece is now its own run of text.
+ */
+export function Byline({ parts, className }: { parts: Array<ReactNode | null | undefined | false | "">; className?: string }) {
+  const shown = parts.filter(Boolean);
+  return (
+    <p className={cn("flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground", className)}>
+      {shown.map((part, i) => (
+        <span key={i} className="inline-flex items-center gap-x-1.5">
+          {i > 0 && <span aria-hidden>·</span>}
+          <bdi>{part}</bdi>
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** The day of an event as a calendar leaf: month on top, the day big. */
+function DateTile({ iso }: { iso: unknown }) {
+  const { locale } = useI18n();
+  const d = new Date(String(iso));
+  if (Number.isNaN(d.getTime())) return null;
+  const loc = locale === "ur" ? "ur-PK" : "en-GB";
+  return (
+    <div aria-hidden className="flex h-[60px] w-14 shrink-0 flex-col overflow-hidden rounded-[14px] border border-area-indigo/30 bg-card text-center shadow-soft dark:shadow-none">
+      <span className="bg-area-indigo px-1 py-0.5 text-[11px] font-semibold leading-[18px] text-area-on">{new Intl.DateTimeFormat(loc, { month: "short", timeZone: "Asia/Karachi" }).format(d)}</span>
+      <span className="font-display flex flex-1 items-center justify-center text-xl font-semibold leading-none ltr-nums">{new Intl.DateTimeFormat("en-GB", { day: "numeric", timeZone: "Asia/Karachi" }).format(d)}</span>
+    </div>
+  );
+}
 
 function useList<T = Rec>(path: string, query: Record<string, unknown>) {
   const q = useApi<T[]>(path, query);
@@ -59,7 +95,7 @@ function ListState({ q, empty, children }: { q: { data?: unknown[]; error?: Erro
 
 // ── Posts ────────────────────────────────────────
 
-export function PostCard({ post, actions, canDiscuss }: { post: Rec; actions?: ReactNode; canDiscuss: boolean }) {
+export function PostCard({ post, actions, decision, canDiscuss }: { post: Rec; actions?: ReactNode; /** Big buttons under the post (staff review: approve / reject). */ decision?: ReactNode; canDiscuss: boolean }) {
   const { t, tx } = useI18n();
   const fmt = useFormat();
   const { user } = useAuth();
@@ -72,76 +108,93 @@ export function PostCard({ post, actions, canDiscuss }: { post: Rec; actions?: R
     onSuccess: () => invalidate(E.alumni.posts),
     onError: (e) => toast.error(e.message),
   });
+  const isEvent = kind === "EVENT";
+  const going = Number(post.goingCount ?? 0);
   return (
-    <article className="surface space-y-3 p-5">
-      <header className="flex items-start gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary [&_svg]:h-5 [&_svg]:w-5" aria-hidden>
-          {KIND_ICON[kind] ?? <Newspaper />}
-        </div>
+    <article className="surface space-y-3.5 p-4 sm:p-5">
+      <header className="flex items-start gap-3.5">
+        {isEvent && post.eventAt ? (
+          <DateTile iso={post.eventAt} />
+        ) : (
+          <AreaIcon area={KIND_AREA[kind] ?? "indigo"} size={44}>
+            {KIND_ICON[kind] ?? <Newspaper />}
+          </AreaIcon>
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="outline">{tx(`alumni.post.${kind}`, kind)}</Badge>
             {post.status !== "APPROVED" && <Badge tone={postTone(str(post.status))}>{tx(`alumni.post.${post.status}`, str(post.status))}</Badge>}
           </div>
-          <h3 dir="auto" className="mt-1 text-base font-semibold leading-snug">{str(post.title)}</h3>
-          <p className="text-xs text-muted-foreground">
-            {author ? t("alumni.post.by", { name: str(author.name) }) : ""} · {fmt.relative(post.createdAt)}
-          </p>
+          <h3 dir="auto" className="font-display mt-1.5 text-[17px] font-semibold leading-snug">{str(post.title)}</h3>
+          <Byline className="mt-0.5" parts={[author ? t("alumni.post.by", { name: str(author.name) }) : null, fmt.relative(post.createdAt)]} />
         </div>
         {actions && <div className="flex shrink-0 gap-1">{actions}</div>}
       </header>
       {(post.eventAt || post.location || post.company) && (
-        <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+        <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-foreground/80">
           {post.eventAt ? (
-            <span>
-              <CalendarDays className="me-1 inline h-4 w-4" aria-hidden />
-              {fmt.dateTime(post.eventAt)}
-            </span>
+            <li className="flex items-center gap-1.5">
+              <Clock className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+              <bdi>{fmt.dateTime(post.eventAt)}</bdi>
+            </li>
           ) : null}
           {post.location ? (
-            <span>
-              <MapPin className="me-1 inline h-4 w-4" aria-hidden />
-              {str(post.location)}
-            </span>
+            <li className="flex items-center gap-1.5">
+              <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+              <bdi>{str(post.location)}</bdi>
+            </li>
           ) : null}
           {post.company ? (
-            <span>
-              <Briefcase className="me-1 inline h-4 w-4" aria-hidden />
-              {str(post.company)}
-            </span>
+            <li className="flex items-center gap-1.5">
+              <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+              <bdi>{str(post.company)}</bdi>
+            </li>
           ) : null}
-        </p>
+        </ul>
       )}
-      <p dir="auto" className="whitespace-pre-line text-sm leading-relaxed">{str(post.content)}</p>
-      {post.moderationNote ? <p dir="auto" className="rounded-lg bg-muted p-3 text-sm">{str(post.moderationNote)}</p> : null}
-      <footer className="flex flex-wrap items-center gap-2">
-        {link && (
-          <Button asChild size="sm" variant="outline">
-            <a href={link} target="_blank" rel="noopener noreferrer nofollow">
-              <ExternalLink /> {t("alumni.post.apply")}
-            </a>
-          </Button>
-        )}
-        {kind === "EVENT" && post.status === "APPROVED" && (
-          <>
-            {user?.role === "ALUMNI" &&
-              (["GOING", "MAYBE", "NOT_GOING"] as const).map((s) => (
-                <Button key={s} size="sm" variant={post.myRsvp === s ? "default" : "soft"} aria-pressed={post.myRsvp === s} disabled={rsvp.pending} onClick={() => void rsvp.run(s)}>
-                  {t(`alumni.post.${s}`)}
-                </Button>
-              ))}
-            <span className="text-xs text-muted-foreground">
-              <Users className="me-1 inline h-3.5 w-3.5" aria-hidden />
-              {t("alumni.post.going", { n: Number(post.goingCount ?? 0) })}
-            </span>
-          </>
-        )}
-        {canDiscuss && post.status === "APPROVED" && (
-          <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            <MessageSquare /> {t("alumni.post.comments", { n: Number(post.commentCount ?? 0) })}
-          </Button>
-        )}
-      </footer>
+      <p dir="auto" className="whitespace-pre-line text-[15px] leading-relaxed">{str(post.content)}</p>
+      {post.moderationNote ? <p dir="auto" className="rounded-xl bg-muted p-3 text-sm">{str(post.moderationNote)}</p> : null}
+      {isEvent && post.status === "APPROVED" && (
+        <div className="rounded-2xl bg-area-indigo/[.06] p-3 dark:bg-area-indigo/[.10]">
+          {user?.role === "ALUMNI" && (
+            <>
+              <p className="mb-2 text-sm font-semibold">{t("alumni.post.rsvpAsk")}</p>
+              <div role="group" aria-label={t("alumni.post.rsvpAsk")} className="grid grid-cols-3 gap-2">
+                {(["GOING", "MAYBE", "NOT_GOING"] as const).map((x) => {
+                  const on = post.myRsvp === x;
+                  return (
+                    <Button key={x} variant={on ? "default" : "outline"} className="min-h-[48px] px-2" aria-pressed={on} disabled={rsvp.pending} onClick={() => void rsvp.run(x)}>
+                      {on && <Check strokeWidth={3} aria-hidden />}
+                      {t(`alumni.post.${x}`)}
+                    </Button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          <p className={cn("flex items-center gap-1.5 text-sm text-foreground/80", user?.role === "ALUMNI" && "mt-2.5")}>
+            <Users className="h-4 w-4 shrink-0 text-area-indigo" aria-hidden />
+            {t("alumni.post.going", { n: going })}
+          </p>
+        </div>
+      )}
+      {(link || (canDiscuss && post.status === "APPROVED")) && (
+        <footer className="flex flex-wrap items-center gap-2">
+          {link && (
+            <Button asChild>
+              <a href={link} target="_blank" rel="noopener noreferrer nofollow">
+                <ExternalLink /> {t("alumni.post.apply")}
+              </a>
+            </Button>
+          )}
+          {canDiscuss && post.status === "APPROVED" && (
+            <Button variant="ghost" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+              <MessageSquare /> {t("alumni.post.comments", { n: Number(post.commentCount ?? 0) })}
+            </Button>
+          )}
+        </footer>
+      )}
+      {decision && <div className="grid grid-cols-2 gap-2 border-t pt-3.5 sm:flex sm:justify-end">{decision}</div>}
       {open && <Comments postId={str(post.id)} />}
     </article>
   );
@@ -184,13 +237,9 @@ function Comments({ postId }: { postId: string }) {
             const a = c.author as Rec | null;
             return (
               <li key={str(c.id)} className="flex items-start gap-3 text-sm">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold" aria-hidden>
-                  {initials(str(a?.name))}
-                </span>
+                <Avatar name={str(a?.name)} size={32} />
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs text-muted-foreground">
-                    <span className="font-medium text-foreground">{str(a?.name)}</span> · {fmt.relative(c.createdAt)}
-                  </p>
+                  <Byline parts={[<span key="n" className="font-medium text-foreground">{str(a?.name)}</span>, fmt.relative(c.createdAt)]} />
                   <p dir="auto" className="whitespace-pre-line">{str(c.content)}</p>
                 </div>
                 {(c.isMine || staff) && (
@@ -219,14 +268,14 @@ function Comments({ postId }: { postId: string }) {
   );
 }
 
-export function PostFeed({ query, empty, canDiscuss, actionsFor }: { query: Record<string, unknown>; empty: ReactNode; canDiscuss: boolean; actionsFor?: (post: Rec) => ReactNode }) {
+export function PostFeed({ query, empty, canDiscuss, actionsFor, decisionFor }: { query: Record<string, unknown>; empty: ReactNode; canDiscuss: boolean; actionsFor?: (post: Rec) => ReactNode; decisionFor?: (post: Rec) => ReactNode }) {
   const [page, setPage] = useState(1);
   const posts = useList(E.alumni.posts, { ...query, page, limit: 10 });
   return (
     <ListState q={posts} empty={empty}>
       <div className="space-y-4">
         {(posts.data ?? []).map((p) => (
-          <PostCard key={str(p.id)} post={p} canDiscuss={canDiscuss} actions={actionsFor?.(p)} />
+          <PostCard key={str(p.id)} post={p} canDiscuss={canDiscuss} actions={actionsFor?.(p)} decision={decisionFor?.(p)} />
         ))}
         {posts.meta && posts.meta.totalPages > 1 && <Pagination page={posts.meta.page} totalPages={posts.meta.totalPages} total={posts.meta.total} onPage={setPage} />}
       </div>
@@ -338,43 +387,58 @@ export function AlumnusCard({ person, action }: { person: Rec; action?: ReactNod
   const line = [person.occupation, person.organization].filter(Boolean).map(str).join(" · ");
   return (
     <div className="surface flex h-full flex-col gap-3 p-4">
-      <div className="flex items-start gap-3">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary" aria-hidden>
-          {initials(str(person.name))}
-        </span>
-        <div className="min-w-0">
-          <p className="truncate font-semibold">{str(person.name)}</p>
-          <p className="text-xs text-muted-foreground">{t("alumni.batchOf", { year: str(person.batchYear) })}</p>
+      <div className="flex items-center gap-3">
+        <Avatar name={str(person.name)} size={48} />
+        <div className="min-w-0 flex-1">
+          <p className="font-display truncate text-base font-semibold leading-snug">
+            <bdi>{str(person.name)}</bdi>
+          </p>
+          <p className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-area-indigo/[.10] px-2 py-0.5 text-xs font-medium text-area-indigo dark:bg-area-indigo/[.16]">
+            <GraduationCap className="h-3 w-3" aria-hidden />
+            {t("alumni.batchOf", { year: str(person.batchYear) })}
+          </p>
         </div>
       </div>
-      <div className="flex-1 space-y-1 text-sm">
-        {line && <p>{line}</p>}
-        {person.university ? <p className="text-muted-foreground">{str(person.university)}</p> : null}
+      <ul className="flex-1 space-y-1.5 text-sm">
+        {line && (
+          <li className="flex items-start gap-2">
+            <Briefcase className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+            <bdi className="min-w-0">{line}</bdi>
+          </li>
+        )}
+        {person.university ? (
+          <li className="flex items-start gap-2 text-foreground/80">
+            <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+            <bdi className="min-w-0">{str(person.university)}</bdi>
+          </li>
+        ) : null}
         {person.currentCity ? (
-          <p className="text-muted-foreground">
-            <MapPin className="me-1 inline h-3.5 w-3.5" aria-hidden />
-            {str(person.currentCity)}
-          </p>
+          <li className="flex items-start gap-2 text-foreground/80">
+            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+            <bdi className="min-w-0">{str(person.currentCity)}</bdi>
+          </li>
         ) : null}
         {person.mentorshipOptIn ? (
-          <p>
-            <Badge tone="info">
-              <HeartHandshake className="h-3 w-3" aria-hidden /> {t("alumni.directory.mentor")}
-            </Badge>
-            {person.mentorshipTopics ? <span className="mt-1 block text-xs text-muted-foreground">{str(person.mentorshipTopics)}</span> : null}
-          </p>
+          <li className="rounded-xl bg-area-coral/[.07] p-2.5 dark:bg-area-coral/[.12]">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-area-coral">
+              <HeartHandshake className="h-3.5 w-3.5" aria-hidden /> {t("alumni.directory.mentor")}
+            </span>
+            {person.mentorshipTopics ? <bdi className="mt-0.5 block text-[13px] text-foreground/80">{str(person.mentorshipTopics)}</bdi> : null}
+          </li>
         ) : null}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {linkedin && (
-          <Button asChild size="sm" variant="outline">
-            <a href={linkedin} target="_blank" rel="noopener noreferrer nofollow">
-              <Linkedin /> {t("alumni.directory.openLinkedin")}
-            </a>
-          </Button>
-        )}
-        {action}
-      </div>
+      </ul>
+      {(linkedin || action) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {action}
+          {linkedin && (
+            <Button asChild size="sm" variant="outline">
+              <a href={linkedin} target="_blank" rel="noopener noreferrer nofollow">
+                <Linkedin /> {t("alumni.directory.openLinkedin")}
+              </a>
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -394,9 +458,11 @@ export function AlumniDirectory() {
   };
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <SearchInput value={q} onChange={reset(setQ)} placeholder={t("alumni.directory.search")} />
-        <Select aria-label={t("alumni.batch")} value={batch} onChange={(e) => reset(setBatch)(e.target.value)} options={(batches.data ?? []).map((b) => ({ value: str(b.batchYear), label: `${str(b.batchYear)} (${str(b.count)})` }))} placeholder={t("alumni.allBatches")} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <SearchInput className="col-span-2 lg:col-span-1" value={q} onChange={reset(setQ)} placeholder={t("alumni.directory.search")} />
+        <div className="col-span-2 lg:col-span-1">
+          <Select aria-label={t("alumni.batch")} value={batch} onChange={(e) => reset(setBatch)(e.target.value)} options={(batches.data ?? []).map((b) => ({ value: str(b.batchYear), label: `${str(b.batchYear)} (${str(b.count)})` }))} placeholder={t("alumni.allBatches")} />
+        </div>
         <SearchInput value={city} onChange={reset(setCity)} placeholder={t("alumni.directory.city")} />
         <SearchInput value={profession} onChange={reset(setProfession)} placeholder={t("alumni.directory.profession")} />
       </div>
@@ -405,6 +471,7 @@ export function AlumniDirectory() {
         empty={
           q || city || profession || batch ? (
             <EmptyState
+              area="indigo"
               icon={<Users className="h-7 w-7" aria-hidden />}
               title={t("alumni.directory.noMatch")}
               description={t("alumni.directory.noMatchHint")}
@@ -424,7 +491,7 @@ export function AlumniDirectory() {
               }
             />
           ) : (
-            <EmptyState icon={<Users className="h-7 w-7" aria-hidden />} title={t("alumni.directory.none")} description={t("alumni.directory.noneHint")} />
+            <EmptyState area="indigo" icon={<Users className="h-7 w-7" aria-hidden />} title={t("alumni.directory.none")} description={t("alumni.directory.noneHint")} />
           )
         }
       >
@@ -453,7 +520,7 @@ export function MentorList() {
   return (
     <div className="space-y-5">
       <SearchInput value={q} onChange={setQ} placeholder={t("common.search")} className="w-full sm:w-72" />
-      <ListState q={mentors} empty={<EmptyState icon={<HeartHandshake className="h-7 w-7" aria-hidden />} title={t("alumni.mentor.none")} description={t("alumni.mentor.noneHint")} />}>
+      <ListState q={mentors} empty={<EmptyState area="coral" icon={<HeartHandshake className="h-7 w-7" aria-hidden />} title={t("alumni.mentor.none")} description={t("alumni.mentor.noneHint")} />}>
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {(mentors.data ?? []).map((p) => (
             <li key={str(p.id)}>
@@ -463,7 +530,7 @@ export function MentorList() {
                   openWith.has(str(p.id)) ? (
                     <Badge tone="info">{t("alumni.mentor.requestOpen")}</Badge>
                   ) : (
-                    <Button size="sm" onClick={() => setAsk(p)}>
+                    <Button className="w-full sm:w-auto" onClick={() => setAsk(p)}>
                       <HeartHandshake /> {t("alumni.mentor.ask")}
                     </Button>
                   )
@@ -549,61 +616,69 @@ export function RequestList({ status }: { status?: string }) {
     }
   };
   return (
-    <ListState q={list} empty={<EmptyState icon={<HeartHandshake className="h-7 w-7" aria-hidden />} title={t("alumni.mentor.noRequests")} />}>
+    <ListState q={list} empty={<EmptyState area="coral" icon={<HeartHandshake className="h-7 w-7" aria-hidden />} title={t("alumni.mentor.noRequests")} description={role === "STUDENT" ? t("alumni.mentor.noRequestsStudent") : role === "ALUMNI" ? t("alumni.mentor.noRequestsMentor") : undefined} />}>
       <ul className="space-y-4">
         {(list.data ?? []).map((r) => {
           const student = r.student as Rec;
           const mentor = r.mentor as Rec;
           const s = str(r.status);
           return (
-            <li key={str(r.id)} className="surface space-y-2 p-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p dir="auto" className="font-semibold">{str(r.topic)}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {role !== "STUDENT" ? `${t("alumni.mentor.from", { name: str(student?.name) })}${student?.className ? ` (${str(student.className)})` : ""}` : ""}
-                    {staff ? " · " : ""}
-                    {role !== "ALUMNI" ? t("alumni.mentor.to", { name: str(mentor?.name) }) : ""} · {fmt.relative(r.createdAt)}
-                  </p>
+            <li key={str(r.id)} className="surface space-y-3 p-4 sm:p-5">
+              <div className="flex items-start gap-3">
+                <AreaIcon area="coral" size={40}>
+                  <HeartHandshake />
+                </AreaIcon>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                    <p dir="auto" className="font-display min-w-0 text-base font-semibold leading-snug">{str(r.topic)}</p>
+                    <Badge tone={requestTone(s)}>{tx(`alumni.mentor.${s}`, s)}</Badge>
+                  </div>
+                  <Byline
+                    className="mt-0.5"
+                    parts={[
+                      role !== "STUDENT" ? `${t("alumni.mentor.from", { name: str(student?.name) })}${student?.className ? ` (${str(student.className)})` : ""}` : null,
+                      role !== "ALUMNI" ? t("alumni.mentor.to", { name: str(mentor?.name) }) : null,
+                      fmt.relative(r.createdAt),
+                    ]}
+                  />
                 </div>
-                <Badge tone={requestTone(s)}>{tx(`alumni.mentor.${s}`, s)}</Badge>
               </div>
-              <p dir="auto" className="whitespace-pre-line text-sm">{str(r.message)}</p>
+              <p dir="auto" className="whitespace-pre-line text-[15px] leading-relaxed">{str(r.message)}</p>
               {r.adminNote ? (
-                <p className="rounded-lg bg-muted p-3 text-sm">
-                  <span className="font-medium">{t("alumni.mentor.adminNote")}: </span>
-                  {str(r.adminNote)}
-                </p>
+                <div className="rounded-xl bg-muted p-3 text-sm">
+                  <p className="text-xs font-semibold text-muted-foreground">{t("alumni.mentor.adminNote")}</p>
+                  <p dir="auto" className="mt-0.5 whitespace-pre-line">{str(r.adminNote)}</p>
+                </div>
               ) : null}
               {r.mentorReply ? (
-                <p className="rounded-lg bg-primary/5 p-3 text-sm">
-                  <span className="font-medium">{t("alumni.mentor.mentorReply")}: </span>
-                  <span dir="auto" className="whitespace-pre-line">{str(r.mentorReply)}</span>
-                </p>
+                <div className="rounded-xl bg-primary/[.06] p-3 text-sm">
+                  <p className="text-xs font-semibold text-[hsl(var(--primary-ink))]">{t("alumni.mentor.mentorReply")}</p>
+                  <p dir="auto" className="mt-0.5 whitespace-pre-line">{str(r.mentorReply)}</p>
+                </div>
               ) : null}
               <div className="flex flex-wrap gap-2">
                 {staff && s === "PENDING_ADMIN" && (
                   <>
-                    <Button size="sm" onClick={() => setDecide({ req: r, decision: "APPROVE" })}>
+                    <Button onClick={() => setDecide({ req: r, decision: "APPROVE" })}>
                       {t("alumni.mentor.approve")}
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => setDecide({ req: r, decision: "REJECT" })}>
+                    <Button variant="outline" onClick={() => setDecide({ req: r, decision: "REJECT" })}>
                       {t("alumni.mentor.reject")}
                     </Button>
                   </>
                 )}
                 {role === "ALUMNI" && s === "PENDING_MENTOR" && (
                   <>
-                    <Button size="sm" onClick={() => setAnswer({ req: r, accept: true })}>
+                    <Button onClick={() => setAnswer({ req: r, accept: true })}>
                       {t("alumni.mentor.accept")}
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => setAnswer({ req: r, accept: false })}>
+                    <Button variant="outline" onClick={() => setAnswer({ req: r, accept: false })}>
                       {t("alumni.mentor.decline")}
                     </Button>
                   </>
                 )}
                 {role === "STUDENT" && (s === "PENDING_ADMIN" || s === "PENDING_MENTOR") && (
-                  <Button size="sm" variant="outline" onClick={() => void cancel(str(r.id))}>
+                  <Button variant="outline" onClick={() => void cancel(str(r.id))}>
                     {t("alumni.mentor.cancel")}
                   </Button>
                 )}
@@ -752,7 +827,15 @@ function ProfileEditor({ profile }: { profile: Rec }) {
       }}
     >
       <div className="space-y-6 lg:col-span-2">
-        <p className="rounded-xl border bg-muted/40 p-3 text-sm ltr-nums">{t("alumni.profile.yourId", { id: str(profile.uniqueId), old: str(profile.formerStudentId) })}</p>
+        <div className="surface flex items-center gap-3 p-4">
+          <Avatar name={str(profile.name)} size={48} />
+          <div className="min-w-0">
+            <p className="font-display truncate text-base font-semibold">
+              <bdi>{str(profile.name)}</bdi>
+            </p>
+            <p className="text-sm text-muted-foreground">{t("alumni.profile.yourId", { id: str(profile.uniqueId), old: str(profile.formerStudentId) })}</p>
+          </div>
+        </div>
         <Panel title={t("alumni.navProfile")}>
           <div className="space-y-4">
             <FormError message={m.error?.message} />
@@ -781,8 +864,8 @@ function ProfileEditor({ profile }: { profile: Rec }) {
         <Panel title={t("alumni.profile.privacy")} description={t("alumni.profile.privacyHint")}>
           <ul className="space-y-3">
             {PRIVACY.map((k) => (
-              <li key={k} className="flex items-center justify-between gap-4">
-                <span id={`privacy-${k}`} className="text-sm">
+              <li key={k} className="flex min-h-[44px] items-center justify-between gap-4">
+                <span id={`privacy-${k}`} className="text-[15px]">
                   {t(`alumni.profile.${k}`)}
                 </span>
                 <Switch aria-labelledby={`privacy-${k}`} checked={flags[k]} disabled={k !== "showInDirectory" && !flags.showInDirectory && !flags.mentorshipOptIn} onCheckedChange={(v) => setFlags((p) => ({ ...p, [k]: v }))} />
@@ -805,7 +888,7 @@ function ProfileEditor({ profile }: { profile: Rec }) {
             )}
           </div>
         </Panel>
-        <Button type="submit" loading={m.pending}>
+        <Button type="submit" size="lg" className="w-full sm:w-auto" loading={m.pending}>
           {t("common.saveChanges")}
         </Button>
       </div>

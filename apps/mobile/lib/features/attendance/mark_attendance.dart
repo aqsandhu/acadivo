@@ -320,7 +320,7 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
     if (!mounted) return;
     setState(() => cs = next);
     final chip = _chipKeys[next.key]?.currentContext;
-    if (chip != null) Scrollable.ensureVisible(chip, alignment: 0.5, duration: Motion.normal);
+    if (chip != null && chip.mounted) Scrollable.ensureVisible(chip, alignment: 0.5, duration: Motion.normal);
     await _load();
   }
 

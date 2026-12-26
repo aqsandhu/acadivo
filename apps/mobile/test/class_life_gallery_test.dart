@@ -198,6 +198,13 @@ void main() {
     testWidgets('picture ${e.key}', (t) => shoot(t, e.key, e.value.$1, e.value.$2(), size: e.value.$3, act: e.value.$4), skip: skip);
   }
 
+  testWidgets('picture tt-now (a Monday at 10:45)', (t) async {
+    final data = {...asJson(asJson(_load('student')[ApiConstants.studentTimetable])['data']), 'today': 1};
+    TimetableScreen.clock = () => DateTime(2026, 12, 21, 10, 45);
+    addTearDown(() => TimetableScreen.clock = DateTime.now);
+    await shoot(t, 'tt-now', 'student', const TimetableScreen(path: ApiConstants.studentTimetable), extra: {ApiConstants.studentTimetable: data});
+  }, skip: skip);
+
   testWidgets('picture res-marks tab', (t) async {
     await shoot(t, 'res-marks', 'student', const ResultsScreen(resultsPath: ApiConstants.studentResults, marksPath: ApiConstants.studentMarks),
         act: (t) async {

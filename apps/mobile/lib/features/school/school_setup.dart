@@ -12,14 +12,17 @@ import '../../core/api_client.dart';
 import '../../core/json.dart';
 import '../../core/providers.dart';
 import '../../core/repo.dart';
+import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../models/class_section.dart';
 import '../../services/app_actions.dart';
 import '../common/app_image.dart';
 import '../common/attachments.dart';
 import '../common/form_page.dart';
+import '../common/report_charts.dart' show FactPill;
 import '../common/resource.dart';
 import '../common/widgets.dart';
+import 'admin_parts.dart';
 
 /// "2026-2027" for a year starting in [now]'s school year (April onwards = new year).
 String currentAcademicYear([DateTime? now]) {
@@ -53,9 +56,102 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
     if (await push<bool>(context, page) == true) await _view.currentState?.reload();
   }
 
+  Widget _menu(List<(String, String, bool)> items, ValueChanged<String> onSelected) => PopupMenuButton<String>(
+        tooltip: context.tr('More'),
+        icon: const Icon(Icons.more_vert_rounded),
+        onSelected: onSelected,
+        itemBuilder: (_) => [
+          for (final (value, label, danger) in items)
+            PopupMenuItem(
+              value: value,
+              child: Text(context.tr(label), style: danger ? TextStyle(color: Tone.bad.color(Theme.of(context).colorScheme)) : null),
+            ),
+        ],
+      );
+
+  Widget _classCard(Json c, Future<void> Function() reload) {
+    final t = Theme.of(context);
+    final s = t.colorScheme;
+    final sections = jList(c['sections']);
+    final name = jStr(c, ['name']);
+    final grade = jStr(c, ['grade']);
+    return AppCard(
+      padding: EdgeInsets.zero,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 4, 10),
+          child: Row(children: [
+            TextBadge(grade.isEmpty ? name.characters.first : grade, area: Area.pine, size: 46, solid: true),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, style: t.textTheme.titleMedium),
+                Text(
+                  dotted([
+                    context.tr('{n} students', {'n': jInt(c, ['studentCount', '_count.students'])}),
+                    if (jStr(c, ['roomNumber']).isNotEmpty) '${context.tr('Room')} ${jStr(c, ['roomNumber'])}',
+                    if (jStr(c, ['academicYear']).isNotEmpty) ltr(jStr(c, ['academicYear'])),
+                  ]),
+                  style: t.textTheme.bodySmall,
+                ),
+              ]),
+            ),
+            _menu(const [('edit', 'Edit', false), ('delete', 'Delete', true)], (v) {
+              v == 'edit' ? _open(ClassFormScreen(existing: c)) : _delete(context, ref, '${ApiConstants.adminClasses}/${jId(c)}', name, reload);
+            }),
+          ]),
+        ),
+        for (final sec in sections) ...[
+          Divider(height: 1, indent: 14, endIndent: 14, color: s.outlineVariant),
+          Builder(builder: (context) {
+            final label = '$name - ${jStr(sec, ['name'])}';
+            final teacher = jStr(sec, ['classTeacher.fullName'], jName(sec['classTeacher']));
+            void setTeacher() => _open(ClassTeacherScreen(section: sec, label: label));
+            return InkWell(
+              onTap: setTeacher,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(18, 8, 4, 8),
+                child: Row(children: [
+                  TextBadge(jStr(sec, ['name']), area: Area.pine, size: 38),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('${context.tr('Section')} ${jStr(sec, ['name'])} · ${context.tr('{n} students', {'n': jInt(sec, ['studentCount'])})}',
+                          style: t.textTheme.titleSmall),
+                      const SizedBox(height: 2),
+                      if (teacher.isEmpty)
+                        StatusChip(context.tr('No class teacher yet'), tone: Tone.warn, icon: Icons.person_add_alt_1_rounded)
+                      else
+                        IconWords(Icons.co_present_rounded, '${context.tr('Class teacher')}: $teacher'),
+                    ]),
+                  ),
+                  _menu(const [('teacher', 'Set class teacher', false), ('delete', 'Delete', true)], (v) {
+                    v == 'teacher' ? setTeacher() : _delete(context, ref, '/school-admin/sections/${jId(sec)}', label, reload);
+                  }),
+                ]),
+              ),
+            );
+          }),
+        ],
+        Divider(height: 1, indent: 14, endIndent: 14, color: s.outlineVariant),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(start: 6),
+            child: TextButton.icon(
+              key: Key('add-section-${jId(c)}'),
+              onPressed: () => _open(SectionFormScreen(classId: jId(c), className: name)),
+              icon: const Icon(Icons.add_rounded, size: 20),
+              label: Text(context.tr(sections.isEmpty ? 'Add the first section' : 'Add section')),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('Classes & sections'))),
       floatingActionButton: FloatingActionButton.extended(
@@ -71,82 +167,34 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
           final rows = d.list(const ['classes']);
           if (rows.isEmpty) {
             return ListView(children: [
-              const SizedBox(height: 80),
-              EmptyState(message: context.tr('No classes have been created yet'), icon: Icons.class_outlined),
+              const SizedBox(height: 40),
+              FriendlyEmpty(
+                area: Area.pine,
+                title: context.tr('No classes have been created yet'),
+                message: context.tr('Start with one class and its sections. Students and teachers are added to them afterwards.'),
+                actionLabel: context.tr('Add class'),
+                onAction: () => _open(const ClassFormScreen()),
+              ),
             ]);
           }
-          return ListView.separated(
-            padding: kPagePadding.copyWith(bottom: 96),
-            itemCount: rows.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (context, i) {
-              final c = rows[i];
-              final sections = jList(c['sections']);
-              return AppCard(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(jStr(c, ['name']), style: t.textTheme.titleMedium),
-                        Text(
-                          [
-                            context.tr('{n} students', {'n': jInt(c, ['studentCount', '_count.students'])}),
-                            if (jStr(c, ['academicYear']).isNotEmpty) ltr(jStr(c, ['academicYear'])),
-                            if (jStr(c, ['roomNumber']).isNotEmpty) '${context.tr('Room')} ${jStr(c, ['roomNumber'])}',
-                          ].join(' · '),
-                          style: t.textTheme.bodySmall,
-                        ),
-                      ]),
-                    ),
-                    PopupMenuButton<String>(
-                      tooltip: context.tr('More'),
-                      onSelected: (v) => switch (v) {
-                        'section' => _open(SectionFormScreen(classId: jId(c), className: jStr(c, ['name']))),
-                        'edit' => _open(ClassFormScreen(existing: c)),
-                        _ => _delete(context, ref, '${ApiConstants.adminClasses}/${jId(c)}', jStr(c, ['name']), reload),
-                      },
-                      itemBuilder: (_) => [
-                        PopupMenuItem(value: 'section', child: Text(context.tr('Add section'))),
-                        PopupMenuItem(value: 'edit', child: Text(context.tr('Edit'))),
-                        PopupMenuItem(value: 'delete', child: Text(context.tr('Delete'))),
-                      ],
-                    ),
-                  ]),
-                  if (sections.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(context.tr('No sections yet'), style: t.textTheme.bodySmall),
-                    ),
-                  for (final s in sections)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      leading: CircleAvatar(
-                        radius: 16,
-                        backgroundColor: t.colorScheme.primaryContainer,
-                        child: Text(jStr(s, ['name']), style: TextStyle(color: t.colorScheme.onPrimaryContainer, fontWeight: FontWeight.w700)),
-                      ),
-                      title: Text('${context.tr('Section')} ${jStr(s, ['name'])} · ${context.tr('{n} students', {'n': jInt(s, ['studentCount'])})}'),
-                      subtitle: Text(
-                        '${context.tr('Class teacher')}: ${jStr(s, ['classTeacher.fullName'], jName(s['classTeacher'], context.tr('Not set')))}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: PopupMenuButton<String>(
-                        tooltip: context.tr('More'),
-                        onSelected: (v) => v == 'teacher'
-                            ? _open(ClassTeacherScreen(section: s, label: '${jStr(c, ['name'])} - ${jStr(s, ['name'])}'))
-                            : _delete(context, ref, '/school-admin/sections/${jId(s)}', '${jStr(c, ['name'])} - ${jStr(s, ['name'])}', reload),
-                        itemBuilder: (_) => [
-                          PopupMenuItem(value: 'teacher', child: Text(context.tr('Set class teacher'))),
-                          PopupMenuItem(value: 'delete', child: Text(context.tr('Delete'))),
-                        ],
-                      ),
-                    ),
-                ]),
-              );
-            },
-          );
+          final sections = rows.fold<int>(0, (n, c) => n + jList(c['sections']).length);
+          final students = rows.fold<int>(0, (n, c) => n + jInt(c, ['studentCount', '_count.students']));
+          final noTeacher = [
+            for (final c in rows)
+              for (final sec in jList(c['sections']))
+                if (jStr(sec, ['classTeacher.fullName'], jName(sec['classTeacher'])).isEmpty) 1
+          ].length;
+          return ListView(padding: kPagePadding.copyWith(bottom: 96), children: [
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              FactPill(Icons.class_rounded, context.tr('{n} classes', {'n': rows.length}), area: Area.pine),
+              FactPill(Icons.grid_view_rounded, context.tr('{n} sections', {'n': sections}), area: Area.pine),
+              FactPill(Icons.groups_rounded, context.tr('{n} students', {'n': students}), area: Area.slate),
+              if (noTeacher > 0)
+                FactPill(Icons.person_add_alt_1_rounded, context.tr('{n} without a class teacher', {'n': noTeacher}), tone: Tone.warn),
+            ]),
+            const SizedBox(height: 12),
+            for (final c in rows) Padding(padding: const EdgeInsets.only(bottom: 12), child: _classCard(c, reload)),
+          ]);
         },
       ),
     );
@@ -165,10 +213,10 @@ class ClassFormScreen extends ConsumerWidget {
       fields: [
         FieldSpec('name', 'Class name (e.g. Class 6)', initial: c == null ? null : jStr(c, ['name'])),
         FieldSpec('grade', 'Level (e.g. 6)', initial: c == null ? null : jStr(c, ['grade'])),
-        FieldSpec('academicYear', 'Academic year', initial: c == null ? currentAcademicYear() : jStr(c, ['academicYear'])),
-        if (c == null) const FieldSpec('sections', 'Sections (e.g. A, B)', required: false, initial: 'A'),
-        FieldSpec('roomNumber', 'Room', required: false, initial: c == null ? null : jStr(c, ['roomNumber'])),
-        FieldSpec('capacity', 'Capacity', type: FieldType.number, required: false, initial: c == null ? null : jAt(c, 'capacity')),
+        FieldSpec('academicYear', 'Academic year', advanced: true, initial: c == null ? currentAcademicYear() : jStr(c, ['academicYear'])),
+        if (c == null) const FieldSpec('sections', 'Sections (e.g. A, B)', required: false, initial: 'A', help: 'Separate sections with a comma.'),
+        FieldSpec('roomNumber', 'Room', required: false, advanced: true, initial: c == null ? null : jStr(c, ['roomNumber'])),
+        FieldSpec('capacity', 'Capacity', type: FieldType.number, required: false, advanced: true, initial: c == null ? null : jAt(c, 'capacity')),
       ],
       onSubmit: (v, _) async {
         final body = Map<String, dynamic>.of(v);
@@ -257,9 +305,83 @@ class _SubjectsScreenState extends ConsumerState<SubjectsScreen> {
     if (await push<bool>(context, page) == true) await view.currentState?.reload();
   }
 
+  Widget _subjects_(BuildContext context, List<Json> rows, Future<void> Function() reload) {
+    if (rows.isEmpty) {
+      return ListView(children: [
+        const SizedBox(height: 40),
+        FriendlyEmpty(
+          area: Area.sky,
+          title: context.tr('No subjects yet'),
+          message: context.tr('Add the subjects your school teaches, for example English, Mathematics, Urdu.'),
+          actionLabel: context.tr('Add subject'),
+          onAction: () => _open(const SubjectFormScreen(), _subjects),
+        ),
+      ]);
+    }
+    return ListView(padding: kPagePadding.copyWith(bottom: 96), children: [
+      RowGroup(children: [
+        for (final s in rows)
+          ListRow(
+            leading: TextBadge(jStr(s, ['code'], jStr(s, ['name']).characters.first), area: Area.sky),
+            title: jStr(s, ['name']),
+            onTap: () => _open(SubjectFormScreen(existing: s), _subjects),
+            trailing: PopupMenuButton<String>(
+              tooltip: context.tr('More'),
+              icon: const Icon(Icons.more_vert_rounded),
+              onSelected: (v) => v == 'edit'
+                  ? _open(SubjectFormScreen(existing: s), _subjects)
+                  : _delete(context, ref, '${ApiConstants.adminSubjects}/${jId(s)}', jStr(s, ['name']), reload),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'edit', child: Text(context.tr('Edit'))),
+                PopupMenuItem(value: 'delete', child: Text(context.tr('Delete'), style: TextStyle(color: Tone.bad.color(Theme.of(context).colorScheme)))),
+              ],
+            ),
+          ),
+      ]),
+    ]);
+  }
+
+  Widget _assignments_(BuildContext context, List<Json> rows, Future<void> Function() reload) {
+    if (rows.isEmpty) {
+      return ListView(children: [
+        const SizedBox(height: 40),
+        FriendlyEmpty(
+          area: Area.sky,
+          title: context.tr('No teacher has been given a subject yet'),
+          message: context.tr('Say who teaches which subject in which class. The teacher then sees that class in the app.'),
+          actionLabel: context.tr('Assign a teacher'),
+          onAction: () => _open(const AssignTeacherScreen(), _assignments),
+        ),
+      ]);
+    }
+    // One group per class section, in the order the server sent them.
+    final groups = <String, List<Json>>{};
+    for (final a in rows) {
+      groups.putIfAbsent('${jStr(a, ['class.name'])} - ${jStr(a, ['section.name'])}', () => []).add(a);
+    }
+    return ListView(padding: kPagePadding.copyWith(bottom: 96, top: 0), children: [
+      for (final g in groups.entries) ...[
+        SectionTitle(g.key, icon: Icons.class_rounded, area: Area.pine),
+        RowGroup(children: [
+          for (final a in g.value)
+            ListRow(
+              area: Area.sky,
+              icon: Icons.auto_stories_rounded,
+              title: jStr(a, ['subject.name']),
+              subtitle: dotted([jName(a['teacher'] is Map ? (a['teacher'] as Map)['user'] : null), ltrIsolate(jStr(a, ['teacher.user.uniqueId']))]),
+              trailing: IconButton(
+                tooltip: context.tr('Remove'),
+                icon: const Icon(Icons.link_off_rounded),
+                onPressed: () => _delete(context, ref, '${ApiConstants.adminAssignments}/${jId(a)}', '${jStr(a, ['subject.name'])} · ${g.key}', reload),
+              ),
+            ),
+        ]),
+      ],
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context);
     return DefaultTabController(
       length: 2,
       child: Builder(builder: (context) {
@@ -267,7 +389,13 @@ class _SubjectsScreenState extends ConsumerState<SubjectsScreen> {
         return Scaffold(
           appBar: AppBar(
             title: Text(context.tr('Subjects')),
-            bottom: TabBar(tabs: [Tab(text: context.tr('Subjects')), Tab(text: context.tr('Who teaches what'))]),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(52),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: TabBar(tabs: [Tab(height: 40, text: context.tr('Subjects')), Tab(height: 40, text: context.tr('Who teaches what'))]),
+              ),
+            ),
           ),
           floatingActionButton: AnimatedBuilder(
             animation: tabs,
@@ -279,85 +407,9 @@ class _SubjectsScreenState extends ConsumerState<SubjectsScreen> {
             ),
           ),
           body: TabBarView(children: [
+            ResourceView(key: _subjects, path: ApiConstants.adminSubjects, builder: (context, d, reload) => _subjects_(context, d.list(const ['subjects']), reload)),
             ResourceView(
-              key: _subjects,
-              path: ApiConstants.adminSubjects,
-              builder: (context, d, reload) {
-                final rows = d.list(const ['subjects']);
-                if (rows.isEmpty) {
-                  return ListView(children: [
-                    const SizedBox(height: 80),
-                    EmptyState(message: context.tr('No subjects yet'), icon: Icons.menu_book_outlined),
-                  ]);
-                }
-                return ListView.separated(
-                  padding: kPagePadding.copyWith(bottom: 96),
-                  itemCount: rows.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (context, i) {
-                    final s = rows[i];
-                    return AppCard(
-                      child: Row(children: [
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(jStr(s, ['name']), style: t.textTheme.titleSmall),
-                            Text(ltr(jStr(s, ['code'])), style: t.textTheme.bodySmall),
-                          ]),
-                        ),
-                        IconButton(
-                          tooltip: context.tr('Edit'),
-                          icon: const Icon(Icons.edit_outlined),
-                          onPressed: () => _open(SubjectFormScreen(existing: s), _subjects),
-                        ),
-                        IconButton(
-                          tooltip: context.tr('Delete'),
-                          icon: const Icon(Icons.delete_outline_rounded),
-                          onPressed: () => _delete(context, ref, '${ApiConstants.adminSubjects}/${jId(s)}', jStr(s, ['name']), reload),
-                        ),
-                      ]),
-                    );
-                  },
-                );
-              },
-            ),
-            ResourceView(
-              key: _assignments,
-              path: ApiConstants.adminAssignments,
-              builder: (context, d, reload) {
-                final rows = d.list(const ['assignments']);
-                if (rows.isEmpty) {
-                  return ListView(children: [
-                    const SizedBox(height: 80),
-                    EmptyState(message: context.tr('No teacher has been given a subject yet'), icon: Icons.co_present_outlined),
-                  ]);
-                }
-                return ListView.separated(
-                  padding: kPagePadding.copyWith(bottom: 96),
-                  itemCount: rows.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (context, i) {
-                    final a = rows[i];
-                    final where = '${jStr(a, ['class.name'])} - ${jStr(a, ['section.name'])}';
-                    return AppCard(
-                      child: Row(children: [
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text('${jStr(a, ['subject.name'])} · $where', style: t.textTheme.titleSmall),
-                            Text('${jName(a['teacher'] is Map ? (a['teacher'] as Map)['user'] : null)} · ${jStr(a, ['teacher.user.uniqueId'])}',
-                                style: t.textTheme.bodySmall),
-                          ]),
-                        ),
-                        IconButton(
-                          tooltip: context.tr('Remove'),
-                          icon: const Icon(Icons.link_off_rounded),
-                          onPressed: () => _delete(context, ref, '${ApiConstants.adminAssignments}/${jId(a)}', '${jStr(a, ['subject.name'])} · $where', reload),
-                        ),
-                      ]),
-                    );
-                  },
-                );
-              },
-            ),
+                key: _assignments, path: ApiConstants.adminAssignments, builder: (context, d, reload) => _assignments_(context, d.list(const ['assignments']), reload)),
           ]),
         );
       }),
@@ -491,6 +543,7 @@ class _SchoolSettingsScreenState extends ConsumerState<SchoolSettingsScreen> {
   final _form = GlobalKey<FormState>();
   final _text = <String, TextEditingController>{};
   final _extra = <String, String>{};
+  final _fieldKeys = {for (final s in [..._academic, ..._fees]) s.key: GlobalKey()};
   Set<String> _schoolDays = {'MON', 'TUE', 'WED', 'THU', 'FRI'};
   bool _loading = true;
   bool _saving = false;
@@ -558,7 +611,12 @@ class _SchoolSettingsScreenState extends ConsumerState<SchoolSettingsScreen> {
   }
 
   Future<void> _save() async {
-    if (!(_form.currentState?.validate() ?? false)) return;
+    if (!(_form.currentState?.validate() ?? false)) {
+      final bad = [..._academic, ..._fees].where((s) => _check(s, _text[s.key]!.text) != null).firstOrNull;
+      final target = bad == null ? null : _fieldKeys[bad.key]?.currentContext;
+      if (target != null) Scrollable.ensureVisible(target, alignment: 0.2, duration: Motion.reduced(context) ? Duration.zero : Motion.fast);
+      return;
+    }
     if (_schoolDays.isEmpty) {
       showToast(context, context.tr('Pick at least one school day'), error: true);
       return;
@@ -574,51 +632,113 @@ class _SchoolSettingsScreenState extends ConsumerState<SchoolSettingsScreen> {
     if (mounted) setState(() => _saving = false);
   }
 
-  Widget _field(_Setting s) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: TextFormField(
-          key: Key('setting-${s.key}'),
-          controller: _text[s.key],
-          textDirection: TextDirection.ltr,
-          keyboardType: s.number ? TextInputType.number : TextInputType.datetime,
-          inputFormatters: s.number ? [FilteringTextInputFormatter.digitsOnly] : null,
-          decoration: InputDecoration(labelText: context.tr(s.label), helperText: s.hint == null ? null : context.tr(s.hint!), helperMaxLines: 2),
-          validator: (v) => _check(s, v),
+  Future<void> _pickTime(_Setting s) async {
+    final p = _text[s.key]!.text.split(':');
+    final now = TimeOfDay(hour: int.tryParse(p.first) ?? 8, minute: p.length > 1 ? int.tryParse(p[1]) ?? 0 : 0);
+    final t = await showTimePicker(context: context, initialTime: now);
+    if (t != null && mounted) {
+      setState(() => _text[s.key]!.text = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}');
+    }
+  }
+
+  Widget _field(_Setting s, {String? unit}) {
+    final time = !s.number && s.key != 'academic_year';
+    return Padding(
+      key: _fieldKeys[s.key],
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextFormField(
+        key: Key('setting-${s.key}'),
+        controller: _text[s.key],
+        textDirection: TextDirection.ltr,
+        textAlign: appStart(context),
+        keyboardType: s.number ? TextInputType.number : TextInputType.datetime,
+        inputFormatters: s.number ? [FilteringTextInputFormatter.digitsOnly] : null,
+        decoration: InputDecoration(
+          labelText: context.tr(s.label),
+          helperText: s.hint == null ? null : context.tr(s.hint!),
+          helperMaxLines: 2,
+          errorMaxLines: 2,
+          suffixText: unit,
+          suffixIcon: time
+              ? IconButton(tooltip: context.tr('Choose the time'), icon: const Icon(Icons.schedule_rounded), onPressed: () => _pickTime(s))
+              : null,
         ),
-      );
+        validator: (v) => _check(s, v),
+      ),
+    );
+  }
+
+  _Setting _a(String key) => [..._academic, ..._fees].firstWhere((s) => s.key == key);
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final ready = !_loading && _error == null;
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('School settings'))),
+      bottomNavigationBar: ready
+          ? StickyBar(
+              child: BusyButton(key: const Key('settings-save'), label: context.tr('Save changes'), icon: Icons.check_rounded, busy: _saving, onPressed: _save),
+            )
+          : null,
       body: _loading
           ? const SkeletonList()
           : _error != null
               ? ErrorState(error: _error!, onRetry: _load)
               : Form(
                   key: _form,
-                  child: ListView(padding: kPagePadding, children: [
+                  // Not a lazy list: a field scrolled away must still be checked on Save.
+                  child: SingleChildScrollView(
+                      padding: kPagePadding,
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     const SchoolProfileCard(),
-                    Text(context.tr('Timings, alerts and fee reminders for the whole school.'), style: t.textTheme.bodySmall),
-                    SectionTitle(context.tr('Timings & academics')),
-                    for (final s in _academic) _field(s),
-                    Text(context.tr('School days'), style: t.textTheme.labelLarge),
-                    const SizedBox(height: 6),
-                    Wrap(spacing: 8, runSpacing: 6, children: [
-                      for (final d in _days)
-                        FilterChip(
-                          label: Text(context.tr(_dayNames[d]!)),
-                          selected: _schoolDays.contains(d),
-                          onSelected: (on) => setState(() => on ? _schoolDays.add(d) : _schoolDays.remove(d)),
-                        ),
-                    ]),
-                    SectionTitle(context.tr('Fees')),
-                    for (final s in _fees) _field(s),
-                    const SizedBox(height: 8),
-                    BusyButton(key: const Key('settings-save'), label: context.tr('Save changes'), icon: Icons.check_rounded, busy: _saving, onPressed: _save),
-                    const SizedBox(height: 24),
-                  ]),
+                    SettingsCard(
+                      title: context.tr('School day'),
+                      about: context.tr('The year, the hours and the days your school is open.'),
+                      icon: Icons.wb_sunny_rounded,
+                      area: Area.indigo,
+                      children: [
+                        _field(_a('academic_year')),
+                        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Expanded(child: _field(_a('school_start_time'))),
+                          const SizedBox(width: 10),
+                          Expanded(child: _field(_a('school_end_time'))),
+                        ]),
+                        Text(context.tr('School days'), style: t.textTheme.labelLarge),
+                        const SizedBox(height: 8),
+                        Wrap(spacing: 8, runSpacing: 8, children: [
+                          for (final d in _days)
+                            FilterChip(
+                              showCheckmark: false,
+                              label: Text(context.tr(_dayNames[d]!)),
+                              selected: _schoolDays.contains(d),
+                              onSelected: (on) => setState(() => on ? _schoolDays.add(d) : _schoolDays.remove(d)),
+                            ),
+                        ]),
+                        const SizedBox(height: 12),
+                      ],
+                    ),
+                    SettingsCard(
+                      title: context.tr('Attendance'),
+                      about: context.tr('When a student counts as late, and when parents get an alert.'),
+                      icon: Icons.event_available_rounded,
+                      area: Area.leaf,
+                      children: [_field(_a('late_after_minutes')), _field(_a('absent_alert_days'))],
+                    ),
+                    SettingsCard(
+                      title: context.tr('Results'),
+                      icon: Icons.emoji_events_rounded,
+                      area: Area.violet,
+                      children: [_field(_a('passing_percentage'), unit: '%')],
+                    ),
+                    SettingsCard(
+                      title: context.tr('Fees'),
+                      about: context.tr('When fees are due and when families are reminded.'),
+                      icon: Icons.account_balance_wallet_rounded,
+                      area: Area.marigold,
+                      children: [for (final s in _fees) _field(s)],
+                    ),
+                  ])),
                 ),
     );
   }
@@ -716,50 +836,53 @@ class _SchoolProfileCardState extends ConsumerState<SchoolProfileCard> {
     final p = _profile;
     if (p == null) return const SizedBox(height: 4);
     final t = Theme.of(context);
+    final tone = context.area(Area.pine);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: 14),
       child: AppCard(
         key: const Key('school-profile'),
         child: Form(
           key: _form,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
               Container(
-                width: 64,
-                height: 64,
+                width: 68,
+                height: 68,
                 clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(color: t.colorScheme.primaryContainer, borderRadius: BorderRadius.circular(16)),
-                child: _logo.isEmpty
-                    ? Icon(Icons.school_rounded, size: 32, color: t.colorScheme.onPrimaryContainer)
-                    : AppNetworkImage(url: absoluteUrl(_logo), fit: BoxFit.cover),
+                decoration: BoxDecoration(
+                  color: _logo.isEmpty ? tone.solid : AppTheme.cardColor(t.colorScheme),
+                  borderRadius: BorderRadius.circular(18),
+                  border: _logo.isEmpty ? null : Border.all(color: t.colorScheme.outlineVariant),
+                ),
+                child: _logo.isEmpty ? Icon(Icons.school_rounded, size: 34, color: tone.on) : AppNetworkImage(url: absoluteUrl(_logo), fit: BoxFit.cover),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(jStr(p, ['name']), style: t.textTheme.titleMedium),
-                  Text([ltr(jStr(p, ['code'])), jStr(p, ['city'])].where((e) => e.isNotEmpty).join(' · '), style: t.textTheme.bodySmall),
+                  Text(dotted([ltr(jStr(p, ['code'])), jStr(p, ['city'])]), style: t.textTheme.bodySmall),
                 ]),
               ),
             ]),
-            const SizedBox(height: 8),
-            Wrap(spacing: 8, children: [
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
               OutlinedButton.icon(
                 key: const Key('school-logo-pick'),
-                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
                 onPressed: _uploading ? null : _pickLogo,
                 icon: _uploading
                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.image_outlined, size: 18),
                 label: Text(context.tr(_logo.isEmpty ? 'Upload logo' : 'Change logo')),
               ),
-              if (_logo.isNotEmpty)
-                TextButton(onPressed: () => setState(() => _logo = ''), child: Text(context.tr('Remove logo'))),
+              if (_logo.isNotEmpty) TextButton(onPressed: () => setState(() => _logo = ''), child: Text(context.tr('Remove logo'))),
             ]),
-            Text(context.tr('Printed on fee receipts, result cards and report PDFs.'), style: t.textTheme.bodySmall),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
+            HintStrip(context.tr('Printed on fee receipts, result cards and report PDFs.'), icon: Icons.print_rounded, area: Area.pine),
+            const SizedBox(height: 14),
             for (final f in _fields)
               Padding(
-                padding: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.only(bottom: 12),
                 child: TextFormField(
                   key: Key('school-${f.$1}'),
                   controller: _text[f.$1],
@@ -772,7 +895,7 @@ class _SchoolProfileCardState extends ConsumerState<SchoolProfileCard> {
                     _ => TextInputType.text,
                   },
                   maxLines: f.$1 == 'address' ? 2 : 1,
-                  decoration: InputDecoration(labelText: context.tr(f.$2)),
+                  decoration: InputDecoration(labelText: context.tr(f.$2), errorMaxLines: 2),
                   validator: (v) {
                     final x = (v ?? '').trim();
                     if (f.$1 == 'address' && x.isNotEmpty && x.length < 3) return context.tr("Enter the school's address");
@@ -786,7 +909,12 @@ class _SchoolProfileCardState extends ConsumerState<SchoolProfileCard> {
                   },
                 ),
               ),
-            BusyButton(key: const Key('school-profile-save'), label: context.tr('Save school profile'), icon: Icons.check_rounded, busy: _busy, onPressed: _save),
+            FilledButton.tonalIcon(
+              key: const Key('school-profile-save'),
+              onPressed: _busy ? null : _save,
+              icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check_rounded, size: 20),
+              label: Text(context.tr('Save school profile')),
+            ),
           ]),
         ),
       ),

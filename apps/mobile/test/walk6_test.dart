@@ -36,18 +36,24 @@ void main() {
       await tester.enterText(f, text);
     }
 
+    Future<void> next() async {
+      await tester.tap(find.byKey(const Key('form-next')));
+      await tester.pumpAndSettle();
+    }
+
+    // Three short steps: the school, its address, the principal.
     await type('School name', 'Iqbal Grammar School');
+    await next();
     await type('City', 'Lahore');
     await type('Address', '12 Mall Road, Lahore');
     await type('School phone', '04235870009');
     await type('School email', 'office@igs.edu.pk');
+    await next();
     await type('Principal first name', 'Sana');
     await type('Principal last name', 'Javed');
     await type('Principal email', 'sana@igs.edu.pk');
     await type('Principal mobile number', '03001234599');
     final submit = find.widgetWithText(FilledButton, 'Add school');
-    await tester.drag(find.byType(Scrollable).last, const Offset(0, -600));
-    await tester.pumpAndSettle();
     await tester.tap(submit);
     await tester.pumpAndSettle();
 

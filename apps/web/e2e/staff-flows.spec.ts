@@ -166,7 +166,7 @@ test("timetable builder explains a clash when a teacher is double-booked", async
 
   await signIn(page, ADM, "/admin");
   await page.goto("/admin/timetable");
-  await page.getByLabel("Class", { exact: true }).selectOption(c8.id);
+  await page.getByRole("radio", { name: new RegExp(`^${c8.name} – `) }).first().click();
   await page.getByRole("button", { name: /^Add period — Monday/ }).first().click();
   const d = page.getByRole("dialog");
   await field(d, "Subject").selectOption(String(busy.subjectId));

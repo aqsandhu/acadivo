@@ -12,6 +12,7 @@ import '../../core/json.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
+import '../attendance/class_life.dart';
 import '../common/form_page.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
@@ -54,64 +55,70 @@ class BookingCard extends ConsumerWidget {
             if (viewer == 'STAFF') jStr(b, ['teacherName']),
           ].join(' · ');
     final location = jStr(b, ['location']);
+    final s = t.colorScheme;
+    final online = jStr(b, ['mode']) == 'ONLINE';
+    final canChange = jBool(b, ['canChange']);
+    final dimmed = status == 'CANCELLED';
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: AppCard(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text(title, style: t.textTheme.titleSmall)),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Opacity(opacity: dimmed ? 0.55 : 1, child: DateTile(start, size: 52)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
+                Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+              ]),
+            ),
+            const SizedBox(width: 8),
             StatusChip(status == 'NO_SHOW' ? 'Did not come' : status, tone: bookingTone(status)),
           ]),
-          Text(sub, style: t.textTheme.bodySmall),
-          const SizedBox(height: 4),
-          Text(
-            '${fmtDate(start, context.lang)} · ${fmtTime(start)} · ${_modeLabel(context, jStr(b, ['mode']))}${location.isEmpty ? '' : ' · $location'}',
-            style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.primary),
-          ),
-          if (viewer != 'PARENT' && jStr(b, ['parentPhone']).isNotEmpty) Text(jStr(b, ['parentPhone']), textDirection: TextDirection.ltr, style: t.textTheme.bodySmall),
+          const SizedBox(height: 10),
+          Wrap(spacing: 14, runSpacing: 4, children: [
+            IconWords(Icons.schedule_rounded, context.dayTimeWords(start), bold: true),
+            IconWords(online ? Icons.videocam_rounded : Icons.meeting_room_rounded,
+                '${_modeLabel(context, jStr(b, ['mode']))}${location.isEmpty ? '' : ' · $location'}'),
+            if (viewer != 'PARENT' && jStr(b, ['parentPhone']).isNotEmpty) IconWords(Icons.call_rounded, ltrIsolate(jStr(b, ['parentPhone']))),
+          ]),
           if (jStr(b, ['agenda']).isNotEmpty) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: 8),
             Text('${context.tr('Topic')}: ${jStr(b, ['agenda'])}'),
           ],
           if (jStr(b, ['teacherNotes']).isNotEmpty) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: t.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: context.area(Area.indigo).soft, borderRadius: BorderRadius.circular(12)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(context.tr("Teacher's notes"), style: t.textTheme.labelMedium),
-                Text(jStr(b, ['teacherNotes'])),
+                Text(context.tr("Teacher's notes"), style: t.textTheme.labelMedium?.copyWith(color: context.area(Area.indigo).text)),
+                const SizedBox(height: 2),
+                Text(jStr(b, ['teacherNotes']), textDirection: textDirectionOf(jStr(b, ['teacherNotes']))),
               ]),
             ),
           ],
-          if (viewer == 'PARENT' && status == 'BOOKED')
+          if (viewer == 'PARENT' && status == 'BOOKED') ...[
+            const SizedBox(height: 8),
             Text(
-              jBool(b, ['canChange'])
+              canChange
                   ? context.tr('You can change or cancel until {time}', {'time': fmtDateTime(jDate(b, ['changeDeadline']), context.lang)})
                   : context.tr('Too close to the meeting to change it online. Please contact the school.'),
-              style: t.textTheme.bodySmall?.copyWith(color: jBool(b, ['canChange']) ? null : AppTheme.warning),
+              style: t.textTheme.bodySmall?.copyWith(color: canChange ? null : Tone.warn.color(s)),
             ),
+          ],
+          if (jBool(b, ['canJoin']) && viewer != 'STAFF') ...[
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size(double.infinity, 52)),
+              onPressed: () => openMeeting(context, ref, () => actions.joinPtm(id)),
+              icon: const Icon(Icons.videocam_rounded),
+              label: Text(context.tr('Join video meeting')),
+            ),
+          ],
           Wrap(spacing: 8, children: [
-            if (jBool(b, ['canJoin']) && viewer != 'STAFF')
-              FilledButton.icon(
-                style: compactButton,
-                onPressed: () => openMeeting(context, ref, () => actions.joinPtm(id)),
-                icon: const Icon(Icons.videocam_rounded),
-                label: Text(context.tr('Join video meeting')),
-              ),
-            if (viewer == 'PARENT' && status == 'BOOKED' && jBool(b, ['canChange']) && onReschedule != null)
-              TextButton(onPressed: onReschedule, child: Text(context.tr('Change time'))),
-            if (status == 'BOOKED' && ((viewer == 'PARENT' && jBool(b, ['canChange'])) || (viewer == 'TEACHER' && !started)))
-              TextButton(
-                onPressed: () async {
-                  if (!await confirm(context, context.tr('Cancel meeting'), message: context.tr('Cancel this meeting? The other side will be told.'), danger: true)) {
-                    return;
-                  }
-                  if (context.mounted && await guard(context, () => actions.cancelPtmBooking(id), success: context.tr('Meeting cancelled'))) onChanged();
-                },
-                child: Text(context.tr('Cancel meeting'), style: const TextStyle(color: AppTheme.danger)),
-              ),
             if (viewer == 'TEACHER' && started && status != 'CANCELLED')
               TextButton.icon(
                 onPressed: () async {
@@ -119,6 +126,18 @@ class BookingCard extends ConsumerWidget {
                 },
                 icon: const Icon(Icons.edit_note_rounded),
                 label: Text(context.tr("Teacher's notes")),
+              ),
+            if (viewer == 'PARENT' && status == 'BOOKED' && canChange && onReschedule != null)
+              TextButton.icon(onPressed: onReschedule, icon: const Icon(Icons.edit_calendar_rounded, size: 20), label: Text(context.tr('Change time'))),
+            if (status == 'BOOKED' && ((viewer == 'PARENT' && canChange) || (viewer == 'TEACHER' && !started)))
+              TextButton(
+                onPressed: () async {
+                  if (!await confirm(context, context.tr('Cancel meeting'), message: context.tr('Cancel this meeting? The other side will be told.'), danger: true)) {
+                    return;
+                  }
+                  if (context.mounted && await guard(context, () => actions.cancelPtmBooking(id), success: context.tr('Meeting cancelled'))) onChanged();
+                },
+                child: Text(context.tr('Cancel meeting'), style: TextStyle(color: Tone.bad.color(s))),
               ),
           ]),
         ]),
@@ -158,8 +177,15 @@ class _TeacherPtmScreenState extends ConsumerState<TeacherPtmScreen> {
           path: ApiConstants.ptmBookings,
           query: {'when': when},
           pageSize: 50,
-          emptyMessage: context.tr('No meetings booked'),
-          emptyIcon: Icons.handshake_outlined,
+          emptyBuilder: (context) => FriendlyEmpty(
+            area: Area.indigo,
+            title: context.tr('No meetings booked'),
+            message: context.tr(when == 'upcoming'
+                ? 'Add the times when you are free. Parents book one, and the meeting appears here.'
+                : 'Meetings that are over will appear here.'),
+            actionLabel: when == 'upcoming' ? context.tr('Add available times') : null,
+            onAction: when == 'upcoming' ? _publish : null,
+          ),
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
           itemBuilder: (context, b, reload) => BookingCard(b: b, viewer: 'TEACHER', onChanged: _reload),
         );
@@ -185,27 +211,45 @@ class _TeacherPtmScreenState extends ConsumerState<TeacherPtmScreen> {
             key: _slots,
             path: ApiConstants.ptmSlots,
             pageSize: 200,
-            emptyMessage: context.tr('No times published yet'),
-            emptyIcon: Icons.event_available_outlined,
+            emptyBuilder: (context) => FriendlyEmpty(
+              area: Area.indigo,
+              title: context.tr('No times published yet'),
+              message: context.tr('Parents of your students can book these times.'),
+              actionLabel: context.tr('Add available times'),
+              onAction: _publish,
+            ),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+            groupHeader: (context, prev, s) {
+              final d = jDate(s, ['startAt']);
+              final p = prev == null ? null : jDate(prev, ['startAt']);
+              if (d == null || (p != null && DateUtils.isSameDay(p, d))) return null;
+              return DayDivider(context.fullDateWords(d));
+            },
             itemBuilder: (context, s, reload) {
               final start = jDate(s, ['startAt']);
               final booked = jBool(s, ['booked']);
               final open = jStr(s, ['status']) == 'OPEN';
-              return ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(jStr(s, ['mode']) == 'ONLINE' ? Icons.videocam_outlined : Icons.meeting_room_outlined),
-                title: Text('${fmtDate(start, context.lang)} · ${fmtTime(start)}'),
-                subtitle: Text(booked ? jStr(s, ['booking.studentName']) : context.tr(open ? 'Free' : 'Cancelled')),
-                trailing: open && !booked && start != null && start.isAfter(DateTime.now())
-                    ? IconButton(
-                        tooltip: context.tr('Remove'),
-                        icon: const Icon(Icons.delete_outline_rounded),
-                        onPressed: () async {
-                          if (await guard(context, () => ref.read(actionsProvider).cancelPtmSlot(jId(s)), success: context.tr('Saved'))) reload();
-                        },
-                      )
-                    : (booked ? const StatusChip('BOOKED', tone: Tone.info) : null),
+              final online = jStr(s, ['mode']) == 'ONLINE';
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: AppCard(
+                  padding: EdgeInsets.zero,
+                  child: ListRow(
+                    area: Area.indigo,
+                    icon: online ? Icons.videocam_rounded : Icons.meeting_room_rounded,
+                    title: fmtTime(start),
+                    subtitle: booked ? jStr(s, ['booking.studentName']) : context.tr(open ? 'Free' : 'Cancelled'),
+                    trailing: open && !booked && start != null && start.isAfter(DateTime.now())
+                        ? IconButton(
+                            tooltip: context.tr('Remove'),
+                            icon: const Icon(Icons.delete_outline_rounded),
+                            onPressed: () async {
+                              if (await guard(context, () => ref.read(actionsProvider).cancelPtmSlot(jId(s)), success: context.tr('Saved'))) reload();
+                            },
+                          )
+                        : (booked ? const StatusChip('BOOKED', tone: Tone.info) : StatusChip(open ? 'Free' : 'CANCELLED', tone: open ? Tone.good : Tone.warn)),
+                  ),
+                ),
               );
             },
           ),
@@ -292,12 +336,24 @@ class _PtmNotesScreenState extends ConsumerState<PtmNotesScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(context.tr('About {name}', {'name': jStr(widget.booking, ['studentName'])}))),
+        bottomNavigationBar: StickyBar(child: BusyButton(label: context.tr('Save'), busy: _busy, onPressed: _save, icon: Icons.check_rounded)),
         body: ListView(padding: kPagePadding, children: [
-          Wrap(spacing: 8, children: [
-            ChoiceChip(label: Text(context.tr('Met')), selected: _status == 'COMPLETED', onSelected: (_) => setState(() => _status = 'COMPLETED')),
-            ChoiceChip(label: Text(context.tr('Did not come')), selected: _status == 'NO_SHOW', onSelected: (_) => setState(() => _status = 'NO_SHOW')),
+          FieldLabel(context.tr('How did it go?')),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            PickChip(
+                label: context.tr('Met'),
+                icon: Icons.handshake_rounded,
+                area: Area.leaf,
+                selected: _status == 'COMPLETED',
+                onTap: () => setState(() => _status = 'COMPLETED')),
+            PickChip(
+                label: context.tr('Did not come'),
+                icon: Icons.person_off_rounded,
+                area: Area.coral,
+                selected: _status == 'NO_SHOW',
+                onTap: () => setState(() => _status = 'NO_SHOW')),
           ]),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           TextField(
             controller: _notes,
             minLines: 4,
@@ -310,8 +366,6 @@ class _PtmNotesScreenState extends ConsumerState<PtmNotesScreen> {
             onChanged: (v) => setState(() => _share = v),
             title: Text(context.tr('Let the parent see these notes')),
           ),
-          const SizedBox(height: 12),
-          BusyButton(label: context.tr('Save'), busy: _busy, onPressed: _save, icon: Icons.check_rounded),
         ]),
       );
 }
@@ -360,8 +414,8 @@ class _ParentPtmScreenState extends ConsumerState<ParentPtmScreen> {
               final rows = d.list();
               if (rows.isEmpty) {
                 return ListView(children: [
-                  const SizedBox(height: 80),
-                  EmptyState(message: context.tr('No teachers found for this child yet'), icon: Icons.person_search_outlined),
+                  const SizedBox(height: 48),
+                  FriendlyEmpty(area: Area.indigo, message: context.tr('No teachers found for this child yet')),
                 ]);
               }
               return ListView(padding: kPagePadding, children: [
@@ -374,8 +428,14 @@ class _ParentPtmScreenState extends ConsumerState<ParentPtmScreen> {
             path: ApiConstants.ptmBookings,
             query: {'studentId': widget.studentId, 'when': 'all'},
             pageSize: 50,
-            emptyMessage: context.tr('No meetings booked'),
-            emptyIcon: Icons.handshake_outlined,
+            emptyBuilder: (context) => FriendlyEmpty(
+              area: Area.indigo,
+              title: context.tr('No meetings booked'),
+              message: context.tr('Choose a teacher under "Book a meeting" and pick a time that suits you.'),
+              actionLabel: context.tr('Book a meeting'),
+              actionIcon: Icons.event_available_rounded,
+              onAction: () => DefaultTabController.of(context).animateTo(0),
+            ),
             itemBuilder: (context, b, reload) => BookingCard(
               b: b,
               viewer: 'PARENT',
@@ -396,33 +456,35 @@ class _ParentPtmScreenState extends ConsumerState<ParentPtmScreen> {
     ].join(' · ');
     final active = asJson(tr['activeBooking']);
     final open = jInt(tr, ['openSlots']);
+    final s = t.colorScheme;
+    final canBook = active.isEmpty && open > 0;
+    void book() => _pick(jStr(tr, ['teacherId']), jStr(tr, ['name']));
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: AppCard(
+        onTap: canBook ? book : null,
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 12, 12),
         child: Row(children: [
-          Avatar(name: jStr(tr, ['name'])),
+          Avatar(name: jStr(tr, ['name']), radius: 24),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(jStr(tr, ['name']), style: t.textTheme.titleSmall),
-              if (subjects.isNotEmpty) Text(subjects, style: t.textTheme.bodySmall),
-              const SizedBox(height: 2),
-              Text(
-                active.isNotEmpty
-                    ? context.tr('Booked: {time}', {'time': '${fmtDate(jDate(active, ['startAt']), context.lang)} ${fmtTime(jDate(active, ['startAt']))}'})
-                    : open > 0
-                        ? context.tr('{n} free times', {'n': open})
-                        : context.tr('No free times right now'),
-                style: t.textTheme.bodySmall?.copyWith(color: active.isNotEmpty ? t.colorScheme.primary : null),
-              ),
+              if (subjects.isNotEmpty) Text(subjects, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+              const SizedBox(height: 6),
+              if (active.isNotEmpty)
+                IconWords(Icons.event_available_rounded, context.tr('Booked: {time}', {'time': context.dayTimeWords(jDate(active, ['startAt']))}),
+                    color: Tone.good.color(s), bold: true)
+              else if (open > 0)
+                IconWords(Icons.schedule_rounded, context.tr('{n} free times', {'n': open}), color: context.area(Area.indigo).text)
+              else
+                IconWords(Icons.event_busy_rounded, context.tr('No free times right now')),
             ]),
           ),
-          if (active.isEmpty)
-            FilledButton(
-              style: compactButton,
-              onPressed: open > 0 ? () => _pick(jStr(tr, ['teacherId']), jStr(tr, ['name'])) : null,
-              child: Text(context.tr('Book')),
-            ),
+          if (canBook) ...[
+            const SizedBox(width: 8),
+            FilledButton(style: compactButton, onPressed: book, child: Text(context.tr('Book'))),
+          ],
         ]),
       ),
     );
@@ -442,6 +504,8 @@ class SlotPickerScreen extends ConsumerStatefulWidget {
 
 class _SlotPickerScreenState extends ConsumerState<SlotPickerScreen> {
   String? _picked;
+  DateTime? _pickedAt;
+  bool _pickedOnline = false;
   final _agenda = TextEditingController();
   bool _busy = false;
 
@@ -453,7 +517,10 @@ class _SlotPickerScreenState extends ConsumerState<SlotPickerScreen> {
 
   Future<void> _book() async {
     final slot = _picked;
-    if (slot == null) return;
+    if (slot == null) {
+      showToast(context, context.tr('Choose a time first'), error: true);
+      return;
+    }
     setState(() => _busy = true);
     final a = ref.read(actionsProvider);
     final b = widget.booking;
@@ -471,16 +538,21 @@ class _SlotPickerScreenState extends ConsumerState<SlotPickerScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('With {name}', {'name': widget.teacherName}))),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: BusyButton(
+      bottomNavigationBar: StickyBar(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (_pickedAt != null) ...[
+            IconWords(_pickedOnline ? Icons.videocam_rounded : Icons.meeting_room_rounded,
+                '${context.dayTimeWords(_pickedAt)} · ${_modeLabel(context, _pickedOnline ? 'ONLINE' : 'IN_PERSON')}',
+                bold: true),
+            const SizedBox(height: 8),
+          ],
+          BusyButton(
             label: context.tr(widget.booking == null ? 'Book this time' : 'Change time'),
             busy: _busy,
-            onPressed: _picked == null ? null : _book,
+            onPressed: _book,
             icon: Icons.event_available_rounded,
           ),
-        ),
+        ]),
       ),
       body: ResourceView(
         path: ApiConstants.ptmSlots,
@@ -489,29 +561,58 @@ class _SlotPickerScreenState extends ConsumerState<SlotPickerScreen> {
           final slots = d.list();
           if (slots.isEmpty) {
             return ListView(children: [
-              const SizedBox(height: 80),
-              EmptyState(message: context.tr('No free times right now'), icon: Icons.event_busy_outlined),
+              const SizedBox(height: 48),
+              FriendlyEmpty(
+                area: Area.indigo,
+                title: context.tr('No free times right now'),
+                message: context.tr('When the teacher adds new times you can book one here.'),
+              ),
             ]);
           }
-          final days = <String, List<Json>>{};
+          final days = <DateTime, List<Json>>{};
           for (final s in slots) {
-            final k = fmtDate(jDate(s, ['startAt']), context.lang);
-            (days[k] ??= []).add(s);
+            final at = jDate(s, ['startAt']);
+            if (at == null) continue;
+            (days[DateUtils.dateOnly(at)] ??= []).add(s);
           }
           return ListView(padding: kPagePadding, children: [
-            for (final e in days.entries) ...[
-              SectionTitle(e.key),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final s in e.value)
-                  ChoiceChip(
-                    selected: _picked == jId(s),
-                    onSelected: (_) => setState(() => _picked = jId(s)),
-                    avatar: Icon(jStr(s, ['mode']) == 'ONLINE' ? Icons.videocam_outlined : Icons.meeting_room_outlined, size: 18),
-                    label: Text(fmtTime(jDate(s, ['startAt']))),
-                  ),
-              ]),
-              const SizedBox(height: 12),
-            ],
+            Text(context.tr('Tap the time that suits you.'), style: Theme.of(context).textTheme.bodyMedium),
+            const SizedBox(height: 12),
+            for (final e in days.entries)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: AppCard(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      DateTile(e.key, size: 44),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(context.dayWords(e.key), style: Theme.of(context).textTheme.titleSmall),
+                          Text(context.tr('{n} free times', {'n': e.value.length}), style: Theme.of(context).textTheme.bodySmall),
+                        ]),
+                      ),
+                    ]),
+                    const SizedBox(height: 12),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final s in e.value)
+                        PickChip(
+                          key: Key('slot-${jId(s)}'),
+                          area: Area.indigo,
+                          selected: _picked == jId(s),
+                          onTap: () => setState(() {
+                            _picked = jId(s);
+                            _pickedAt = jDate(s, ['startAt']);
+                            _pickedOnline = jStr(s, ['mode']) == 'ONLINE';
+                          }),
+                          icon: jStr(s, ['mode']) == 'ONLINE' ? Icons.videocam_rounded : Icons.meeting_room_rounded,
+                          label: fmtTime(jDate(s, ['startAt'])),
+                          semanticsLabel: '${fmtTime(jDate(s, ['startAt']))}, ${_modeLabel(context, jStr(s, ['mode']))}',
+                        ),
+                    ]),
+                  ]),
+                ),
+              ),
             if (widget.booking == null)
               TextField(
                 controller: _agenda,
@@ -552,29 +653,50 @@ class _StaffPtmScreenState extends ConsumerState<StaffPtmScreen> {
         key: _list,
         path: ApiConstants.ptmEvents,
         query: const {'when': 'all'},
-        emptyMessage: context.tr('No PTM days planned'),
-        emptyIcon: Icons.event_note_outlined,
+        emptyBuilder: (context) => FriendlyEmpty(
+          area: Area.indigo,
+          title: context.tr('No PTM days planned'),
+          message: context.tr('Slots are made for every teacher. Parents and teachers are told.'),
+          actionLabel: context.tr('Create PTM day'),
+          onAction: () async {
+            if (await push<bool>(context, const CreatePtmDayScreen()) == true) _list.currentState?.reload();
+          },
+        ),
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
         itemBuilder: (context, ev, reload) {
           final t = Theme.of(context);
+          final s = t.colorScheme;
           final cancelled = jStr(ev, ['status']) == 'CANCELLED';
           final start = jDate(ev, ['startsAt']);
+          final booked = jInt(ev, ['booked']);
+          final slots = jInt(ev, ['slots']);
           return Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: AppCard(
               onTap: () => push(context, PtmReportScreen(eventId: jId(ev), title: jStr(ev, ['title']))),
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Expanded(child: Text(jStr(ev, ['title']), textDirection: textDirectionOf(jStr(ev, ['title'])), style: t.textTheme.titleSmall)),
-                  StatusChip(cancelled ? 'CANCELLED' : 'ACTIVE'),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Opacity(opacity: cancelled ? 0.55 : 1, child: DateTile(start ?? DateTime.tryParse(jStr(ev, ['date'])), size: 52)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(jStr(ev, ['title']),
+                          textDirection: textDirectionOf(jStr(ev, ['title'])), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
+                      Text(start == null ? jStr(ev, ['date']) : '${context.dayWords(start)} · ${ltrIsolate('${fmtTime(start)} – ${fmtTime(jDate(ev, ['endsAt']))}')}',
+                          style: t.textTheme.bodySmall),
+                    ]),
+                  ),
+                  const SizedBox(width: 8),
+                  if (cancelled) const StatusChip('CANCELLED') else const Chevron(),
                 ]),
-                Text(start == null ? jStr(ev, ['date']) : '${fmtDate(start, context.lang)} · ${fmtTime(start)} – ${fmtTime(jDate(ev, ['endsAt']))}',
-                    style: t.textTheme.bodySmall),
-                Text(context.tr('{booked} of {slots} booked', {'booked': jInt(ev, ['booked']), 'slots': jInt(ev, ['slots'])}), style: t.textTheme.bodySmall),
-                if (!cancelled)
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: TextButton(
+                const SizedBox(height: 12),
+                PercentBar(percent: slots == 0 ? 0 : booked * 100 / slots, color: context.area(Area.indigo).solid),
+                const SizedBox(height: 6),
+                Row(children: [
+                  Expanded(child: Text(context.tr('{booked} of {slots} booked', {'booked': booked, 'slots': slots}), style: t.textTheme.bodySmall)),
+                  if (!cancelled)
+                    TextButton(
                       onPressed: () async {
                         if (!await confirm(context, context.tr('Cancel PTM day'),
                             message: context.tr('Cancel this PTM day? All bookings are cancelled and parents are told.'), danger: true)) {
@@ -584,9 +706,9 @@ class _StaffPtmScreenState extends ConsumerState<StaffPtmScreen> {
                           reload();
                         }
                       },
-                      child: Text(context.tr('Cancel PTM day'), style: const TextStyle(color: AppTheme.danger)),
+                      child: Text(context.tr('Cancel PTM day'), style: TextStyle(color: Tone.bad.color(s))),
                     ),
-                  ),
+                ]),
               ]),
             ),
           );
@@ -648,26 +770,33 @@ class PtmReportScreen extends StatelessWidget {
             final teachers = jList(d.map['teachers']);
             final bookings = jList(d.map['bookings']).where((b) => jStr(b, ['status']) != 'CANCELLED').toList();
             return ListView(padding: kPagePadding, children: [
-              TileGrid(minTileWidth: 140, aspect: 1.6, children: [
-                StatTile(label: context.tr('Free'), value: '${jInt(totals, ['slots'])}', icon: Icons.event_available_outlined, color: AppTheme.info),
+              StatGrid([
+                StatTile(label: context.tr('Free'), value: '${jInt(totals, ['slots'])}', icon: Icons.event_available_rounded, area: Area.indigo),
                 StatTile(
                     label: context.tr('Booked'),
                     value: '${jInt(totals, ['booked']) + jInt(totals, ['completed']) + jInt(totals, ['noShow'])}',
-                    icon: Icons.handshake_outlined,
-                    color: AppTheme.seed),
-                StatTile(label: context.tr('Met'), value: '${jInt(totals, ['completed'])}', icon: Icons.check_circle_outline, color: AppTheme.success),
-                StatTile(label: context.tr('Slots used'), value: fmtPercent(jNum(totals, ['utilisationPercent'])), icon: Icons.pie_chart_outline, color: AppTheme.warning),
+                    icon: Icons.handshake_rounded,
+                    area: Area.pine),
+                StatTile(label: context.tr('Met'), value: '${jInt(totals, ['completed'])}', icon: Icons.check_circle_rounded, area: Area.leaf),
+                StatTile(
+                    label: context.tr('Slots used'),
+                    value: fmtPercent(jNum(totals, ['utilisationPercent'])),
+                    icon: Icons.pie_chart_rounded,
+                    area: Area.marigold),
               ]),
-              const SizedBox(height: 12),
               SectionTitle(context.tr('Teachers')),
-              for (final tr in teachers)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(jStr(tr, ['name'])),
-                  trailing: Text('${jInt(tr, ['booked']) + jInt(tr, ['completed']) + jInt(tr, ['noShow'])} / ${jInt(tr, ['slots'])}'),
-                ),
+              if (teachers.isNotEmpty)
+                RowGroup(indent: 14, children: [
+                  for (final tr in teachers)
+                    ListRow(
+                      leading: Avatar(name: jStr(tr, ['name']), radius: 18),
+                      title: jStr(tr, ['name']),
+                      trailing: Text(
+                          ltr('${jInt(tr, ['booked']) + jInt(tr, ['completed']) + jInt(tr, ['noShow'])} / ${jInt(tr, ['slots'])}'),
+                          style: Theme.of(context).textTheme.titleSmall),
+                    ),
+                ]),
               if (bookings.isNotEmpty) ...[
-                const SizedBox(height: 12),
                 SectionTitle(context.tr('Bookings report')),
                 for (final b in bookings) BookingCard(b: b, viewer: 'STAFF', onChanged: reload),
               ],

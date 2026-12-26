@@ -143,7 +143,7 @@ void main() {
     await tester.tap(find.byTooltip('شامل کریں'));
     await _settle(tester);
     // stock of 1 reached → cannot add more
-    expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.add_circle_outline_rounded)).onPressed, isNull);
+    expect(tester.widget<IconButton>(find.byKey(const Key('dish-add-i1'))).onPressed, isNull);
     // The total and the order button sit in a bar fixed at the bottom of the screen (no scrolling to find them).
     final bar = find.byKey(const Key('canteen-order-bar'));
     expect(bar, findsOneWidget);

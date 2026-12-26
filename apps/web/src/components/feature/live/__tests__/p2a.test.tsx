@@ -60,7 +60,7 @@ describe("security headers for embedded Jitsi", () => {
     const csp = buildCsp({ nonce: "n", apiUrl: "/api/v1" });
     expect(csp).toContain("frame-src https://meet.jit.si;");
     expect(csp).toContain("frame-ancestors 'none'");
-    expect(permissionsPolicy()).toBe('geolocation=(), microphone=("https://meet.jit.si"), camera=("https://meet.jit.si"), display-capture=("https://meet.jit.si"), payment=(), usb=(), interest-cohort=()');
+    expect(permissionsPolicy()).toBe('geolocation=(self), microphone=("https://meet.jit.si"), camera=("https://meet.jit.si"), display-capture=("https://meet.jit.si"), payment=(), usb=(), interest-cohort=()');
   });
 });
 

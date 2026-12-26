@@ -14,7 +14,9 @@ import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../models/class_section.dart';
 import '../../services/app_actions.dart';
+import '../common/form_page.dart';
 import '../common/widgets.dart';
+import '../school/admin_parts.dart';
 import 'timetable_screen.dart';
 
 /// One clash reported by the API (`error.details` of a 409 TIMETABLE_CLASH).
@@ -83,6 +85,7 @@ class PeriodFormScreen extends ConsumerStatefulWidget {
 class _PeriodFormScreenState extends ConsumerState<PeriodFormScreen> {
   final _period = TextEditingController();
   final _room = TextEditingController();
+  final _scroll = ScrollController();
   late int _day;
   TimeOfDay? _start;
   TimeOfDay? _end;
@@ -120,6 +123,7 @@ class _PeriodFormScreenState extends ConsumerState<PeriodFormScreen> {
   void dispose() {
     _period.dispose();
     _room.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -226,6 +230,8 @@ class _PeriodFormScreenState extends ConsumerState<PeriodFormScreen> {
         _busy = false;
         _clashes = clashes;
       });
+      // The explanation sits on top of the form: bring it into view.
+      if (clashes.isNotEmpty && _scroll.hasClients) _scroll.jumpTo(0);
       if (clashes.isEmpty) showToast(context, errorText(context, e), error: true);
     }
   }
@@ -243,100 +249,168 @@ class _PeriodFormScreenState extends ConsumerState<PeriodFormScreen> {
   Widget _timeField(String label, TimeOfDay? value, bool start) => Expanded(
         child: InkWell(
           key: Key(start ? 'period-start' : 'period-end'),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppTheme.fieldRadius),
           onTap: () => _pickTime(start),
           child: InputDecorator(
-            decoration: InputDecoration(labelText: context.tr(label), prefixIcon: const Icon(Icons.schedule_rounded)),
-            child: Text(value == null ? '—' : prettyTime(_hhmm(value)), textDirection: TextDirection.ltr),
+            isEmpty: value == null,
+            decoration: InputDecoration(labelText: context.tr(label), suffixIcon: const Icon(Icons.schedule_rounded)),
+            child: value == null ? null : Text(prettyTime(_hhmm(value)), textDirection: TextDirection.ltr),
           ),
         ),
       );
 
+  Widget _label(String text, {String? about}) {
+    final t = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 18, bottom: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(text, style: t.textTheme.labelLarge),
+        if (about != null) Text(about, style: t.textTheme.bodySmall),
+      ]),
+    );
+  }
+
+  /// Up to 8 choices as chips, more as a row that opens a list with search.
+  Widget _pick({
+    required Key key,
+    required String title,
+    required IconData icon,
+    required Area area,
+    required List<Choice> options,
+    required String? value,
+    required ValueChanged<String> onPicked,
+  }) {
+    if (options.isEmpty) return Text(context.tr('No options available'), style: Theme.of(context).textTheme.bodySmall);
+    if (options.length <= kChipChoiceLimit) {
+      return Wrap(key: key, spacing: 8, runSpacing: 8, children: [
+        for (final o in options)
+          ChoiceChip(
+            key: Key('${(key as ValueKey<String>).value}-${o.value}'),
+            showCheckmark: false,
+            label: Text(o.label),
+            selected: value == o.value,
+            onSelected: (_) => onPicked(o.value),
+          ),
+      ]);
+    }
+    final picked = options.where((o) => o.value == value).firstOrNull;
+    return AppCard(
+      key: key,
+      padding: EdgeInsets.zero,
+      onTap: () async {
+        final v = await showChoiceSheet(context, title: title, options: options, selected: value);
+        if (v != null) onPicked(v);
+      },
+      child: ListRow(area: area, icon: icon, title: picked?.label ?? title, trailing: const Icon(Icons.search_rounded)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final ready = !_loading && _error == null;
+    final periodNo = int.tryParse(_period.text.trim());
+    final assignedTeacher = _subjectId == null ? null : _assigned[_subjectId];
     return Scaffold(
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(context.tr(_editing ? 'Change period' : 'Add period'), style: t.textTheme.titleMedium),
           Text(widget.classSection.label, style: t.textTheme.bodySmall),
         ]),
-        actions: [
-          if (_editing)
-            IconButton(
-              key: const Key('period-delete'),
-              tooltip: context.tr('Remove'),
-              onPressed: _busy ? null : _delete,
-              icon: const Icon(Icons.delete_outline_rounded),
-            ),
-        ],
       ),
+      bottomNavigationBar: ready
+          ? StickyBar(
+              child: BusyButton(key: const Key('period-save'), label: context.tr('Save'), icon: Icons.check_rounded, busy: _busy, onPressed: _save),
+            )
+          : null,
       body: _loading
           ? const SkeletonList(rows: 5)
           : _error != null
               ? ErrorState(error: _error!, onRetry: _load)
-              : ListView(padding: kPagePadding, children: [
+              : ListView(controller: _scroll, padding: kPagePadding, children: [
                   if (_clashes.isNotEmpty)
                     Container(
                       key: const Key('timetable-clash'),
-                      margin: const EdgeInsets.only(bottom: 16),
+                      margin: const EdgeInsets.only(bottom: 4),
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: AppTheme.danger.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppTheme.danger.withValues(alpha: 0.5)),
+                        color: Tone.bad.soft(t.colorScheme),
+                        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+                        border: Border.all(color: Tone.bad.color(t.colorScheme).withValues(alpha: 0.4)),
                       ),
                       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const Icon(Icons.error_outline_rounded, color: AppTheme.danger),
+                        Icon(Icons.error_rounded, color: Tone.bad.color(t.colorScheme)),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(context.tr('Not saved: timetable clash'),
-                                style: t.textTheme.titleSmall?.copyWith(color: AppTheme.danger)),
+                                style: t.textTheme.titleSmall?.copyWith(color: Tone.bad.color(t.colorScheme))),
                             for (final c in _clashes) ...[
                               const SizedBox(height: 6),
                               Text(context.tr(c.headline), style: t.textTheme.bodyMedium),
                               if (c.message.isNotEmpty)
                                 Text(c.message, textDirection: TextDirection.ltr, style: t.textTheme.bodySmall),
                             ],
+                            const SizedBox(height: 6),
+                            Text(context.tr('Change the day, the time, the teacher or the room and save again.'), style: t.textTheme.bodySmall),
                           ]),
                         ),
                       ]),
                     ),
-                  AppDropdown<int>(
-                    value: _day,
-                    isExpanded: true,
-                    decoration: InputDecoration(labelText: context.tr('Day'), prefixIcon: const Icon(Icons.today_outlined)),
-                    items: [
-                      for (final d in const [1, 2, 3, 4, 5, 6, 0]) DropdownMenuItem(value: d, child: Text(context.tr(dayNames[d]))),
-                    ],
-                    onChanged: (v) => setState(() {
-                      _day = v ?? _day;
-                      _clashes = const [];
-                    }),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    key: const Key('period-number'),
-                    controller: _period,
-                    keyboardType: TextInputType.number,
-                    decoration:
-                        InputDecoration(labelText: context.tr('Period number'), prefixIcon: const Icon(Icons.format_list_numbered_rounded)),
-                  ),
-                  const SizedBox(height: 14),
+                  _label(context.tr('Day')),
+                  Wrap(key: const Key('period-day'), spacing: 8, runSpacing: 8, children: [
+                    for (final d in const [1, 2, 3, 4, 5, 6, 0])
+                      ChoiceChip(
+                        key: Key('period-day-$d'),
+                        showCheckmark: false,
+                        label: Text(context.tr(dayNames[d])),
+                        selected: _day == d,
+                        onSelected: (_) => setState(() {
+                          _day = d;
+                          _clashes = const [];
+                        }),
+                      ),
+                  ]),
+                  _label(context.tr('Period number')),
+                  Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    for (var n = 1; n <= 8; n++)
+                      ChoiceChip(
+                        key: Key('period-n-$n'),
+                        showCheckmark: false,
+                        label: Text('$n', textDirection: TextDirection.ltr),
+                        selected: periodNo == n,
+                        onSelected: (_) => setState(() {
+                          _period.text = '$n';
+                          _clashes = const [];
+                        }),
+                      ),
+                    SizedBox(
+                      width: 104,
+                      child: TextField(
+                        key: const Key('period-number'),
+                        controller: _period,
+                        keyboardType: TextInputType.number,
+                        textDirection: TextDirection.ltr,
+                        decoration: InputDecoration(hintText: context.tr('Other'), isDense: true),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                  ]),
+                  _label(context.tr('Time')),
                   Row(children: [
                     _timeField('Starts', _start, true),
                     const SizedBox(width: 12),
                     _timeField('Ends', _end, false),
                   ]),
-                  const SizedBox(height: 14),
-                  AppDropdown<String>(
+                  _label(context.tr('Subject')),
+                  _pick(
                     key: const Key('period-subject'),
+                    title: context.tr('Choose the subject'),
+                    icon: Icons.auto_stories_rounded,
+                    area: Area.sky,
+                    options: [for (final s in _subjects) Choice(jId(s), jStr(s, ['name']))],
                     value: _subjectId,
-                    isExpanded: true,
-                    decoration: InputDecoration(labelText: context.tr('Subject'), prefixIcon: const Icon(Icons.menu_book_outlined)),
-                    items: [for (final s in _subjects) DropdownMenuItem(value: jId(s), child: Text(jStr(s, ['name'])))],
-                    onChanged: (v) => setState(() {
+                    onPicked: (v) => setState(() {
                       _subjectId = v;
                       // Pre-select the teacher who teaches this subject in this class.
                       final t = _assigned[v];
@@ -344,33 +418,36 @@ class _PeriodFormScreenState extends ConsumerState<PeriodFormScreen> {
                       _clashes = const [];
                     }),
                   ),
-                  const SizedBox(height: 14),
-                  AppDropdown<String>(
+                  _label(context.tr('Teacher'),
+                      about: assignedTeacher != null && assignedTeacher == _teacherId ? context.tr('Chosen for you: teaches this subject in this class.') : null),
+                  _pick(
                     key: const Key('period-teacher'),
+                    title: context.tr('Choose a teacher'),
+                    icon: Icons.co_present_rounded,
+                    area: Area.indigo,
+                    options: [for (final x in _teachers) Choice(jId(x), jName(x, jStr(x, ['uniqueId'])))],
                     value: _teacherId,
-                    isExpanded: true,
-                    decoration: InputDecoration(labelText: context.tr('Teacher'), prefixIcon: const Icon(Icons.co_present_outlined)),
-                    items: [for (final x in _teachers) DropdownMenuItem(value: jId(x), child: Text(jName(x, jStr(x, ['uniqueId']))))],
-                    onChanged: (v) => setState(() {
+                    onPicked: (v) => setState(() {
                       _teacherId = v;
                       _clashes = const [];
                     }),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 18),
                   TextField(
                     controller: _room,
                     decoration: InputDecoration(
-                        labelText: '${context.tr('Room')} (${context.tr('optional')})',
-                        prefixIcon: const Icon(Icons.meeting_room_outlined)),
+                        labelText: '${context.tr('Room')} (${context.tr('optional')})', prefixIcon: const Icon(Icons.meeting_room_outlined)),
                   ),
-                  const SizedBox(height: 20),
-                  BusyButton(
-                    key: const Key('period-save'),
-                    label: context.tr('Save'),
-                    icon: Icons.check_rounded,
-                    busy: _busy,
-                    onPressed: _save,
-                  ),
+                  if (_editing)
+                    CarefulZone(children: [
+                      ListRow(
+                        key: const Key('period-delete'),
+                        danger: true,
+                        icon: Icons.delete_outline_rounded,
+                        title: context.tr('Remove this period'),
+                        onTap: _busy ? null : _delete,
+                      ),
+                    ]),
                 ]),
     );
   }

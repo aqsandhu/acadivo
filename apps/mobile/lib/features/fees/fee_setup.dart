@@ -11,8 +11,10 @@ import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
 import '../common/form_page.dart';
+import '../common/report_charts.dart' show FactPill;
 import '../common/resource.dart';
 import '../common/widgets.dart';
+import '../school/admin_parts.dart';
 
 const feeTypeLabels = {
   'TUITION': 'Tuition fee',
@@ -50,6 +52,53 @@ String _label(Map<String, String> map, String raw) => map[raw] ?? statusLabel(ra
 class FeeStructuresScreen extends StatelessWidget {
   const FeeStructuresScreen({super.key});
 
+  Widget _card(BuildContext context, Json s) {
+    final t = Theme.of(context);
+    final active = jBool(s, ['isActive'], true);
+    final late = jNum(s, ['lateFeePerDay']) ?? 0;
+    final type = jStr(s, ['feeType']);
+    return Opacity(
+      opacity: active ? 1 : 0.65,
+      child: AppCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            AreaIcon.soft(
+                Area.marigold,
+                switch (type) {
+                  'ADMISSION' => Icons.how_to_reg_rounded,
+                  'EXAM' => Icons.description_rounded,
+                  'LAB' => Icons.science_rounded,
+                  'SPORTS' => Icons.sports_cricket_rounded,
+                  'LIBRARY' => Icons.local_library_rounded,
+                  'TRANSPORT' => Icons.directions_bus_rounded,
+                  _ => Icons.account_balance_wallet_rounded,
+                },
+                size: 44),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(jStr(s, ['name']), textAlign: appStart(context), style: writtenStyle(context, t.textTheme.titleSmall, jStr(s, ['name']))),
+                Text(dotted([context.tr(_label(feeTypeLabels, type)), jStr(s, ['class.name'], context.tr('All classes'))]), style: t.textTheme.bodySmall),
+              ]),
+            ),
+            const SizedBox(width: 8),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              BigNumber(fmtMoney(jNum(s, ['amount'])), size: 18),
+              Text(context.tr(_label(frequencyLabels, jStr(s, ['frequency']))), style: t.textTheme.bodySmall),
+            ]),
+          ]),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 6, children: [
+            if (!active) const StatusChip('INACTIVE', tone: Tone.neutral),
+            if (jStr(s, ['academicYear']).isNotEmpty) FactPill(Icons.calendar_today_rounded, ltr(jStr(s, ['academicYear'])), area: Area.slate),
+            if (late > 0)
+              FactPill(Icons.schedule_rounded, context.tr('Late fine {amount} a day', {'amount': fmtMoney(late)}), tone: Tone.warn),
+          ]),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -60,36 +109,25 @@ class FeeStructuresScreen extends StatelessWidget {
           final rows = d.list(const ['structures', 'feeStructures']);
           if (rows.isEmpty) {
             return ListView(children: [
-              const SizedBox(height: 80),
-              EmptyState(message: context.tr('No fee structures yet'), icon: Icons.request_quote_outlined),
+              const SizedBox(height: 40),
+              FriendlyEmpty(
+                area: Area.marigold,
+                title: context.tr('No fee structures yet'),
+                message: context.tr('A fee structure says what a class pays and how often. They are set up on the website.'),
+              ),
             ]);
           }
-          final t = Theme.of(context);
-          return ListView.separated(
-            padding: kPagePadding,
-            itemCount: rows.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (context, i) {
-              final s = rows[i];
-              final active = jBool(s, ['isActive'], true);
-              final late = jNum(s, ['lateFeePerDay']) ?? 0;
-              return AppCard(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    Expanded(child: Text(jStr(s, ['name']), style: t.textTheme.titleSmall)),
-                    StatusChip(active ? 'ACTIVE' : 'INACTIVE', tone: active ? Tone.good : Tone.bad),
-                  ]),
-                  const SizedBox(height: 6),
-                  InfoRow(context.tr('Type'), context.tr(_label(feeTypeLabels, jStr(s, ['feeType'])))),
-                  InfoRow(context.tr('How often'), context.tr(_label(frequencyLabels, jStr(s, ['frequency'])))),
-                  InfoRow(context.tr('Amount'), fmtMoney(jNum(s, ['amount'])), bold: true),
-                  InfoRow(context.tr('Class'), jStr(s, ['class.name'], context.tr('All classes'))),
-                  InfoRow(context.tr('Academic year'), jStr(s, ['academicYear'], '—')),
-                  if (late > 0) InfoRow(context.tr('Late fine per day'), fmtMoney(late)),
-                ]),
-              );
-            },
-          );
+          final on = rows.where((s) => jBool(s, ['isActive'], true)).toList();
+          final off = rows.where((s) => !jBool(s, ['isActive'], true)).toList();
+          return ListView(padding: kPagePadding, children: [
+            HintStrip(context.tr('What each class pays and how often. Bills are made from these.'), area: Area.marigold),
+            const SizedBox(height: 12),
+            for (final s in on) Padding(padding: const EdgeInsets.only(bottom: 10), child: _card(context, s)),
+            if (off.isNotEmpty) ...[
+              SectionTitle(context.tr('No longer used')),
+              for (final s in off) Padding(padding: const EdgeInsets.only(bottom: 10), child: _card(context, s)),
+            ],
+          ]);
         },
       ),
     );
@@ -123,21 +161,69 @@ class _FeeDiscountsScreenState extends ConsumerState<FeeDiscountsScreen> {
     if (ok) await _view.currentState?.reload();
   }
 
+  Widget _card(Json r) {
+    final t = Theme.of(context);
+    final active = jBool(r, ['isActive'], true);
+    final pct = jStr(r, ['type']) == 'PERCENTAGE';
+    final value = jNum(r, ['value']) ?? 0;
+    final category = jStr(r, ['category'], 'OTHER');
+    final name = jName(r['student'], jStr(r, ['studentName']));
+    final reason = jStr(r, ['reason']);
+    final good = Tone.good.color(t.colorScheme);
+    // "Sibling discount" as the note of a sibling discount says nothing new.
+    final categoryLabel = discountCategories.firstWhere((c) => c.value == category, orElse: () => discountCategories.last).label;
+    final sameAsCategory = [categoryLabel, '$categoryLabel discount', context.tr(categoryLabel)].any((x) => x.toLowerCase() == reason.toLowerCase());
+    return Opacity(
+      opacity: active ? 1 : 0.7,
+      child: AppCard(
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 8, 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Avatar(name: name, radius: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, style: t.textTheme.titleSmall),
+                Text(
+                    dotted([
+                      context.tr(discountCategories.firstWhere((c) => c.value == category, orElse: () => discountCategories.last).label),
+                      ltrIsolate(jStr(r, ['student.user.uniqueId'])),
+                    ]),
+                    style: t.textTheme.bodySmall),
+                if (jStr(r, ['feeStructure.name']).isNotEmpty) Text(jStr(r, ['feeStructure.name']), style: t.textTheme.bodySmall),
+              ]),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              margin: const EdgeInsetsDirectional.only(end: 6),
+              decoration: BoxDecoration(color: Tone.good.soft(t.colorScheme), borderRadius: BorderRadius.circular(12)),
+              child: BigNumber(pct ? '${value % 1 == 0 ? value.toInt() : value}%' : fmtMoney(value), size: 17, color: good),
+            ),
+          ]),
+          const SizedBox(height: 4),
+          Row(children: [
+            Expanded(
+              child: reason.isEmpty || sameAsCategory
+                  ? (active ? const SizedBox.shrink() : const Align(alignment: AlignmentDirectional.centerStart, child: StatusChip('INACTIVE', tone: Tone.neutral)))
+                  : IconWords(Icons.sticky_note_2_outlined, reason),
+            ),
+            TextButton(
+              key: Key('discount-toggle-${jId(r)}'),
+              style: active ? TextButton.styleFrom(foregroundColor: Tone.bad.color(t.colorScheme)) : null,
+              onPressed: () => _toggle(r),
+              child: Text(context.tr(active ? 'Stop' : 'Restart')),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(context.tr('Discounts')),
-        actions: [
-          IconButton(
-            key: const Key('sibling-discount'),
-            tooltip: context.tr('Sibling discount'),
-            icon: const Icon(Icons.family_restroom_rounded),
-            onPressed: () => _open(const SiblingDiscountScreen()),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: Text(context.tr('Discounts'))),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('add-discount'),
         onPressed: () => _open(const AddDiscountScreen()),
@@ -149,52 +235,39 @@ class _FeeDiscountsScreenState extends ConsumerState<FeeDiscountsScreen> {
         path: ApiConstants.feeDiscounts,
         builder: (context, d, _) {
           final rows = d.list(const ['discounts']);
-          if (rows.isEmpty) {
-            return ListView(children: [
-              const SizedBox(height: 80),
-              EmptyState(message: context.tr('No discounts yet'), icon: Icons.percent_rounded),
-            ]);
-          }
-          return ListView.separated(
-            padding: kPagePadding.copyWith(bottom: 96),
-            itemCount: rows.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (context, i) {
-              final r = rows[i];
-              final active = jBool(r, ['isActive'], true);
-              final pct = jStr(r, ['type']) == 'PERCENTAGE';
-              final value = jNum(r, ['value']) ?? 0;
-              final category = jStr(r, ['category'], 'OTHER');
-              return AppCard(
-                child: Row(children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(jName(r['student'], jStr(r, ['studentName'])), style: t.textTheme.titleSmall),
-                      Text(
-                          [
-                            jStr(r, ['student.user.uniqueId']),
-                            context.tr(discountCategories.firstWhere((c) => c.value == category, orElse: () => discountCategories.last).label),
-                            if (jStr(r, ['feeStructure.name']).isNotEmpty) jStr(r, ['feeStructure.name']),
-                          ].where((e) => e.isNotEmpty).join(' · '),
-                          style: t.textTheme.bodySmall),
-                      if (jStr(r, ['reason']).isNotEmpty) Text(jStr(r, ['reason']), style: t.textTheme.bodySmall),
-                      const SizedBox(height: 4),
-                      Text(pct ? '${value % 1 == 0 ? value.toInt() : value}%' : fmtMoney(value),
-                          textDirection: TextDirection.ltr,
-                          style: t.textTheme.titleMedium?.copyWith(color: AppTheme.success, height: 1.3)),
-                    ]),
-                  ),
-                  Column(children: [
-                    StatusChip(active ? 'ACTIVE' : 'INACTIVE', tone: active ? Tone.good : Tone.bad),
-                    TextButton(
-                      onPressed: () => _toggle(r),
-                      child: Text(context.tr(active ? 'Stop' : 'Restart')),
-                    ),
-                  ]),
-                ]),
-              );
-            },
-          );
+          final on = rows.where((r) => jBool(r, ['isActive'], true)).toList();
+          final off = rows.where((r) => !jBool(r, ['isActive'], true)).toList();
+          return ListView(padding: kPagePadding.copyWith(bottom: 96), children: [
+            AppCard(
+              padding: EdgeInsets.zero,
+              onTap: () => _open(const SiblingDiscountScreen()),
+              child: ListRow(
+                key: const Key('sibling-discount'),
+                area: Area.marigold,
+                icon: Icons.family_restroom_rounded,
+                title: context.tr('Sibling discount'),
+                subtitle: context.tr('One discount for every family with more than one child here'),
+                chevron: true,
+              ),
+            ),
+            if (rows.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: FriendlyEmpty(
+                  compact: true,
+                  area: Area.marigold,
+                  title: context.tr('No discounts yet'),
+                  message: context.tr('Give one student a discount, for example a scholarship or a staff child.'),
+                  actionLabel: context.tr('Add discount'),
+                  actionIcon: Icons.percent_rounded,
+                  onAction: () => _open(const AddDiscountScreen()),
+                ),
+              ),
+            if (on.isNotEmpty) SectionTitle(context.tr('{n} discounts running', {'n': on.length})),
+            for (final r in on) Padding(padding: const EdgeInsets.only(bottom: 10), child: _card(r)),
+            if (off.isNotEmpty) SectionTitle(context.tr('Stopped')),
+            for (final r in off) Padding(padding: const EdgeInsets.only(bottom: 10), child: _card(r)),
+          ]);
         },
       ),
     );
@@ -227,8 +300,8 @@ class AddDiscountScreen extends ConsumerWidget {
         const FieldSpec('type', 'Discount type', type: FieldType.choice, options: _discountTypes, initial: 'PERCENTAGE'),
         const FieldSpec('value', 'Discount (percent or Rs)', type: FieldType.number),
         const FieldSpec('category', 'Reason type', type: FieldType.choice, options: discountCategories, initial: 'OTHER'),
-        const FieldSpec('reason', 'Note', required: false),
-        const FieldSpec('applyToOpenRecords', 'Also reduce unpaid bills', type: FieldType.toggle, initial: true),
+        const FieldSpec('reason', 'Note', required: false, advanced: true),
+        const FieldSpec('applyToOpenRecords', 'Also reduce unpaid bills', type: FieldType.toggle, initial: true, help: 'Bills that are not paid yet get the discount too.'),
       ],
       onSubmit: (v, _) => ref.read(actionsProvider).addDiscount(v),
     );

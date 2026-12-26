@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_constants.dart';
@@ -17,10 +16,23 @@ import '../common/resource.dart';
 import '../common/widgets.dart';
 import '../compose/compose_notification.dart';
 import '../reports/report_screens.dart';
+import '../school/admin_parts.dart';
 
 String personUserId(Json p) => jStr(p, ['userId', 'user.id', 'id']);
 String personName(Json p) => jName(p, jStr(p, ['fullName', 'name', 'uniqueId', 'user.uniqueId']));
 
+String personUniqueId(Json p) => jStr(p, ['uniqueId', 'user.uniqueId']);
+
+/// "Class 5 - B · Roll no. 12": where a student sits (empty for staff).
+String personPlace(BuildContext context, Json p) {
+  final cls = [jStr(p, ['class.name', 'student.class.name', 'className']), jStr(p, ['section.name', 'student.section.name', 'sectionName'])]
+      .where((e) => e.isNotEmpty)
+      .join(' - ');
+  final roll = jStr(p, ['rollNumber', 'student.rollNumber']);
+  return dotted([cls, if (roll.isNotEmpty) context.tr('Roll no. {n}', {'n': roll})]);
+}
+
+/// One person of a list: a compact card with avatar, name, class and ID.
 class PersonTile extends StatelessWidget {
   const PersonTile({super.key, required this.person, this.onTap, this.trailing});
   final Json person;
@@ -29,36 +41,27 @@ class PersonTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = person;
-    final t = Theme.of(context);
-    final cls = [jStr(p, ['class.name', 'student.class.name', 'className']), jStr(p, ['section.name', 'student.section.name', 'sectionName'])]
-        .where((e) => e.isNotEmpty)
-        .join(' - ');
-    final roll = jStr(p, ['rollNumber', 'student.rollNumber']);
-    final sub = [
-      jStr(p, ['uniqueId', 'user.uniqueId']),
-      if (cls.isNotEmpty) cls,
-      if (roll.isNotEmpty) context.tr('Roll no. {n}', {'n': roll}),
-    ].where((e) => e.isNotEmpty).join(' · ');
+    final inactive = jAny(p, ['isActive', 'user.isActive']) == false;
     return AppCard(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: EdgeInsets.zero,
       onTap: onTap,
-      child: Row(children: [
-        Avatar(name: personName(p), url: jStr(p, ['avatar', 'user.avatar'])),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(personName(p), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
-            if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
-          ]),
-        ),
-        if (jAny(p, ['isActive', 'user.isActive']) == false) const StatusChip('INACTIVE'),
-        trailing ?? const Icon(Icons.chevron_right_rounded),
-      ]),
+      child: PersonRow(
+        name: personName(p),
+        subtitle: personPlace(context, p),
+        uniqueId: personUniqueId(p),
+        avatar: Avatar(name: personName(p), url: jStr(p, ['avatar', 'user.avatar']), radius: 20),
+        trailing: trailing ??
+            (inactive
+                ? Row(mainAxisSize: MainAxisSize.min, children: const [StatusChip('INACTIVE'), SizedBox(width: 4), Chevron()])
+                : null),
+      ),
     );
   }
 }
 
 typedef DirectoryTab = ({String label, String path, String role});
+
+enum _PersonAction { message, notify, reset }
 
 /// Searchable school directory (principal / administration).
 class DirectoryScreen extends ConsumerStatefulWidget {
@@ -73,84 +76,67 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
   late final _tabs = TabController(length: widget.tabs.length, vsync: this);
   late final _keys = [for (final _ in widget.tabs) GlobalKey<PagedListState>()];
   String _search = '';
-  Timer? _debounce;
 
   @override
   void dispose() {
-    _debounce?.cancel();
     _tabs.dispose();
     super.dispose();
   }
 
-  void _openPerson(Json p, String role) {
+  Future<void> _openPerson(Json p, String role) async {
     final me = ref.read(currentUserProvider)?.role;
     final id = personUserId(p);
+    final name = personName(p);
     final withRole = {...p, 'id': id, 'role': role, 'firstName': jStr(p, ['firstName', 'user.firstName']), 'lastName': jStr(p, ['lastName', 'user.lastName'])};
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-            leading: Avatar(name: personName(p), url: jStr(p, ['avatar', 'user.avatar'])),
-            title: Text(personName(p)),
-            subtitle: Text([
-              jStr(p, ['uniqueId', 'user.uniqueId']),
-              jStr(p, ['phone', 'user.phone']),
-            ].where((e) => e.isNotEmpty).join(' · ')),
-            trailing: IconButton(
-              tooltip: c.tr('Copy ID'),
-              icon: const Icon(Icons.copy_rounded, size: 18),
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: jStr(p, ['uniqueId', 'user.uniqueId'])));
-                showToast(context, context.tr('Copied'));
-              },
-            ),
-          ),
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.chat_bubble_outline_rounded),
-            title: Text(c.tr('Send a message')),
-            onTap: () {
-              Navigator.pop(c);
-              push(context, ChatScreen(userId: id, name: personName(p)));
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.notifications_active_outlined),
-            title: Text(c.tr('Send a notification')),
-            onTap: () {
-              Navigator.pop(c);
-              push(context, ComposeNotificationScreen(person: withRole));
-            },
-          ),
-          if (me == UserRole.admin || me == UserRole.principal)
-            ListTile(
-              leading: const Icon(Icons.lock_reset_rounded),
-              title: Text(c.tr('Reset password')),
-              subtitle: Text(c.tr('The user sets a new password with a code sent by SMS')),
-              onTap: () async {
-                Navigator.pop(c);
-                if (!await confirm(context, context.tr('Reset password for {name}?', {'name': personName(p)}))) return;
-                if (!mounted) return;
-                await guard(context, () => ref.read(actionsProvider).resetUserPassword(id),
-                    success: context.tr('Password reset. The user can set a new one at first login.'));
-              },
-            ),
-          const SizedBox(height: 8),
-        ]),
+    final action = await showActionSheet<_PersonAction>(
+      context,
+      header: SheetHeader(
+        leading: Avatar(name: name, url: jStr(p, ['avatar', 'user.avatar']), radius: 28),
+        title: name,
+        subtitle: dotted([context.tr(UserRole.fromApi(role).label), personPlace(context, p), ltrIsolate(jStr(p, ['phone', 'user.phone']))]),
+        copyId: personUniqueId(p),
       ),
+      actions: [
+        SheetAction(_PersonAction.message, context.tr('Send a message'), Icons.chat_bubble_rounded,
+            area: Area.teal, subtitle: context.tr('A private chat with this person'), key: const Key('person-message')),
+        SheetAction(_PersonAction.notify, context.tr('Send a notification'), Icons.campaign_rounded,
+            area: Area.coral, subtitle: context.tr('A short notice that rings on their phone'), key: const Key('person-notify')),
+        if (me == UserRole.admin || me == UserRole.principal)
+          SheetAction(_PersonAction.reset, context.tr('Reset password'), Icons.lock_reset_rounded,
+              danger: true, subtitle: context.tr('The user sets a new password with a code sent by SMS'), key: const Key('person-reset')),
+      ],
     );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case _PersonAction.message:
+        push(context, ChatScreen(userId: id, name: name));
+      case _PersonAction.notify:
+        push(context, ComposeNotificationScreen(person: withRole));
+      case _PersonAction.reset:
+        if (!await confirm(context, context.tr('Reset password for {name}?', {'name': name}),
+            message: context.tr('The old password stops working at once.'), yes: context.tr('Reset password'), danger: true)) {
+          return;
+        }
+        if (!mounted) return;
+        await guard(context, () => ref.read(actionsProvider).resetUserPassword(id),
+            success: context.tr('Password reset. The user can set a new one at first login.'));
+    }
   }
 
   Future<void> _create() async {
     final role = widget.tabs[_tabs.index].role;
-    final ok = await push<bool>(context, role == 'TEACHER' ? const CreateTeacherScreen() : const CreateStudentScreen());
+    var again = false;
+    final ok = await push<bool>(
+        context, role == 'TEACHER' ? CreateTeacherScreen(onHandedOver: (a) => again = a) : CreateStudentScreen(onHandedOver: (a) => again = a));
     if (ok == true) {
       for (final k in _keys) {
         k.currentState?.reload();
       }
     }
+    if (again && mounted) await _create();
   }
+
+  bool _canAdd(String role) => widget.canCreate && (role == 'STUDENT' || role == 'TEACHER');
 
   @override
   Widget build(BuildContext context) {
@@ -158,24 +144,21 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
       appBar: AppBar(
         title: Text(context.tr('People')),
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(108),
+          preferredSize: const Size.fromHeight(116),
           child: Column(children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: TextField(
-                decoration: InputDecoration(
-                  hintText: context.tr('Search by name or ID'),
-                  prefixIcon: const Icon(Icons.search_rounded),
-                ),
-                onChanged: (v) {
-                  _debounce?.cancel();
-                  _debounce = Timer(const Duration(milliseconds: 450), () {
-                    if (mounted) setState(() => _search = v.trim());
-                  });
-                },
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: SearchBox(
+                fieldKey: const Key('people-search'),
+                hint: context.tr('Search by name or ID'),
+                onChanged: (v) => setState(() => _search = v),
               ),
             ),
-            TabBar(controller: _tabs, tabs: [for (final t in widget.tabs) Tab(text: context.tr(t.label))]),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: TabBar(controller: _tabs, tabs: [for (final t in widget.tabs) Tab(height: 40, text: context.tr(t.label))]),
+            ),
+            const SizedBox(height: 6),
           ]),
         ),
       ),
@@ -184,8 +167,9 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
               animation: _tabs,
               builder: (context, _) {
                 final role = widget.tabs[_tabs.index].role;
-                if (role != 'STUDENT' && role != 'TEACHER') return const SizedBox.shrink();
+                if (!_canAdd(role)) return const SizedBox.shrink();
                 return FloatingActionButton.extended(
+                  key: const Key('people-add'),
                   onPressed: _create,
                   icon: const Icon(Icons.person_add_alt_1_rounded),
                   label: Text(context.tr(role == 'TEACHER' ? 'Add teacher' : 'Add student')),
@@ -200,9 +184,26 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
             path: widget.tabs[i].path,
             query: {'search': _search},
             hints: const ['users', 'teachers', 'students', 'parents', 'staff'],
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-            emptyMessage: context.tr('No one found'),
-            emptyIcon: Icons.person_search_outlined,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            emptyBuilder: (context) => Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: _search.isNotEmpty
+                  ? FriendlyEmpty(
+                      area: Area.slate,
+                      title: context.tr('No one found'),
+                      message: context.tr('Check the spelling, or search by the ID on the card.'),
+                    )
+                  : FriendlyEmpty(
+                      area: Area.slate,
+                      title: context.tr('No one here yet'),
+                      message: context.tr(_canAdd(widget.tabs[i].role)
+                          ? 'Add the first one: it takes about a minute.'
+                          : 'Parents are added together with their child.'),
+                      actionLabel: _canAdd(widget.tabs[i].role) ? context.tr(widget.tabs[i].role == 'TEACHER' ? 'Add teacher' : 'Add student') : null,
+                      actionIcon: Icons.person_add_alt_1_rounded,
+                      onAction: _canAdd(widget.tabs[i].role) ? _create : null,
+                    ),
+            ),
             itemBuilder: (context, p, _) => PersonTile(person: p, onTap: () => _openPerson(p, widget.tabs[i].role)),
           ),
       ]),
@@ -210,58 +211,40 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
   }
 }
 
-Future<void> _showNewIds(BuildContext context, List<(String, String)> ids) => showDialog<void>(
-      context: context,
-      builder: (c) => AlertDialog(
-        icon: const Icon(Icons.check_circle_rounded, size: 40),
-        title: Text(c.tr('Account created')),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(c.tr('Give these IDs to the family. They set their own password at first login with a code sent by SMS.')),
-          const SizedBox(height: 12),
-          for (final (label, id) in ids)
-            if (id.isNotEmpty)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(c.tr(label)),
-                subtitle: SelectableText(id,
-                    textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                trailing: IconButton(
-                  icon: const Icon(Icons.copy_rounded),
-                  onPressed: () => Clipboard.setData(ClipboardData(text: id)),
-                ),
-              ),
-        ]),
-        actions: [FilledButton(onPressed: () => Navigator.pop(c), child: Text(c.tr('Done')))],
-      ),
-    );
-
 const _genders = [Choice('MALE', 'Male'), Choice('FEMALE', 'Female'), Choice('OTHER', 'Other')];
 
-/// Administration: admit a student. IDs are generated by the server: the
-/// parent's ID is the student's ID with PRT instead of STD.
+/// Administration: admit a student in two short steps (the student, then the
+/// parent). IDs are generated by the server: the parent's ID is the student's
+/// ID with PRT instead of STD. Ends with a card of the IDs to hand over.
 class CreateStudentScreen extends ConsumerWidget {
-  const CreateStudentScreen({super.key});
+  const CreateStudentScreen({super.key, this.onHandedOver});
+
+  /// Told whether "Add another student" was chosen on the hand-over card.
+  final ValueChanged<bool>? onHandedOver;
   @override
   Widget build(BuildContext context, WidgetRef ref) => FormPage(
         title: context.tr('Add student'),
         intro: context.tr('The student ID and parent ID are created automatically.'),
         submitLabel: 'Create account',
+        submitIcon: Icons.person_add_alt_1_rounded,
+        steps: const ['The student', 'The parent'],
         fields: [
           const FieldSpec('firstName', 'First name'),
           const FieldSpec('lastName', 'Last name', required: false),
           _classSectionField,
-          const FieldSpec('gender', 'Gender', type: FieldType.choice, options: _genders, required: false),
-          const FieldSpec('dateOfBirth', 'Date of birth', type: FieldType.date, required: false),
-          const FieldSpec('rollNumber', 'Roll number', required: false),
-          const FieldSpec('parentFirstName', 'Parent / guardian name'),
-          const FieldSpec('parentPhone', 'Parent mobile number', type: FieldType.phone, hint: '03001234567'),
-          const FieldSpec('relation', 'Relation', type: FieldType.choice, initial: 'FATHER', options: [
+          const FieldSpec('gender', 'Gender', type: FieldType.choice, options: _genders, required: false, advanced: true),
+          const FieldSpec('dateOfBirth', 'Date of birth', type: FieldType.date, required: false, advanced: true),
+          const FieldSpec('rollNumber', 'Roll number', required: false, advanced: true),
+          const FieldSpec('parentFirstName', 'Parent / guardian name', step: 1),
+          const FieldSpec('parentPhone', 'Parent mobile number',
+              type: FieldType.phone, hint: '03001234567', help: 'The code to set a password is sent to this number.', step: 1),
+          const FieldSpec('relation', 'Relation', type: FieldType.choice, initial: 'FATHER', step: 1, options: [
             Choice('FATHER', 'Father'),
             Choice('MOTHER', 'Mother'),
             Choice('GUARDIAN', 'Guardian'),
           ]),
         ],
-        onSubmit: (v, _) async {
+        onSubmit: (v, picked) async {
           final cs = (v.remove('classSection') as String).split('|');
           final r = await ref.read(actionsProvider).createStudent(
                 firstName: '${v['firstName']}',
@@ -276,18 +259,35 @@ class CreateStudentScreen extends ConsumerWidget {
                 relation: '${v['relation'] ?? 'FATHER'}',
               );
           if (!context.mounted) return;
-          await _showNewIds(context, [('Student ID', r.uniqueId), ('Parent ID', r.parentUniqueId)]);
+          final name = [v['firstName'], v['lastName']].where((e) => e != null && '$e'.isNotEmpty).join(' ');
+          final again = await showHandOver(
+            context,
+            title: context.tr('{name} is admitted', {'name': name}),
+            message: dotted([
+              picked['classSection']?.label ?? '',
+              context.tr('Give these IDs to the family. They set their own password at first login with a code sent by SMS.'),
+            ]),
+            lines: [
+              (label: context.tr('Student ID'), value: r.uniqueId),
+              (label: context.tr('Parent ID'), value: r.parentUniqueId),
+            ],
+            nextLabel: context.tr('Add another student'),
+            nextIcon: Icons.person_add_alt_1_rounded,
+            area: Area.slate,
+          );
+          onHandedOver?.call(again);
         },
       );
 }
 
-/// A "class - section" dropdown fed by the school class list.
+/// A "class - section" choice fed by the school class list.
 final _classSectionField = FieldSpec(
   'classSection',
   'Class',
   type: FieldType.choice,
   optionsPath: ApiConstants.adminClasses,
   optionsHints: const ['classes'],
+  translateOptions: false,
   optionsBuilder: (rows) => [
     for (final cs in flattenClassTree(rows))
       if (cs.sectionId.isNotEmpty) Choice('${cs.classId}|${cs.sectionId}', cs.label),
@@ -295,89 +295,82 @@ final _classSectionField = FieldSpec(
 );
 
 class CreateTeacherScreen extends ConsumerWidget {
-  const CreateTeacherScreen({super.key});
+  const CreateTeacherScreen({super.key, this.onHandedOver});
+  final ValueChanged<bool>? onHandedOver;
   @override
   Widget build(BuildContext context, WidgetRef ref) => FormPage(
         title: context.tr('Add teacher'),
         intro: context.tr('The teacher ID is created automatically.'),
         submitLabel: 'Create account',
+        submitIcon: Icons.person_add_alt_1_rounded,
         fields: const [
           FieldSpec('firstName', 'First name'),
           FieldSpec('lastName', 'Last name', required: false),
-          FieldSpec('phone', 'Mobile number', type: FieldType.phone, hint: '03001234567'),
-          FieldSpec('email', 'Email', required: false),
-          FieldSpec('gender', 'Gender', type: FieldType.choice, options: _genders, required: false),
-          FieldSpec('qualifications', 'Qualification', required: false),
+          FieldSpec('phone', 'Mobile number',
+              type: FieldType.phone, hint: '03001234567', help: 'The code to set a password is sent to this number.'),
           FieldSpec('specialization', 'Main subject', required: false),
+          FieldSpec('email', 'Email', required: false, advanced: true),
+          FieldSpec('gender', 'Gender', type: FieldType.choice, options: _genders, required: false, advanced: true),
+          FieldSpec('qualifications', 'Qualification', required: false, advanced: true),
         ],
         onSubmit: (v, _) async {
           final r = await ref.read(actionsProvider).createTeacher(v);
           if (!context.mounted) return;
-          await _showNewIds(context, [('Teacher ID', r.uniqueId)]);
+          final name = [v['firstName'], v['lastName']].where((e) => e != null && '$e'.isNotEmpty).join(' ');
+          final again = await showHandOver(
+            context,
+            title: context.tr('{name} is added', {'name': name}),
+            message: context.tr('Give this ID to the teacher. They set their own password at first login with a code sent by SMS.'),
+            lines: [(label: context.tr('Teacher ID'), value: r.uniqueId)],
+            nextLabel: context.tr('Add another teacher'),
+            nextIcon: Icons.person_add_alt_1_rounded,
+            area: Area.slate,
+          );
+          onHandedOver?.call(again);
         },
       );
 }
+
+enum _StudentAction { message, parent, notify, report }
 
 /// Teacher: students of one class with quick actions.
 class ClassStudentsScreen extends ConsumerWidget {
   const ClassStudentsScreen({super.key, required this.classSection});
   final ClassSection classSection;
 
-  void _open(BuildContext context, Json s) {
+  Future<void> _open(BuildContext context, Json s) async {
     final id = personUserId(s);
+    final name = personName(s);
     final parents = jList(s['parents']);
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (c) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ListTile(
-              leading: Avatar(name: personName(s), url: jStr(s, ['avatar'])),
-              title: Text(personName(s)),
-              subtitle: Text('${jStr(s, ['uniqueId'])} · ${c.tr('Roll no. {n}', {'n': jStr(s, ['rollNumber'])})}'),
-            ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.chat_bubble_outline_rounded),
-              title: Text(c.tr('Message student')),
-              onTap: () {
-                Navigator.pop(c);
-                push(context, ChatScreen(userId: id, name: personName(s)));
-              },
-            ),
-            for (final p in parents)
-              ListTile(
-                leading: const Icon(Icons.family_restroom_rounded),
-                title: Text(c.tr('Message {name}', {'name': personName(p)})),
-                subtitle: Text(c.tr(statusLabel(jStr(p, ['relation'], 'PARENT')))),
-                onTap: () {
-                  Navigator.pop(c);
-                  push(context, ChatScreen(userId: personUserId(p), name: personName(p)));
-                },
-              ),
-            ListTile(
-              leading: const Icon(Icons.notifications_active_outlined),
-              title: Text(c.tr('Send a notification')),
-              onTap: () {
-                Navigator.pop(c);
-                push(context, ComposeNotificationScreen(person: {...s, 'id': id, 'role': 'STUDENT'}, personIsStudent: true));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.description_outlined),
-              title: Text(c.tr('Write progress report')),
-              subtitle: Text(c.tr('A PDF is sent to the parents')),
-              onTap: () {
-                Navigator.pop(c);
-                push(context, FillReportScreen(studentId: id, studentName: personName(s)));
-              },
-            ),
-            const SizedBox(height: 8),
-          ]),
-        ),
+    final picked = await showActionSheet<(_StudentAction, Json?)>(
+      context,
+      header: SheetHeader(
+        leading: Avatar(name: name, url: jStr(s, ['avatar']), radius: 28),
+        title: name,
+        subtitle: personPlace(context, s),
+        copyId: jStr(s, ['uniqueId']),
       ),
+      actions: [
+        SheetAction((_StudentAction.message, null), context.tr('Message student'), Icons.chat_bubble_rounded, area: Area.teal),
+        for (final p in parents)
+          SheetAction((_StudentAction.parent, p), context.tr('Message {name}', {'name': personName(p)}), Icons.family_restroom_rounded,
+              area: Area.teal, subtitle: context.tr(statusLabel(jStr(p, ['relation'], 'PARENT')))),
+        SheetAction((_StudentAction.notify, null), context.tr('Send a notification'), Icons.campaign_rounded, area: Area.coral),
+        SheetAction((_StudentAction.report, null), context.tr('Write progress report'), Icons.description_rounded,
+            area: Area.violet, subtitle: context.tr('A PDF is sent to the parents')),
+      ],
     );
+    if (picked == null || !context.mounted) return;
+    switch (picked.$1) {
+      case _StudentAction.message:
+        push(context, ChatScreen(userId: id, name: name));
+      case _StudentAction.parent:
+        push(context, ChatScreen(userId: personUserId(picked.$2!), name: personName(picked.$2!)));
+      case _StudentAction.notify:
+        push(context, ComposeNotificationScreen(person: {...s, 'id': id, 'role': 'STUDENT'}, personIsStudent: true));
+      case _StudentAction.report:
+        push(context, FillReportScreen(studentId: id, studentName: name));
+    }
   }
 
   @override
@@ -390,8 +383,10 @@ class ClassStudentsScreen extends ConsumerWidget {
         query: {'sectionId': cs.sectionId},
         pageSize: 50,
         hints: const ['students'],
-        emptyMessage: context.tr('There are no students in this class yet'),
-        emptyIcon: Icons.groups_outlined,
+        emptyBuilder: (context) => Padding(
+          padding: const EdgeInsets.only(top: 24),
+          child: FriendlyEmpty(area: Area.slate, message: context.tr('There are no students in this class yet')),
+        ),
         itemBuilder: (context, s, _) => PersonTile(person: s, onTap: () => _open(context, s)),
       ),
     );

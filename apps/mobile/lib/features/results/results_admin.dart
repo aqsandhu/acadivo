@@ -13,7 +13,9 @@ import '../../l10n/l10n.dart';
 import '../../models/class_section.dart';
 import '../../services/app_actions.dart';
 import '../common/resource.dart';
+import '../common/report_charts.dart' show FactPill;
 import '../common/widgets.dart';
+import '../school/admin_parts.dart';
 
 /// "2026-2027": the Pakistani school year starts in April.
 String currentAcademicYear([DateTime? now]) {
@@ -48,9 +50,76 @@ class _GradingSchemesScreenState extends ConsumerState<GradingSchemesScreen> {
     if (ok) await _view.currentState?.reload();
   }
 
+  /// Grade letters get a colour by how good they are: top violet, bottom coral.
+  Area _bandArea(int i, int n) => i == n - 1 && n > 1 ? Area.coral : (i == 0 ? Area.violet : Area.indigo);
+
+  Widget _scheme(Json s) {
+    final t = Theme.of(context);
+    final isDefault = jBool(s, ['isDefault']);
+    final bands = jList(s['grades']);
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          AreaIcon.soft(Area.violet, Icons.emoji_events_rounded, size: 44),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(jStr(s, ['name']), style: t.textTheme.titleMedium),
+              if (jStr(s, ['academicYear']).isNotEmpty) Text(ltr(jStr(s, ['academicYear'])), style: t.textTheme.bodySmall),
+            ]),
+          ),
+          if (isDefault) StatusChip(context.tr('In use'), tone: Tone.good, icon: Icons.check_circle_rounded),
+        ]),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          FactPill(Icons.flag_rounded, context.tr('Pass from {percent}', {'percent': _pct(jNum(s, ['passPercentage']))}), area: Area.violet),
+          if (jBool(s, ['requirePassInEachSubject'])) FactPill(Icons.rule_rounded, context.tr('Must pass every subject'), area: Area.slate),
+        ]),
+        if (bands.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          for (var i = 0; i < bands.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(children: [
+                TextBadge(jStr(bands[i], ['grade']), area: _bandArea(i, bands.length), size: 34),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: ((jNum(bands[i], ['maxPercentage']) ?? 0) / 100).clamp(0.0, 1.0).toDouble(),
+                      minHeight: 8,
+                      color: context.area(_bandArea(i, bands.length)).solid.withValues(alpha: 0.75),
+                      backgroundColor: t.colorScheme.surfaceContainerHighest,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 96,
+                  child: Text('${_pct(jNum(bands[i], ['minPercentage']))} – ${_pct(jNum(bands[i], ['maxPercentage']))}',
+                      textDirection: TextDirection.ltr,
+                      textAlign: TextAlign.end,
+                      style: t.textTheme.bodySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+                ),
+              ]),
+            ),
+        ],
+        if (!isDefault) ...[
+          const SizedBox(height: 6),
+          OutlinedButton.icon(
+            key: Key('scheme-default-${jId(s)}'),
+            onPressed: () => _makeDefault(s),
+            icon: const Icon(Icons.check_rounded, size: 20),
+            label: Text(context.tr('Make default')),
+          ),
+        ],
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('Grading scheme'))),
       body: ResourceView(
@@ -60,54 +129,17 @@ class _GradingSchemesScreenState extends ConsumerState<GradingSchemesScreen> {
           final rows = d.list(const ['schemes', 'gradingSchemes']);
           if (rows.isEmpty) {
             return ListView(children: [
-              const SizedBox(height: 80),
-              EmptyState(
-                  message: context.tr('No grading scheme yet. The standard A–F scale is used.'), icon: Icons.rule_rounded),
+              const SizedBox(height: 40),
+              FriendlyEmpty(area: Area.violet, message: context.tr('No grading scheme yet. The standard A–F scale is used.')),
             ]);
           }
-          return ListView.separated(
-            padding: kPagePadding,
-            itemCount: rows.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (context, i) {
-              final s = rows[i];
-              final isDefault = jBool(s, ['isDefault']);
-              final bands = jList(s['grades']);
-              return AppCard(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(jStr(s, ['name']), style: t.textTheme.titleSmall),
-                        Text(jStr(s, ['academicYear']), style: t.textTheme.bodySmall),
-                      ]),
-                    ),
-                    if (isDefault)
-                      StatusChip(context.tr('Default'), tone: Tone.good)
-                    else
-                      TextButton(onPressed: () => _makeDefault(s), child: Text(context.tr('Make default'))),
-                  ]),
-                  const SizedBox(height: 6),
-                  InfoRow(context.tr('Pass mark'), _pct(jNum(s, ['passPercentage']))),
-                  if (jBool(s, ['requirePassInEachSubject']))
-                    Text(context.tr('Must pass every subject'), style: t.textTheme.bodySmall),
-                  if (bands.isNotEmpty) ...[
-                    const Divider(height: 18),
-                    Wrap(spacing: 8, runSpacing: 8, children: [
-                      for (final b in bands)
-                        Chip(
-                          visualDensity: VisualDensity.compact,
-                          label: Text(
-                            '${jStr(b, ['grade'])}  ${_pct(jNum(b, ['minPercentage']))}–${_pct(jNum(b, ['maxPercentage']))}',
-                            textDirection: TextDirection.ltr,
-                          ),
-                        ),
-                    ]),
-                  ],
-                ]),
-              );
-            },
-          );
+          // The scheme in use first.
+          final sorted = [...rows.where((s) => jBool(s, ['isDefault'])), ...rows.where((s) => !jBool(s, ['isDefault']))];
+          return ListView(padding: kPagePadding, children: [
+            HintStrip(context.tr('How percentages become grades on result cards.'), area: Area.violet),
+            const SizedBox(height: 12),
+            for (final s in sorted) Padding(padding: const EdgeInsets.only(bottom: 12), child: _scheme(s)),
+          ]);
         },
       ),
     );
@@ -182,6 +214,22 @@ class _ResultsPublishScreenState extends ConsumerState<ResultsPublishScreen> {
     });
   }
 
+  Widget _step(int n, String title, String about, Widget action) {
+    final t = Theme.of(context);
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      TextBadge('$n', area: Area.violet, size: 28, solid: true),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(title, style: t.textTheme.titleSmall),
+          Text(about, style: t.textTheme.bodySmall),
+          const SizedBox(height: 8),
+          action,
+        ]),
+      ),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
@@ -193,101 +241,133 @@ class _ResultsPublishScreenState extends ConsumerState<ResultsPublishScreen> {
           Text(context.tr('Results'), style: t.textTheme.titleMedium),
           Text(cs.label, style: t.textTheme.bodySmall),
         ]),
+        actions: [
+          // Rare and hard on families: kept apart from Compile and Publish.
+          PopupMenuButton<String>(
+            key: const Key('results-more'),
+            tooltip: context.tr('More'),
+            icon: const Icon(Icons.more_vert_rounded),
+            onSelected: (_) => _busy == null ? _run('unpublish') : null,
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                key: const Key('results-unpublish'),
+                value: 'unpublish',
+                child: Row(children: [
+                  Icon(Icons.visibility_off_rounded, size: 20, color: Tone.bad.color(t.colorScheme)),
+                  const SizedBox(width: 10),
+                  Flexible(child: Text(context.tr('Hide results from families'), style: TextStyle(color: Tone.bad.color(t.colorScheme)))),
+                ]),
+              ),
+            ],
+          ),
+        ],
       ),
       body: PagedList(
         key: ValueKey('results-$_term-$_yearValue-$_listVersion'),
         path: ApiConstants.results,
         query: {'classId': cs.classId, 'sectionId': cs.sectionId, 'term': _term, 'academicYear': _yearValue},
         hints: const ['results'],
-        emptyMessage: context.tr('No results yet. Compile them after marks are entered.'),
-        emptyIcon: Icons.emoji_events_outlined,
+        emptyBuilder: (context) => FriendlyEmpty(
+          compact: true,
+          area: Area.violet,
+          message: context.tr('No results yet. Compile them after marks are entered.'),
+        ),
         header: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            Expanded(
-              child: AppDropdown<String>(
-                key: const Key('results-term'),
-                value: _term,
-                isExpanded: true,
-                decoration: InputDecoration(labelText: context.tr('Term')),
-                items: [for (final x in resultTerms) DropdownMenuItem(value: x, child: Text(context.tr(statusLabel(x))))],
-                onChanged: (v) => setState(() => _term = v ?? _term),
+          Text(context.tr('Term'), style: t.textTheme.labelLarge),
+          const SizedBox(height: 8),
+          Wrap(key: const Key('results-term'), spacing: 8, runSpacing: 8, children: [
+            for (final x in resultTerms)
+              ChoiceChip(
+                key: Key('results-term-$x'),
+                showCheckmark: false,
+                label: Text(context.tr(statusLabel(x))),
+                selected: _term == x,
+                onSelected: (_) => setState(() => _term = x),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextField(
-                key: const Key('results-year'),
-                controller: _year,
-                keyboardType: TextInputType.datetime,
-                textDirection: TextDirection.ltr,
-                decoration: InputDecoration(labelText: context.tr('Academic year')),
-                onSubmitted: (_) => setState(() {}),
-              ),
-            ),
           ]),
           const SizedBox(height: 12),
-          BusyButton(
-            key: const Key('results-compile'),
-            label: context.tr('Compile results'),
-            icon: Icons.calculate_outlined,
-            busy: _busy == 'compile',
-            onPressed: _busy == null ? () => _run('compile') : null,
+          TextField(
+            key: const Key('results-year'),
+            controller: _year,
+            keyboardType: TextInputType.datetime,
+            textDirection: TextDirection.ltr,
+            decoration: InputDecoration(labelText: context.tr('Academic year'), prefixIcon: const Icon(Icons.calendar_today_rounded, size: 20)),
+            onSubmitted: (_) => setState(() {}),
           ),
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                key: const Key('results-publish'),
-                onPressed: _busy == null ? () => _run('publish') : null,
-                icon: const Icon(Icons.campaign_outlined),
-                label: Text(context.tr('Publish')),
+          const SizedBox(height: 14),
+          AppCard(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _step(
+                1,
+                context.tr('Compile results'),
+                context.tr('Adds up the marks the teachers entered. Nobody is told yet.'),
+                BusyButton(
+                  key: const Key('results-compile'),
+                  label: context.tr('Compile results'),
+                  icon: Icons.calculate_rounded,
+                  busy: _busy == 'compile',
+                  onPressed: _busy == null ? () => _run('compile') : null,
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _busy == null ? () => _run('unpublish') : null,
-                icon: const Icon(Icons.visibility_off_outlined),
-                label: Text(context.tr('Hide')),
+              if (last != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  key: const Key('results-compiled'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: Tone.good.soft(t.colorScheme), borderRadius: BorderRadius.circular(14)),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(context.tr('{n} results compiled', {'n': jInt(last, ['compiled'])}), style: t.textTheme.titleSmall),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 6, children: [
+                      FactPill(Icons.check_circle_rounded, '${context.tr('Passed')}: ${jInt(last, ['passed'])}', tone: Tone.good),
+                      FactPill(Icons.cancel_rounded, '${context.tr('Failed')}: ${jInt(last, ['failed'])}', tone: Tone.bad),
+                      FactPill(Icons.insights_rounded, '${context.tr('Class average')}: ${_pct(jNum(last, ['classAverage']))}', area: Area.violet),
+                    ]),
+                  ]),
+                ),
+              ],
+              const Divider(height: 28),
+              _step(
+                2,
+                context.tr('Publish'),
+                context.tr('Students and parents see the results and get a notification.'),
+                OutlinedButton.icon(
+                  key: const Key('results-publish'),
+                  onPressed: _busy == null ? () => _run('publish') : null,
+                  icon: const Icon(Icons.campaign_rounded, size: 20),
+                  label: Text(context.tr('Publish')),
+                ),
               ),
-            ),
-          ]),
-          if (last != null) ...[
-            const SizedBox(height: 12),
-            AppCard(
-              color: AppTheme.success.withValues(alpha: 0.1),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(context.tr('{n} results compiled', {'n': jInt(last, ['compiled'])}), style: t.textTheme.titleSmall),
-                InfoRow(context.tr('Passed'), '${jInt(last, ['passed'])}'),
-                InfoRow(context.tr('Failed'), '${jInt(last, ['failed'])}'),
-                InfoRow(context.tr('Class average'), _pct(jNum(last, ['classAverage']))),
-              ]),
-            ),
-          ],
-          const SizedBox(height: 8),
+            ]),
+          ),
           SectionTitle(context.tr('Results')),
         ]),
         itemBuilder: (context, r, _) {
           final published = jBool(r, ['isPublished']);
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: AppCard(
-              child: Row(children: [
-                CircleAvatar(child: Text(jStr(r, ['rank'], '–'))),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(jName(r['student'], jStr(r, ['studentName'])), style: t.textTheme.titleSmall),
-                    Text('${_pct(jNum(r, ['percentage']))} · ${jStr(r, ['grade'])}', style: t.textTheme.bodySmall),
-                  ]),
-                ),
-                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  StatusChip(jStr(r, ['status'], 'PENDING')),
-                  const SizedBox(height: 4),
-                  Text(context.tr(published ? 'Published' : 'Not published'), style: t.textTheme.bodySmall),
+          final status = jStr(r, ['status'], 'PENDING');
+          final name = jName(r['student'], jStr(r, ['studentName']));
+          return AppCard(
+            padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 10),
+            child: Row(children: [
+              TextBadge(jStr(r, ['rank'], '–'), area: jInt(r, ['rank'], 99) <= 3 ? Area.marigold : Area.slate, size: 40),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(name, style: t.textTheme.titleSmall),
+                  const SizedBox(height: 2),
+                  IconWords(published ? Icons.visibility_rounded : Icons.visibility_off_outlined, context.tr(published ? 'Published' : 'Not published')),
                 ]),
+              ),
+              const SizedBox(width: 8),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  BigNumber(_pct(jNum(r, ['percentage'])), size: 16),
+                  if (jStr(r, ['grade']).isNotEmpty) ...[const SizedBox(width: 6), TextBadge(jStr(r, ['grade']), area: Area.violet, size: 26)],
+                ]),
+                const SizedBox(height: 4),
+                StatusChip(status),
               ]),
-            ),
+            ]),
           );
         },
       ),

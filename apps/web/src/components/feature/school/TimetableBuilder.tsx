@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, CalendarDays, Plus, Printer, Trash2 } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
@@ -10,6 +10,7 @@ import type { Rec } from "@/lib/api/types";
 import { useClasses, useSubjects, useTeachersList } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { currentAcademicYear } from "@/lib/utils";
+import { ClassSectionPicker } from "@/components/feature/ClassSectionPicker";
 import { normalizeEntries, TimetableGrid } from "@/components/feature/TimetableGrid";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
@@ -17,6 +18,7 @@ import { Field, FormError, FormGrid } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
+import { ChipGroup } from "@/components/ui/chips";
 import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
 import { useConfirm } from "@/components/ui/confirm";
 import { Tabs } from "@/components/ui/tabs";
@@ -32,7 +34,7 @@ const WEEK = [1, 2, 3, 4, 5, 6];
  */
 export function TimetableBuilder() {
   const { t } = useI18n();
-  const { classOptions, sectionsOf } = useClasses();
+  const { classes } = useClasses();
   const [view, setView] = useState<View>("class");
   const [classId, setClassId] = useState("");
   const [sectionId, setSectionId] = useState("");
@@ -41,6 +43,15 @@ export function TimetableBuilder() {
   const conflicts = useApi<Rec>(E.timetable.conflicts);
   const entries = normalizeEntries(q.data);
   const issues = asList<Rec>(conflicts.data?.issues);
+  // Never open on "choose a class": the first class and section are shown straight away.
+  useEffect(() => {
+    if (classId || !classes.length) return;
+    const first = classes.find((c) => c.sections.length) ?? classes[0]!;
+    setClassId(first.id);
+    setSectionId(first.sections[0]?.id ?? "");
+  }, [classes, classId]);
+  const picked = classes.find((c) => c.id === classId);
+  const pickedLabel = picked ? [picked.name, picked.sections.find((x) => x.id === sectionId)?.name].filter(Boolean).join(" – ") : "";
 
   return (
     <div className="page-container">
@@ -77,10 +88,15 @@ export function TimetableBuilder() {
       )}
       {view === "class" ? (
         <>
-          <div className="mb-5 grid grid-cols-2 gap-3 no-print sm:max-w-md">
-            <Select aria-label={t("common.class")} value={classId} onChange={(e) => { setClassId(e.target.value); setSectionId(sectionsOf(e.target.value)[0]?.value ?? ""); }} options={classOptions} placeholder={t("common.selectClass")} />
-            <Select aria-label={t("common.section")} value={sectionId} onChange={(e) => setSectionId(e.target.value)} options={sectionsOf(classId)} placeholder={t("common.selectSection")} disabled={!classId} />
+          <div className="mb-4 grid gap-3 no-print sm:grid-cols-2">
+            <ClassSectionPicker compact autoSelect={false} value={{ classId, sectionId }} onChange={(v) => { setClassId(v.classId); setSectionId(v.sectionId); }} />
           </div>
+          {pickedLabel && sectionId && !q.initialLoading && (
+            <p className="mb-3 flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground" data-testid="timetable-summary">
+              <span className="font-display text-base font-semibold text-foreground">{pickedLabel}</span>
+              <span>{entries.length ? t("classroom.timetable.weeklyPeriods", { n: entries.length }) : t("school.structure.ttEmptyHint")}</span>
+            </p>
+          )}
           <div className="surface p-3 sm:p-5">
             {!classId || !sectionId ? (
               <EmptyState icon={<CalendarDays className="h-7 w-7" />} title={t("classroom.timetable.pickClass")} />
@@ -125,8 +141,16 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
   const { classes, initialLoading: classesLoading } = useClasses();
   const today = new Date().getDay();
   const [day, setDay] = useState(WEEK.includes(today) ? today : 1);
+  const [chosen, setChosen] = useState(false);
+  const [tried, setTried] = useState(0);
   const q = useApi<unknown>(E.timetable.list, { dayOfWeek: day });
   const entries = normalizeEntries(q.data);
+  // Opened on a day off (a weekend)? Move on to the next day that has periods instead of showing an empty table.
+  useEffect(() => {
+    if (chosen || q.loading || q.error || !q.data || entries.length > 0 || tried >= WEEK.length - 1) return;
+    setTried((n) => n + 1);
+    setDay((d) => WEEK[(WEEK.indexOf(d) + 1) % WEEK.length]!);
+  }, [chosen, q.loading, q.error, q.data, entries.length, tried]);
   const rows = classes.flatMap((c) => c.sections.map((s) => ({ classId: c.id, sectionId: s.id, label: `${c.name} – ${s.name}` })));
   const periods = Array.from({ length: Math.max(8, ...entries.map((e) => Number(e.periodNumber) || 0)) }, (_, i) => i + 1);
   const at = (sid: string, p: number) => entries.find((e) => String(e.sectionId ?? e.section?.id) === sid && Number(e.periodNumber) === p);
@@ -136,13 +160,14 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
   };
   return (
     <div className="surface p-3 sm:p-5">
-      <div className="mb-4 flex flex-wrap gap-1 no-print" role="group" aria-label={t("classroom.timetable.day")}>
-        {WEEK.map((d) => (
-          <Button key={d} size="sm" variant={d === day ? "default" : "outline"} aria-pressed={d === day} onClick={() => setDay(d)}>
-            {tx(`enums.day.${d}`)}
-          </Button>
-        ))}
-      </div>
+      <ChipGroup
+        single
+        className="mb-4 no-print"
+        label={t("classroom.timetable.day")}
+        value={[String(day)]}
+        onChange={(v) => { setChosen(true); setDay(Number(v[0])); }}
+        options={WEEK.map((d) => ({ value: String(d), label: tx(`enums.day.${d}`) + (d === today ? ` · ${t("classroom.timetable.today")}` : "") }))}
+      />
       {classesLoading || q.initialLoading ? (
         <Spinner />
       ) : q.error && !q.data ? (
@@ -242,7 +267,14 @@ function EntryForm({ entry, classId, sectionId, onClose }: { entry: Rec; classId
   });
   const del = useMutation(() => api.delete(E.timetable.entry(String(entry.id))), { onSuccess: () => done(t("common.deletedOk")) });
   const { confirm, dialog } = useConfirm();
-  const fe = save.fieldErrors;
+  const [missing, setMissing] = useState(false);
+  const fe = { ...save.fieldErrors };
+  if (missing && !form.subjectId) fe.subjectId = t("school.structure.ttNeedSubject");
+  if (missing && !form.teacherId) fe.teacherId = t("school.structure.ttNeedTeacher");
+  const trySave = () => {
+    if (!form.subjectId || !form.teacherId) return setMissing(true);
+    void save.run();
+  };
   const clashes = clashMessages(save.error?.details).map((c) => (c.type ? tx(`classroom.timetable.clashType.${c.type}`) + (locale === "en" && c.text ? ` ${c.text}` : "") : c.text));
   return (
     <Modal
@@ -259,7 +291,7 @@ function EntryForm({ entry, classId, sectionId, onClose }: { entry: Rec; classId
           <Button variant="outline" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button loading={save.pending} disabled={!form.subjectId || !form.teacherId} onClick={() => void save.run()}>
+          <Button loading={save.pending} onClick={trySave}>
             {t("common.save")}
           </Button>
         </>

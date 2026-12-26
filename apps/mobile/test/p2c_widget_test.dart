@@ -314,7 +314,8 @@ void main() {
 
       // No trip: the plan and the two start buttons; GPS has not been asked for.
       expect(find.text('Van 1'), findsOneWidget);
-      expect(find.text('Model Town C Block · 07:00'), findsOneWidget);
+      expect(find.text('Model Town C Block'), findsOneWidget);
+      expect(find.textContaining('7:00 AM'), findsWidgets);
       expect(find.text('Ali Raza'), findsOneWidget);
       expect(gps.asked, 0);
 
@@ -342,6 +343,9 @@ void main() {
       expect(find.text('1 / 2'), findsOneWidget);
       expect(find.text('1 on board · 1 waiting · 0 dropped · 0 absent'), findsOneWidget);
 
+      // The "saved" toast floats over the bottom bar for a few seconds; wait until it has gone.
+      await tester.pump(const Duration(seconds: 5));
+      await _settle(tester);
       await tester.tap(find.byKey(const Key('report-delay')));
       await _settle(tester);
       await tester.tap(find.text('15 min'));
@@ -350,6 +354,8 @@ void main() {
       expect((adapter.to(ApiConstants.transportTripDelay('t1')).single.data as Map)['minutes'], 15);
       expect(find.text('Running 15 min late'), findsOneWidget);
 
+      await tester.pump(const Duration(seconds: 5));
+      await _settle(tester);
       await tester.tap(find.byKey(const Key('end-trip')));
       await _settle(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'End trip').last);
@@ -442,8 +448,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const Key('eta')), findsOneWidget);
-      expect(find.text('About 7 min to your stop'), findsOneWidget);
-      expect(find.text('2.6 km away'), findsOneWidget);
+      expect(find.text('About 7 minutes away'), findsOneWidget);
+      expect(find.textContaining('2.6 km away'), findsOneWidget);
       expect(find.text('Running 10 min late'), findsOneWidget);
       expect(find.text('Traffic at Kalma Chowk'), findsOneWidget);
       expect(find.text('Waiting'), findsOneWidget);

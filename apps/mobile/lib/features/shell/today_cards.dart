@@ -86,13 +86,15 @@ class _TodayCardsState extends ConsumerState<TodayCards> {
     }
   }
 
-  Widget _card({required Key key, required String title, required Widget body, required String feature}) {
+  Widget _card({required Key key, required String title, required Widget body, required String feature, String? action}) {
     final t = Theme.of(context);
     final st = featureStyle(feature);
+    final tone = context.area(st.area);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: AppCard(
         key: key,
+        color: action == null ? null : tone.soft,
         onTap: () => _open(feature),
         padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 10),
         child: Row(children: [
@@ -104,7 +106,17 @@ class _TodayCardsState extends ConsumerState<TodayCards> {
               body,
             ]),
           ),
-          const Chevron(),
+          if (action == null)
+            const Chevron()
+          else
+            // "Happening now": the way in looks like a button.
+            Container(
+              constraints: const BoxConstraints(minHeight: 40),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(color: tone.solid, borderRadius: BorderRadius.circular(20)),
+              child: Text(action, style: t.textTheme.labelLarge?.copyWith(color: tone.on)),
+            ),
         ]),
       ),
     );
@@ -120,6 +132,7 @@ class _TodayCardsState extends ConsumerState<TodayCards> {
           key: const Key('today-live-class'),
           title: context.tr('Next online class'),
           feature: 'live-classes',
+          action: jStr(_live, ['status']) == 'LIVE' ? context.tr('Join') : null,
           // Title on one line, the date and time on the next: in Urdu a mixed line
           // ("27 دسمبر … 4:00 PM 2026") would be reordered and fall apart.
           body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -153,6 +166,7 @@ class _TodayCardsState extends ConsumerState<TodayCards> {
           key: const Key('today-van'),
           title: context.tr('School van on the way'),
           feature: 'transport',
+          action: context.tr('See'),
           body: Text(
             _vans.map((r) {
               final eta = jInt(r, ['activeTrip.eta.etaSeconds']);

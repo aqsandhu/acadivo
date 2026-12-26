@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_constants.dart';
@@ -18,6 +17,9 @@ import '../common/resource.dart';
 import '../common/widgets.dart';
 import '../common/app_image.dart';
 import '../ai/billing_screens.dart';
+import '../common/report_charts.dart' show FactPill;
+import '../school/admin_parts.dart';
+import 'plans_screens.dart';
 
 const _roleChoices = [
   Choice('ALL', 'Everyone'),
@@ -49,7 +51,8 @@ const _provinces = [
 ];
 const _tiers = [Choice('FREE', 'Free'), Choice('BASIC', 'Basic'), Choice('STANDARD', 'Standard'), Choice('PREMIUM', 'Premium')];
 
-/// Registers a new school with its principal's account (POST /super-admin/schools).
+/// Registers a new school with its principal's account (POST /super-admin/schools)
+/// in three short steps, then shows the sign-in details to hand over.
 /// Returns the API's answer: `{school, subscription, account{uniqueId, temporaryPassword}}`.
 Future<Json?> addSchool(BuildContext context, WidgetRef ref) async {
   Json? created;
@@ -58,21 +61,22 @@ Future<Json?> addSchool(BuildContext context, WidgetRef ref) async {
     FormPage(
       title: context.tr('Add school'),
       submitLabel: 'Add school',
-      submitIcon: Icons.add_business_outlined,
+      submitIcon: Icons.add_business_rounded,
+      steps: const ['The school', 'Address and contact', 'The principal'],
       fields: const [
         FieldSpec('name', 'School name', minLength: 2),
         FieldSpec('type', 'Type', type: FieldType.choice, options: _schoolTypes, initial: 'SCHOOL'),
-        FieldSpec('code', 'School code', required: false),
-        FieldSpec('city', 'City', minLength: 2),
-        FieldSpec('province', 'Province', type: FieldType.choice, options: _provinces, initial: 'Punjab'),
-        FieldSpec('address', 'Address', minLength: 5),
-        FieldSpec('phone', 'School phone', type: FieldType.phone, hint: '04235870001'),
-        FieldSpec('email', 'School email'),
-        FieldSpec('plan', 'Plan', type: FieldType.choice, options: _tiers, initial: 'FREE'),
-        FieldSpec('firstName', 'Principal first name'),
-        FieldSpec('lastName', 'Principal last name'),
-        FieldSpec('adminEmail', 'Principal email'),
-        FieldSpec('adminPhone', 'Principal mobile number', type: FieldType.phone, hint: '03001234567'),
+        FieldSpec('plan', 'Plan', type: FieldType.choice, options: _tiers, initial: 'FREE', help: 'Normal use is free. A paid plan adds AI and premium features.'),
+        FieldSpec('code', 'School code', required: false, advanced: true, help: 'Leave empty and a code is made from the city, like LHR001.'),
+        FieldSpec('city', 'City', minLength: 2, step: 1),
+        FieldSpec('province', 'Province', type: FieldType.choice, options: _provinces, initial: 'Punjab', step: 1),
+        FieldSpec('address', 'Address', minLength: 5, step: 1),
+        FieldSpec('phone', 'School phone', type: FieldType.phone, hint: '04235870001', step: 1),
+        FieldSpec('email', 'School email', step: 1),
+        FieldSpec('firstName', 'Principal first name', step: 2),
+        FieldSpec('lastName', 'Principal last name', step: 2),
+        FieldSpec('adminEmail', 'Principal email', step: 2),
+        FieldSpec('adminPhone', 'Principal mobile number', type: FieldType.phone, hint: '03001234567', step: 2),
       ],
       onSubmit: (v, _) async {
         final r = await ref.read(apiProvider).post(ApiConstants.superSchools, body: {
@@ -98,35 +102,31 @@ Future<Json?> addSchool(BuildContext context, WidgetRef ref) async {
     ),
   );
   if (ok != true || created == null || !context.mounted) return null;
-  final id = jStr(created, ['account.uniqueId']);
   final pw = jStr(created, ['account.temporaryPassword']);
-  await showDialog<void>(
-    context: context,
-    builder: (c) => AlertDialog(
-      title: Text(c.tr('School added')),
-      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(c.tr('Give these sign-in details to the principal. The password is shown only once.')),
-        const SizedBox(height: 12),
-        InfoRow(c.tr('School code'), jStr(created, ['school.code'])),
-        InfoRow(c.tr('Principal ID'), id),
-        if (pw.isNotEmpty) InfoRow(c.tr('Temporary password'), pw),
-      ]),
-      actions: [
-        TextButton(
-          onPressed: () {
-            Clipboard.setData(ClipboardData(text: '$id\n$pw'));
-            showToast(c, c.tr('Copied'));
-          },
-          child: Text(c.tr('Copy')),
-        ),
-        FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(88, 44)), onPressed: () => Navigator.pop(c), child: Text(c.tr('Done'))),
-      ],
-    ),
+  await showHandOver(
+    context,
+    title: context.tr('School added'),
+    message: dotted([jStr(created, ['school.name']), context.tr('Give these sign-in details to the principal. The password is shown only once.')]),
+    lines: [
+      (label: context.tr('School code'), value: jStr(created, ['school.code'])),
+      (label: context.tr('Principal ID'), value: jStr(created, ['account.uniqueId'])),
+      (label: context.tr('Temporary password'), value: pw),
+    ],
+    warning: pw.isEmpty ? null : context.tr('Copy the password now. It cannot be shown again.'),
+    area: Area.pine,
   );
   return created;
 }
 
-/// Schools on the platform: search, add, activate, suspend.
+IconData _schoolIcon(String type) => switch (type) {
+      'COLLEGE' || 'UNIVERSITY' => Icons.account_balance_rounded,
+      'ACADEMY' || 'INSTITUTE' => Icons.menu_book_rounded,
+      _ => Icons.school_rounded,
+    };
+
+enum _SchoolAction { plan, activate, suspend }
+
+/// Schools on the platform: search, add, change plan, activate, suspend.
 class SchoolsScreen extends ConsumerStatefulWidget {
   const SchoolsScreen({super.key});
   @override
@@ -136,12 +136,60 @@ class SchoolsScreen extends ConsumerStatefulWidget {
 class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
   final _list = GlobalKey<PagedListState>();
   String _search = '';
-  Timer? _debounce;
+  String _status = '';
 
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    super.dispose();
+  Future<void> _add() async {
+    if (await addSchool(context, ref) != null) _list.currentState?.reload();
+  }
+
+  Future<void> _open(Json school) async {
+    final t = Theme.of(context);
+    final status = jStr(school, ['status'], 'PENDING');
+    final name = jStr(school, ['name']);
+    final plan = jStr(school, ['subscriptionPlan']);
+    final action = await showActionSheet<_SchoolAction>(
+      context,
+      header: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SheetHeader(
+          leading: AreaIcon(Area.pine, _schoolIcon(jStr(school, ['type'])), size: 56),
+          title: name,
+          subtitle: dotted([jStr(school, ['city']), context.tr(statusLabel(jStr(school, ['type'])))]),
+          copyId: jStr(school, ['code']),
+        ),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          StatusChip(status),
+          if (plan.isNotEmpty) FactPill(Icons.workspace_premium_rounded, context.tr(tierName(plan)), area: Area.marigold),
+          FactPill(
+              Icons.groups_rounded,
+              context.tr('Up to {s} students · {t} teachers', {'s': fmtCount(jInt(school, ['maxStudents'])), 't': fmtCount(jInt(school, ['maxTeachers']))}),
+              area: Area.slate),
+        ]),
+        if (jStr(school, ['statusReason']).isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('${context.tr('Reason')}: ${jStr(school, ['statusReason'])}', style: t.textTheme.bodySmall),
+        ],
+      ]),
+      actions: [
+        SheetAction(_SchoolAction.plan, context.tr('Change or renew plan'), Icons.workspace_premium_rounded,
+            area: Area.marigold, subtitle: context.tr('Record a payment and switch the plan on'), key: const Key('school-plan')),
+        if (status != 'ACTIVE')
+          SheetAction(_SchoolAction.activate, context.tr('Activate'), Icons.play_circle_rounded,
+              area: Area.leaf, subtitle: context.tr('Everyone at this school can sign in again'), key: const Key('school-activate')),
+        if (status == 'ACTIVE')
+          SheetAction(_SchoolAction.suspend, context.tr('Suspend'), Icons.block_rounded,
+              danger: true, subtitle: context.tr('Nobody at this school can sign in until you activate it again'), key: const Key('school-suspend')),
+      ],
+    );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case _SchoolAction.plan:
+        if (await push<bool>(context, AssignPlanScreen(schoolId: jId(school), schoolName: name)) == true) _list.currentState?.reload();
+      case _SchoolAction.activate:
+        await _setStatus(school, 'ACTIVE');
+      case _SchoolAction.suspend:
+        await _setStatus(school, 'SUSPENDED');
+    }
   }
 
   Future<void> _setStatus(Json school, String status) async {
@@ -153,7 +201,11 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
       builder: (c) => AlertDialog(
         title: Text(c.tr(suspend ? 'Suspend {name}?' : 'Activate {name}?', {'name': name})),
         content: suspend
-            ? TextField(controller: reason, decoration: InputDecoration(labelText: c.tr('Reason')), minLines: 1, maxLines: 3)
+            ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(c.tr('Nobody at this school can sign in until you activate it again')),
+                const SizedBox(height: 12),
+                TextField(controller: reason, decoration: InputDecoration(labelText: c.tr('Reason')), minLines: 1, maxLines: 3),
+              ])
             : null,
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(c.tr('Cancel'))),
@@ -180,23 +232,21 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
       appBar: AppBar(title: Text(context.tr('Schools'))),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('add-school'),
-        onPressed: () async {
-          if (await addSchool(context, ref) != null) _list.currentState?.reload();
-        },
-        icon: const Icon(Icons.add_business_outlined),
+        onPressed: _add,
+        icon: const Icon(Icons.add_business_rounded),
         label: Text(context.tr('Add school')),
       ),
       body: Column(children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: TextField(
-            decoration: InputDecoration(hintText: context.tr('Search schools'), prefixIcon: const Icon(Icons.search_rounded)),
-            onChanged: (v) {
-              _debounce?.cancel();
-              _debounce = Timer(const Duration(milliseconds: 450), () {
-                if (mounted) setState(() => _search = v.trim());
-              });
-            },
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: SearchBox(hint: context.tr('Search schools'), onChanged: (v) => setState(() => _search = v)),
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FilterBar<String>(
+            options: const [('', 'All'), ('ACTIVE', 'Active'), ('PENDING', 'Pending'), ('SUSPENDED', 'Suspended')],
+            value: _status,
+            onChanged: (v) => setState(() => _status = v),
           ),
         ),
         Expanded(
@@ -205,40 +255,50 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
             path: ApiConstants.superSchools,
             query: {'search': _search},
             hints: const ['schools', 'tenants'],
-            emptyMessage: context.tr('No schools found'),
-            emptyIcon: Icons.apartment_rounded,
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
+            filter: _status.isEmpty ? null : (s) => jStr(s, ['status'], 'PENDING') == _status,
+            emptyBuilder: (context) => Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: _search.isNotEmpty || _status.isNotEmpty
+                  ? FriendlyEmpty(area: Area.pine, message: context.tr('No schools found'))
+                  : FriendlyEmpty(
+                      area: Area.pine,
+                      title: context.tr('No schools yet'),
+                      message: context.tr('Add the first school with its principal: three short steps.'),
+                      actionLabel: context.tr('Add school'),
+                      actionIcon: Icons.add_business_rounded,
+                      onAction: _add,
+                    ),
+            ),
             itemBuilder: (context, s, _) {
               final t = Theme.of(context);
               final status = jStr(s, ['status'], 'PENDING');
+              final plan = jStr(s, ['subscriptionPlan']);
               return AppCard(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    Expanded(child: Text(jStr(s, ['name']), style: t.textTheme.titleSmall)),
-                    StatusChip(status),
-                  ]),
-                  Text(
-                      [jStr(s, ['code']), jStr(s, ['city']), context.tr(statusLabel(jStr(s, ['type']))), if (jStr(s, ['subscriptionPlan']).isNotEmpty) context.tr(tierName(jStr(s, ['subscriptionPlan'])))]
-                          .where((e) => e.isNotEmpty)
-                          .join(' · '),
-                      style: t.textTheme.bodySmall),
-                  const SizedBox(height: 6),
-                  Row(children: [
-                    Expanded(
-                      child: Text(
-                          jStr(s, ['statusReason'],
-                              context.tr('Up to {s} students · {t} teachers', {
-                                's': fmtCount(jInt(s, ['maxStudents'])),
-                                't': fmtCount(jInt(s, ['maxTeachers'])),
-                              })),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.textTheme.labelMedium),
-                    ),
-                    if (status == 'ACTIVE')
-                      TextButton(onPressed: () => _setStatus(s, 'SUSPENDED'), child: Text(context.tr('Suspend')))
-                    else
-                      TextButton(onPressed: () => _setStatus(s, 'ACTIVE'), child: Text(context.tr('Activate'))),
-                  ]),
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 10, 12),
+                onTap: () => _open(s),
+                child: Row(children: [
+                  AreaIcon.soft(Area.pine, _schoolIcon(jStr(s, ['type'])), size: 46),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(jStr(s, ['name']), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
+                      Text(dotted([ltrIsolate(jStr(s, ['code'])), jStr(s, ['city']), context.tr(statusLabel(jStr(s, ['type'])))]),
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+                      const SizedBox(height: 6),
+                      Wrap(spacing: 6, runSpacing: 4, children: [
+                        StatusChip(status),
+                        if (plan.isNotEmpty)
+                          FactPill(Icons.workspace_premium_rounded, context.tr(tierName(plan)), area: plan == 'FREE' ? Area.slate : Area.marigold),
+                      ]),
+                      if (jStr(s, ['statusReason']).isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(jStr(s, ['statusReason']), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+                        ),
+                    ]),
+                  ),
+                  const Chevron(),
                 ]),
               );
             },
@@ -262,9 +322,9 @@ class SystemAnnouncementScreen extends ConsumerWidget {
         fields: const [
           FieldSpec('title', 'Title', minLength: 2),
           FieldSpec('body', 'Message', type: FieldType.multiline, minLength: 2),
-          FieldSpec('role', 'Send to', type: FieldType.choice, options: _roleChoices, initial: 'ALL'),
-          FieldSpec('cities', 'Only these cities', required: false, hint: 'Lahore, Karachi'),
-          FieldSpec('urgent', 'Mark as urgent', type: FieldType.toggle),
+          FieldSpec('role', 'Send to', type: FieldType.choice, options: _roleChoices, initial: 'ALL', section: 'Who gets it?'),
+          FieldSpec('cities', 'Only these cities', required: false, hint: 'Lahore, Karachi', help: 'Leave empty to reach every city.'),
+          FieldSpec('urgent', 'Mark as urgent', type: FieldType.toggle, help: 'Shown in red on top. Use it only for things that cannot wait.'),
           FieldSpec('postToNoticeboard', 'Also show on school noticeboards', type: FieldType.toggle),
         ],
         onSubmit: (v, _) => ref.read(actionsProvider).sendSystemAnnouncement(
@@ -300,15 +360,18 @@ class _AdsAdminScreenState extends ConsumerState<AdsAdminScreen> {
     if (ok) _list.currentState?.reload();
   }
 
+  Future<void> _new() async {
+    final ok = await push<bool>(context, const CreateAdScreen());
+    if (ok == true) _list.currentState?.reload();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('Advertisements'))),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          final ok = await push<bool>(context, const CreateAdScreen());
-          if (ok == true) _list.currentState?.reload();
-        },
+        key: const Key('ad-new'),
+        onPressed: _new,
         icon: const Icon(Icons.add_rounded),
         label: Text(context.tr('New ad')),
       ),
@@ -317,42 +380,115 @@ class _AdsAdminScreenState extends ConsumerState<AdsAdminScreen> {
         path: ApiConstants.superAds,
         hints: const ['ads', 'advertisements'],
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-        emptyMessage: context.tr('No advertisements yet'),
-        emptyIcon: Icons.local_offer_outlined,
+        header: HintStrip(context.tr('People see ads only on their Offers page, never inside daily work.'), area: Area.rose),
+        emptyBuilder: (context) => Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: FriendlyEmpty(
+            area: Area.rose,
+            title: context.tr('No advertisements yet'),
+            message: context.tr('Make the first ad and choose who sees it.'),
+            actionLabel: context.tr('New ad'),
+            onAction: _new,
+          ),
+        ),
         itemBuilder: (context, ad, _) {
           final t = Theme.of(context);
+          final s = t.colorScheme;
           final status = jStr(ad, ['status'], 'DRAFT');
           final roles = jAt(ad, 'targetRoles');
           final cities = jAt(ad, 'targetCities');
+          final title = jStr(ad, ['title']);
+          final text = jStr(ad, ['description']);
+          final image = jStr(ad, ['imageUrl', 'image']);
+          final who = roles is List && roles.isNotEmpty ? roles.map((r) => context.tr(statusLabel('$r'))).join(', ') : context.tr('Everyone');
+          final where = cities is List && cities.isNotEmpty ? cities.join(', ') : context.tr('All cities');
+          final (String?, String?) next = switch (status) {
+            'ACTIVE' => ('PAUSED', 'Pause'),
+            'PAUSED' => ('ACTIVE', 'Resume'),
+            'ARCHIVED' || 'EXPIRED' => (null, null),
+            _ => ('publish', 'Publish'),
+          };
           return AppCard(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(child: Text(jStr(ad, ['title']), textDirection: textDirectionOf(jStr(ad, ['title'])), style: t.textTheme.titleSmall)),
-                StatusChip(status),
-              ]),
-              Text(jStr(ad, ['description']), textDirection: textDirectionOf(jStr(ad, ['description'])), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
-              const SizedBox(height: 6),
-              Text(
-                  [
-                    roles is List && roles.isNotEmpty ? roles.map((r) => context.tr(statusLabel('$r'))).join(', ') : context.tr('Everyone'),
-                    cities is List && cities.isNotEmpty ? cities.join(', ') : context.tr('All cities'),
-                    '${fmtDate(jDate(ad, ['startDate']), context.lang)} → ${fmtDate(jDate(ad, ['endDate']), context.lang)}',
-                  ].join(' · '),
-                  style: t.textTheme.labelSmall),
-              const SizedBox(height: 6),
-              Row(children: [
-                Icon(Icons.visibility_outlined, size: 16, color: t.colorScheme.onSurfaceVariant),
-                Text(' ${jInt(ad, ['impressionCount'])}   ', style: t.textTheme.labelMedium),
-                Icon(Icons.touch_app_outlined, size: 16, color: t.colorScheme.onSurfaceVariant),
-                Text(' ${jInt(ad, ['clickCount'])}', style: t.textTheme.labelMedium),
-                const Spacer(),
-                if (status == 'ACTIVE')
-                  TextButton(onPressed: () => _act(ad, 'PAUSED'), child: Text(context.tr('Pause')))
-                else if (status == 'PAUSED')
-                  TextButton(onPressed: () => _act(ad, 'ACTIVE'), child: Text(context.tr('Resume')))
-                else if (status != 'ARCHIVED' && status != 'EXPIRED')
-                  TextButton(onPressed: () => _act(ad, 'publish'), child: Text(context.tr('Publish'))),
-              ]),
+            padding: EdgeInsets.zero,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              // How the ad looks on the Offers page.
+              Container(
+                key: Key('ad-preview-${jId(ad)}'),
+                margin: const EdgeInsets.all(10),
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: Color.alphaBlend(context.area(Area.rose).soft, AppTheme.cardColor(s)),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  if (image.isNotEmpty)
+                    AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: AppNetworkImage(
+                        url: absoluteUrl(image),
+                        fit: BoxFit.cover,
+                        memCacheWidth: 900,
+                        placeholder: (_, __) => const SizedBox.shrink(),
+                        errorWidget: (_, __, ___) => Center(child: Icon(Icons.broken_image_outlined, size: 32, color: s.onSurfaceVariant)),
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      if (image.isEmpty) ...[const AreaIcon(Area.rose, Icons.local_offer_rounded, size: 40), const SizedBox(width: 12)],
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          if (jStr(ad, ['advertiserName']).isNotEmpty) Text(jStr(ad, ['advertiserName']), style: t.textTheme.labelSmall),
+                          Text(title, textAlign: appStart(context), style: writtenStyle(context, t.textTheme.titleSmall, title)),
+                          Text(text,
+                              maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: appStart(context), style: writtenStyle(context, t.textTheme.bodySmall, text)),
+                          if (jStr(ad, ['ctaLabel']).isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                                decoration: BoxDecoration(color: context.area(Area.rose).solid, borderRadius: BorderRadius.circular(20)),
+                                child: Text(jStr(ad, ['ctaLabel']),
+                                    style: t.textTheme.labelMedium?.copyWith(color: context.area(Area.rose).on, fontWeight: FontWeight.w600)),
+                              ),
+                            ),
+                        ]),
+                      ),
+                    ]),
+                  ),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 4),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    StatusChip(status),
+                    FactPill(Icons.visibility_rounded, context.tr('{n} seen', {'n': fmtCount(jInt(ad, ['impressionCount']))}), area: Area.slate),
+                    FactPill(Icons.touch_app_rounded, context.tr('{n} taps', {'n': fmtCount(jInt(ad, ['clickCount']))}), area: Area.slate),
+                  ]),
+                  const SizedBox(height: 8),
+                  IconWords(Icons.groups_rounded, context.tr('Shown to: {who} · {where}', {'who': who, 'where': where})),
+                  const SizedBox(height: 4),
+                  IconWords(Icons.date_range_rounded, '${fmtDate(jDate(ad, ['startDate']), context.lang)} – ${fmtDate(jDate(ad, ['endDate']), context.lang)}'),
+                ]),
+              ),
+              if (next.$1 != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+                  child: next.$1 == 'publish'
+                      ? FilledButton.icon(
+                          onPressed: () => _act(ad, 'publish'),
+                          icon: const Icon(Icons.campaign_rounded, size: 20),
+                          label: Text(context.tr(next.$2!)),
+                        )
+                      : OutlinedButton.icon(
+                          onPressed: () => _act(ad, next.$1!),
+                          icon: Icon(next.$1 == 'PAUSED' ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 20),
+                          label: Text(context.tr(next.$2!)),
+                        ),
+                )
+              else
+                const SizedBox(height: 10),
             ]),
           );
         },
@@ -440,14 +576,14 @@ class _CreateAdScreenState extends ConsumerState<CreateAdScreen> {
       fields: [
         const FieldSpec('title', 'Title', minLength: 2),
         const FieldSpec('description', 'Description', type: FieldType.multiline, minLength: 2),
+        const FieldSpec('ctaLabel', 'Button text', required: false, hint: 'See the offer'),
         const FieldSpec('linkUrl', 'Link to open (https)', required: false, hint: 'https://…'),
-        const FieldSpec('ctaLabel', 'Button text', required: false),
-        const FieldSpec('advertiserName', 'Advertiser', required: false),
-        const FieldSpec('role', 'Show to', type: FieldType.choice, options: _roleChoices, initial: 'ALL'),
-        const FieldSpec('cities', 'Only these cities', required: false, hint: 'Lahore, Karachi'),
-        FieldSpec('startDate', 'Start date', type: FieldType.date, initial: today),
+        const FieldSpec('role', 'Show to', type: FieldType.choice, options: _roleChoices, initial: 'ALL', section: 'Who sees it?'),
+        const FieldSpec('cities', 'Only these cities', required: false, hint: 'Lahore, Karachi', help: 'Leave empty to reach every city.'),
+        FieldSpec('startDate', 'Start date', type: FieldType.date, initial: today, section: 'When?'),
         FieldSpec('endDate', 'End date', type: FieldType.date, initial: today.add(const Duration(days: 30))),
-        const FieldSpec('publish', 'Publish now and notify users', type: FieldType.toggle, initial: true),
+        const FieldSpec('publish', 'Publish now and notify users', type: FieldType.toggle, initial: true, help: 'Switch off to save it as a draft first.'),
+        const FieldSpec('advertiserName', 'Advertiser', required: false, advanced: true),
       ],
       onSubmit: (v, _) {
         if (_uploading) throw ApiException('Please wait until the picture has been uploaded.');

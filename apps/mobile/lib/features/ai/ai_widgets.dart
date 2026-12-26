@@ -549,17 +549,21 @@ class _StudentAiPlanCardState extends ConsumerState<StudentAiPlanCard> {
     if (jBool(s, ['active'])) {
       return Container(
         key: const Key('student-ai-active'),
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: AppTheme.success.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(14),
+          color: context.area(Area.violet).soft,
+          borderRadius: BorderRadius.circular(AppTheme.cardRadius),
         ),
-        child: Row(children: [
-          const Icon(Icons.check_circle_rounded, color: AppTheme.success),
-          const SizedBox(width: 10),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const AreaIcon(Area.violet, Icons.auto_awesome_rounded, size: 44),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${context.tr('AI study helper')} · ${context.tr('Active')}', style: t.textTheme.titleSmall),
+              Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                Text(context.tr('AI study helper'), style: t.textTheme.titleSmall),
+                const StatusChip('Active', tone: Tone.good, icon: Icons.check_circle_rounded),
+              ]),
+              const SizedBox(height: 2),
               Builder(builder: (context) {
                 final d = StudentAiDaily.fromJson(s);
                 final date = fmtDate(jDate(s, ['renewsAt'])?.toLocal(), context.lang);
@@ -586,21 +590,21 @@ class _StudentAiPlanCardState extends ConsumerState<StudentAiPlanCard> {
       key: const Key('student-ai-plan'),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: t.colorScheme.primary.withValues(alpha: 0.25)),
+        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+        border: Border.all(color: context.area(Area.violet).solid.withValues(alpha: 0.3)),
         gradient: LinearGradient(
-          colors: [t.colorScheme.primaryContainer.withValues(alpha: 0.6), t.colorScheme.surface],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+          colors: [context.area(Area.violet).soft, AppTheme.cardColor(t.colorScheme)],
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
         ),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Icon(name == null ? Icons.auto_awesome_rounded : Icons.school_rounded, color: t.colorScheme.primary),
-          const SizedBox(width: 8),
-          Expanded(child: Text(context.tr('AI study helper'), style: t.textTheme.titleMedium)),
+          AreaIcon(Area.violet, name == null ? Icons.auto_awesome_rounded : Icons.school_rounded, size: 44),
+          const SizedBox(width: 12),
+          Expanded(child: Text(context.tr('AI study helper'), style: t.textTheme.titleLarge)),
         ]),
-        const SizedBox(height: 6),
+        const SizedBox(height: 10),
         Text(name == null
             ? context.tr("AI checks your teacher's answer and explains it step by step, in English or Urdu.")
             : context.tr("AI checks the teacher's answers to {name}'s questions and explains them step by step, in English or Urdu.",
@@ -613,16 +617,20 @@ class _StudentAiPlanCardState extends ConsumerState<StudentAiPlanCard> {
         ])
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
-            child: Row(children: [
-              const Icon(Icons.check_rounded, size: 18, color: AppTheme.success),
-              const SizedBox(width: 6),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(Icons.check_circle_rounded, size: 18, color: Tone.good.color(t.colorScheme)),
+              ),
+              const SizedBox(width: 8),
               Expanded(child: Text(line)),
             ]),
           ),
         const SizedBox(height: 8),
         if (price > 0)
           Text(context.tr('{price} / month', {'price': fmtMoney(price)}),
-              key: const Key('student-ai-price'), style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+              key: const Key('student-ai-price'),
+              style: t.textTheme.headlineSmall?.copyWith(fontFamily: context.isUrdu ? null : AppTheme.headingFont, color: context.area(Area.violet).text)),
         const SizedBox(height: 10),
         if (_notCurrent != null)
           Text(_notCurrent!, key: const Key('student-ai-not-current'), style: TextStyle(color: t.colorScheme.error))

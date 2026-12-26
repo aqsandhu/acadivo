@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarClock, CheckCircle2, ExternalLink, PlayCircle, Radio, Repeat, Sparkles, Users, Video, XCircle } from "lucide-react";
+import { CalendarClock, CheckCircle2, ChevronDown, Clock, ExternalLink, Pencil, PlayCircle, Radio, Repeat, Sparkles, Users, Video, XCircle } from "lucide-react";
 import { ApiError, api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -19,6 +19,7 @@ import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn, isHttpUrl, isoToDateInput, isoToTimeInput, pktToISO } from "@/lib/utils";
 import { ClassSectionPicker, type ClassSel } from "@/components/feature/ClassSectionPicker";
+import { AreaIcon } from "@/components/ui/area-icon";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
@@ -48,10 +49,10 @@ export function LiveUpsell() {
   const billing = billingPathFor(user?.role);
   return (
     <div className="surface flex flex-col items-center gap-3 p-8 text-center" data-testid="live-upsell">
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-        <Sparkles className="h-7 w-7" aria-hidden />
-      </div>
-      <h2 className="text-lg font-semibold">{t("live.upsell.title")}</h2>
+      <AreaIcon area="teal" solid size={56}>
+        <Sparkles aria-hidden />
+      </AreaIcon>
+      <h2 className="font-display text-lg font-semibold">{t("live.upsell.title")}</h2>
       <p className="max-w-md text-sm text-muted-foreground">{billing ? t("live.upsell.manager") : t("live.upsell.others")}</p>
       {billing && (
         <Button asChild>
@@ -122,7 +123,7 @@ export function MeetingRoom({ join, title, onClose }: { join: JoinInfo; title: s
 }
 
 /** Join button: asks the API for a join link (only inside the join window) and opens the room. */
-export function JoinButton({ path, title, label, size = "sm", variant = "default", body }: { path: string; title: string; label: string; size?: "sm" | "default" | "lg"; variant?: "default" | "outline" | "soft"; body?: Rec }) {
+export function JoinButton({ path, title, label, size = "sm", variant = "default", body, className }: { path: string; title: string; label: string; size?: "sm" | "default" | "lg"; variant?: "default" | "outline" | "soft"; body?: Rec; className?: string }) {
   const toast = useToast();
   const [room, setRoom] = useState<JoinInfo | null>(null);
   const m = useMutation(() => api.post<JoinInfo>(path, body ?? {}), {
@@ -134,7 +135,7 @@ export function JoinButton({ path, title, label, size = "sm", variant = "default
   });
   return (
     <>
-      <Button size={size} variant={variant} loading={m.pending} onClick={() => void m.run()}>
+      <Button size={size} variant={variant} className={className} loading={m.pending} onClick={() => void m.run()}>
         <PlayCircle /> {label}
       </Button>
       {room && <MeetingRoom join={room} title={title} onClose={() => setRoom(null)} />}
@@ -144,51 +145,133 @@ export function JoinButton({ path, title, label, size = "sm", variant = "default
 
 // ── Rows ──
 
-function when(f: ReturnType<typeof useFormat>, lc: Rec) {
-  return `${f.longDay(lc.startAt)} · ${f.time(lc.startAt)} – ${f.time(lc.endAt)}`;
+/** Calendar day in Pakistan ("2026-12-27"): what "today" and "tomorrow" mean to the school. */
+const pktDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" });
+const pktDay = (v: unknown) => {
+  const d = v instanceof Date ? v : new Date(String(v));
+  return Number.isNaN(d.getTime()) ? "" : pktDayFmt.format(d);
+};
+const DAY_MS = 86400000;
+/** 0 = today, 1 = tomorrow, -1 = yesterday (Pakistan days). */
+const dayOffset = (v: unknown, now = Date.now()) => Math.round((Date.parse(pktDay(v)) - Date.parse(pktDay(new Date(now)))) / DAY_MS);
+
+/** Re-render every 30 s so "starts in 12 min" stays true. */
+function useNow(active: boolean) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const id = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [active]);
+  return now;
 }
 
-export function LiveClassRow({ lc, actions, extra }: { lc: Rec; actions?: React.ReactNode; extra?: React.ReactNode }) {
+/** "Today", "Tomorrow" or "Monday, 28 December". */
+function useDayLabel() {
+  const { t } = useI18n();
+  const f = useFormat();
+  return (v: unknown) => {
+    const off = dayOffset(v);
+    return off === 0 ? `${t("live.day.today")} · ${f.dayMonth(v)}` : off === 1 ? `${t("live.day.tomorrow")} · ${f.dayMonth(v)}` : f.longDay(v);
+  };
+}
+
+/** How long until the class, in words: "Starts in 25 min", "Tomorrow", "In 3 days". Null once it is over. */
+function Countdown({ lc }: { lc: Rec }) {
+  const { t } = useI18n();
+  const status = String(lc.status);
+  const start = new Date(String(lc.startAt)).getTime();
+  const now = useNow(status === "SCHEDULED" && start - Date.now() < DAY_MS);
+  if (status !== "SCHEDULED" || !Number.isFinite(start)) return null;
+  const mins = Math.round((start - now) / 60000);
+  const off = dayOffset(lc.startAt, now);
+  const text =
+    mins <= 0
+      ? t("live.in.now")
+      : mins < 60
+        ? t("live.in.minutes", { n: mins })
+        : off === 0
+          ? mins % 60 === 0
+            ? t("live.in.hours", { h: Math.floor(mins / 60) })
+            : t("live.in.hoursMinutes", { h: Math.floor(mins / 60), m: mins % 60 })
+          : off === 1
+            ? t("live.day.tomorrow")
+            : t("live.in.days", { n: off });
+  const soon = mins < 60;
+  return (
+    <span data-testid="live-countdown" className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold", soon ? "bg-area-teal text-white dark:text-background" : "bg-area-teal/[.12] text-area-teal dark:bg-area-teal/[.16]")}>
+      <Clock className="h-3.5 w-3.5" aria-hidden />
+      {text}
+    </span>
+  );
+}
+
+export function LiveClassRow({ lc, actions, extra, showDay = true }: { lc: Rec; actions?: React.ReactNode; extra?: React.ReactNode; showDay?: boolean }) {
   const { t, tx } = useI18n();
   const f = useFormat();
+  const dayLabel = useDayLabel();
   const status = String(lc.status);
+  const live = status === "LIVE";
+  const off = status === "CANCELLED" || status === "ENDED";
+  const mins = Math.round((new Date(String(lc.endAt)).getTime() - new Date(String(lc.startAt)).getTime()) / 60000);
   return (
-    <li className={cn("flex flex-wrap items-start gap-3 p-4", status === "LIVE" && "bg-destructive/5")}>
-      <div className={cn("mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl", status === "LIVE" ? "bg-destructive/10 text-destructive" : "bg-primary/10 text-primary")}>
-        {status === "LIVE" ? <Radio className="h-5 w-5 animate-pulse" aria-hidden /> : <Video className="h-5 w-5" aria-hidden />}
-      </div>
-      <div className="min-w-0 flex-1 basis-56">
-        <p className="font-semibold leading-snug" dir="auto">
-          {String(lc.title ?? "")}
-        </p>
-        <p className="text-sm text-muted-foreground">
-          {[lc.subject?.name, lc.class?.name && `${lc.class.name}${lc.section?.name ? ` ${lc.section.name}` : ""}`, lc.teacher?.name].filter(Boolean).join(" · ")}
-        </p>
-        <p className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground">
-          <CalendarClock className="h-3.5 w-3.5" aria-hidden />
-          <span className="ltr-nums">{when(f, lc)}</span>
-        </p>
-        {lc.description && (
-          <p className="mt-1 line-clamp-2 text-sm" dir="auto">
-            {String(lc.description)}
-          </p>
+    <li className={cn("surface relative overflow-hidden p-4 sm:p-5", live && "border-destructive/40 bg-destructive/[.04]")}>
+      <span aria-hidden className={cn("absolute inset-y-0 start-0 w-1", live ? "bg-destructive" : off ? "bg-border" : "bg-area-teal")} />
+      <div className="flex items-start gap-3.5">
+        {live ? (
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-destructive text-destructive-foreground">
+            <Radio className="h-5 w-5 animate-pulse motion-reduce:animate-none" aria-hidden />
+          </div>
+        ) : (
+          <AreaIcon area={off ? "slate" : "teal"} size={44} className="shrink-0">
+            <Video aria-hidden />
+          </AreaIcon>
         )}
-        {lc.cancelReason && status === "CANCELLED" && <p className="mt-1 text-xs text-warning">{String(lc.cancelReason)}</p>}
-        {extra}
-      </div>
-      {/* Phones: badges + actions drop under the details instead of squeezing them into a narrow column. */}
-      <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto sm:flex-col sm:items-end">
-        <div className="flex flex-wrap justify-end gap-1.5">
-          <Badge tone={liveTone(status)}>{tx(`live.status.${status}`)}</Badge>
-          {lc.seriesId && (
-            <Badge tone="outline">
-              <Repeat className="h-3 w-3" aria-hidden /> {t("live.weekly")}
-            </Badge>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+            <p className={cn("min-w-0 font-display text-base font-semibold leading-snug", status === "CANCELLED" && "text-muted-foreground line-through")} dir="auto">
+              {String(lc.title ?? "")}
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {status === "SCHEDULED" ? <Countdown lc={lc} /> : <Badge tone={liveTone(status)}>{tx(`live.status.${status}`)}</Badge>}
+              {lc.seriesId && (
+                <Badge tone="outline">
+                  <Repeat className="h-3 w-3" aria-hidden /> {t("live.weekly")}
+                </Badge>
+              )}
+              {lc.provider === "EXTERNAL" && <Badge tone="outline">{t("live.external")}</Badge>}
+            </div>
+          </div>
+          <p className="mt-0.5 flex flex-wrap gap-x-1.5 text-sm text-muted-foreground">
+            {[lc.subject?.name, lc.class?.name && `${lc.class.name}${lc.section?.name ? ` ${lc.section.name}` : ""}`, lc.teacher?.name].filter(Boolean).map((x, i) => (
+              <span key={i} className="inline-flex gap-x-1.5">
+                {i > 0 && <span aria-hidden>·</span>}
+                <bdi>{String(x)}</bdi>
+              </span>
+            ))}
+          </p>
+          <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium">
+            <CalendarClock className="h-4 w-4 shrink-0 text-area-teal" aria-hidden />
+            {showDay && <span>{dayLabel(lc.startAt)}</span>}
+            <bdi className="font-display font-semibold">
+              {f.time(lc.startAt)} – {f.time(lc.endAt)}
+            </bdi>
+            {mins > 0 && <span className="font-normal text-muted-foreground">({t("live.minutes", { n: mins })})</span>}
+          </p>
+          {lc.description && (
+            <p className="mt-2 line-clamp-2 text-sm text-muted-foreground" dir="auto">
+              {String(lc.description)}
+            </p>
           )}
-          {lc.provider === "EXTERNAL" && <Badge tone="outline">{t("live.external")}</Badge>}
+          {lc.cancelReason && status === "CANCELLED" && (
+            <p className="mt-2 text-sm text-warning" dir="auto">
+              {t("live.cancelReason")}: {String(lc.cancelReason)}
+            </p>
+          )}
+          {extra}
         </div>
-        {actions && <div className="flex flex-wrap justify-end gap-2">{actions}</div>}
       </div>
+      {actions && <div className="mt-3.5 flex flex-wrap items-center gap-2 empty:hidden sm:ps-[58px]">{actions}</div>}
     </li>
   );
 }
@@ -228,6 +311,15 @@ export function LiveClassBoard({ query, studentId, manage, upsell = true }: { qu
   const [attendanceFor, setAttendanceFor] = useState<Rec | null>(null);
   const q = useApi<Rec[]>(E.liveClasses.list, { ...(query ?? {}), ...(studentId ? { studentId } : {}), when: tab, page, limit: 20 });
   const items = asList<Rec>(q.data);
+  const dayLabel = useDayLabel();
+  // One heading per day ("Today", "Tomorrow", "Monday, 28 December"), in the order the API sends.
+  const groups: { day: string; label: string; items: Rec[] }[] = [];
+  for (const lc of items) {
+    const day = pktDay(lc.startAt);
+    const last = groups[groups.length - 1];
+    if (last && last.day === day) last.items.push(lc);
+    else groups.push({ day, label: dayLabel(lc.startAt), items: [lc] });
+  }
 
   if (isNotInPlan(q.error)) return upsell ? <LiveUpsell /> : null;
   return (
@@ -245,21 +337,38 @@ export function LiveClassBoard({ query, studentId, manage, upsell = true }: { qu
           { value: "past", label: t("live.tabs.past") },
         ]}
       />
-      <Panel bodyClassName="p-0">
-        {q.initialLoading ? (
-          <div className="p-4">
-            <ListSkeleton rows={4} />
-          </div>
-        ) : q.error && !q.data ? (
-          <ErrorState error={q.error} onRetry={() => void q.reload()} />
-        ) : items.length === 0 ? (
-          <EmptyState icon={<Video className="h-7 w-7" />} title={t("live.none")} description={role === "TEACHER" && tab !== "past" ? t("live.noneTeacher") : undefined} />
-        ) : (
-          <ul className="divide-y">
-            {items.map((lc) => (
+      {q.initialLoading ? (
+        <Panel>
+          <ListSkeleton rows={4} />
+        </Panel>
+      ) : q.error && !q.data ? (
+        <ErrorState error={q.error} onRetry={() => void q.reload()} className="surface" />
+      ) : items.length === 0 ? (
+        <EmptyState
+          className="surface"
+          area="teal"
+          icon={<Video className="h-7 w-7" />}
+          title={tab === "today" ? t("live.noneToday") : tab === "past" ? t("live.nonePast") : t("live.none")}
+          description={role === "TEACHER" && tab !== "past" ? t("live.noneTeacher") : tab === "today" ? t("live.noneTodayHint") : undefined}
+          action={
+            tab === "today" ? (
+              <Button variant="outline" onClick={() => setTab("upcoming")}>
+                {t("live.seeUpcoming")}
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="space-y-5">
+          {groups.map((g) => (
+            <section key={g.day} aria-label={g.label}>
+              {tab !== "today" && <h2 className="mb-2 ps-1 font-display text-sm font-semibold text-muted-foreground">{g.label}</h2>}
+              <ul className="space-y-3">
+                {g.items.map((lc) => (
               <LiveClassRow
                 key={String(lc.id)}
                 lc={lc}
+                showDay={false}
                 extra={
                   <>
                     <MyAttendance lc={lc} />
@@ -273,9 +382,11 @@ export function LiveClassBoard({ query, studentId, manage, upsell = true }: { qu
                 actions={<RowActions lc={lc} role={role} userId={user?.id} manage={manage} studentId={studentId} onEdit={() => setEditing(lc)} onAttendance={() => setAttendanceFor(lc)} />}
               />
             ))}
-          </ul>
-        )}
-      </Panel>
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
       {q.meta && q.meta.totalPages > 1 && <Pagination page={page} totalPages={q.meta.totalPages} total={q.meta.total} onPage={setPage} />}
       {editing && <LiveClassForm lc={editing} onClose={() => setEditing(null)} />}
       {attendanceFor && <AttendanceModal lc={attendanceFor} onClose={() => setAttendanceFor(null)} />}
@@ -325,38 +436,36 @@ function RowActions({ lc, role, userId, manage, studentId, onEdit, onAttendance 
   const staffStartsAt = status === "SCHEDULED" && open && role !== "STUDENT" && role !== "PARENT" ? (lc.startOpensAt ?? (lc.startAt ? new Date(new Date(String(lc.startAt)).getTime() - 30 * 60000).toISOString() : null)) : null;
   const staffOpensAt = useJoinOpensAt(staffStartsAt);
   const whenLabel = (at: string) => (new Date(at).toDateString() === new Date().toDateString() ? f.time(at) : f.dateTime(at));
-  if (opensAt) {
-    return (
-      <Button size="sm" variant="outline" disabled data-testid="live-opens-at">
-        <CalendarClock /> {t("live.opensAt", { time: whenLabel(opensAt) })}
-      </Button>
-    );
-  }
+  const main = "w-full sm:w-auto sm:min-w-40";
+  /** Not a greyed-out button: a plain line that says when the button will be here. */
+  const waitLine = (testId: string, text: string) => (
+    <p data-testid={testId} className="inline-flex min-h-11 w-full items-center gap-2 rounded-xl bg-muted px-3.5 py-2 text-sm font-medium text-muted-foreground sm:w-auto">
+      <CalendarClock className="h-4 w-4 shrink-0" aria-hidden />
+      <span>{text}</span>
+    </p>
+  );
+  if (opensAt) return waitLine("live-opens-at", t("live.opensAt", { time: whenLabel(opensAt) }));
   return (
     <>
-      {staffOpensAt ? (
-        <Button size="sm" variant="outline" disabled data-testid="live-starts-from">
-          <CalendarClock /> {role === "TEACHER" ? t("live.startsFrom", { time: whenLabel(staffOpensAt) }) : t("live.opensAt", { time: whenLabel(staffOpensAt) })}
-        </Button>
-      ) : open && role === "PARENT" && parentKids.length > 1 && !studentId ? (
-        parentKids.map((k) => <JoinButton key={String(k.id)} path={joinPath} title={String(lc.title)} label={t("live.joinAs", { name: String(k.name).split(" ")[0] ?? "" })} body={{ studentId: k.id }} />)
-      ) : (
-        open && <JoinButton path={joinPath} title={String(lc.title)} label={joinLabel} body={role === "PARENT" && studentId ? { studentId } : undefined} />
-      )}
+      {staffOpensAt
+        ? waitLine("live-starts-from", role === "TEACHER" ? t("live.startsFrom", { time: whenLabel(staffOpensAt) }) : t("live.opensAt", { time: whenLabel(staffOpensAt) }))
+        : open && role === "PARENT" && parentKids.length > 1 && !studentId
+          ? parentKids.map((k) => <JoinButton key={String(k.id)} size="default" className={main} path={joinPath} title={String(lc.title)} label={t("live.joinAs", { name: String(k.name).split(" ")[0] ?? "" })} body={{ studentId: k.id }} />)
+          : open && <JoinButton size={status === "LIVE" ? "lg" : "default"} className={main} path={joinPath} title={String(lc.title)} label={joinLabel} body={role === "PARENT" && studentId ? { studentId } : undefined} />}
       {canManage && role === "TEACHER" && status !== "CANCELLED" && (
         <Button size="sm" variant="outline" onClick={onAttendance}>
           <Users /> {t("live.att.title")}
         </Button>
       )}
       {canManage && status !== "CANCELLED" && (
-        <Button size="sm" variant="ghost" onClick={onEdit}>
-          {status === "ENDED" ? (lc.recordingUrl ? t("live.changeRecording") : t("live.addRecording")) : t("common.edit")}
+        <Button size="sm" variant="outline" onClick={onEdit}>
+          <Pencil /> {status === "ENDED" ? (lc.recordingUrl ? t("live.changeRecording") : t("live.addRecording")) : t("common.edit")}
         </Button>
       )}
       {canManage && status === "LIVE" && (
         <Button
           size="sm"
-          variant="ghost"
+          variant="outline"
           loading={end.pending}
           onClick={async () => {
             if (await confirm({ title: t("live.end"), body: t("live.endConfirm"), danger: true, confirmLabel: t("live.end") })) void end.run();
@@ -366,7 +475,7 @@ function RowActions({ lc, role, userId, manage, studentId, onEdit, onAttendance 
         </Button>
       )}
       {canManage && status === "SCHEDULED" && (
-        <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setCancelOpen(true)}>
+        <Button size="sm" variant="ghost" className="ms-auto text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setCancelOpen(true)}>
           <XCircle /> {t("live.cancel")}
         </Button>
       )}
@@ -431,6 +540,7 @@ export const toIso = (date: string, time: string) => pktToISO(date, time);
 
 export function LiveClassForm({ lc, onClose }: { lc?: Rec | null; onClose: () => void }) {
   const { t } = useI18n();
+  const f = useFormat();
   const toast = useToast();
   const editing = !!lc;
   const ended = lc?.status === "ENDED";
@@ -495,85 +605,201 @@ export function LiveClassForm({ lc, onClose }: { lc?: Rec | null; onClose: () =>
   );
   const fe = m.fieldErrors;
   const urlOk = form.provider !== "EXTERNAL" || (editing && !form.externalUrl && lc?.provider === "EXTERNAL") || (isHttpUrl(form.externalUrl) && /^https:/i.test(form.externalUrl.trim()));
-  const ready = form.title.trim().length >= 2 && form.date && form.start && form.end && form.end > form.start && urlOk && (editing || (sel.classId && sel.sectionId && sel.subjectId));
+  // The button stays enabled: a tap with something missing points at the first missing thing.
+  const missing: { key: string; text: string } | null =
+    !editing && !(sel.classId && sel.sectionId && sel.subjectId)
+      ? { key: "class", text: t("live.need.class") }
+      : form.title.trim().length < 2
+        ? { key: "title", text: t("live.need.title") }
+        : !ended && !(form.date && form.start && form.end)
+          ? { key: "time", text: t("live.need.time") }
+          : !ended && form.end <= form.start
+            ? { key: "time", text: t("live.need.endAfter") }
+            : !ended && !urlOk
+              ? { key: "url", text: t("live.need.url") }
+              : null;
+  const [asked, setAsked] = useState(false);
+  const need = (key: string) => (asked && missing?.key === key ? missing.text : undefined);
+  const submit = () => {
+    if (missing) {
+      setAsked(true);
+      window.setTimeout(() => document.querySelector<HTMLElement>(`[data-need="${missing.key}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 0);
+      return;
+    }
+    void m.run();
+  };
+  // Date as three taps: today, tomorrow, or another day.
+  const today = localDate(new Date());
+  const tomorrow = localDate(new Date(Date.now() + 86400000));
+  const [otherDate, setOtherDate] = useState(form.date !== today && form.date !== tomorrow);
+  // Length as chips; "other" shows the end time box.
+  const toMin = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5));
+  const length = form.start && form.end ? toMin(form.end) - toMin(form.start) : 0;
+  const LENGTHS = [30, 40, 60];
+  const [otherLength, setOtherLength] = useState(!LENGTHS.includes(length));
+  const addMin = (start: string, n: number) => {
+    const v = Math.min(toMin(start) + n, 23 * 60 + 59);
+    return `${String(Math.floor(v / 60)).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`;
+  };
+  const [more, setMore] = useState(form.provider === "EXTERNAL" || (editing && !!lc?.seriesId));
+  const chip = (on: boolean) =>
+    cn(
+      "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-medium transition duration-150 active:scale-[0.97]",
+      on ? "border-primary bg-primary text-primary-foreground shadow-soft dark:shadow-none" : "border-border bg-card text-foreground/85 hover:border-primary/40 hover:bg-primary/[.05]"
+    );
   return (
     <Modal
       open
       onOpenChange={(o) => !o && onClose()}
       title={editing ? t("live.edit") : t("live.schedule")}
+      description={editing ? undefined : t("live.form.intro")}
       size="lg"
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button onClick={() => void m.run()} loading={m.pending} disabled={!ready}>
+          <Button onClick={submit} loading={m.pending}>
             {editing ? t("common.saveChanges") : t("live.schedule")}
           </Button>
         </>
       }
     >
-      <div className="space-y-4">
+      <div className="space-y-5">
         {!editing && (
-          <FormGrid cols={3}>
-            <ClassSectionPicker value={sel} onChange={setSel} withSubject />
-          </FormGrid>
+          <div data-need="class">
+            <FormGrid cols={3}>
+              <ClassSectionPicker value={sel} onChange={setSel} withSubject />
+            </FormGrid>
+            {need("class") && <FormError message={need("class")} />}
+          </div>
         )}
-        <Field label={t("live.form.title")} error={fe.title}>
-          <Input value={form.title} maxLength={200} onChange={(e) => set({ title: e.target.value })} />
-        </Field>
-        <Field label={t("live.form.description")} optional error={fe.description}>
-          <Textarea rows={3} value={form.description} maxLength={5000} onChange={(e) => set({ description: e.target.value })} />
-        </Field>
-        {ended ? (
-          <Field label={t("live.form.recording")} hint={t("live.form.recordingHint")} error={fe.recordingUrl}>
-            <Input type="url" inputMode="url" placeholder="https://" value={form.recordingUrl} onChange={(e) => set({ recordingUrl: e.target.value })} />
+        <div data-need="title">
+          <Field label={t("live.form.title")} error={fe.title ?? need("title")}>
+            <Input value={form.title} maxLength={200} placeholder={t("live.form.titlePh")} onChange={(e) => set({ title: e.target.value })} />
           </Field>
+        </div>
+        {ended ? (
+          <>
+            <Field label={t("live.form.description")} optional error={fe.description}>
+              <Textarea rows={2} value={form.description} maxLength={5000} onChange={(e) => set({ description: e.target.value })} />
+            </Field>
+            <Field label={t("live.form.recording")} hint={t("live.form.recordingHint")} error={fe.recordingUrl}>
+              <Input type="url" inputMode="url" placeholder="https://" value={form.recordingUrl} onChange={(e) => set({ recordingUrl: e.target.value })} />
+            </Field>
+          </>
         ) : (
           <>
-            <FormGrid cols={3}>
-              <Field label={t("live.form.date")} error={fe.startAt}>
-                <Input type="date" value={form.date} onChange={(e) => set({ date: e.target.value })} />
-              </Field>
-              <Field label={t("live.form.start")}>
-                <Input type="time" value={form.start} onChange={(e) => set({ start: e.target.value })} />
-              </Field>
-              <Field label={t("live.form.end")} error={fe.endAt}>
-                <Input type="time" value={form.end} onChange={(e) => set({ end: e.target.value })} />
-              </Field>
-            </FormGrid>
-            <Field label={t("live.form.video")}>
-              <Select
-                value={form.provider}
-                onChange={(e) => set({ provider: e.target.value as "JITSI" | "EXTERNAL" })}
-                options={[
-                  { value: "JITSI", label: t("live.form.jitsi") },
-                  { value: "EXTERNAL", label: t("live.form.external") },
-                ]}
-              />
-            </Field>
-            {form.provider === "EXTERNAL" && (
-              <Field label={t("live.form.externalUrl")} error={fe.externalUrl}>
-                <Input type="url" inputMode="url" placeholder="https://meet.google.com/…" value={form.externalUrl} onChange={(e) => set({ externalUrl: e.target.value })} />
-              </Field>
-            )}
-            {!editing && (
-              <div className="flex flex-wrap items-end gap-4">
-                <label className="flex items-center gap-2 text-sm">
-                  <Checkbox checked={form.repeat} onChange={(e) => set({ repeat: e.target.checked })} /> {t("live.form.repeat")}
-                </label>
-                {form.repeat && (
-                  <Field label={t("live.form.weeks")} className="w-40">
-                    <Input type="number" inputMode="numeric" min={2} max={26} value={form.weeks} onChange={(e) => set({ weeks: e.target.value })} />
+            <div data-need="time" className="space-y-4">
+              <div>
+                <p className="mb-1.5 text-sm font-medium">{t("live.form.day")}</p>
+                <div role="radiogroup" aria-label={t("live.form.day")} className="flex flex-wrap gap-2">
+                  <button type="button" role="radio" aria-checked={!otherDate && form.date === today} className={chip(!otherDate && form.date === today)} onClick={() => (setOtherDate(false), set({ date: today }))}>
+                    {t("live.day.today")}
+                  </button>
+                  <button type="button" role="radio" aria-checked={!otherDate && form.date === tomorrow} className={chip(!otherDate && form.date === tomorrow)} onClick={() => (setOtherDate(false), set({ date: tomorrow }))}>
+                    {t("live.day.tomorrow")}
+                  </button>
+                  <button type="button" role="radio" aria-checked={otherDate} className={chip(otherDate)} onClick={() => setOtherDate(true)}>
+                    {t("live.form.otherDay")}
+                  </button>
+                </div>
+                {otherDate && (
+                  <Field label={t("live.form.date")} error={fe.startAt} className="mt-3 max-w-56">
+                    <Input type="date" value={form.date} min={editing ? undefined : today} onChange={(e) => set({ date: e.target.value })} />
                   </Field>
                 )}
               </div>
-            )}
-            {editing && lc?.seriesId && (
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={form.applyToSeries} onChange={(e) => set({ applyToSeries: e.target.checked })} /> {t("live.form.applySeries")}
-              </label>
-            )}
+              <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+                <Field label={t("live.form.start")} error={otherDate ? undefined : fe.startAt} className="w-36">
+                  <Input type="time" value={form.start} onChange={(e) => set({ start: e.target.value, ...(otherLength || !e.target.value ? {} : { end: addMin(e.target.value, length > 0 ? length : 40) }) })} />
+                </Field>
+                <div className="min-w-0">
+                  <p className="mb-1.5 text-sm font-medium">{t("live.form.length")}</p>
+                  <div role="radiogroup" aria-label={t("live.form.length")} className="flex flex-wrap gap-2">
+                    {LENGTHS.map((n) => (
+                      <button key={n} type="button" role="radio" aria-checked={!otherLength && length === n} className={chip(!otherLength && length === n)} onClick={() => (setOtherLength(false), form.start && set({ end: addMin(form.start, n) }))}>
+                        {t("live.minutes", { n })}
+                      </button>
+                    ))}
+                    <button type="button" role="radio" aria-checked={otherLength} className={chip(otherLength)} onClick={() => setOtherLength(true)}>
+                      {t("live.form.otherLength")}
+                    </button>
+                  </div>
+                </div>
+              </div>
+              {otherLength && (
+                <Field label={t("live.form.end")} error={fe.endAt} className="w-36">
+                  <Input type="time" value={form.end} onChange={(e) => set({ end: e.target.value })} />
+                </Field>
+              )}
+              {need("time") ? (
+                <FormError message={need("time")} />
+              ) : (
+                form.date &&
+                form.start &&
+                form.end > form.start && (
+                  <p className="flex flex-wrap items-center gap-x-2 rounded-xl bg-area-teal/[.08] px-3.5 py-2.5 text-sm font-medium" data-testid="live-form-summary">
+                    <CalendarClock className="h-4 w-4 shrink-0 text-area-teal" aria-hidden />
+                    <span>{f.longDay(toIso(form.date, form.start))}</span>
+                    <bdi className="font-display font-semibold">
+                      {f.time(toIso(form.date, form.start))} – {f.time(toIso(form.date, form.end))}
+                    </bdi>
+                  </p>
+                )
+              )}
+              {!otherLength && fe.endAt && <FormError message={fe.endAt} />}
+            </div>
+            <Field label={t("live.form.description")} optional error={fe.description}>
+              <Textarea rows={2} value={form.description} maxLength={5000} onChange={(e) => set({ description: e.target.value })} />
+            </Field>
+            <div className="rounded-2xl border">
+              <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-2 text-start text-sm font-semibold">
+                <span>
+                  {t("live.form.more")}
+                  <span className="ms-2 font-normal text-muted-foreground">{t("live.form.moreHint")}</span>
+                </span>
+                <ChevronDown className={cn("h-4 w-4 shrink-0 transition-transform", more && "rotate-180")} aria-hidden />
+              </button>
+              {more && (
+                <div className="space-y-4 border-t p-4">
+                  <Field label={t("live.form.video")}>
+                    <Select
+                      value={form.provider}
+                      onChange={(e) => set({ provider: e.target.value as "JITSI" | "EXTERNAL" })}
+                      options={[
+                        { value: "JITSI", label: t("live.form.jitsi") },
+                        { value: "EXTERNAL", label: t("live.form.external") },
+                      ]}
+                    />
+                  </Field>
+                  {form.provider === "EXTERNAL" && (
+                    <div data-need="url">
+                      <Field label={t("live.form.externalUrl")} error={fe.externalUrl ?? need("url")}>
+                        <Input type="url" inputMode="url" placeholder="https://meet.google.com/…" value={form.externalUrl} onChange={(e) => set({ externalUrl: e.target.value })} />
+                      </Field>
+                    </div>
+                  )}
+                  {!editing && (
+                    <div className="flex flex-wrap items-end gap-4">
+                      <label className="flex min-h-11 items-center gap-2 text-sm">
+                        <Checkbox checked={form.repeat} onChange={(e) => set({ repeat: e.target.checked })} /> {t("live.form.repeat")}
+                      </label>
+                      {form.repeat && (
+                        <Field label={t("live.form.weeks")} className="w-40">
+                          <Input type="number" inputMode="numeric" min={2} max={26} value={form.weeks} onChange={(e) => set({ weeks: e.target.value })} />
+                        </Field>
+                      )}
+                    </div>
+                  )}
+                  {editing && lc?.seriesId && (
+                    <label className="flex min-h-11 items-center gap-2 text-sm">
+                      <Checkbox checked={form.applyToSeries} onChange={(e) => set({ applyToSeries: e.target.checked })} /> {t("live.form.applySeries")}
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
           </>
         )}
         <FormError message={m.error && !Object.keys(fe).length ? m.error.message : undefined} />
@@ -627,7 +853,7 @@ export function AttendanceModal({ lc, onClose }: { lc: Rec; onClose: () => void 
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground ltr-nums">{t("live.att.summary", { present: num(s.present), late: num(s.late), absent: num(s.absent) })}</p>
-          <ul className="divide-y rounded-lg border">
+          <ul className="divide-y rounded-2xl border">
             {students.map((st) => {
               const sid = String(st.studentId);
               const cur = edits[sid] ?? (st.status ? String(st.status) : "");
@@ -652,7 +878,7 @@ export function AttendanceModal({ lc, onClose }: { lc: Rec; onClose: () => void 
                         role="radio"
                         aria-checked={cur === v}
                         onClick={() => setEdits((e) => ({ ...e, [sid]: v }))}
-                        className={cn("rounded-full border px-2.5 py-1 text-xs font-medium transition-colors", cur === v ? "border-transparent bg-primary text-primary-foreground" : "hover:bg-muted")}
+                        className={cn("min-h-9 rounded-full border px-3 py-1 text-[13px] font-medium transition-colors", cur === v ? (v === "ABSENT" ? "border-transparent bg-destructive text-destructive-foreground" : v === "LATE" ? "border-transparent bg-warning text-warning-foreground" : "border-transparent bg-primary text-primary-foreground") : "hover:bg-muted")}
                       >
                         {tx(`live.att.${v}`)}
                       </button>

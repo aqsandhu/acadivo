@@ -3,10 +3,12 @@
 /** Report panels used by the principal (and administration where the API shape matches). */
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AlertTriangle, BellRing, CheckCircle2, FileText, HandCoins, MessageCircle, PenLine, Phone, Trophy, UserCheck } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { ExportMenu } from "@/components/feature/admin/PeopleImportExport";
+import { MenuItem, RowMenu } from "@/components/feature/school/RowMenu";
 import { useApi, useMutation } from "@/lib/api/hooks";
 import { asList, fullName, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
@@ -286,6 +288,7 @@ export function FeeDefaulters({
   const { t } = useI18n();
   const f = useFormat();
   const toast = useToast();
+  const router = useRouter();
   const [classId, setClassId] = useState("");
   const [page, setPage] = useState(1);
   const [remind, setRemind] = useState<{ studentIds?: string[] } | null>(null);
@@ -401,16 +404,16 @@ export function FeeDefaulters({
                       </Link>
                     </Button>
                   ) : null}
-                  <Button size="sm" variant="ghost" onClick={() => setRemind({ studentIds: [id] })} aria-label={`${t("school.reports.ownMessage")} — ${String(r.name ?? "")}`}>
-                    <PenLine /> <span className="hidden 2xl:inline">{t("school.reports.ownMessage")}</span>
-                  </Button>
-                  {p && (
-                    <Button asChild size="sm" variant="ghost" aria-label={`${t("school.people.message")} — ${String(p.name ?? fullName(p))}`}>
-                      <Link href={`/messages?with=${encodeURIComponent(String(p.id ?? p.userId))}`}>
-                        <MessageCircle /> <span className="hidden 2xl:inline">{t("school.people.message")}</span>
-                      </Link>
-                    </Button>
-                  )}
+                  <RowMenu words label={`${t("common.more")} — ${String(r.name ?? "")}`}>
+                    <MenuItem icon={<PenLine />} onSelect={() => setRemind({ studentIds: [id] })}>
+                      {t("school.reports.ownMessage")}
+                    </MenuItem>
+                    {p && (
+                      <MenuItem icon={<MessageCircle />} onSelect={() => router.push(`/messages?with=${encodeURIComponent(String(p.id ?? p.userId))}`)}>
+                        {t("school.people.message")} — {String(p.name ?? fullName(p))}
+                      </MenuItem>
+                    )}
+                  </RowMenu>
                 </div>
               );
             },
@@ -541,8 +544,9 @@ export function TeacherActivity({ path = E.principal.teacherActivity }: { path?:
               </div>
             ),
           },
-          { key: "att", header: t("school.reports.attendanceMarked"), meta: true, cell: (r) => f.number(pickNum(r, "attendanceMarked")), align: "end" },
-          { key: "hw", header: t("school.reports.homeworkPosted"), meta: true, cell: (r) => f.number(pickNum(r, "homeworkPosted")), align: "end" },
+          // On a phone these two sit in one quiet line, so each number keeps its word.
+          { key: "att", header: t("school.reports.attendanceMarked"), meta: true, cell: (r) => <><span className="md:hidden">{t("school.reports.attendanceMarked")}: </span>{f.number(pickNum(r, "attendanceMarked"))}</>, align: "end" },
+          { key: "hw", header: t("school.reports.homeworkPosted"), meta: true, cell: (r) => <><span className="md:hidden">{t("school.reports.homeworkPosted")}: </span>{f.number(pickNum(r, "homeworkPosted"))}</>, align: "end" },
           { key: "gr", header: t("school.reports.graded"), cell: (r) => f.number(pickNum(r, "submissionsGraded")), align: "end", mobileHidden: true },
           { key: "qa", header: t("school.reports.answered"), cell: (r) => f.number(pickNum(r, "questionsAnswered")), align: "end", mobileHidden: true },
           {

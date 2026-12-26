@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { CheckCircle2, Clock, FlaskConical, RotateCcw, XCircle } from "lucide-react";
+import { Clock, FlaskConical, RotateCcw, XCircle } from "lucide-react";
 import { ApiError, api } from "@/lib/api/client";
 import { billingApi, clearPendingCheckout, pendingCheckout, type PendingCheckout } from "@/lib/api/billing";
 import { billingPathFor } from "@/lib/hooks/billing";
@@ -14,6 +14,7 @@ import { homeFor } from "@/lib/auth/roles";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { Button } from "@/components/ui/button";
+import { DrawnTick } from "@/components/ui/drawn-tick";
 import { FormError } from "@/components/ui/field";
 import { ReceiptButton } from "@/components/learner/ReceiptButton";
 
@@ -106,19 +107,19 @@ export default function MockCheckout() {
       ? `${homeFor(user.role)}/fees`
       : "/";
 
+  const badge = (cls: string, icon: React.ReactNode) => <div className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-[20px] ${cls}`}>{icon}</div>;
   return (
     <div className="page-container flex justify-center">
-      <div className="surface w-full max-w-md p-6 text-center">
+      <div className="surface relative w-full max-w-md overflow-hidden p-5 text-center sm:p-7">
+        <span aria-hidden className="absolute inset-x-0 top-0 h-1.5 bg-area-marigold" />
         {done === "expired" ? (
           <div data-testid="checkout-expired">
-            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-warning/10 text-warning">
-              <Clock className="h-8 w-8" />
-            </div>
-            <p className="text-lg font-semibold" role="status">
+            {badge("bg-warning/10 text-warning", <Clock className="h-8 w-8" />)}
+            <p className="font-display text-lg font-semibold" role="status">
               {t("ai.checkout.expired")}
             </p>
-            <div className="mt-6 flex justify-center">
-              <Button asChild>
+            <div className="mt-6">
+              <Button asChild size="lg" className="w-full">
                 <Link href={back}>
                   <RotateCcw /> {t("ai.checkout.startAgain")}
                 </Link>
@@ -127,10 +128,8 @@ export default function MockCheckout() {
           </div>
         ) : done ? (
           <>
-            <div className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl ${done === "ok" ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"}`}>
-              {done === "ok" ? <CheckCircle2 className="h-8 w-8" /> : <XCircle className="h-8 w-8" />}
-            </div>
-            <p className="text-lg font-semibold" role="status">
+            {done === "ok" ? <DrawnTick size={72} className="mx-auto mb-4" /> : badge("bg-destructive/10 text-destructive", <XCircle className="h-8 w-8" />)}
+            <p className="font-display text-xl font-semibold" role="status">
               {done === "ok"
                 ? billing
                   ? billing.kind === "studentAi"
@@ -141,42 +140,47 @@ export default function MockCheckout() {
                   ? t("ai.checkout.failed")
                   : t("family.fees.failedOk")}
             </p>
-            {done === "ok" && !billing && receiptNo && <p className="mt-1 text-sm text-muted-foreground ltr-nums">{t("family.fees.receiptNo", { no: receiptNo })}</p>}
-            <div className="mt-6 flex flex-col items-stretch gap-2 sm:flex-row sm:justify-center">
+            {done === "ok" && amountParam > 0 && <p className="num-block mt-2 font-display text-2xl font-semibold text-success">{f.money(amountParam)}</p>}
+            {done === "ok" && !billing && receiptNo && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                <bdi className="ltr-nums whitespace-nowrap">{t("family.fees.receiptNo", { no: receiptNo })}</bdi>
+              </p>
+            )}
+            <div className="mt-6 flex flex-col items-stretch gap-2">
               {done === "ok" && !billing && <ReceiptButton paymentId={paymentId} receiptNumber={receiptNo ?? paymentId} />}
-              <Button asChild variant={done === "ok" && !billing ? "outline" : "default"}>
+              <Button asChild size="lg" variant={done === "ok" && !billing ? "outline" : "default"}>
                 <Link href={back}>{billing ? t("ai.checkout.back") : t("family.fees.backToFees")}</Link>
               </Button>
             </div>
           </>
         ) : (
           <>
-            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-info/10 text-info">
-              <FlaskConical className="h-8 w-8" />
-            </div>
-            <h1 className="text-xl font-bold">{t("family.fees.mockTitle")}</h1>
+            <p className="mx-auto mb-4 inline-flex items-center gap-1.5 rounded-full bg-info/10 px-3 py-1 text-xs font-semibold text-info">
+              <FlaskConical className="h-3.5 w-3.5" aria-hidden /> {t("family.fees.mockBadge")}
+            </p>
+            <h1 className="font-display text-xl font-semibold">{t("family.fees.mockTitle")}</h1>
             <p className="mt-2 text-sm text-muted-foreground">{t("family.fees.mockBody")}</p>
             {(forLabel || amountParam > 0) && (
-              <div className="mt-4 rounded-xl border bg-card px-4 py-3 text-start" data-testid="checkout-summary">
-                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("family.fees.mockPaying")}</p>
-                <div className="mt-1 flex items-baseline justify-between gap-3">
-                  <p className="min-w-0 text-sm font-medium" dir="auto">
-                    {forLabel ?? "—"}
-                  </p>
-                  {amountParam > 0 && <p className="shrink-0 text-xl font-bold ltr-nums">{f.money(amountParam)}</p>}
-                </div>
+              <div className="mt-5 rounded-[14px] bg-area-marigold/[.10] px-4 py-4 dark:bg-area-marigold/[.14]" data-testid="checkout-summary">
+                <p className="text-xs font-semibold text-muted-foreground">{t("family.fees.mockPaying")}</p>
+                <p className="mt-0.5 text-[15px] font-medium" dir="auto">
+                  {forLabel ?? "—"}
+                </p>
+                {amountParam > 0 && <p className="num-block mt-2 font-display text-[32px] font-semibold leading-none">{f.money(amountParam)}</p>}
               </div>
             )}
-            <p className="mt-3 break-all rounded-lg bg-muted px-3 py-2 font-mono text-xs ltr-nums">{decodeURIComponent(String(params.ref))}</p>
-            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
-              <Button variant="outline" onClick={() => void confirm(false)} disabled={m.pending || !paymentId}>
-                {t("family.fees.mockFail")}
-              </Button>
-              <Button onClick={() => void confirm(true)} loading={m.pending} disabled={!paymentId}>
+            <div className="mt-6 flex flex-col gap-2.5">
+              <Button size="lg" onClick={() => void confirm(true)} loading={m.pending} disabled={!paymentId}>
                 {t("family.fees.mockSucceed")}
+              </Button>
+              <Button variant="ghost" onClick={() => void confirm(false)} disabled={m.pending || !paymentId}>
+                {t("family.fees.mockFail")}
               </Button>
             </div>
             <FormError message={m.error?.message} />
+            <p className="mt-4 break-all text-[11px] text-muted-foreground/80">
+              <bdi className="font-mono ltr-nums">{decodeURIComponent(String(params.ref))}</bdi>
+            </p>
           </>
         )}
       </div>

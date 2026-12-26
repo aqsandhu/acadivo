@@ -152,6 +152,10 @@ export const ai = {
       "آپ کے بچے کے سوالوں کے لیے اختیاری اے آئی مددگار۔ ادارے کا عام استعمال مفت ہی رہے گا۔",
     ],
     redirecting: ["Opening the payment page…", "ادائیگی کا صفحہ کھل رہا ہے…"],
+    howTitle: ["How it works", "یہ کیسے کام کرتا ہے"],
+    how1: ["Your child asks the teacher a question, as always.", "آپ کا بچہ ہمیشہ کی طرح استاد سے سوال پوچھتا ہے۔"],
+    how2: ["When the teacher answers, your child taps one button and the AI explains the answer step by step.", "استاد کے جواب پر بچہ ایک بٹن دباتا ہے اور اے آئی وہ جواب آسان قدموں میں سمجھا دیتا ہے۔"],
+    how3: ["You can stop any month. Nothing else in the app changes.", "آپ کسی بھی مہینے بند کر سکتے ہیں۔ ایپ میں باقی سب کچھ ویسا ہی رہتا ہے۔"],
   },
   billing: {
     title: ["Our plan & billing", "ہمارا پلان اور بلنگ"],

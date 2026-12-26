@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api/client";
 import { usePlans, useStudentAi } from "@/lib/hooks/billing";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
+import { AreaIcon } from "@/components/ui/area-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
@@ -49,27 +50,34 @@ export function StudentAiPlanCard({
   const daily = st?.dailyLimit || p.plans?.student.dailyLimit || 0;
 
   if (st?.active) {
+    const pct = daily > 0 ? Math.min(100, Math.round((st.usedToday / daily) * 100)) : 0;
     return (
-      <div
-        data-testid="student-ai-active"
-        className={cn(
-          "flex items-center gap-3 rounded-xl border border-success/30 bg-success/10 p-3",
-          className
-        )}
-      >
-        <CheckCircle2 className="h-5 w-5 shrink-0 text-success" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold">
-            {t("ai.plan.title")} · <span className="text-success">{t("ai.plan.active")}</span>
-          </p>
-          <p className="text-xs text-muted-foreground ltr-nums" data-testid="student-ai-today">
-            {t(st.onFallbackModel ? "ai.plan.activeFallback" : "ai.plan.activeToday", {
-              used: f.number(st.usedToday),
-              limit: f.number(daily),
-              date: f.date(st.renewsAt),
-            })}
-          </p>
+      <div data-testid="student-ai-active" className={cn("surface relative overflow-hidden border-success/35 bg-success/[.06] p-4", className)}>
+        <div className="flex items-center gap-3.5">
+          <AreaIcon area="violet" solid size={44} className="shrink-0">
+            <Sparkles aria-hidden />
+          </AreaIcon>
+          <div className="min-w-0 flex-1">
+            <p className="flex flex-wrap items-center gap-x-2 font-display text-[15px] font-semibold leading-snug">
+              <span>{t("ai.plan.title")}</span>
+              <span className="inline-flex items-center gap-1 text-sm text-success">
+                <CheckCircle2 className="h-4 w-4" aria-hidden /> {t("ai.plan.active")}
+              </span>
+            </p>
+            <p className="mt-0.5 text-[13px] text-muted-foreground" data-testid="student-ai-today">
+              {t(st.onFallbackModel ? "ai.plan.activeFallback" : "ai.plan.activeToday", {
+                used: f.number(st.usedToday),
+                limit: f.number(daily),
+                date: f.date(st.renewsAt),
+              })}
+            </p>
+          </div>
         </div>
+        {daily > 0 && (
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-area-violet/15" role="progressbar" aria-valuemin={0} aria-valuemax={daily} aria-valuenow={Math.min(st.usedToday, daily)} aria-label={t("ai.plan.title")}>
+            <div className="h-full rounded-full bg-area-violet transition-[width] duration-300" style={{ width: `${pct}%` }} />
+          </div>
+        )}
       </div>
     );
   }
@@ -102,23 +110,15 @@ export function StudentAiPlanCard({
     <section
       data-testid="student-ai-plan"
       aria-label={t("ai.plan.title")}
-      className={cn(
-        "overflow-hidden rounded-xl border border-primary/25 bg-gradient-to-br from-primary/10 via-transparent to-chart-5/10",
-        compact ? "p-3" : "p-4 sm:p-5",
-        className
-      )}
+      className={cn("surface relative overflow-hidden border-area-violet/35 bg-area-violet/[.06]", compact ? "p-3.5" : "p-4 sm:p-6", className)}
     >
-      <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-          {childName ? (
-            <GraduationCap className="h-5 w-5" aria-hidden />
-          ) : (
-            <Sparkles className="h-5 w-5" aria-hidden />
-          )}
-        </div>
+      <div className="flex items-start gap-3.5">
+        <AreaIcon area="violet" solid size={compact ? 40 : 48} className="shrink-0">
+          {childName ? <GraduationCap aria-hidden /> : <Sparkles aria-hidden />}
+        </AreaIcon>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-semibold">{t("ai.plan.title")}</h3>
+            <h3 className="font-display text-base font-semibold leading-snug">{t("ai.plan.title")}</h3>
             {st && <Badge tone="neutral">{t("ai.plan.notActive")}</Badge>}
           </div>
           <p className="mt-0.5 text-sm text-muted-foreground">
@@ -127,24 +127,24 @@ export function StudentAiPlanCard({
         </div>
       </div>
       {!compact && (
-        <ul className="mt-3 space-y-1.5 text-sm">
+        <ul className="mt-4 space-y-2 text-sm">
           {points.map((x) => (
-            <li key={x} className="flex gap-2">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden /> {x}
+            <li key={x} className="flex gap-2.5">
+              <CheckCircle2 className="mt-0.5 h-[18px] w-[18px] shrink-0 text-success" aria-hidden /> <span>{x}</span>
             </li>
           ))}
         </ul>
       )}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+      <div className={cn("flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between", compact ? "mt-3" : "mt-5 border-t border-area-violet/20 pt-4")}>
         {price > 0 ? (
-          <p className="text-lg font-bold ltr-nums" data-testid="student-ai-price">
+          <p className="font-display text-xl font-semibold" data-testid="student-ai-price">
             {t("ai.plan.price", { price: f.money(price) })}
           </p>
         ) : (
           <span />
         )}
         {!notCurrent && (
-          <Button onClick={() => void buy()} loading={busy} className="min-w-36">
+          <Button onClick={() => void buy()} loading={busy} size={compact ? "default" : "lg"} className="w-full sm:w-auto sm:min-w-44">
             <Sparkles />{" "}
             {childName ? t("ai.plan.buyFor", { name: childName }) : t("ai.plan.subscribe")}
           </Button>

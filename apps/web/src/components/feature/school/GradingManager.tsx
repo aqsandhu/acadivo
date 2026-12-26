@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2, Eye, EyeOff, Pencil, Plus, Sigma, Trash2, Wand2 } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
@@ -9,11 +9,14 @@ import { asList, pickNum } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useClasses } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { currentAcademicYear } from "@/lib/utils";
+import { cn, currentAcademicYear } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ChipGroup } from "@/components/ui/chips";
+import { DrawnTick } from "@/components/ui/drawn-tick";
+import { MenuItem, RowMenu } from "@/components/feature/school/RowMenu";
 import { useConfirm } from "@/components/ui/confirm";
 import { Modal } from "@/components/ui/dialog";
 import { Field, FormError, FormGrid } from "@/components/ui/field";
@@ -62,12 +65,14 @@ export function GradingManager() {
   return (
     <div className="page-container">
       <PageHeader icon={<Sigma />} title={t("school.grading.title")} description={t("school.grading.subtitle")} />
-      <div className="grid gap-6 xl:grid-cols-5">
+      <div className="grid items-start gap-6 xl:grid-cols-5">
+        <CompilePanel />
         <Panel
           className="xl:col-span-3"
           title={t("school.grading.schemes")}
+          description={t("school.grading.schemesSub")}
           action={
-            <Button size="sm" onClick={() => setEdit(null)}>
+            <Button variant="outline" onClick={() => setEdit(null)}>
               <Plus /> {t("school.grading.newScheme")}
             </Button>
           }
@@ -77,57 +82,73 @@ export function GradingManager() {
           ) : q.error && !q.data ? (
             <ErrorState error={q.error} onRetry={() => void q.reload()} />
           ) : schemes.length === 0 ? (
-            <EmptyState compact icon={<Sigma className="h-7 w-7" />} action={<Button onClick={() => setEdit(null)}>{t("school.grading.newScheme")}</Button>} />
+            <EmptyState compact title={t("school.grading.noScheme")} description={t("school.grading.noSchemeBody")} action={<Button onClick={() => setEdit(null)}>{t("school.grading.newScheme")}</Button>} />
           ) : (
             <div className="space-y-4">
-              {schemes.map((s) => (
-                <article key={String(s.id)} className="rounded-xl border p-4">
-                  <div className="mb-3 flex flex-wrap items-center gap-2">
-                    <h3 className="font-semibold">{String(s.name)}</h3>
-                    <Badge tone="outline">{String(s.academicYear ?? "")}</Badge>
-                    {s.isDefault && (
-                      <Badge tone="success">
-                        <CheckCircle2 className="h-3 w-3" /> {t("school.grading.default")}
-                      </Badge>
-                    )}
-                    <div className="ms-auto flex gap-1">
-                      {!s.isDefault && (
-                        <Button size="sm" variant="outline" onClick={() => void act(() => api.put(E.result.setDefaultScheme(String(s.id))), t("common.savedOk"))}>
-                          {t("school.grading.makeDefault")}
-                        </Button>
+              {schemes.map((s) => {
+                const bands = asList<Band>(s.grades);
+                return (
+                  <article key={String(s.id)} className={cn("rounded-2xl border p-4", s.isDefault && "border-area-violet/35 bg-area-violet/[.04]")} data-testid="grading-scheme">
+                    <div className="mb-3 flex flex-wrap items-center gap-2">
+                      <h3 className="font-display font-semibold">{String(s.name)}</h3>
+                      <span className="text-sm text-muted-foreground ltr-nums">{String(s.academicYear ?? "")}</span>
+                      {s.isDefault && (
+                        <Badge tone="success">
+                          <CheckCircle2 className="h-3 w-3" /> {t("school.grading.default")}
+                        </Badge>
                       )}
-                      <Button size="icon-sm" variant="ghost" aria-label={t("common.edit")} onClick={() => setEdit(s)}>
-                        <Pencil />
-                      </Button>
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        aria-label={t("common.delete")}
-                        onClick={async () => {
-                          if (await confirm({ title: t("common.confirmDelete"), body: String(s.name), danger: true, confirmLabel: t("common.delete") })) void act(() => api.delete(E.result.gradingScheme(String(s.id))), t("common.deletedOk"));
-                        }}
-                      >
-                        <Trash2 />
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {asList<Band>(s.grades).map((b) => (
-                      <div key={b.grade} className="min-w-[84px] rounded-lg bg-muted/60 px-3 py-2 text-center">
-                        <p className="text-lg font-bold">{b.grade}</p>
-                        <p className="text-xs text-muted-foreground ltr-nums">
-                          {b.minPercentage}–{b.maxPercentage}%
-                        </p>
+                      <div className="ms-auto flex items-center gap-1">
+                        {!s.isDefault && (
+                          <Button size="sm" variant="outline" onClick={() => void act(() => api.put(E.result.setDefaultScheme(String(s.id))), t("common.savedOk"))}>
+                            {t("school.grading.makeDefault")}
+                          </Button>
+                        )}
+                        <Button size="sm" variant="ghost" onClick={() => setEdit(s)}>
+                          <Pencil /> {t("common.edit")}
+                        </Button>
+                        <RowMenu label={`${t("common.more")} — ${String(s.name)}`}>
+                          <MenuItem
+                            icon={<Trash2 />}
+                            danger
+                            onSelect={async () => {
+                              if (await confirm({ title: t("common.confirmDelete"), body: String(s.name), danger: true, confirmLabel: t("common.delete") })) void act(() => api.delete(E.result.gradingScheme(String(s.id))), t("common.deletedOk"));
+                            }}
+                          >
+                            {t("school.grading.deleteScheme")}
+                          </MenuItem>
+                        </RowMenu>
                       </div>
-                    ))}
-                  </div>
-                  {s.passPercentage != null && <p className="mt-2 text-xs text-muted-foreground">{t("school.grading.passMarkValue", { n: String(s.passPercentage) })}</p>}
-                </article>
-              ))}
+                    </div>
+                    {/* The grade ladder: best grade first, the failing one in red. */}
+                    <ol className="grid grid-cols-4 gap-1.5 sm:grid-cols-7" aria-label={t("school.grading.grade")}>
+                      {bands.map((b, i) => {
+                        const fail = s.passPercentage != null && Number(b.maxPercentage) < Number(s.passPercentage);
+                        return (
+                          <li
+                            key={b.grade}
+                            className={cn("rounded-xl px-2 py-2 text-center", fail ? "bg-destructive/10" : "bg-area-violet/[.12] dark:bg-area-violet/[.16]")}
+                            style={fail ? undefined : { opacity: 1 - (i / Math.max(1, bands.length)) * 0.45 }}
+                          >
+                            <p className={cn("font-display text-lg font-semibold leading-tight", fail ? "text-[hsl(var(--destructive-ink))]" : "text-area-violet")}>{b.grade}</p>
+                            <p className="whitespace-nowrap text-xs text-foreground/70 ltr-nums">
+                              {Math.round(b.minPercentage)}–{Math.round(b.maxPercentage)}%
+                            </p>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                    {s.passPercentage != null && (
+                      <p className="mt-3 text-sm text-muted-foreground">
+                        {t("school.grading.passMarkValue", { n: String(s.passPercentage) })}
+                        {s.requirePassInEachSubject ? ` · ${t("school.grading.eachSubject")}` : ""}
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
             </div>
           )}
         </Panel>
-        <CompilePanel />
       </div>
       {edit !== undefined && <SchemeForm scheme={edit} onClose={() => setEdit(undefined)} />}
       {dialog}
@@ -247,44 +268,105 @@ function SchemeForm({ scheme, onClose }: { scheme: Rec | null; onClose: () => vo
 function CompilePanel() {
   const { t, tx } = useI18n();
   const toast = useToast();
-  const { classOptions, sectionsOf } = useClasses();
+  const { confirm, dialog } = useConfirm();
+  const { classes, classOptions, sectionsOf } = useClasses();
   const [scope, setScope] = useState({ classId: "", sectionId: "", academicYear: currentAcademicYear(), term: "FIRST" });
+  const [done, setDone] = useState<{ kind: "compiled" | "published" | "hidden"; n?: number; label: string } | null>(null);
+  // Never start on "choose a class": the first class is ready.
+  useEffect(() => {
+    if (!scope.classId && classes.length) setScope((p) => ({ ...p, classId: classes[0]!.id }));
+  }, [classes, scope.classId]);
+  const change = (patch: Partial<typeof scope>) => {
+    setScope((p) => ({ ...p, ...patch }));
+    setDone(null);
+  };
+  const sections = sectionsOf(scope.classId);
+  const label = [classOptions.find((c) => c.value === scope.classId)?.label, sections.find((x) => x.value === scope.sectionId)?.label].filter(Boolean).join(" – ") + ` · ${tx(`classroom.terms.${scope.term}`)}`;
   const body = () => ({ classId: scope.classId, ...(scope.sectionId ? { sectionId: scope.sectionId } : {}), academicYear: scope.academicYear, term: scope.term });
   const compile = useMutation(() => api.post<Rec>(E.result.compile, body()), {
-    onSuccess: ({ data }) => toast.success(t("school.grading.compiled", { n: pickNum(data, "compiled", "count", "results") || asList(data).length })),
+    onSuccess: ({ data }) => {
+      const n = pickNum(data, "compiled", "count", "results") || asList(data).length;
+      toast.success(t("school.grading.compiled", { n }));
+      setDone({ kind: "compiled", n, label });
+    },
   });
-  const publish = useMutation((on: boolean) => api.post(on ? E.result.publish : E.result.unpublish, body()), { onSuccess: () => toast.success(t("school.grading.published")) });
+  const publish = useMutation(async (on: boolean) => {
+    await api.post(on ? E.result.publish : E.result.unpublish, body());
+    toast.success(on ? t("school.grading.published") : t("school.grading.hidden"));
+    setDone({ kind: on ? "published" : "hidden", label });
+  });
+  const askPublish = async () => {
+    if (await confirm({ title: t("school.grading.publishAsk", { label }), body: t("school.grading.publishAskBody"), confirmLabel: t("school.grading.publish") })) void publish.run(true);
+  };
+  const askHide = async () => {
+    if (await confirm({ title: t("school.grading.hideAsk", { label }), body: t("school.grading.hideAskBody"), danger: true, confirmLabel: t("school.grading.unpublish") })) void publish.run(false);
+  };
   const err = compile.error ?? publish.error;
+  const step = (n: number, text: string) => (
+    <p className="mb-2 flex items-center gap-2 text-sm font-semibold">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-area-violet/[.14] font-display text-xs text-area-violet ltr-nums">{n}</span>
+      {text}
+    </p>
+  );
   return (
-    <Panel className="h-fit xl:col-span-2" title={t("school.grading.results")} description={t("school.grading.resultsHint")}>
-      <div className="space-y-4">
+    <Panel className="xl:col-span-2" title={t("school.grading.results")} description={t("school.grading.resultsHint")}>
+      <div className="space-y-5">
         <FormError message={err?.message} />
-        <FormGrid>
-          <Field label={t("common.class")}>
-            <Select value={scope.classId} onChange={(e) => setScope((p) => ({ ...p, classId: e.target.value, sectionId: "" }))} options={classOptions} placeholder={t("common.selectClass")} />
-          </Field>
-          <Field label={t("common.section")} optional>
-            <Select value={scope.sectionId} onChange={(e) => setScope((p) => ({ ...p, sectionId: e.target.value }))} options={sectionsOf(scope.classId)} placeholder={t("comms.compose.allSections")} disabled={!scope.classId} />
-          </Field>
-          <Field label={t("school.reports.term")}>
-            <Select value={scope.term} onChange={(e) => setScope((p) => ({ ...p, term: e.target.value }))} options={["FIRST", "SECOND", "THIRD", "FINAL"].map((x) => ({ value: x, label: tx(`classroom.terms.${x}`) }))} />
-          </Field>
-          <Field label={t("common.academicYear")}>
-            <Input value={scope.academicYear} onChange={(e) => setScope((p) => ({ ...p, academicYear: e.target.value }))} className="ltr-nums" />
-          </Field>
-        </FormGrid>
-        <div className="flex flex-wrap gap-2">
-          <Button loading={compile.pending} disabled={!scope.classId} onClick={() => void compile.run()}>
+        <div>
+          {step(1, t("school.grading.stepWhich"))}
+          {classOptions.length > 0 && classOptions.length <= 8 ? (
+            <ChipGroup single label={t("common.class")} value={[scope.classId]} onChange={(v) => change({ classId: v[0] ?? "", sectionId: "" })} options={classOptions} />
+          ) : (
+            <Field label={t("common.class")}>
+              <Select value={scope.classId} onChange={(e) => change({ classId: e.target.value, sectionId: "" })} options={classOptions} placeholder={t("common.selectClass")} />
+            </Field>
+          )}
+          {sections.length > 1 && (
+            <ChipGroup single className="mt-2" label={t("common.section")} value={[scope.sectionId]} onChange={(v) => change({ sectionId: v[0] ?? "" })} options={[{ value: "", label: t("comms.compose.allSections") }, ...sections]} />
+          )}
+          <ChipGroup single className="mt-2" label={t("school.reports.term")} value={[scope.term]} onChange={(v) => change({ term: v[0] ?? "FIRST" })} options={["FIRST", "SECOND", "THIRD", "FINAL"].map((x) => ({ value: x, label: tx(`classroom.terms.${x}`) }))} />
+          <details className="mt-3 text-sm">
+            <summary className="inline-flex min-h-9 cursor-pointer items-center text-muted-foreground hover:text-foreground">{t("school.grading.moreOptions")}</summary>
+            <div className="mt-2 max-w-[12rem]">
+              <Field label={t("common.academicYear")}>
+                <Input value={scope.academicYear} onChange={(e) => change({ academicYear: e.target.value })} className="ltr-nums" />
+              </Field>
+            </div>
+          </details>
+        </div>
+        <div>
+          {step(2, t("school.grading.stepCompile"))}
+          <Button className="w-full sm:w-auto" loading={compile.pending} onClick={() => (scope.classId ? void compile.run() : toast.info(t("school.exams.needClass")))}>
             <Sigma /> {t("school.grading.compile")}
           </Button>
-          <Button variant="outline" loading={publish.pending} disabled={!scope.classId} onClick={() => void publish.run(true)}>
-            <Eye /> {t("school.grading.publish")}
-          </Button>
-          <Button variant="ghost" disabled={!scope.classId || publish.pending} onClick={() => void publish.run(false)}>
-            <EyeOff /> {t("school.grading.unpublish")}
-          </Button>
         </div>
+        <div>
+          {step(3, t("school.grading.stepPublish"))}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant={done?.kind === "compiled" ? "default" : "outline"} loading={publish.pending} onClick={() => (scope.classId ? void askPublish() : toast.info(t("school.exams.needClass")))}>
+              <Eye /> {t("school.grading.publish")}
+            </Button>
+            <Button variant="ghost" className="text-muted-foreground" disabled={publish.pending} onClick={() => (scope.classId ? void askHide() : toast.info(t("school.exams.needClass")))}>
+              <EyeOff /> {t("school.grading.unpublish")}
+            </Button>
+          </div>
+        </div>
+        {done && (
+          <div className="flex items-center gap-3 rounded-2xl bg-success/10 p-3.5" role="status" data-testid="grading-done">
+            <DrawnTick size={40} />
+            <div className="min-w-0 text-sm">
+              <p className="font-semibold">
+                {done.kind === "compiled" ? t("school.grading.compiled", { n: done.n ?? 0 }) : done.kind === "published" ? t("school.grading.published") : t("school.grading.hidden")}
+              </p>
+              <p className="text-muted-foreground">
+                {done.label}
+                {done.kind === "compiled" ? ` · ${t("school.grading.nextPublish")}` : done.kind === "published" ? ` · ${t("school.grading.nextSeen")}` : ""}
+              </p>
+            </div>
+          </div>
+        )}
       </div>
+      {dialog}
     </Panel>
   );
 }

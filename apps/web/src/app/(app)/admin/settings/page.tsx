@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarDays, Plus, Settings, Trash2, Wallet } from "lucide-react";
+import { CalendarDays, ChevronDown, Plus, Settings, SlidersHorizontal, Trash2, Wallet } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import type { Rec } from "@/lib/api/types";
 import { useI18n, type TKey } from "@/lib/i18n/I18nProvider";
 import { currentAcademicYear } from "@/lib/utils";
+import type { Area } from "@/lib/areas";
+import { AreaIcon } from "@/components/ui/area-icon";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
 import { ChipGroup } from "@/components/ui/chips";
@@ -29,10 +31,12 @@ interface Known {
 }
 
 /** Setting keys as the API stores them (snake_case, same as the seed). */
-const GROUPS: { title: TKey; icon: React.JSX.Element; items: Known[] }[] = [
+const GROUPS: { title: TKey; sub: TKey; area: Area; icon: React.JSX.Element; items: Known[] }[] = [
   {
     title: "school.settings.groupAcademic",
-    icon: <CalendarDays className="h-4 w-4" />,
+    sub: "school.settings.groupAcademicSub",
+    area: "indigo",
+    icon: <CalendarDays />,
     items: [
       { key: "academic_year", label: "school.settings.academicYear", type: "text", def: currentAcademicYear() },
       { key: "school_start_time", label: "school.settings.startTime", type: "time", def: "08:00" },
@@ -44,7 +48,9 @@ const GROUPS: { title: TKey; icon: React.JSX.Element; items: Known[] }[] = [
   },
   {
     title: "school.settings.groupFees",
-    icon: <Wallet className="h-4 w-4" />,
+    sub: "school.settings.groupFeesSub",
+    area: "marigold",
+    icon: <Wallet />,
     items: [
       { key: "fee_due_day", label: "school.settings.feeDueDay", type: "number", def: "10", min: 1, max: 28 },
       { key: "late_fee_per_day", label: "school.settings.lateFeePerDay", type: "number", def: "0", min: 0 },
@@ -118,12 +124,21 @@ export default function SchoolSettings() {
             <Panel
               key={g.title}
               title={
-                <span className="flex items-center gap-2">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary">{g.icon}</span>
+                <span className="flex items-center gap-3">
+                  <AreaIcon area={g.area} size={36}>
+                    {g.icon}
+                  </AreaIcon>
                   {t(g.title)}
                 </span>
               }
+              description={t(g.sub)}
             >
+              {g.title === "school.settings.groupAcademic" && (
+                <div className="mb-5 space-y-2">
+                  <p className="text-sm font-medium">{t("school.settings.schoolDays")}</p>
+                  <ChipGroup label={t("school.settings.schoolDays")} value={days} onChange={setDays} options={DAYS.map((d) => ({ value: d, label: tx(`enums.day.${DAY_INDEX[d]}`) }))} />
+                </div>
+              )}
               <FormGrid>
                 {g.items.map((k) => (
                   <Field key={k.key} label={t(k.label)} hint={k.hint ? t(k.hint) : undefined} error={m.fieldErrors[k.key]}>
@@ -131,41 +146,43 @@ export default function SchoolSettings() {
                   </Field>
                 ))}
               </FormGrid>
-              {g.title === "school.settings.groupAcademic" && (
-                <div className="mt-5 space-y-2">
-                  <p className="text-sm font-medium">{t("school.settings.schoolDays")}</p>
-                  <ChipGroup label={t("school.settings.schoolDays")} value={days} onChange={setDays} options={DAYS.map((d) => ({ value: d, label: tx(`enums.day.${DAY_INDEX[d]}`) }))} />
-                </div>
-              )}
             </Panel>
           ))}
-          <Panel
-            title={t("school.settings.otherSettings")}
-            action={
+          <details className="surface group" open={extra.length > 0 || undefined}>
+            <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-5 py-3 [&::-webkit-details-marker]:hidden">
+              <AreaIcon area="slate" size={36}>
+                <SlidersHorizontal />
+              </AreaIcon>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[17px] font-semibold leading-tight">{t("school.settings.otherSettings")}</span>
+                <span className="block text-sm text-muted-foreground">{t("school.settings.otherSub")}</span>
+              </span>
+              <ChevronDown className="h-5 w-5 shrink-0 text-muted-foreground transition group-open:rotate-180" aria-hidden />
+            </summary>
+            <div className="space-y-3 px-5 pb-5">
+              {extra.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t("school.settings.noOther")}</p>
+              ) : (
+                <div className="space-y-2">
+                  {extra.map((e, i) => (
+                    <div key={i} className="flex gap-2">
+                      <Input aria-label={t("school.settings.key")} placeholder={t("school.settings.key")} value={e.key} onChange={(ev) => setExtra((p) => p.map((x, j) => (j === i ? { ...x, key: ev.target.value } : x)))} className="ltr-nums" />
+                      <Input aria-label={t("school.settings.value")} placeholder={t("school.settings.value")} value={e.value} onChange={(ev) => setExtra((p) => p.map((x, j) => (j === i ? { ...x, value: ev.target.value } : x)))} />
+                      <Button type="button" size="icon" variant="ghost" aria-label={t("common.delete")} onClick={() => setExtra((p) => p.filter((_, j) => j !== i))}>
+                        <Trash2 />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
               <Button type="button" size="sm" variant="outline" onClick={() => setExtra((p) => [...p, { key: "", value: "" }])}>
                 <Plus /> {t("school.settings.addSetting")}
               </Button>
-            }
-          >
-            {extra.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t("school.settings.noOther")}</p>
-            ) : (
-              <div className="space-y-2">
-                {extra.map((e, i) => (
-                  <div key={i} className="flex gap-2">
-                    <Input aria-label={t("school.settings.key")} placeholder={t("school.settings.key")} value={e.key} onChange={(ev) => setExtra((p) => p.map((x, j) => (j === i ? { ...x, key: ev.target.value } : x)))} className="ltr-nums" />
-                    <Input aria-label={t("school.settings.value")} placeholder={t("school.settings.value")} value={e.value} onChange={(ev) => setExtra((p) => p.map((x, j) => (j === i ? { ...x, value: ev.target.value } : x)))} />
-                    <Button type="button" size="icon" variant="ghost" aria-label={t("common.delete")} onClick={() => setExtra((p) => p.filter((_, j) => j !== i))}>
-                      <Trash2 />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Panel>
-          <div className="flex justify-end">
-            <Button type="submit" size="lg" loading={m.pending}>
-              {t("common.saveChanges")}
+            </div>
+          </details>
+          <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 flex justify-end md:bottom-4">
+            <Button type="submit" size="lg" className="w-full shadow-lift sm:w-auto" loading={m.pending}>
+              {t("school.settings.saveAll")}
             </Button>
           </div>
         </form>
