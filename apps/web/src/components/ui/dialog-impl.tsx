@@ -21,6 +21,8 @@ const HISTORY_FLAG = "acadivoDialog";
 type LiveDialog = { id: string; close: () => void };
 const live: LiveDialog[] = [];
 let listening = false;
+/** settle() asked for a step back that has not arrived yet (history moves are asynchronous). */
+let tidying = false;
 
 const topFlag = (): string | undefined => {
   const f = (window.history.state as Record<string, unknown> | null)?.[HISTORY_FLAG];
@@ -31,7 +33,10 @@ const isLive = (id: string | undefined) => !!id && live.some((d) => d.id === id)
 /** Remove a history step whose dialog is gone. */
 function settle() {
   const flag = topFlag();
-  if (flag && !isLive(flag)) window.history.back();
+  if (flag && !isLive(flag)) {
+    tidying = true;
+    window.history.back();
+  }
 }
 
 function claimStep(id: string) {
@@ -45,6 +50,15 @@ function claimStep(id: string) {
 
 function onPopState() {
   const flag = topFlag();
+  if (tidying) {
+    // Our own tidying, not the user's Back: a dialog that opened meanwhile (the "saved" sheet after
+    // a form) stays open and gets its step again.
+    tidying = false;
+    const top = live[live.length - 1];
+    if (top && flag !== top.id) claimStep(top.id);
+    else if (!top) settle();
+    return;
+  }
   if (flag && !isLive(flag)) return void window.history.back();
   // Everything opened after the dialog that owns this step (or every dialog, when the step is the page's own) closes.
   const keep = flag ? live.findIndex((d) => d.id === flag) : -1;

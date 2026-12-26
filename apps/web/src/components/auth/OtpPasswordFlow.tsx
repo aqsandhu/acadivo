@@ -7,6 +7,7 @@ import { ArrowLeft } from "lucide-react";
 import { api, ApiError } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import type { Rec } from "@/lib/api/types";
+import { useReady } from "@/lib/hooks/useReady";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,7 @@ type Step = "id" | "code" | "done";
  */
 export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
   const { t, locale } = useI18n();
+  const ready = useReady();
   const router = useRouter();
   const { signInWith } = useAuth();
   const [step, setStep] = useState<Step>("id");
@@ -196,7 +198,7 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
               className="h-[52px] text-base ltr-nums placeholder:text-muted-foreground/45"
             />
           </Field>
-          <Button type="submit" size="lg" className="w-full" loading={busy}>
+          <Button type="submit" size="lg" className={cn("w-full", !ready && "disabled:opacity-100")} loading={busy} disabled={!ready}>
             {t("auth.sendCode")}
           </Button>
         </form>
@@ -228,7 +230,7 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
           <Field label={t("auth.confirmPassword")} error={fieldErrors.confirm}>
             <PasswordInput ref={pw2Ref} autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} className="h-[52px] text-base" />
           </Field>
-          <Button type="submit" size="lg" className="w-full" loading={busy}>
+          <Button type="submit" size="lg" className={cn("w-full", !ready && "disabled:opacity-100")} loading={busy} disabled={!ready}>
             {t("auth.setPasswordButton")}
           </Button>
           <div className={cn("text-center text-sm", setupToken && "hidden")}>

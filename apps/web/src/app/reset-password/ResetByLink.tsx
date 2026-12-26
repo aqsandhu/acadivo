@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { api, ApiError } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
+import { cn } from "@/lib/utils";
+import { useReady } from "@/lib/hooks/useReady";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { PasswordInput, passwordOk } from "@/components/auth/PasswordInput";
@@ -15,6 +17,7 @@ import { Field, FormError } from "@/components/ui/field";
 /** Reset from an emailed link: /reset-password?token=… */
 export function ResetByLink() {
   const { t } = useI18n();
+  const ready = useReady();
   const token = useSearchParams()?.get("token") ?? "";
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
@@ -93,7 +96,7 @@ export function ResetByLink() {
           <Field label={t("auth.confirmPassword")} error={fieldErrors.pw2}>
             <PasswordInput ref={pw2Ref} autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} className="h-[52px] text-base" />
           </Field>
-          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={linkBad}>
+          <Button type="submit" size="lg" className={cn("w-full", !ready && "disabled:opacity-100")} loading={busy} disabled={linkBad || !ready}>
             {t("auth.setPasswordButton")}
           </Button>
           <Link href="/login" className="flex min-h-11 items-center justify-center text-center text-sm font-medium text-muted-foreground hover:text-foreground">

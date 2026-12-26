@@ -7,6 +7,7 @@ import { ArrowLeft, ChevronRight, KeyRound, LogIn } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { homeFor, roleForPath } from "@/lib/auth/roles";
 import { ApiError } from "@/lib/api/client";
+import { useReady } from "@/lib/hooks/useReady";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { PasswordInput } from "@/components/auth/PasswordInput";
@@ -18,6 +19,7 @@ import { cn } from "@/lib/utils";
 
 export function LoginForm() {
   const { t } = useI18n();
+  const ready = useReady();
   const { login, verifyTwoFactor, status, user } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
@@ -145,7 +147,7 @@ export function LoginForm() {
               placeholder="••••••"
             />
           </Field>
-          <Button type="submit" size="lg" className="w-full" loading={busy}>
+          <Button type="submit" size="lg" className={cn("w-full", !ready && "disabled:opacity-100")} loading={busy} disabled={!ready}>
             {t("auth.verify")}
           </Button>
           <Button type="button" variant="ghost" className="w-full" onClick={() => setTempToken(null)}>
@@ -214,7 +216,7 @@ export function LoginForm() {
             {t("auth.forgotPassword")}
           </Link>
         </div>
-        <Button type="submit" size="lg" className="w-full" loading={busy}>
+        <Button type="submit" size="lg" className={cn("w-full", !ready && "disabled:opacity-100")} loading={busy} disabled={!ready}>
           {!busy && <LogIn className="rtl:rotate-180" />}
           {busy ? t("auth.loggingIn") : t("auth.loginButton")}
         </Button>

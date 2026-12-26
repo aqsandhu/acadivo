@@ -5,7 +5,10 @@ test.describe("public pages", () => {
     await page.goto("/login");
     await expect(page.getByLabel("Your ID")).toBeVisible();
     await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Log in" })).toBeDisabled();
+    // The button always works: with an empty form it points at the missing field instead of signing in.
+    await page.getByRole("button", { name: "Log in" }).click();
+    await expect(page.getByLabel("Your ID")).toBeFocused();
+    await expect(page).toHaveURL(/\/login$/);
   });
 
   test("switches to Urdu, right to left", async ({ page }) => {

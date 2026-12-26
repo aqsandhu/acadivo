@@ -148,4 +148,27 @@ describe("dialogs and the phone's back button", () => {
     await settle();
     expect((window.history.state as Record<string, unknown> | null)?.acadivoDialog).toBeUndefined();
   });
+
+  it("a dialog that opens while the form's step is still being removed stays open (login IDs after adding a student)", async () => {
+    const page = (node: React.ReactNode) => (
+      <I18nProvider initialLocale="en">
+        <ToastProvider>{node}</ToastProvider>
+      </I18nProvider>
+    );
+    const { rerender } = wrap(<Sheet key="a" title="Form" />);
+    rerender(page(<p>page</p>));
+    // The tidying step back has been asked for, but its popstate has not arrived.
+    const realBack = window.history.back.bind(window.history);
+    const asked = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+    await settle();
+    expect(asked).toHaveBeenCalledTimes(1);
+    asked.mockRestore();
+    rerender(page(<Sheet key="b" title="Login IDs created" />));
+    realBack();
+    await settle();
+    expect(screen.getByRole("dialog")).toHaveTextContent("Login IDs created");
+    // And the user's own Back still closes it.
+    await back();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 });

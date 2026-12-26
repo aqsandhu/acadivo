@@ -495,11 +495,12 @@ test("2FA: enable → next login asks for the code → disable", async () => {
     expect(first.tokens).toBeUndefined();
     const bad = await s.raw.post(`${API_URL}${E.auth.login2fa}`, { data: { twoFactorToken: first.twoFactorToken, code: "000000" } });
     expect(bad.ok()).toBe(false);
-    const good = await s.raw.post(`${API_URL}${E.auth.login2fa}`, { data: { twoFactorToken: first.twoFactorToken, code: totp(setup.secret) } });
+    const good = await s.raw.post(`${API_URL}${E.auth.login2fa}`, { data: { twoFactorToken: first.twoFactorToken, code: enabled.backupCodes[1] } });
     expect(good.ok(), await good.text()).toBe(true);
     expect((await good.json()).data.tokens.accessToken).toBeTruthy();
   } finally {
-    await s.send("POST", E.auth.twoFactorDisable, { code: totp(setup.secret), password: process.env.E2E_PASSWORD || "Acadivo@123" });
+    // A code works once, so switching off uses a backup code instead of the one just used to log in.
+    await s.send("POST", E.auth.twoFactorDisable, { code: enabled.backupCodes[0], password: process.env.E2E_PASSWORD || "Acadivo@123" });
     await s.api.dispose();
   }
   expect((await (await apiLogin(id)).get(E.auth.twoFactorStatus)).data.enabled).toBe(false);

@@ -79,6 +79,8 @@ export function list(json: Json, ...keys: string[]): any[] {
   return [];
 }
 
+// The school day is Pakistan's, whatever clock the test machine has.
+process.env.TZ = "Asia/Karachi";
 export function isoDate(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }

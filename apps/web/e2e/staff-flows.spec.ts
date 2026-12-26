@@ -25,7 +25,7 @@ const RUN = Array.from(Date.now().toString(36).slice(-5))
   .join("");
 
 test.describe.configure({ mode: "serial" });
-test.skip(({ browserName }) => browserName !== "chromium", "staff flows run once, on desktop Chrome");
+test.skip(({ isMobile }) => !!isMobile, "staff flows run once, on desktop Chrome");
 
 async function apiAs(uniqueId: string, method: string, path: string, body?: unknown, password = PASSWORD) {
   const login = await fetch(`${API}/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uniqueId, password }) });
@@ -87,13 +87,23 @@ test("a sub super admin with limited permissions sees and reaches only their sec
 
   await page.context().clearCookies();
   await page.evaluate(() => localStorage.clear());
-  await signIn(page, newId, "/super-admin", "Acadivo@123");
+  // The password the owner typed is temporary: the new admin must choose their own first.
+  await page.goto("/login");
+  await page.getByLabel("Your ID").fill(newId);
+  await page.getByLabel("Password", { exact: true }).fill("Acadivo@123");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await page.waitForURL("**/set-password**");
+  await page.getByLabel("New password", { exact: true }).fill("Acadivo@456");
+  await page.getByLabel("Confirm new password", { exact: true }).fill("Acadivo@456");
+  await page.getByRole("button", { name: "Set password" }).click();
+  await expect(page.getByRole("button", { name: "Set password" })).toHaveCount(0);
+  if (!page.url().includes("/super-admin")) await signIn(page, newId, "/super-admin", "Acadivo@456");
   const menu = page.getByRole("navigation").first();
   await expect(menu).toContainText("Advertisements");
   await expect(menu).not.toContainText("All users");
   await page.goto("/super-admin/users");
   await expect(page.getByText("You do not have access to this.")).toBeVisible();
-  expect((await apiAs(newId, "POST", "/super-admin/announcements", { title: "x", body: "yy" }, "Acadivo@123")).status).toBe(403);
+  expect((await apiAs(newId, "POST", "/super-admin/announcements", { title: "x", body: "yy" }, "Acadivo@456")).status).toBe(403);
 });
 
 test("a targeted ad reaches the targeted student's Offers page and notifications only", async ({ page }) => {
@@ -133,7 +143,8 @@ test("principal notifies all teachers and a teacher receives it", async ({ page 
   await field(page, "Title").fill(title);
   await field(page, "Message").fill("Meeting in the hall at 2 PM.");
   await page.getByRole("button", { name: /Send now/ }).click();
-  await expect(page.getByText(/Sent to [1-9]\d* people/)).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Yes, send" }).click(); // a whole group is confirmed first
+  await expect(page.getByText(/Sent to [1-9]\d* people/).first()).toBeVisible(); // the sheet and the toast both say it
   const notes = await apiAs("TCH-LHR001-0001", "GET", "/notifications?limit=5");
   expect((notes.json.data as Array<{ title: string }>).map((n) => n.title)).toContain(title);
 });
