@@ -77,8 +77,8 @@ class FeeStructuresScreen extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(jStr(s, ['name']), textAlign: appStart(context), style: writtenStyle(context, t.textTheme.titleSmall, jStr(s, ['name']))),
-                Text(context.dot([context.tr(_label(feeTypeLabels, type)), jStr(s, ['class.name'], context.tr('All classes'))]), style: t.textTheme.bodySmall),
+                Text(context.named(jStr(s, ['name'])), textAlign: appStart(context), style: writtenStyle(context, t.textTheme.titleSmall, context.named(jStr(s, ['name'])))),
+                Text(context.dot([context.tr(_label(feeTypeLabels, type)), context.cls(jStr(s, ['class.name'], context.tr('All classes')))]), style: t.textTheme.bodySmall),
               ]),
             ),
             const SizedBox(width: 8),
@@ -120,7 +120,18 @@ class FeeStructuresScreen extends StatelessWidget {
           final on = rows.where((s) => jBool(s, ['isActive'], true)).toList();
           final off = rows.where((s) => !jBool(s, ['isActive'], true)).toList();
           return ListView(padding: kPagePadding, children: [
-            HintStrip(context.tr('What each class pays and how often. Bills are made from these.'), area: Area.marigold),
+            ScreenBanner(
+              key: const Key('fee-structures-banner'),
+              area: Area.marigold,
+              icon: Icons.account_balance_wallet_rounded,
+              headline: context.tr('What each class pays'),
+              detail: context.tr('What each class pays and how often. Bills are made from these.'),
+              facts: [
+                (value: fmtCount(on.length), label: context.tr('In use')),
+                if (off.isNotEmpty) (value: fmtCount(off.length), label: context.tr('Switched off')),
+                (value: fmtCount({for (final s in on) jStr(s, ['class.name'], '*')}.length), label: context.tr('Classes')),
+              ],
+            ),
             const SizedBox(height: 12),
             for (final s in on) Padding(padding: const EdgeInsets.only(bottom: 10), child: _card(context, s)),
             if (off.isNotEmpty) ...[
@@ -190,7 +201,7 @@ class _FeeDiscountsScreenState extends ConsumerState<FeeDiscountsScreen> {
                       idText(jStr(r, ['student.user.uniqueId'])),
                     ]),
                     style: t.textTheme.bodySmall),
-                if (jStr(r, ['feeStructure.name']).isNotEmpty) Text(jStr(r, ['feeStructure.name']), style: t.textTheme.bodySmall),
+                if (jStr(r, ['feeStructure.name']).isNotEmpty) Text(context.named(jStr(r, ['feeStructure.name'])), style: t.textTheme.bodySmall),
               ]),
             ),
             const SizedBox(width: 8),
@@ -206,7 +217,7 @@ class _FeeDiscountsScreenState extends ConsumerState<FeeDiscountsScreen> {
             Expanded(
               child: reason.isEmpty || sameAsCategory
                   ? (active ? const SizedBox.shrink() : const Align(alignment: AlignmentDirectional.centerStart, child: StatusChip('INACTIVE', tone: Tone.neutral)))
-                  : IconWords(Icons.sticky_note_2_outlined, reason),
+                  : IconWords(Icons.sticky_note_2_outlined, context.named(reason)),
             ),
             TextButton(
               key: Key('discount-toggle-${jId(r)}'),
@@ -238,6 +249,15 @@ class _FeeDiscountsScreenState extends ConsumerState<FeeDiscountsScreen> {
           final on = rows.where((r) => jBool(r, ['isActive'], true)).toList();
           final off = rows.where((r) => !jBool(r, ['isActive'], true)).toList();
           return ListView(padding: kPagePadding.copyWith(bottom: 96), children: [
+            ScreenBanner(
+              key: const Key('discounts-banner'),
+              area: Area.marigold,
+              icon: Icons.sell_rounded,
+              headline: on.isEmpty ? context.tr('No discount is given right now') : context.tr('{n} students get a discount', {'n': fmtCount(on.length)}),
+              detail: context.tr('A discount is taken off every bill of the student.'),
+              warning: off.isEmpty ? null : context.tr('{n} switched off', {'n': fmtCount(off.length)}),
+            ),
+            const SizedBox(height: 12),
             AppCard(
               padding: EdgeInsets.zero,
               onTap: () => _open(const SiblingDiscountScreen()),
@@ -294,7 +314,7 @@ class AddDiscountScreen extends ConsumerWidget {
           translateOptions: false,
           optionMapper: (s) => Choice(
             jId(s),
-            [jName(s), idText(jStr(s, ['uniqueId'])), jStr(s, ['student.class.name'])].where((e) => e.isNotEmpty).dots(context.isUrdu),
+            [jName(s), idText(jStr(s, ['uniqueId'])), context.cls(jStr(s, ['student.class.name']))].where((e) => e.isNotEmpty).dots(context.isUrdu),
           ),
         ),
         const FieldSpec('type', 'Discount type', type: FieldType.choice, options: _discountTypes, initial: 'PERCENTAGE'),

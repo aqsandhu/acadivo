@@ -166,7 +166,7 @@ export function AttendanceReport({ path = E.principal.reportAttendance }: { path
                         <Avatar name={String(s.name ?? "")} size={34} />
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium">{String(s.name ?? "")}</p>
-                          <p className="text-xs text-muted-foreground">{[s.className, s.sectionName].filter(Boolean).join(" – ")}</p>
+                          <p className="text-xs text-muted-foreground">{shown.clsSec(s.className, s.sectionName)}</p>
                         </div>
                         <Badge tone={pickNum(s, "absences") >= 3 ? "danger" : "warning"}>{t("school.reports.absentDays", { n: pickNum(s, "absences") })}</Badge>
                       </li>
@@ -260,7 +260,7 @@ export function AcademicReport({ path = E.principal.reportAcademic, withTerm = t
                       <Avatar name={String(s.name ?? s.fullName)} size={34} />
                       <div className="min-w-0 flex-1">
                         <p className="truncate font-medium">{String(s.name ?? s.fullName)}</p>
-                        <p className="text-xs text-muted-foreground">{[s.className, s.sectionName].filter(Boolean).join(" – ")}</p>
+                        <p className="text-xs text-muted-foreground">{shown.clsSec(s.className, s.sectionName)}</p>
                       </div>
                       <span className="font-display font-semibold ltr-nums">{f.percent(s.percentage ?? s.averagePercentage)}</span>
                       {s.grade && <Badge tone="outline"><bdi dir="ltr">{String(s.grade)}</bdi></Badge>}
@@ -353,7 +353,7 @@ export function FeeDefaulters({
               <div className="min-w-0">
                 <p className="truncate font-medium">{String(r.name ?? fullName(r.student as Rec))}</p>
                 <p className="truncate text-xs text-muted-foreground">
-                  <bdi className="ltr-nums">{[pickStr(r, "class.name"), pickStr(r, "section.name")].filter(Boolean).join(" – ")}</bdi> · <bdi className="ltr-nums">{String(r.uniqueId ?? "")}</bdi>
+                  <bdi>{shown.clsSec(pickStr(r, "class.name"), pickStr(r, "section.name"))}</bdi> · <bdi className="ltr-nums">{String(r.uniqueId ?? "")}</bdi>
                 </p>
               </div>
             ),

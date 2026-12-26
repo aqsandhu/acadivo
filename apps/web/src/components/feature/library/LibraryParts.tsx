@@ -7,6 +7,7 @@ import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, num } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { shown } from "@/lib/i18n/names";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
@@ -122,7 +123,7 @@ export function LoanRow({ loan, showReader, actions }: { loan: Rec; showReader?:
         {showReader && loan.borrower && (
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm">
             <bdi className="font-medium">{String(loan.borrower.name ?? "")}</bdi>
-            {loan.borrower.className ? <bdi className="text-muted-foreground">{String(loan.borrower.className)}</bdi> : null}
+            {loan.borrower.className ? <bdi className="text-muted-foreground">{shown.any(loan.borrower.className)}</bdi> : null}
             <span className="ltr-nums text-xs text-muted-foreground">{String(loan.borrower.uniqueId ?? "")}</span>
           </p>
         )}

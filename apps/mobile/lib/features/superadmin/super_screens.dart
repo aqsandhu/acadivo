@@ -390,7 +390,16 @@ class _AdsAdminScreenState extends ConsumerState<AdsAdminScreen> {
         path: ApiConstants.superAds,
         hints: const ['ads', 'advertisements'],
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-        header: HintStrip(context.tr('People see ads only on their Offers page, never inside daily work.'), area: Area.rose),
+        headerBuilder: (context, total) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: ScreenBanner(
+            key: const Key('ads-banner'),
+            area: Area.rose,
+            icon: Icons.campaign_rounded,
+            headline: total == 1 ? context.tr('1 ad') : context.tr('{n} ads', {'n': fmtCount(total)}),
+            detail: context.tr('People see ads only on their Offers page, never inside daily work.'),
+          ),
+        ),
         emptyBuilder: (context) => Padding(
           padding: const EdgeInsets.only(top: 16),
           child: FriendlyEmpty(

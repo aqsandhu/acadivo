@@ -374,18 +374,18 @@ class _SubjectsScreenState extends ConsumerState<SubjectsScreen> {
     }
     return ListView(padding: kPagePadding.copyWith(bottom: 96, top: 0), children: [
       for (final g in groups.entries) ...[
-        SectionTitle(g.key, icon: Icons.class_rounded, area: Area.pine),
+        SectionTitle(context.cls(g.key), icon: Icons.class_rounded, area: Area.pine),
         RowGroup(children: [
           for (final a in g.value)
             ListRow(
               area: Area.sky,
               icon: Icons.auto_stories_rounded,
-              title: jStr(a, ['subject.name']),
+              title: context.subj(jStr(a, ['subject.name'])),
               subtitle: context.dot([jName(a['teacher'] is Map ? (a['teacher'] as Map)['user'] : null), idText(jStr(a, ['teacher.user.uniqueId']))]),
               trailing: IconButton(
                 tooltip: context.tr('Remove'),
                 icon: const Icon(Icons.link_off_rounded),
-                onPressed: () => _delete(context, ref, '${ApiConstants.adminAssignments}/${jId(a)}', '${jStr(a, ['subject.name'])} · ${g.key}', reload),
+                onPressed: () => _delete(context, ref, '${ApiConstants.adminAssignments}/${jId(a)}', '${context.subj(jStr(a, ['subject.name']))} · ${context.cls(g.key)}', reload),
               ),
             ),
         ]),

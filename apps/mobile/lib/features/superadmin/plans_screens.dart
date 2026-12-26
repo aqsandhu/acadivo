@@ -105,7 +105,17 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
                 else
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: HintStrip(context.tr('Normal use is free for every school. Plans add AI and premium features.'), area: Area.marigold),
+                    child: ScreenBanner(
+                      key: const Key('plans-banner'),
+                      area: Area.marigold,
+                      icon: Icons.workspace_premium_rounded,
+                      headline: plans.length == 1 ? context.tr('1 plan') : context.tr('{n} plans', {'n': fmtCount(plans.length)}),
+                      detail: context.tr('Normal use is free for every school. Plans add AI and premium features.'),
+                      facts: [
+                        (value: fmtCount(plans.where((p) => jBool(p, ['isActive'], true)).length), label: context.tr('Active')),
+                        (value: fmtCount(plans.where((p) => !jBool(p, ['isActive'], true)).length), label: context.tr('Inactive')),
+                      ],
+                    ),
                   ),
                 for (final p in plans)
                   Padding(padding: const EdgeInsets.only(bottom: 12), child: _PlanCard(plan: p, onTap: d.fromCache ? null : () => _editPlan(p))),

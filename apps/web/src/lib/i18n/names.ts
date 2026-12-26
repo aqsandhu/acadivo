@@ -144,9 +144,10 @@ function numeral(raw: string): string {
 /** The class part alone, no section: "Class 5", "Grade Ten", "5th Class", "KG 1", "Nursery". */
 function classCore(key: string): string | null {
   let m = new RegExp(`^(class|grade|std|standard|year|level|jamaat|jamat) ?${NUM}(?:st|nd|rd|th)?$`).exec(key);
-  if (m) return `${m[1] === "grade" ? "گریڈ" : m[1] === "year" ? "سال" : m[1] === "level" ? "لیول" : "کلاس"} ${numeral(m[2]!)}`;
+  // "Grade 10" is said "کلاس 10" in everyday Urdu, the same as "Class 10".
+  if (m) return `${m[1] === "year" ? "سال" : m[1] === "level" ? "لیول" : "کلاس"} ${numeral(m[2]!)}`;
   m = new RegExp(`^${NUM}(?:st|nd|rd|th)? (class|grade|standard)$`).exec(key);
-  if (m) return `${m[2] === "grade" ? "گریڈ" : "کلاس"} ${numeral(m[1]!)}`;
+  if (m) return `کلاس ${numeral(m[1]!)}`;
   m = new RegExp(`^(kg|kindergarten|prep|nursery|montessori) ?${NUM}$`).exec(key);
   if (m) return `${CLASS_WORDS[m[1]!]} ${numeral(m[2]!)}`;
   return CLASS_WORDS[key] ?? null;
@@ -578,7 +579,8 @@ function piece(finders: readonly Finder[], raw: string): string | null {
   if (m) {
     const a = piece(finders, m[1]!);
     const b = piece(finders, m[2]!);
-    if (a && b) return `${a} برائے ${b}`;
+    // A month reads better first: "دسمبر 2026 کی ٹیوشن فیس".
+    if (a && b) return monthOrYear(norm(m[2]!.replace(/[(),]/g, " "))) ? `${b} کی ${a}` : `${a} برائے ${b}`;
   }
   // "<name> <number>": "Unit test 2", "Monthly test 3"
   m = /^(.+?)\s+#?(\d{1,2})$/.exec(text);

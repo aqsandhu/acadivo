@@ -170,7 +170,7 @@ Feature _schoolTimetable() => Feature(
               TimetableScreen(
                 path: ApiConstants.timetable,
                 query: {'classId': cs.classId, 'sectionId': cs.sectionId, 'limit': 100},
-                title: cs.label,
+                title: c2.cls(cs.label),
                 onAdd: (c3, day, reload) async {
                   if (await push<bool>(c3, PeriodFormScreen(classSection: cs, initialDay: day)) == true) reload();
                 },

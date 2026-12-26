@@ -69,6 +69,8 @@ export function useTodayAttendance() {
   const { classes, initialLoading: classesLoading } = useClasses();
   const q = useApi<Rec>(E.schoolAdmin.reportAttendance, { from: `${today}T00:00:00.000Z`, to: `${today}T23:59:59.000Z` });
   const schoolDays = useSchoolDays();
+  // Class names are shown in the screen's language: rebuild them when it changes.
+  const { locale } = useI18n();
   return useMemo(() => {
     const rows = asList<Rec>(q.data?.bySection ?? q.data?.byClass);
     const by = new Map(rows.map((r) => [String(r.sectionId), r]));
@@ -81,7 +83,7 @@ export function useTodayAttendance() {
           sectionId: s.id,
           className: c.name,
           sectionName: s.name,
-          short: shortClassLabel(c.name, s.name),
+          short: shortClassLabel(c.name, s.name, locale),
           marked: records > 0,
           records,
           absent: pickNum(r, "absences", "byStatus.ABSENT"),
@@ -104,7 +106,7 @@ export function useTodayAttendance() {
       rate: marked.length ? pickNum(q.data, "overall.attendancePercentage", "overall.rate") : null,
       schoolDay: schoolDays.includes(pkWeekday()),
     };
-  }, [classes, classesLoading, q.data, q.error, q.initialLoading, schoolDays]);
+  }, [classes, classesLoading, q.data, q.error, q.initialLoading, schoolDays, locale]);
 }
 
 /** One sentence that is true whatever the state: never "0%" when nobody has marked yet. */

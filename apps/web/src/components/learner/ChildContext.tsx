@@ -7,6 +7,7 @@ import { useApi } from "@/lib/api/hooks";
 import { asList } from "@/lib/api/normalize";
 import type { ApiError } from "@/lib/api/client";
 import type { Rec } from "@/lib/api/types";
+import { shown } from "@/lib/i18n/names";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { Avatar } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
@@ -123,7 +124,7 @@ export function ChildSwitcher({ className }: { className?: string }) {
             <Avatar name={k.name} src={k.avatar} size={30} className={on ? "bg-card ring-2 ring-primary-foreground/60" : undefined} />
             <span className="text-start leading-tight">
               <span className="block font-semibold">{k.firstName}</span>
-              {k.className && <span className={cn("block text-[11px]", on ? "opacity-80" : "text-muted-foreground")}>{k.className}{k.sectionName ? ` – ${k.sectionName}` : ""}</span>}
+              {k.className && <span className={cn("block text-[11px]", on ? "opacity-80" : "text-muted-foreground")}>{shown.clsSec(k.className, k.sectionName)}</span>}
             </span>
           </button>
         );

@@ -186,7 +186,7 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
   String get _className {
     final c = _class;
     if (c == null) return '';
-    return c.sectionId.isEmpty && !_teacher ? '${c.className} (${context.tr('all sections')})' : c.label;
+    return c.sectionId.isEmpty && !_teacher ? '${context.cls(c.className)} (${context.tr('all sections')})' : context.cls(c.label);
   }
 
   bool get _personIsStudent => widget.personIsStudent || UserRole.fromApi(jAt(_person, 'role')) == UserRole.student;
@@ -211,7 +211,7 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
         title: context.tr('Choose the class'),
         options: [
           for (final c in _classes)
-            Choice(c.key, c.sectionId.isEmpty && !_teacher ? '${c.className} (${context.tr('all sections')})' : c.label)
+            Choice(c.key, c.sectionId.isEmpty && !_teacher ? '${context.cls(c.className)} (${context.tr('all sections')})' : context.cls(c.label))
         ],
         selected: _class?.key);
     if (v != null && mounted) setState(() => _class = _classes.firstWhere((c) => c.key == v));
@@ -418,7 +418,7 @@ class _ComposeNotificationScreenState extends ConsumerState<ComposeNotificationS
                   ChoiceChip(
                     key: Key('notify-class-${c.key}'),
                     showCheckmark: false,
-                    label: Text(c.sectionId.isEmpty && !_teacher ? '${c.className} (${context.tr('all sections')})' : c.label),
+                    label: Text(c.sectionId.isEmpty && !_teacher ? '${context.cls(c.className)} (${context.tr('all sections')})' : context.cls(c.label)),
                     selected: _class?.key == c.key,
                     onSelected: (_) => setState(() => _class = c),
                   ),

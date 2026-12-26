@@ -651,7 +651,7 @@ class _ReceivePaymentScreenState extends ConsumerState<ReceivePaymentScreen> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(name, style: t.textTheme.titleMedium),
-                    Text([_classOf(r), idText(jStr(r, ['student.user.uniqueId']))].where((e) => e.length > 2).dots(context.isUrdu), style: t.textTheme.bodySmall),
+                    Text([context.cls(_classOf(r)), idText(jStr(r, ['student.user.uniqueId']))].where((e) => e.length > 2).dots(context.isUrdu), style: t.textTheme.bodySmall),
                   ]),
                 ),
               ]),

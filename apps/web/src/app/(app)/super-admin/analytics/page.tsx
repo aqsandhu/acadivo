@@ -77,6 +77,7 @@ export default function AnalyticsPage() {
         icon={<BarChart3 />}
         title={t("platform.analytics.title")}
         description={t("platform.analytics.subtitle")}
+        facts={d && [totalUsers > 0 && t("platform.analytics.factPeople", { n: f.number(totalUsers) }), pickNum(d, "schools.total") > 0 && t("platform.schools.factSchools", { n: pickNum(d, "schools.total") }), pickNum(d, "users.active.dau") > 0 && t("platform.analytics.factActiveToday", { n: f.number(pickNum(d, "users.active.dau")) })]}
         actions={
           <Tabs
             value={period}

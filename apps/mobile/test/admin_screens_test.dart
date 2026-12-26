@@ -1,6 +1,7 @@
 // The management screens: add a student in two steps with a hand-over card, send a notification with the
 // audience in words and a last look, the payments ledger's total and "Record payment", dangerous actions last.
 import 'package:acadivo/constants/api_constants.dart';
+import 'package:acadivo/core/theme.dart';
 import 'package:acadivo/features/auth/auth_controller.dart';
 import 'package:acadivo/features/compose/compose_notification.dart';
 import 'package:acadivo/features/people/people_screens.dart';
@@ -276,5 +277,60 @@ void main() {
     expect(find.text('Copy all'), findsOneWidget);
     expect(find.text('Copy the password now.'), findsOneWidget);
     expect(find.byKey(const Key('handover-done')), findsOneWidget);
+  });
+
+  testWidgets('send notification in Urdu: class chips and the audience line show the class in Urdu', (tester) async {
+    await _phone(tester);
+    final adapter = _adapter('PRINCIPAL', (r) {
+      if (r.path == ApiConstants.principalClasses) return (200, ok(_classes));
+      return null;
+    });
+    await tester.pumpWidget(testApp(const _SignedIn(child: ComposeNotificationScreen()), adapter: adapter, locale: const Locale('ur')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('aud-classGroup')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('aud-classGroup')));
+    await tester.pumpAndSettle();
+    expect(find.text('کلاس 5 – B'), findsOneWidget);
+    expect(find.text('Class 5 - B'), findsNothing, reason: 'the stored English name is not shown in Urdu mode');
+    expect(find.textContaining('Class 5'), findsNothing);
+    // The choice still works by its key (the stored ids), not by the shown name.
+    await tester.tap(find.text('کلاس 5 – B'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('کلاس 5 – B'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ScreenBanner: headline, detail, facts as numbers, the warning; nothing extra when left out', (tester) async {
+    await _phone(tester);
+    Widget host(Widget child, {Locale locale = const Locale('en'), ThemeMode mode = ThemeMode.light}) => testApp(
+        Scaffold(body: Padding(padding: const EdgeInsets.all(16), child: child)),
+        adapter: FakeAdapter((r) => (404, err('none'))),
+        locale: locale,
+        themeMode: mode);
+    await tester.pumpWidget(host(const ScreenBanner(
+      area: Area.pine,
+      icon: Icons.class_rounded,
+      headline: 'Your school at a glance',
+      detail: 'Tap a section to set its class teacher.',
+      facts: [(value: '12', label: 'Classes'), (value: '24', label: 'Sections'), (value: '1,250', label: 'Students')],
+      warning: '3 without a class teacher',
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Your school at a glance'), findsOneWidget);
+    expect(find.text('Tap a section to set its class teacher.'), findsOneWidget);
+    expect(find.byType(BigNumber), findsNWidgets(3));
+    expect(find.text('1,250'), findsOneWidget);
+    expect(find.text('3 without a class teacher'), findsOneWidget);
+    expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
+    // Numbers stay left-to-right in Urdu.
+    expect(tester.widget<Text>(find.text('1,250')).textDirection, TextDirection.ltr);
+
+    await tester.pumpWidget(host(const ScreenBanner(area: Area.rose, icon: Icons.push_pin_rounded, headline: 'بورڈ پر 3 نوٹس'), locale: const Locale('ur'), mode: ThemeMode.dark));
+    await tester.pumpAndSettle();
+    expect(find.text('بورڈ پر 3 نوٹس'), findsOneWidget);
+    expect(find.byType(BigNumber), findsNothing);
+    expect(find.byIcon(Icons.error_outline_rounded), findsNothing);
+    expect(tester.takeException(), isNull, reason: 'no overflow on a phone in Urdu, dark');
   });
 }

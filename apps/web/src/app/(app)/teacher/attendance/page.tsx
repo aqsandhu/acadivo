@@ -27,7 +27,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
 import { iso, SplitBar } from "../_lib/parts";
-import { shown } from "@/lib/i18n/names";
+import { classSection, shown } from "@/lib/i18n/names";
 import { DateField } from "@/components/ui/date-field";
 
 const STATUSES = ["PRESENT", "ABSENT", "LATE", "LEAVE"] as const;
@@ -58,7 +58,7 @@ interface Saved {
 }
 
 export default function TeacherAttendance() {
-  const { t, tx } = useI18n();
+  const { t, tx, locale } = useI18n();
   const f = useFormat();
   const toast = useToast();
   const sp = useSearchParams();
@@ -68,7 +68,7 @@ export default function TeacherAttendance() {
   const [pickDate, setPickDate] = useState(false);
   const isToday = date === today;
   const { classes } = useClasses();
-  const pairs = useMemo(() => classes.flatMap((c) => c.sections.map((s) => ({ classId: c.id, sectionId: s.id, label: shortClassLabel(c.name, s.name), full: shown.clsSec(c.name, s.name) }))), [classes]);
+  const pairs = useMemo(() => classes.flatMap((c) => c.sections.map((s) => ({ classId: c.id, sectionId: s.id, label: shortClassLabel(c.name, s.name, locale), full: classSection(c.name, s.name, locale) }))), [classes, locale]);
   const sheet = useApi<Rec>(sel.classId && sel.sectionId ? E.attendance.classSheet : null, { classId: sel.classId, sectionId: sel.sectionId, date });
   const students = useMemo(() => asList<Rec>(sheet.data?.students), [sheet.data]);
   const [rows, setRows] = useState<Record<string, Row>>({});

@@ -483,7 +483,7 @@ export function CanteenWallets() {
                   <bdi>{String(w.name)}</bdi>
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  <bdi>{String(w.className)}</bdi> · <span className="ltr-nums">{String(w.uniqueId)}</span>
+                  <bdi>{shown.any(w.className)}</bdi> · <span className="ltr-nums">{String(w.uniqueId)}</span>
                 </p>
               </div>
               <div className="text-end">

@@ -287,7 +287,7 @@ class _PeriodFormScreenState extends ConsumerState<PeriodFormScreen> {
           ChoiceChip(
             key: Key('${(key as ValueKey<String>).value}-${o.value}'),
             showCheckmark: false,
-            label: Text(o.label),
+            label: Text(context.named(o.label)),
             selected: value == o.value,
             onSelected: (_) => onPicked(o.value),
           ),
@@ -301,7 +301,7 @@ class _PeriodFormScreenState extends ConsumerState<PeriodFormScreen> {
         final v = await showChoiceSheet(context, title: title, options: options, selected: value);
         if (v != null) onPicked(v);
       },
-      child: ListRow(area: area, icon: icon, title: picked?.label ?? title, trailing: const Icon(Icons.search_rounded)),
+      child: ListRow(area: area, icon: icon, title: picked == null ? title : context.named(picked.label), trailing: const Icon(Icons.search_rounded)),
     );
   }
 
@@ -315,7 +315,7 @@ class _PeriodFormScreenState extends ConsumerState<PeriodFormScreen> {
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(context.tr(_editing ? 'Change period' : 'Add period'), style: t.textTheme.titleMedium),
-          Text(widget.classSection.label, style: t.textTheme.bodySmall),
+          Text(context.cls(widget.classSection.label), style: t.textTheme.bodySmall),
         ]),
       ),
       bottomNavigationBar: ready

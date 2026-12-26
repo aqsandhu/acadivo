@@ -12,7 +12,7 @@ import '../../core/theme.dart';
 /// The spot picture of [area] (a calendar for attendance, a wallet for fees …).
 /// What a [SpotIllustration] shows: the picture of its area, or one of the few pictures a
 /// feature needs of its own (the school van shares the money colour but is not a wallet).
-enum SpotPicture { ofArea, van }
+enum SpotPicture { ofArea, van, restDay }
 
 class SpotIllustration extends StatelessWidget {
   const SpotIllustration(this.area, {super.key, this.size = 132, this.picture = SpotPicture.ofArea});
@@ -119,6 +119,35 @@ class _SpotPainter extends CustomPainter {
       _circle(82, 84, 9, _deep);
       _circle(82, 84, 4, paper);
       _line([24, 68, 78, 68], Colors.white.withValues(alpha: 0.35), 3);
+      canvas.restore();
+      return;
+    }
+    if (picture == SpotPicture.restDay) {
+      // A rest day: the sun up over the closed school gate.
+      _circle(60, 40, 17, accent);
+      for (var i = 0; i < 8; i++) {
+        final a = math.pi * (1 + i / 7); // rays over the upper half only
+        _line([60 + 22 * math.cos(a), 40 + 22 * math.sin(a), 60 + 28 * math.cos(a), 40 + 28 * math.sin(a)], accent, 3);
+      }
+      _shadow(60, 100, 86);
+      _line([14, 97, 106, 97], line, 3);
+      // Two gate leaves with rounded tops, bars, and the bolt across the middle.
+      for (final x in const [31.0, 61.0]) {
+        _c.drawRRect(
+            RRect.fromRectAndCorners(Rect.fromLTWH(x, 56, 28, 41),
+                topLeft: Radius.circular(x < 60 ? 6 : 14), topRight: Radius.circular(x < 60 ? 14 : 6)),
+            _fill..color = solid);
+        for (final dx in const [7.0, 14.0, 21.0]) {
+          _line([x + dx, 64, x + dx, 91], Colors.white.withValues(alpha: 0.38), 2.4);
+        }
+      }
+      _rr(22, 50, 9, 47, 3, _deep);
+      _rr(89, 50, 9, 47, 3, _deep);
+      _circle(26.5, 48, 5, _light);
+      _circle(93.5, 48, 5, _light);
+      _rr(48, 73, 24, 7, 3.5, _deep);
+      _circle(60, 76.5, 5.5, paper);
+      _circle(60, 76.5, 2.2, _deep);
       canvas.restore();
       return;
     }

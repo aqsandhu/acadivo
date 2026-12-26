@@ -126,7 +126,7 @@ function Overview() {
   if (q.initialLoading) return <Spinner />;
   if (!d) return <ErrorState error={q.error} onRetry={() => void q.reload()} />;
   const months = asList<Rec>(d.collectionsByMonth).map((m) => ({ label: monthLabel(String(m.month ?? ""), locale), value: pickNum(m, "amount") }));
-  const classes = asList<Rec>(d.byClass).map((c) => ({ label: String(c.className ?? ""), value: pickNum(c, "outstanding", "balance") }));
+  const classes = asList<Rec>(d.byClass).map((c) => ({ label: shown.cls(c.className ?? ""), value: pickNum(c, "outstanding", "balance") }));
   const status = Object.entries((d.byStatus ?? {}) as Record<string, number | Rec>).map(([k, v]) => ({ label: tx(`enums.feeStatus.${k}`), value: typeof v === "number" ? v : pickNum(v, "count", "records"), color: statusColor(k) }));
   const rate = pickNum(d, "collectionRate");
   return (
@@ -462,7 +462,7 @@ function Structures() {
         columns={[
           { key: "name", header: t("school.fees.feeName"), primary: true, cell: (r) => <span className="font-medium">{String(r.name)}</span> },
           { key: "type", header: t("school.fees.feeType"), cell: (r) => tx(`enums.feeType.${r.feeType}`) },
-          { key: "class", header: t("common.class"), cell: (r) => pickStr(r, "class.name") || t("school.fees.allClassesFee") },
+          { key: "class", header: t("common.class"), cell: (r) => shown.cls(pickStr(r, "class.name")) || t("school.fees.allClassesFee") },
           { key: "freq", header: t("school.fees.frequency"), cell: (r) => tx(`enums.frequency.${r.frequency}`) },
           { key: "amount", header: t("common.amount"), cell: (r) => <span className="font-semibold">{f.money(r.amount)}</span>, align: "end" },
           { key: "active", header: t("common.status"), cell: (r) => <Badge tone={r.isActive === false ? "neutral" : "quiet"}>{r.isActive === false ? t("common.inactive") : t("common.active")}</Badge> },

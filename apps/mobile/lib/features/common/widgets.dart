@@ -370,7 +370,7 @@ class FriendlyEmpty extends StatelessWidget {
           if (actionLabel != null && onAction != null) ...[
             const SizedBox(height: 18),
             FilledButton.icon(
-              style: FilledButton.styleFrom(minimumSize: const Size(180, 48)),
+              style: FilledButton.styleFrom(minimumSize: const Size(240, 52)),
               onPressed: onAction,
               icon: Icon(actionIcon ?? Icons.add_rounded, size: 20),
               label: Text(actionLabel!),

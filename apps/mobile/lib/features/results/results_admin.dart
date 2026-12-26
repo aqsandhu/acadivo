@@ -43,7 +43,7 @@ class _GradingSchemesScreenState extends ConsumerState<GradingSchemesScreen> {
   final _view = GlobalKey<ResourceViewState>();
 
   Future<void> _makeDefault(Json s) async {
-    if (!await confirm(context, context.tr('Use "{name}" for new results?', {'name': jStr(s, ['name'])}))) return;
+    if (!await confirm(context, context.tr('Use "{name}" for new results?', {'name': context.named(jStr(s, ['name']))}))) return;
     if (!mounted) return;
     final ok = await guard(context, () => ref.read(actionsProvider).setDefaultGradingScheme(jId(s)),
         success: context.tr('Default grading scheme changed'));
@@ -64,7 +64,7 @@ class _GradingSchemesScreenState extends ConsumerState<GradingSchemesScreen> {
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(jStr(s, ['name']), style: t.textTheme.titleMedium),
+              Text(context.named(jStr(s, ['name'])), style: t.textTheme.titleMedium),
               if (jStr(s, ['academicYear']).isNotEmpty) Text(ltr(jStr(s, ['academicYear'])), style: t.textTheme.bodySmall),
             ]),
           ),
@@ -136,7 +136,13 @@ class _GradingSchemesScreenState extends ConsumerState<GradingSchemesScreen> {
           // The scheme in use first.
           final sorted = [...rows.where((s) => jBool(s, ['isDefault'])), ...rows.where((s) => !jBool(s, ['isDefault']))];
           return ListView(padding: kPagePadding, children: [
-            HintStrip(context.tr('How percentages become grades on result cards.'), area: Area.violet),
+            ScreenBanner(
+              key: const Key('grading-banner'),
+              area: Area.violet,
+              icon: Icons.grade_rounded,
+              headline: sorted.length == 1 ? context.tr('1 grading scheme') : context.tr('{n} grading schemes', {'n': fmtCount(sorted.length)}),
+              detail: context.tr('How percentages become grades on result cards.'),
+            ),
             const SizedBox(height: 12),
             for (final s in sorted) Padding(padding: const EdgeInsets.only(bottom: 12), child: _scheme(s)),
           ]);
@@ -239,7 +245,7 @@ class _ResultsPublishScreenState extends ConsumerState<ResultsPublishScreen> {
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(context.tr('Results'), style: t.textTheme.titleMedium),
-          Text(cs.label, style: t.textTheme.bodySmall),
+          Text(context.cls(cs.label), style: t.textTheme.bodySmall),
         ]),
         actions: [
           // Rare and hard on families: kept apart from Compile and Publish.

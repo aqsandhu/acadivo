@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../school/admin_parts.dart';
 import '../../constants/api_constants.dart';
 import '../../core/json.dart';
 import '../../core/theme.dart';
@@ -202,6 +203,18 @@ class _NoticeboardScreenState extends ConsumerState<NoticeboardScreen> {
               onAction: canPost && !archived ? _create : null,
             ),
           ),
+          headerBuilder: archived
+              ? null
+              : (context, total) => Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: ScreenBanner(
+                      key: const Key('notices-banner'),
+                      area: Area.rose,
+                      icon: Icons.push_pin_rounded,
+                      headline: total == 1 ? context.tr('1 notice on the board') : context.tr('{n} notices on the board', {'n': fmtCount(total)}),
+                      detail: context.tr(canPost ? 'Everyone at school sees these. Tap one to read or change it.' : 'Tap a notice to read it.'),
+                    ),
+                  ),
           sort: (a, b) => (jBool(b, ['isPinned']) ? 1 : 0) - (jBool(a, ['isPinned']) ? 1 : 0),
           itemBuilder: (context, n, _) => NoticeCard(notice: n, onTap: () => _open(n, canPost)),
         );

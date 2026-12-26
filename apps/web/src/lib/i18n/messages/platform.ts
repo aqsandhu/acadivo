@@ -220,6 +220,8 @@ export const platform = {
     noSubs: ["No subscription matches", "کوئی سبسکرپشن نہیں ملی"],
   },
   analytics: {
+    factPeople: ["{n} people", "{n} لوگ"],
+    factActiveToday: ["{n} used Acadivo today", "آج {n} نے اکاڈیوو استعمال کیا"],
     title: ["Platform analytics", "پلیٹ فارم تجزیات"],
     subtitle: ["Growth, activity and where Acadivo is used.", "ترقی، سرگرمی اور اکاڈیوو کہاں استعمال ہو رہا ہے۔"],
     period: ["Period", "مدت"],
@@ -394,6 +396,8 @@ export const platform = {
     seenBy: ["Seen by", "کون دیکھتا ہے"],
   },
   users: {
+    factPeople: ["{n} people on Acadivo", "اکاڈیوو پر {n} لوگ"],
+    factFound: ["{n} found", "{n} ملے"],
     title: ["All users", "تمام صارفین"],
     subtitle: ["Find any principal, administration, teacher, student or parent on the platform.", "پلیٹ فارم پر کسی بھی پرنسپل، انتظامیہ، استاد، طالب علم یا والدین کو تلاش کریں۔"],
     search: ["Name, ID, phone or email", "نام، آئی ڈی، فون یا ای میل"],

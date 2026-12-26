@@ -245,7 +245,8 @@ class _FormPageState extends ConsumerState<FormPage> {
       ? f.optionLabel!(c, _collect().values)
       : f.translateOptions && f.optionsPath == null
           ? context.tr(c.label)
-          : c.label;
+          // Server lists (classes, subjects, fee titles): names the tables know are shown in Urdu, the rest as typed.
+          : context.named(c.label);
 
   /// The answers so far: what [FormPage.onSubmit] would get now. Hidden fields are left out.
   ({Map<String, dynamic> values, Map<String, Choice> picked}) _collect() {

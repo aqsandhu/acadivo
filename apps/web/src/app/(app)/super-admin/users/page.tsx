@@ -46,7 +46,7 @@ export default function AllUsersPage() {
   };
   return (
     <div className="page-container [&>*]:max-w-[60rem]">
-      <PageHeader icon={<Users />} title={t("platform.users.title")} description={t("platform.users.subtitle")} />
+      <PageHeader icon={<Users />} title={t("platform.users.title")} description={t("platform.users.subtitle")} facts={q.meta && [t(filtered ? "platform.users.factFound" : "platform.users.factPeople", { n: f.number(q.meta.total) })]} />
       <div className="mb-5 space-y-3">
         <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t("platform.users.search")} className="sm:max-w-xl [&_input]:h-[52px] [&_input]:text-base" />
         <ChipGroup

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../school/admin_parts.dart';
 import '../../constants/api_constants.dart';
 import '../../core/json.dart';
 import '../../core/repo.dart';
@@ -63,11 +64,25 @@ class ClassPickerScreen extends StatelessWidget {
           }
           return ListView.separated(
             padding: kPagePadding,
-            itemCount: classes.length + (subtitle == null ? 0 : 1),
+            itemCount: classes.length + 1,
             separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (context, i) {
-              if (subtitle != null && i == 0) return Text(subtitle!, style: Theme.of(context).textTheme.bodyMedium);
-              final cs = classes[i - (subtitle == null ? 0 : 1)];
+              if (i == 0) {
+                // Only what the list already holds: how many classes, how many children in them.
+                final students = classes.fold<int>(0, (n, c) => n + c.studentCount);
+                return ScreenBanner(
+                  key: const Key('class-picker-banner'),
+                  area: Area.pine,
+                  icon: Icons.class_rounded,
+                  headline: context.tr('Choose a class'),
+                  detail: subtitle,
+                  facts: [
+                    (value: fmtCount(classes.length), label: context.tr('Classes')),
+                    if (students > 0) (value: fmtCount(students), label: context.tr('Students')),
+                  ],
+                );
+              }
+              final cs = classes[i - 1];
               return AppCard(
                 padding: EdgeInsets.zero,
                 onTap: () => onPick(context, cs),
@@ -502,7 +517,8 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
                       : _holiday
                           ? FriendlyEmpty(
                               key: const Key('attendance-holiday'),
-                              area: Area.marigold,
+                              area: Area.leaf,
+                              picture: SpotPicture.restDay,
                               title: context.tr('Today is a holiday'),
                               message: [
                                 if (_restDay!.nextSchoolDay != null) context.tr('School is back on {day}', {'day': _restDay!.nextLabel(context.lang)}),
@@ -554,7 +570,7 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
                         key: const Key('attendance-next'),
                         onPressed: () => _switchTo(_nextUnmarked!),
                         icon: const _Forward(),
-                        label: Text(context.tr('Next class: {name}', {'name': _nextUnmarked!.label})),
+                        label: Text(context.tr('Next class: {name}', {'name': context.cls(_nextUnmarked!.label)})),
                       )
                     : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                         Icon(Icons.check_circle_rounded, size: 20, color: context.area(Area.leaf).solid),

@@ -158,6 +158,15 @@
     src: url("./fonts/figtree-latin-wght-normal.woff2") format("woff2");
     unicode-range: U+0021-007E, U+00A1-00FF, U+2013-2014, U+2018-201D, U+2022, U+2026;
   }
+  /* The same for headings and big numbers, so "Class 8 – A" or a person's name inside an Urdu
+     heading has the weight and shapes of the English headings (Lexend), not of body text. */
+  @font-face {
+    font-family: "Acadivo Latin Display";
+    font-weight: 300 900;
+    font-display: swap;
+    src: url("./fonts/lexend-latin-wght-normal.woff2") format("woff2");
+    unicode-range: U+0021-007E, U+00A1-00FF, U+2013-2014, U+2018-201D, U+2022, U+2026;
+  }
 
   /* Only the word on the language switch: English users no longer download the whole
      Nastaliq font (about 230 kB) for one label. */
@@ -168,10 +177,20 @@
   }
 
   /* Urdu: Nastaliq needs more vertical room */
-  html[lang="ur"] body,
-  html[lang="ur"] :is(.font-display, h1, h2, h3) {
+  html[lang="ur"] body {
     font-family: "Acadivo Latin", var(--font-urdu, "Noto Nastaliq Urdu"), "Jameel Noori Nastaleeq", var(--font-sans);
     line-height: 2.1;
+    /* The space comes from the Nastaliq font and is very narrow: fine between Urdu words, but two
+       English words ("Ayesha Siddiqui", "Class 8 – A") ran together. A little more room for both. */
+    word-spacing: 0.09em;
+  }
+  html[lang="ur"] :is(.font-display, h1, h2, h3) {
+    font-family: "Acadivo Latin Display", var(--font-urdu, "Noto Nastaliq Urdu"), "Jameel Noori Nastaleeq", var(--font-display);
+    line-height: 2.1;
+  }
+  /* Text that is Latin by nature (IDs, numbers, names marked as left-to-right) gets a full space. */
+  html[lang="ur"] :is(.ltr-nums, [dir="ltr"], bdi[lang="en"]) {
+    word-spacing: 0.16em;
   }
   html[lang="ur"] h1,
   html[lang="ur"] h2,

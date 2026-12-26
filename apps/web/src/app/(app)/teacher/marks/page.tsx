@@ -27,7 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
 import { Dots, iso, SectionTitle, SplitBar } from "../_lib/parts";
-import { shown } from "@/lib/i18n/names";
+import { shown, subjectName } from "@/lib/i18n/names";
 
 interface Entry {
   obtained: string;
@@ -38,7 +38,7 @@ interface Entry {
 const EXAMS_FIRST = 6;
 
 export default function TeacherMarks() {
-  const { t, tx } = useI18n();
+  const { t, tx, locale } = useI18n();
   const f = useFormat();
   const toast = useToast();
   const sp = useSearchParams();
@@ -63,16 +63,16 @@ export default function TeacherMarks() {
   const exam = examList.find((e) => e.id === examId);
   const cls = classes.find((c) => c.id === exam?.classId);
   const own = useMemo(() => new Set(asList<Rec>(classData, "classes", "assignments").filter((r) => r.isClassTeacher).map((r) => String(r.sectionId))), [classData]);
-  const sectionOptions = useMemo(() => (cls?.sections ?? []).map((s) => ({ value: s.id, label: shortClassLabel(cls!.name, s.name) })), [cls]);
+  const sectionOptions = useMemo(() => (cls?.sections ?? []).map((s) => ({ value: s.id, label: shortClassLabel(cls!.name, s.name, locale) })), [cls, locale]);
   const subjectOptions = useMemo(
     () =>
       exam?.subjectId
-        ? [{ value: String(exam.subjectId), label: shown.subject(pickStr(exam, "subject.name")) }]
+        ? [{ value: String(exam.subjectId), label: subjectName(pickStr(exam, "subject.name"), locale) }]
         : (cls?.subjects ?? [])
             .filter((s) => !s.sectionId || s.sectionId === sectionId)
             .filter((s, i, a) => a.findIndex((x) => x.id === s.id) === i)
-            .map((s) => ({ value: s.id, label: shown.subject(s.name) })),
-    [exam, cls, sectionId]
+            .map((s) => ({ value: s.id, label: subjectName(s.name, locale) })),
+    [exam, cls, sectionId, locale]
   );
 
   // Never ask for what the exam already says: its subject, and the section the teacher came for

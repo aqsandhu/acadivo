@@ -26,11 +26,15 @@ String personUniqueId(Json p) => jStr(p, ['uniqueId', 'user.uniqueId']);
 
 /// "Class 5 - B · Roll no. 12": where a student sits (empty for staff).
 String personPlace(BuildContext context, Json p) {
-  final cls = [jStr(p, ['class.name', 'student.class.name', 'className']), jStr(p, ['section.name', 'student.section.name', 'sectionName'])]
-      .where((e) => e.isNotEmpty)
-      .join(' - ');
+  final className = jStr(p, ['class.name', 'student.class.name', 'className']);
+  final section = jStr(p, ['section.name', 'student.section.name', 'sectionName']);
   final roll = jStr(p, ['rollNumber', 'student.rollNumber']);
-  return context.dot([displayClass(cls, context.lang), if (roll.isNotEmpty) context.tr('Roll no. {n}', {'n': roll})]);
+  // A row that knows only its section (a class's own list) says "Section B", never a bare letter;
+  // context.dot seals each part, so the Latin letter and the number keep their place in Urdu.
+  final place = className.isEmpty
+      ? (section.isEmpty ? '' : context.tr('Section {name}', {'name': context.sec(section)}))
+      : context.clsSec(className, section);
+  return context.dot([place, if (roll.isNotEmpty) context.tr('Roll no. {n}', {'n': roll})]);
 }
 
 /// What a person is to the school, in one quiet line: a student's class and roll number, a
@@ -467,7 +471,7 @@ class ClassStudentsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = classSection;
     return Scaffold(
-      appBar: AppBar(title: Text(cs.label)),
+      appBar: AppBar(title: Text(context.cls(cs.label))),
       body: PagedList(
         path: ApiConstants.teacherClassStudents(cs.classId),
         query: {'sectionId': cs.sectionId},

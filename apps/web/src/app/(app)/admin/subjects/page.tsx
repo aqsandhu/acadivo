@@ -142,7 +142,7 @@ export default function SubjectsPage() {
                         <p className="truncate font-medium">{subject}</p>
                         <p className="truncate text-sm text-muted-foreground">
                           {teacher}
-                          {!sel.sectionId ? ` · ${pickStr(r, "class.name")} – ${pickStr(r, "section.name")}` : ""}
+                          {!sel.sectionId ? ` · ${shown.clsSec(pickStr(r, "class.name"), pickStr(r, "section.name"))}` : ""}
                         </p>
                       </div>
                       <RowMenu words label={`${t("common.more")} — ${subject} · ${teacher}`}>

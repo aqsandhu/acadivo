@@ -2,7 +2,7 @@
 /** Read-only directory for the principal: teachers, students or parents, with search and class filter. */
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { GraduationCap, MessageCircle, UserCog, UsersRound } from "lucide-react";
+import { GraduationCap, MessageCircle, Phone, UserCog, UsersRound } from "lucide-react";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
 import { asList, classLabel, fullName, pickNum, pickStr } from "@/lib/api/normalize";
@@ -54,10 +54,11 @@ export function PeopleDirectory({ role }: { role: Role }) {
       primary: true,
       cell: (r) => (
         <div className="flex items-center gap-3">
-          <Avatar name={fullName(r)} src={r.avatar as string | undefined} size={36} />
+          {/* On phones the avatar stands before the whole row (DataTable `lead`). */}
+          <Avatar name={fullName(r)} src={r.avatar as string | undefined} size={40} className="hidden md:inline-flex" />
           <div className="min-w-0">
-            <p className="truncate font-medium">{fullName(r)}</p>
-            <p className="text-xs font-normal tabular-nums text-muted-foreground ltr-nums">{String(r.uniqueId ?? "")}</p>
+            <p className="truncate">{fullName(r)}</p>
+            <p className="text-[13px] font-normal tabular-nums text-muted-foreground ltr-nums">{String(r.uniqueId ?? "")}</p>
           </div>
         </div>
       ),
@@ -73,8 +74,8 @@ export function PeopleDirectory({ role }: { role: Role }) {
   }
   if (role === "TEACHER") {
     columns.push(
-      { key: "spec", header: t("school.people.specialization"), meta: true, cell: (r) => pickStr(r, "teacher.specialization") || "—" },
-      { key: "ct", header: t("school.people.classTeacherOf"), cell: (r) => [pickStr(r, "teacher.assignedClass.name"), pickStr(r, "teacher.assignedSection.name")].filter(Boolean).join(" – ") || "—" }
+      { key: "spec", header: t("school.people.specialization"), meta: true, cell: (r) => shown.subject(pickStr(r, "teacher.specialization")) || "—" },
+      { key: "ct", header: t("school.people.classTeacherOf"), cell: (r) => shown.clsSec(pickStr(r, "teacher.assignedClass.name"), pickStr(r, "teacher.assignedSection.name")) || "—" }
     );
   }
   if (role === "PARENT") {
@@ -121,7 +122,12 @@ export function PeopleDirectory({ role }: { role: Role }) {
 
   return (
     <div className="page-container">
-      <PageHeader icon={meta.icon} title={meta.title} description={meta.sub} actions={<PeopleExport entity={role === "TEACHER" ? "teachers" : role === "STUDENT" ? "students" : "parents"} classId={role !== "TEACHER" ? classId || undefined : undefined} />} />
+      <PageHeader
+        icon={meta.icon}
+        title={meta.title}
+        description={meta.sub}
+        facts={pending || !q.meta ? undefined : [t(`school.people.fact${role}`, { n: q.meta.total }), role === "STUDENT" && !search && !classId && classOptions.length > 0 && t("school.people.factClasses", { n: classOptions.length })]}
+        actions={<PeopleExport entity={role === "TEACHER" ? "teachers" : role === "STUDENT" ? "students" : "parents"} classId={role !== "TEACHER" ? classId || undefined : undefined} />} />
       {pending ? (
         <PendingPasswords onShowAll={showAll} />
       ) : (
@@ -135,7 +141,27 @@ export function PeopleDirectory({ role }: { role: Role }) {
           )}
         </div>
       </div>
-      <DataTable rows={q.data ? rows : undefined} loading={q.loading} error={q.error} onRetry={() => void q.reload()} meta={q.meta} onPage={setPage} onRowClick={setView} rowKey={(r) => String(r.id)} columns={columns} caption={tx(`enums.role.${role}`)} />
+      <DataTable rows={q.data ? rows : undefined} loading={q.loading} error={q.error} onRetry={() => void q.reload()} meta={q.meta} onPage={setPage} onRowClick={setView} rowKey={(r) => String(r.id)} columns={columns}
+        caption={tx(`enums.role.${role}`)}
+        lead={(r) => <Avatar name={fullName(r)} src={r.avatar as string | undefined} size={44} />}
+        quick={(r) => {
+          // Like a contacts list: one tap to call (a child's parent first) or to write. The principal reads, never edits.
+          const phone = (role === "STUDENT" ? asList<Rec>(r.parents).find((p) => p.phone)?.phone : undefined) ?? r.phone;
+          const round = "flex h-11 w-11 items-center justify-center rounded-full bg-primary/[.08] text-[hsl(var(--primary-ink))] transition active:scale-95 active:bg-primary/[.16] dark:bg-primary/[.14] [&_svg]:h-5 [&_svg]:w-5";
+          return (
+            <>
+              {phone ? (
+                <a href={`tel:${String(phone).replace(/[^\d+]/g, "")}`} className={round} aria-label={`${t("data.people.call")} ${fullName(r)}`} data-testid="row-call">
+                  <Phone aria-hidden />
+                </a>
+              ) : null}
+              <Link href={`/messages?with=${encodeURIComponent(String(r.id))}`} className={round} aria-label={`${t("school.people.message")} · ${fullName(r)}`} data-testid="row-message">
+                <MessageCircle aria-hidden />
+              </Link>
+            </>
+          );
+        }}
+      />
       </>
       )}
       {view && role === "STUDENT" && <StudentSheet student={view} onClose={() => setView(null)} />}
@@ -146,7 +172,7 @@ export function PeopleDirectory({ role }: { role: Role }) {
           onClose={() => setView(null)}
           feesHref="/principal/fees"
           extraFacts={[
-            ...(role === "TEACHER" && pickStr(view, "teacher.assignedClass.name") ? [[t("school.people.classTeacherOf"), [pickStr(view, "teacher.assignedClass.name"), pickStr(view, "teacher.assignedSection.name")].filter(Boolean).join(" – ")] as [string, string]] : []),
+            ...(role === "TEACHER" && pickStr(view, "teacher.assignedClass.name") ? [[t("school.people.classTeacherOf"), shown.clsSec(pickStr(view, "teacher.assignedClass.name"), pickStr(view, "teacher.assignedSection.name"))] as [string, string]] : []),
             [t("school.people.lastSeen"), view.lastLoginAt ? f.relative(view.lastLoginAt) : t("platform.users.never")] as [string, string],
           ]}
         />

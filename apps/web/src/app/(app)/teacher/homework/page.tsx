@@ -29,7 +29,7 @@ type Whose = "mine" | "others";
 const DONE_FIRST = 4;
 
 export default function TeacherHomework() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const f = useFormat();
   const sp = useSearchParams();
   const { user } = useAuth();
@@ -47,7 +47,7 @@ export default function TeacherHomework() {
   const items = asList<Rec>(q.data);
   const grading = useApi<unknown>(E.teacher.pendingGrading, { limit: 100 });
 
-  const pairs = useMemo(() => classes.flatMap((c) => c.sections.map((s) => ({ sectionId: s.id, label: shortClassLabel(c.name, s.name) }))), [classes]);
+  const pairs = useMemo(() => classes.flatMap((c) => c.sections.map((s) => ({ sectionId: s.id, label: shortClassLabel(c.name, s.name, locale) }))), [classes, locale]);
   const studentsIn = useMemo(() => {
     const m = new Map<string, number>();
     for (const r of asList<Rec>(classData, "classes", "assignments")) if (r.sectionId && typeof r.studentCount === "number") m.set(String(r.sectionId), r.studentCount);

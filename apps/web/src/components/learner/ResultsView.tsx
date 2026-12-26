@@ -169,7 +169,7 @@ function ResultCard({ summary, path, title }: { summary: Rec; path: string; titl
           <p className="mt-0.5 text-sm text-muted-foreground">
             <bdi>
               {shown.cls(pickStr(r, "class.name"))}
-              {r.section ? ` – ${pickStr(r, "section.name")}` : ""}
+              {r.section ? ` – ${shown.section(pickStr(r, "section.name"))}` : ""}
             </bdi>
           </p>
           <div className="mt-2.5 flex flex-wrap items-center gap-2">

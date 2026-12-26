@@ -454,7 +454,7 @@ class _GrantStudentAiScreenState extends ConsumerState<GrantStudentAiScreen> {
               key: const Key('grant-student'),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(_studentLabel(student), style: t.textTheme.titleSmall, textDirection: TextDirection.ltr),
-                Text([jStr(info, ['school.name']), jStr(student, ['className']), jStr(student, ['sectionName'])].where((e) => e.isNotEmpty).dots(context.isUrdu),
+                Text([jStr(info, ['school.name']), context.clsSec(jStr(student, ['className']), jStr(student, ['sectionName']))].where((e) => e.isNotEmpty).dots(context.isUrdu),
                     style: t.textTheme.bodySmall),
                 if (parents.isNotEmpty)
                   Text('${context.tr('Parents')}: ${parents.map((p) => '${jName(p)} (${idText(jStr(p, ['uniqueId']))})').join(', ')}',

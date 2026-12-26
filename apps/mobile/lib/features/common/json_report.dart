@@ -123,7 +123,7 @@ class JsonReport extends StatelessWidget {
   }
 
   Widget _rowCard(BuildContext context, Json r) {
-    final title = _rowTitle(r);
+    final title = context.named(_rowTitle(r));
     final t = Theme.of(context);
     final fields = <MapEntry<String, dynamic>>[];
     // Label to show for each field: a nested field whose label is already taken
@@ -218,10 +218,10 @@ class ReportBody extends StatelessWidget {
 
 // ── Shared bits ───────────────────────────────────────────────────────────
 
-String _classLabel(Json r) {
+String _classLabel(BuildContext context, Json r) {
   final c = jStr(r, ['className', 'class.name']);
   final s = jStr(r, ['sectionName', 'section.name']);
-  return s.isEmpty ? c : '$c - $s';
+  return context.clsSec(c, s);
 }
 
 /// "27 Nov – 26 Dec" from `range.from` / `range.to`.
@@ -289,7 +289,7 @@ List<Widget> _attendance(BuildContext context, Json d) {
     ),
     if (notMarked.isNotEmpty) ...[
       const SizedBox(height: 12),
-      _NotMarkedCard(classes: [for (final c in notMarked) _classLabel(c)]),
+      _NotMarkedCard(classes: [for (final c in notMarked) _classLabel(context, c)]),
     ],
     if (days.length > 1) ...[
       SectionTitle(context.tr('Day by day')),
@@ -318,7 +318,7 @@ List<Widget> _attendance(BuildContext context, Json d) {
             final r = jNum(c, ['rate', 'attendancePercentage']) ?? 0;
             final gone = jInt(c, ['absences', 'byStatus.ABSENT']);
             return BarItem(
-              _classLabel(c),
+              _classLabel(context, c),
               r / 100,
               fmtPercent(r),
               tone: _attendanceTone(r),
@@ -333,7 +333,7 @@ List<Widget> _attendance(BuildContext context, Json d) {
         for (final a in absent.take(8))
           PersonRow(
             name: jStr(a, ['name', 'fullName']),
-            subtitle: _classLabel(a),
+            subtitle: _classLabel(context, a),
             uniqueId: jStr(a, ['uniqueId']),
             avatar: Avatar(name: jStr(a, ['name', 'fullName']), radius: 20),
             trailing: StatusChip(context.tr('{n} days absent', {'n': jInt(a, ['absences'])}), tone: jInt(a, ['absences']) >= 3 ? Tone.bad : Tone.warn),
@@ -425,7 +425,7 @@ List<Widget> _performance(BuildContext context, Json d) {
     final medal = context.area(Area.marigold);
     return PersonRow(
       name: name,
-      subtitle: _classLabel(r),
+      subtitle: _classLabel(context, r),
       uniqueId: jStr(r, ['uniqueId']),
       avatar: rank != null && rank <= 3
           ? Container(
@@ -470,11 +470,11 @@ List<Widget> _performance(BuildContext context, Json d) {
     ],
     if (byClass.isNotEmpty) ...[
       SectionTitle(context.tr('By class'), trailing: _hint(context, context.tr('Lowest first'))),
-      BarList([for (final c in byClass) bar(c, _classLabel(c))], area: Area.violet),
+      BarList([for (final c in byClass) bar(c, _classLabel(context, c))], area: Area.violet),
     ],
     if (bySubject.isNotEmpty) ...[
       SectionTitle(context.tr('By subject'), trailing: _hint(context, context.tr('Lowest first'))),
-      BarList([for (final c in bySubject) bar(c, jStr(c, ['subjectName', 'subject.name']))], area: Area.violet),
+      BarList([for (final c in bySubject) bar(c, context.subj(jStr(c, ['subjectName', 'subject.name'])))], area: Area.violet),
     ],
     if (needs.isNotEmpty) ...[
       SectionTitle(context.tr('Students who need help')),
@@ -625,7 +625,7 @@ List<Widget> _fees(BuildContext context, Json d) {
             final left = jNum(c, ['outstanding']) ?? (b - got);
             final p = b <= 0 ? 100.0 : got / b * 100;
             return BarItem(
-              _classLabel(c),
+              _classLabel(context, c),
               p / 100,
               fmtPercent(p.roundToDouble()),
               tone: _feeTone(p),

@@ -74,7 +74,7 @@ export function payerOfRecord(r: Rec): Payer {
 
 /** The "Collect fee" tab. */
 export function CollectFee({ initialQuery = "" }: { initialQuery?: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const f = useFormat();
   const [search, setSearch] = useState(initialQuery);
   const [sheet, setSheet] = useState<Payer | null>(null);
@@ -91,7 +91,7 @@ export function CollectFee({ initialQuery = "" }: { initialQuery?: string }) {
         key: String(r.studentId ?? r.id),
         name: String(r.name ?? fullName(r.student as Rec)),
         uniqueId: String(r.uniqueId ?? ""),
-        classLabel: shortClassLabel(pickStr(r, "class.name"), pickStr(r, "section.name") || undefined),
+        classLabel: shortClassLabel(pickStr(r, "class.name"), pickStr(r, "section.name") || undefined, locale),
         dues: asList<Rec>(r.fees).map((x) => ({ id: String(x.feeRecordId ?? x.id), name: String(x.name ?? ""), period: x.period ? String(x.period) : undefined, dueDate: x.dueDate ? String(x.dueDate) : undefined, balance: pickNum(x, "balance") })),
       }));
     const map = new Map<string, Payer>();
@@ -105,7 +105,7 @@ export function CollectFee({ initialQuery = "" }: { initialQuery?: string }) {
     return Array.from(map.values())
       .map((p) => ({ ...p, allPaid: p.dues.length === 0 }))
       .sort((a, b) => Number(a.allPaid) - Number(b.allPaid));
-  }, [searching, owing.data, found.data]);
+  }, [searching, owing.data, found.data, locale]);
 
   const meta = (owing.meta ?? {}) as unknown as Rec;
   const focusSearch = () => box.current?.querySelector("input")?.focus();
