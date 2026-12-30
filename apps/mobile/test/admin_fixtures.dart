@@ -12,6 +12,7 @@ import 'package:acadivo/features/superadmin/plans_screens.dart';
 import 'package:acadivo/features/superadmin/super_screens.dart';
 import 'package:acadivo/features/superadmin/team_screens.dart';
 import 'package:acadivo/features/timetable/timetable_editor.dart';
+import 'package:acadivo/l10n/names.dart';
 import 'package:acadivo/models/class_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -191,6 +192,9 @@ Future<void> _tap(WidgetTester t, Finder f) async {
   await t.tap(f.first);
 }
 
+/// A class name as the screen shows it: English, or its Urdu display name in Urdu mode.
+Finder _named(String name) => find.byWidgetPredicate((w) => w is Text && (w.data == name || w.data == displayName(name, 'ur')));
+
 final _people = {ApiConstants.adminStudents: students, ApiConstants.adminTeachers: teachers, ApiConstants.adminParents: <Object>[], ApiConstants.adminClasses: classTree};
 const _tabs = [
   (label: 'Students', path: ApiConstants.adminStudents, role: 'STUDENT'),
@@ -205,7 +209,7 @@ final adminShots = <Shot>[
   Shot('student-1', const CreateStudentScreen(), _people, role: 'ADMIN', act: (t) => _tap(t, find.byKey(const Key('form-next')))),
   Shot('student-2', const CreateStudentScreen(), _people, role: 'ADMIN', act: (t) async {
     await t.enterText(find.byType(TextFormField).first, 'Ali');
-    await _tap(t, find.text('Class 5 - A'));
+    await _tap(t, _named('Class 5 - A'));
     await t.pumpAndSettle();
     await _tap(t, find.byKey(const Key('form-next')));
   }),
@@ -226,7 +230,7 @@ final adminShots = <Shot>[
   Shot('compose-class', const ComposeNotificationScreen(), {ApiConstants.adminClasses: classTree}, role: 'ADMIN', height: 1000, act: (t) async {
     await _tap(t, find.byKey(const Key('aud-classGroup')));
     await t.pumpAndSettle();
-    await _tap(t, find.text('Class 5 - B'));
+    await _tap(t, _named('Class 5 - B'));
   }),
   Shot('compose-confirm', const ComposeNotificationScreen(), {ApiConstants.adminClasses: classTree}, role: 'ADMIN', act: (t) async {
     await t.enterText(find.byKey(const Key('notify-title')), 'School closed tomorrow');
