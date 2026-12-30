@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:acadivo/constants/api_constants.dart';
 import 'package:acadivo/features/ai/ai_models.dart';
 import 'package:acadivo/features/ai/ai_widgets.dart';
 import 'package:acadivo/features/ai/billing_screens.dart';
 import 'package:acadivo/features/auth/auth_controller.dart';
+import 'package:acadivo/features/common/widgets.dart';
 import 'package:acadivo/features/qa/qa_screens.dart';
 import 'package:acadivo/core/api_client.dart';
 import 'package:dio/dio.dart';
@@ -476,6 +479,28 @@ void main() {
     expect(find.text('Premium AI'), findsOneWidget);
     expect(find.byKey(const Key('choose-PREMIUM')), findsOneWidget);
     expect(find.byKey(const Key('choose-BASIC')), findsNothing); // current plan
+  });
+
+  testWidgets('Plan & billing: while the plan list is still loading, or fails, the rest of the page shows', (tester) async {
+    await _tall(tester);
+    final plans = Completer<Plans>();
+    final adapter = _adapter('PRINCIPAL', {
+      'GET ${ApiConstants.billingSubscription}': (_) => (
+            200,
+            ok({'tier': 'FREE', 'status': 'ACTIVE', 'history': <Object>[], 'payments': <Object>[]})
+          ),
+    });
+    await tester.pumpWidget(testApp(const _SignedIn(child: PlanBillingScreen()),
+        adapter: adapter, overrides: [plansProvider.overrideWith((ref) => plans.future)]));
+    await _settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('free-banner')), findsOneWidget);
+    expect(find.byType(SkeletonList), findsOneWidget);
+
+    plans.completeError(Exception('no answer'));
+    await _settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(ErrorState), findsOneWidget);
   });
 
   testWidgets('super admin: daily limit, safety cap and fallback model are edited and saved (no monthly count)', (tester) async {

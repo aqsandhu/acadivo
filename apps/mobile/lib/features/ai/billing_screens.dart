@@ -202,7 +202,7 @@ class _PlanBillingScreenState extends ConsumerState<PlanBillingScreen> {
             const FreeBanner(),
             SectionTitle(context.tr('Compare plans')),
             plans.when(
-              loading: () => const SkeletonList(rows: 3),
+              loading: () => const SkeletonList(rows: 3, inline: true),
               error: (e, _) => ErrorState(error: e, onRetry: () => ref.invalidate(plansProvider)),
               data: (p) => Column(children: [
                 for (final plan in p.institution)

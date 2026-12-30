@@ -420,15 +420,20 @@ class ErrorState extends StatelessWidget {
 
 /// Placeholder rows with a soft shimmer, shown while the first page loads.
 class SkeletonList extends StatelessWidget {
-  const SkeletonList({super.key, this.rows = 6});
+  const SkeletonList({super.key, this.rows = 6, this.inline = false});
   final int rows;
+
+  /// True inside a page that already scrolls and has its own side margins.
+  final bool inline;
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
     return Shimmer(
       child: ListView.separated(
+        // Only as tall as its rows, so it can also sit inside another list.
+        shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        padding: kPagePadding,
+        padding: inline ? EdgeInsets.zero : kPagePadding,
         itemCount: rows,
         separatorBuilder: (_, __) => const SizedBox(height: 10),
         itemBuilder: (_, i) => Container(
