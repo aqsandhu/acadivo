@@ -41,7 +41,6 @@ server {
         limit_conn conn_limit 50;
 
         proxy_pass http://api_backend;     # no URI part: /api/v1/… reaches the API unchanged
-        proxy_set_header Connection "";
         proxy_connect_timeout 10s;
         proxy_send_timeout 60s;
         proxy_read_timeout 60s;           # report PDFs / exports can take a few seconds
@@ -53,8 +52,6 @@ server {
         limit_req zone=socket_limit burst=50 nodelay;
 
         proxy_pass http://api_backend;
-        proxy_set_header Upgrade    $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
         proxy_connect_timeout 10s;
         proxy_send_timeout 120s;
         proxy_read_timeout 120s;          # > Socket.io pingInterval + pingTimeout
@@ -64,16 +61,16 @@ server {
     # ── Locally stored uploads (STORAGE_DRIVER=local) ────────────────────
     location /uploads/ {
         proxy_pass http://api_backend;
-        proxy_set_header Connection "";
         expires 7d;
     }
 
     # ── Next.js static assets (immutable) ────────────────────────────────
     location /_next/static/ {
         proxy_pass http://web_backend;
-        proxy_set_header Connection "";
         expires 1y;
         add_header Cache-Control "public, immutable" always;
+        # (an add_header here drops the server's own, so HSTS is repeated)
+        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
         access_log off;
     }
 
@@ -82,8 +79,6 @@ server {
         limit_req zone=general burst=100 nodelay;
 
         proxy_pass http://web_backend;
-        proxy_set_header Upgrade    $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
         proxy_connect_timeout 10s;
         proxy_send_timeout 30s;
         proxy_read_timeout 30s;

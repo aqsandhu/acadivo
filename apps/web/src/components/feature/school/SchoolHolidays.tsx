@@ -149,7 +149,7 @@ export function HolidaysPanel() {
     const now = h.startDate <= today && today <= h.endDate;
     return (
       <li key={h.id} data-testid="holiday-row" className={cn("flex items-center gap-3 py-3", faded && "opacity-70")}>
-        <span aria-hidden className={cn("flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl", "bg-area-marigold/[.12] text-area-marigold", now && "bg-area-marigold/[.2] ring-2 ring-area-marigold/60")}>
+        <span aria-hidden className={cn("flex min-h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl rtl:py-1.5", "bg-area-marigold/[.12] text-area-marigold", now && "bg-area-marigold/[.2] ring-2 ring-area-marigold/60")}>
           <span className="font-display text-xl font-semibold leading-none ltr-nums">{start.getUTCDate()}</span>
           <span className="mt-1 text-[11.5px] font-medium leading-none rtl:text-[12.5px]">{f.dayMonth(start).replace(/[\d\s]+/g, " ").trim()}</span>
         </span>

@@ -115,9 +115,9 @@ function DateTile({ iso }: { iso: unknown }) {
   if (Number.isNaN(d.getTime())) return null;
   const loc = locale === "ur" ? "ur-PK" : "en-GB";
   return (
-    <div aria-hidden className="flex h-[60px] w-14 shrink-0 flex-col overflow-hidden rounded-[14px] border border-area-indigo/30 bg-card text-center shadow-soft dark:shadow-none">
+    <div aria-hidden className="flex min-h-[60px] w-14 self-start shrink-0 flex-col overflow-hidden rounded-[14px] border border-area-indigo/30 bg-card text-center shadow-soft dark:shadow-none">
       <span className="bg-area-indigo px-1 py-0.5 text-[11px] font-semibold leading-[18px] text-area-on">{new Intl.DateTimeFormat(loc, { month: "short", timeZone: "Asia/Karachi" }).format(d)}</span>
-      <span className="font-display flex flex-1 items-center justify-center text-xl font-semibold leading-none ltr-nums">{new Intl.DateTimeFormat("en-GB", { day: "numeric", timeZone: "Asia/Karachi" }).format(d)}</span>
+      <span className="font-display flex flex-1 items-center justify-center py-1.5 text-xl font-semibold leading-none ltr-nums">{new Intl.DateTimeFormat("en-GB", { day: "numeric", timeZone: "Asia/Karachi" }).format(d)}</span>
     </div>
   );
 }
