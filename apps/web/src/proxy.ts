@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { CSP_HEADER, NONCE_HEADER, SECURITY_HEADERS, createNonce, cspFromEnv } from "@/lib/security/csp";
+import { CSP_HEADER, NONCE_HEADER, SECURITY_HEADERS, createNonce, cspFromEnv, requestOrigin } from "@/lib/security/csp";
 
 /**
  * Runs before every page (Next.js 16 "proxy", formerly middleware):
@@ -54,7 +54,8 @@ function withSecurityHeaders(res: NextResponse, csp: string): NextResponse {
 
 export function proxy(req: NextRequest) {
   const nonce = createNonce();
-  const csp = cspFromEnv(nonce);
+  // The address the visitor used (behind a proxy: its Host + X-Forwarded-Proto), for the CSP.
+  const csp = cspFromEnv(nonce, requestOrigin(req.headers.get("host"), req.headers.get("x-forwarded-proto"), req.nextUrl.protocol));
 
   const target = routeFor(req.nextUrl.pathname, req.cookies.get("acadivo_role")?.value);
   if (target) return withSecurityHeaders(NextResponse.redirect(new URL(target, req.url)), csp);

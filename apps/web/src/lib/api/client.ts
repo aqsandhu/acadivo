@@ -1,6 +1,7 @@
 /**
  * The one HTTP client for the Acadivo API.
- *  - base URL from NEXT_PUBLIC_API_URL (default http://localhost:5000/api/v1)
+ *  - base URL from NEXT_PUBLIC_API_URL (default http://localhost:5000/api/v1); a relative
+ *    "/api/v1" works when the website and the API are served from one address
  *  - attaches the in-memory bearer access token (see tokens.ts — nothing is stored on disk)
  *  - credentials: "include" so the API's HttpOnly refresh cookie (`acadivo_rt`, Path=/api/v1/auth)
  *    is set at sign-in and sent to /auth/refresh and /auth/logout; the API's CORS allows
@@ -17,11 +18,16 @@ import { documentLocale, knownErrorMessage } from "./errors";
 
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1").replace(/\/+$/, "");
 
-/** Origin of the API (used for Socket.io). */
-export function apiOrigin(): string {
+/**
+ * Origin of the API (used for Socket.io). With a relative base ("/api/v1" — the website and the
+ * API share one address) it is the page's own origin, so the realtime connection goes to the
+ * same host the page came from, whatever domain that is.
+ */
+export function apiOrigin(base: string = API_BASE_URL): string {
   try {
-    return new URL(API_BASE_URL).origin;
+    return new URL(base).origin;
   } catch {
+    if (base.startsWith("/") && !base.startsWith("//") && typeof window !== "undefined" && window.location?.origin) return window.location.origin;
     return "http://localhost:5000";
   }
 }

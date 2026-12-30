@@ -3,6 +3,7 @@
 This guide covers configuration, a single-server deployment with Docker, the first owner account,
 migrations, HTTPS, backups, monitoring and scaling. Mobile release builds are in [MOBILE.md](./MOBILE.md).
 A short, ordered owner checklist is in [GO_LIVE.md](./GO_LIVE.md) ([اردو](./GO_LIVE.ur.md)).
+To try Acadivo without paying for a server first, see [Render + Supabase (free start)](#render--supabase-free-start).
 
 ## What runs where
 
@@ -25,7 +26,7 @@ only sent when the website and the API are on the **same site** (same registrabl
 
 | Layout | Works? |
 |---|---|
-| One domain: `https://acadivo.pk` (website) with the API under `https://acadivo.pk/api/v1` — what `docker/nginx/` does | ✅ recommended |
+| One domain: `https://acadivo.pk` (website) with the API under `https://acadivo.pk/api/v1` — what `docker/nginx/` does, and what the [single web service](#render--supabase-free-start) does without nginx | ✅ recommended |
 | Sub-domains of one domain: `https://acadivo.pk` + `https://api.acadivo.pk` | ✅ (add the website origin to `CORS_ORIGINS` if it is not `WEB_URL`) |
 | Different domains: `https://acadivo.vercel.app` + `https://api.acadivo.pk` | ❌ users are signed out on every page reload |
 
@@ -51,7 +52,7 @@ something is missing or unsafe. **Never commit a real `.env`; the repository is 
 | Variable | Example / how to make it | Meaning |
 |---|---|---|
 | `NODE_ENV` | `production` | `development`, `test` or `production` |
-| `DATABASE_URL` | `postgresql://acadivo:STRONG@db-host:5432/acadivo?schema=public` | PostgreSQL connection (Docker builds it from `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`) |
+| `DATABASE_URL` | `postgresql://acadivo:STRONG@db-host:5432/acadivo?schema=public` | PostgreSQL connection (Docker builds it from `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`; `scripts/render-start.sh` from `DB_HOST` / `DB_USER` / `DB_PASSWORD`). Any schema works (`?schema=acadivo`): migrations, raw SQL, the seed and the tests all follow the schema of the connection. |
 | `JWT_ACCESS_SECRET` | `openssl rand -base64 48` | signs access tokens |
 | `JWT_REFRESH_SECRET` | `openssl rand -base64 48` (different) | signs refresh tokens |
 | `JWT_RESET_SECRET` | `openssl rand -base64 48` (different) | signs reset / 2FA-pending / password-setup tokens |
@@ -109,6 +110,8 @@ Only explicit public assets (school logos, ad banners, under `uploads/public/`) 
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | – | leave both empty to use the AWS default credential chain (IAM role). With keys the API redirects downloads to a 60-second presigned URL; with a role it streams the file. |
 | `S3_PREFIX` | `acadivo` | key prefix inside the bucket |
 | `S3_UPLOAD_ACL`, `S3_PUBLIC_URL` | – | for **public assets only**: `public-read` ACL and their base URL (e.g. a CDN `https://cdn.acadivo.pk`) |
+| `S3_DELIVERY` | `redirect` | `redirect`: browsers fetch from the bucket (presigned GET; bucket / CDN URL for public assets). `proxy`: the API streams **every** file itself, public assets too (their URL is `<API_URL>/uploads/public/…`) — for a fully private bucket without ACLs (Supabase Storage), and the website's CSP then needs no storage origin. |
+| `FILE_URL_LEGACY_ORIGINS` | – | former public addresses of the API (comma separated origins). After `API_URL` moves to a new domain, file links stored under the old address are still recognised and handed out under the new one. |
 | `FILE_URL_TTL_SECONDS` | `900` | lifetime of signed links to private files (30 … 86400) |
 | `FILE_URL_SECRET` | derived from `JWT_ACCESS_SECRET` | optional dedicated key (32+ chars) for signing file links |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | – | optional; when set, only **public** assets (logos, ad banners) go to Cloudinary — private files never do |
@@ -240,6 +243,16 @@ route and the school's staff.
 | `CERTBOT_EMAIL` | Let's Encrypt account / expiry notices (`scripts/certbot-init.sh`) |
 | `METRICS_TOKEN_FILE` | file with the `METRICS_TOKEN` value for Prometheus, default `secrets/metrics_token` in the repo root |
 | `OWNER_FIRST_NAME`, `OWNER_LAST_NAME`, `OWNER_PHONE`, `OWNER_EMAIL`, `OWNER_TEMP_PASSWORD` | optional input of the owner bootstrap command (flags win) |
+| `OWNER_INITIAL_PASSWORD` | hosts without a shell: with `OWNER_PHONE` **and** this set, the API creates the owner at start-up, with this value (20+ characters, generated) as the one-time password. See [First super admin](#first-super-admin-production). |
+
+### One web service (website + API on one port)
+
+| Variable | Meaning |
+|---|---|
+| `WEB_INTERNAL_ORIGIN` | e.g. `http://127.0.0.1:3000`. When set, the API's port also serves the website: `/api/*`, `/uploads/*`, `/socket.io/*` and `/health` are answered by the API, every other request is streamed to the Next.js server at this address **before** any API middleware (`packages/api/src/gateway/webGateway.ts`). Empty (default) = the API serves only itself. `scripts/render-start.sh` sets it. |
+| `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_PORT` (5432), `DB_NAME` (`postgres`), `DB_SCHEMA` (`acadivo`), `DB_SSLMODE` (`require`), `DB_CONNECTION_LIMIT` (5), `DB_POOL_TIMEOUT` (30), `DB_CONNECT_TIMEOUT` (30) | `scripts/render-start.sh` builds `DATABASE_URL` from these when `DATABASE_URL` is empty (user and password are URL-encoded for you). |
+| `RUN_MIGRATIONS` (true), `MIGRATE_ATTEMPTS` (5), `WEB_PORT` (3000), `API_MAX_OLD_SPACE_MB` (224), `WEB_MAX_OLD_SPACE_MB` (128) | start-script switches: apply migrations at start, retries, the website's internal port, V8 heap caps sized for a 512 MB machine |
+| `PRUNE_DEV` (true), `SKIP_NPM_CI` | `scripts/render-build.sh`: remove development packages after the build; reuse installed packages (local runs) |
 
 ### Seed and tests
 
@@ -339,6 +352,145 @@ cd ../../apps/web
 NEXT_PUBLIC_API_URL=https://acadivo.pk/api/v1 NEXT_PUBLIC_JITSI_DOMAIN=meet.your-domain.pk npm run build && npm start
 ```
 
+## Render + Supabase (free start)
+
+A way to put Acadivo online **without paying anything first**: one free web service on
+[Render](https://render.com) runs the website, the API and realtime together; the database and the
+files live in a free [Supabase](https://supabase.com) project. It is meant for trying the product
+with a first school — read [what the free plans do not give you](#what-the-free-plans-do-not-give-you)
+before real data goes in.
+
+```
+browser ──https──►  https://<name>.onrender.com        (one Render web service, one port)
+                      │  API process (packages/api)
+                      │    /api/v1/*   /socket.io/*   /uploads/*   /health   → answered here
+                      │    everything else ──► website (Next.js) on 127.0.0.1:3000, same machine
+                      ▼
+                    Supabase:  Postgres (session pooler, port 5432, schema "acadivo")
+                               Storage (S3 endpoint, PRIVATE bucket — files are streamed by the API)
+```
+
+Website and API share **one address**, so the `SameSite=Lax` session cookie works
+([Domains, CORS and the web session cookie](#domains-cors-and-the-web-session-cookie)) and no CORS
+setting is needed. The pieces: [`render.yaml`](../render.yaml) (Render Blueprint),
+`scripts/render-build.sh`, `scripts/render-start.sh`, the gateway in
+`packages/api/src/gateway/webGateway.ts`.
+
+### 1. Supabase (database and files)
+
+1. Create a project (region **Southeast Asia (Singapore)**, close to the Render region). Choose a
+   strong **database password** and keep it in your password manager.
+2. **Connect → Session pooler** (the IPv4 one, port `5432` — Render has no IPv6, so the "direct
+   connection" does not work, and the "transaction pooler" on port 6543 is not suited to migrations).
+   Note the **host** (like `aws-0-ap-southeast-1.pooler.supabase.com`) and the **user**
+   (like `postgres.<project ref>`).
+3. **Storage → New bucket**: name `acadivo`, **Public bucket: off**.
+4. **Storage → S3** (settings): note the **endpoint**
+   (`https://<project ref>.storage.supabase.co/storage/v1/s3`) and the **region**; create an
+   **access key** and note the access key ID and the secret (shown once).
+
+Nothing else is set up in Supabase: no tables (the service creates them), no policies. Acadivo keeps
+its tables in its own schema `acadivo`, because Supabase publishes the `public` schema through its
+Data API; the schema is created automatically.
+
+### 2. Render (the service)
+
+1. Render → **New → Blueprint** → connect the GitHub repository → Render reads `render.yaml`.
+2. It asks for the values marked `sync: false`:
+
+   | Variable | Value |
+   |---|---|
+   | `DB_HOST` | the session pooler host — **host name only** (no `postgresql://`, no port) |
+   | `DB_USER` | `postgres.<project ref>` |
+   | `DB_PASSWORD` | the database password (any characters; it is encoded for you) |
+   | `OWNER_FIRST_NAME`, `OWNER_LAST_NAME` | the owner's name |
+   | `OWNER_PHONE` | the owner's Pakistani mobile number, `03XXXXXXXXX` |
+   | `S3_ENDPOINT` | `https://<project ref>.storage.supabase.co/storage/v1/s3` |
+   | `S3_REGION` | the region shown on Supabase's S3 page, e.g. `ap-southeast-1` |
+   | `S3_BUCKET` | `acadivo` |
+   | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the Storage access key |
+
+   Render generates `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `JWT_RESET_SECRET`, `ENCRYPTION_KEY`,
+   `METRICS_TOKEN` and `OWNER_INITIAL_PASSWORD` itself (random 256-bit values). **Copy
+   `ENCRYPTION_KEY` into your password manager** (service → Environment): if it is ever lost or
+   changed, encrypted CNIC numbers and two-step secrets cannot be read again.
+3. **Apply.** The first build takes several minutes. At every start the service applies pending
+   database migrations (`prisma migrate deploy`, with retries), then starts the API on Render's
+   port and the website behind it. Check `https://<name>.onrender.com/api/v1/health/live` → `ok`,
+   then open `https://<name>.onrender.com`.
+
+The five `S3_*` values may be left empty at first: the service then starts with **local files** and
+prints a loud warning in the log. Local files on Render are **deleted at every restart**, so fill them
+in (service → Environment) before anyone uploads something that matters.
+
+`sync: false` values are only asked for when the Blueprint is first created. Later changes — and any
+new variable — are made on the service's **Environment** page; saving redeploys the service.
+
+### 3. The owner account
+
+Render's free plan has no shell, so the owner is created by the API itself, at the first start, from
+`OWNER_FIRST_NAME`, `OWNER_LAST_NAME`, `OWNER_PHONE` and the generated `OWNER_INITIAL_PASSWORD`
+(it runs only when `OWNER_PHONE` and `OWNER_INITIAL_PASSWORD` are both set).
+
+1. Render → service → **Environment** → reveal `OWNER_INITIAL_PASSWORD` and copy it.
+2. Open the website → sign in with **`SA-0001`** and that value. The website asks for your own
+   password at once; the initial value can never open a session and is useless afterwards.
+3. **Delete `OWNER_INITIAL_PASSWORD`** on the Environment page, then turn on
+   **Profile → Two-step verification**.
+
+The log (service → Logs) says `[owner] Owner account created: SA-0001 …`, or — on later starts —
+`already exists … Nothing changed`. A wrong value never stops the service: the log says which variable
+to correct (`[owner] The owner account was NOT created: OWNER_PHONE is not a Pakistani mobile number …`)
+without repeating names, numbers or the password. The initial password is stored only as a bcrypt hash.
+
+### What the free plans do not give you
+
+| | What happens | What to do |
+|---|---|---|
+| **Sleep** (Render free) | After **15 minutes without a visitor** the service is stopped. The next visitor waits about a minute while it starts (Render shows a loading page, then Acadivo's own short "starting" page). | Fine for a trial. For real use: a paid instance type (the `plan:` line in `render.yaml`, or the dashboard), which never sleeps. |
+| **Background jobs** | Fee reminders, absence alerts, live-class reminders and the other scheduled jobs run **only while the service is awake**; a job whose time passes during sleep is skipped. | Paid instance, or an uptime monitor that opens `/api/v1/health/live` every 10 minutes during school hours (this uses up the 750 free hours a month faster, but they are enough for one service). |
+| **Small machine** | 512 MB RAM and a tenth of a CPU: pages are slower (a sign-in takes a few seconds), fine for a handful of users at a time. Render may restart a free service at any time. | Paid instance when a school uses it daily. |
+| **No disk** | Nothing written to the service's own disk survives a restart. | Keep `STORAGE_DRIVER=s3` with the Supabase bucket filled in. `LOG_TO_FILE=false` is already set (logs are on Render's Logs page). |
+| **No automatic database backups** (Supabase free) | Supabase's free plan keeps **no backups** you can restore, and the nightly `pg_dump` job is off here (`BACKUP_DIR` empty — there is no disk to put it on). A mistake or a lost project loses the data. | Before real school data: Supabase Pro (daily backups), or run `pg_dump` from your own computer on a schedule: `pg_dump "postgresql://<DB_USER>:<password>@<DB_HOST>:5432/postgres" --schema=acadivo -Fc -f acadivo_$(date +%F).dump`. Also keep a copy of the bucket. |
+| **Paused project** (Supabase free) | A free project with no activity for about a week is paused; the website then cannot reach its database (`/api/v1/health/live` still answers, sign-in fails; the log says the database cannot be reached). | Open the Supabase dashboard and restore the project; a monitor that keeps the site in use prevents it. |
+| **Database connections** | The session pooler gives a free project 15 connections. The service uses at most 5 (`DB_CONNECTION_LIMIT`), which leaves room for the second copy that runs for a moment during a deploy. | Leave it at 5 on the free plan. |
+| **No SMS, AI, payments yet** | `SMS_PROVIDER=mock`: no codes are delivered, so **nobody but the owner can set a first password or reset one by SMS** until a provider is connected. AI and online payment answer "not set up yet" (production refuses the mock for both). Outgoing SMTP ports are blocked on Render's free plan — use `EMAIL_PROVIDER=sendgrid` rather than `smtp`. | Add the provider's variables on the Environment page ([Messaging providers](#messaging-providers-all-default-to-mock--the-app-works-without-any-account), [AI](#ai-teacher-answers-student-checks)). |
+| **Repeated builds** | Every push to the branch rebuilds and redeploys (`autoDeployTrigger: commit`); build minutes are limited on the free plan. | Set `autoDeployTrigger: "off"` and deploy by hand when the limit matters. |
+
+One more check after the first deploy — **visitor addresses**. Rate limits and the audit log use the
+visitor's IP address, which arrives through Render's proxies. Sign in once, then look at the newest
+row of the `AuditLog` table (Supabase → Table editor → schema `acadivo` → column `ipAddress`) and
+compare it with your own public IP. If it is not yours (an address of Render or its CDN instead),
+set `TRUST_PROXY` to the number of proxies in front of the service (try `2`, then `3`) until it is —
+otherwise all visitors share one rate-limit bucket (`RATE_LIMIT_MAX`, 1000 requests per 15 minutes).
+Do not set it higher than needed: too high a number lets a client fake its address. This was not
+measured on Render when this guide was written.
+
+### Adding your own domain later
+
+No code change and no rebuild — only settings:
+
+1. Render → service → **Settings → Custom Domains** → add `acadivo.pk` (and `www.acadivo.pk`), then
+   create the DNS records Render shows. Render issues the certificate itself.
+2. Environment: `WEB_URL=https://acadivo.pk` and `API_URL=https://acadivo.pk` (the same value), and
+   `FILE_URL_LEGACY_ORIGINS=https://<name>.onrender.com` so files uploaded before the move keep opening.
+   If `www` is served too: `CORS_ORIGINS=https://www.acadivo.pk` — or better, let Render redirect
+   `www` to the main name.
+3. Save (the service restarts). The website was built with the relative `NEXT_PUBLIC_API_URL=/api/v1`,
+   so it follows whatever address the visitor used. Use **one** address from then on: the mobile apps
+   are built with `--dart-define=API_BASE_URL=https://acadivo.pk/api/v1`.
+
+### Moving to a bigger setup
+
+- Paid Render instance: change `plan:` in `render.yaml` (or in the dashboard); the same service then
+  never sleeps, so the scheduled jobs run on time.
+- The same two scripts run on any Linux machine with Node 22 (`bash scripts/render-build.sh`, then
+  `PORT=8080 WEB_URL=… API_URL=… DATABASE_URL=… bash scripts/render-start.sh` with the secrets in
+  the environment) — a small VPS without Docker and without nginx (put a TLS proxy such as Caddy in
+  front).
+- More than one instance needs Redis (`REDIS_URL`) — see [Scaling](#scaling) — and the Docker setup
+  above is then the better fit.
+
 ## First super admin (production)
 
 The demo seed is for development and demo servers only: it **deletes all data** and creates demo
@@ -375,6 +527,15 @@ server with `SMS_PROVIDER=mock`, mode A is refused (the code could never arrive)
 Then: open the website → **"First time here? Set your password"** → `SA-0001` → the SMS code (A), or sign
 in with `SA-0001` and the temporary password (B) → choose a strong password → **Profile → Two-step
 verification** on.
+
+**C) No shell at all** (Render free plan and similar hosts): set `OWNER_FIRST_NAME`, `OWNER_LAST_NAME`,
+`OWNER_PHONE` and a generated `OWNER_INITIAL_PASSWORD` (20+ characters) in the environment. When
+`OWNER_PHONE` and `OWNER_INITIAL_PASSWORD` are both set, the API creates the owner itself at start-up
+with that value as the one-time password — same guarantees as B (stored only as a hash, must be changed
+at the first sign-in, never opens a session), and it is never printed. An existing owner means "nothing
+changed"; a wrong value is logged without personal data and does not stop the service. Delete
+`OWNER_INITIAL_PASSWORD` after the first sign-in. The command line tool reads the same variable
+(never a flag). Details: [Render + Supabase → The owner account](#3-the-owner-account).
 
 More super admins: Super admin → **Super admin team** (they get `SA-0002`, … and only the permissions you tick).
 The old SQL recipe is no longer needed.

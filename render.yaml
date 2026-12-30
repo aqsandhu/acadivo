@@ -1,0 +1,106 @@
+# =============================================================================
+# Render Blueprint — Acadivo on ONE free web service.
+#
+#   https://<name>.onrender.com        website + API (/api/v1) + realtime (/socket.io) + files (/uploads)
+#   database, file storage             Supabase (free plan): Postgres through the session pooler,
+#                                      Storage through its S3 endpoint (private bucket)
+#
+# How to use it, what the free plans do NOT give you (sleep after 15 idle minutes, no automatic
+# database backups …) and how to add your own domain later: docs/DEPLOYMENT.md → "Render + Supabase
+# (free start)". Owner checklist: docs/GO_LIVE.md.
+#
+# No secret lives in this file. `generateValue: true` → Render makes a random value once and keeps
+# it; `sync: false` → Render asks for the value when the Blueprint is created (later: Environment page).
+# =============================================================================
+services:
+  - type: web
+    name: acadivo
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: bash scripts/render-build.sh
+    startCommand: bash scripts/render-start.sh
+    healthCheckPath: /api/v1/health/live
+    autoDeployTrigger: commit
+    envVars:
+      # ── Fixed, not secret ──
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_PUBLIC_API_URL # build time: the website calls the API on its own address
+        value: /api/v1
+      - key: SCHOOL_TIMEZONE
+        value: Asia/Karachi
+      - key: CRON_ENABLED # jobs run only while the service is awake (the free plan sleeps)
+        value: "true"
+      - key: LOG_TO_FILE # console only: Render shows it under Logs; there is no disk
+        value: "false"
+      - key: SMS_PROVIDER # no SMS account yet → codes are not delivered (docs/GO_LIVE.md)
+        value: mock
+      - key: EMAIL_PROVIDER
+        value: mock
+      - key: AI_PROVIDER_MODE # production refuses mock AI: the site says "not set up yet"
+        value: mock
+      - key: PAYMENT_GATEWAY # production refuses mock payments the same way
+        value: mock
+
+      # ── Secrets Render generates (random 256-bit, base64) ──
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: JWT_RESET_SECRET
+        generateValue: true
+      - key: ENCRYPTION_KEY # never change it once data exists; keep a copy in a password manager
+        generateValue: true
+      - key: METRICS_TOKEN
+        generateValue: true
+      # One-time password of the owner account (SA-0001). Read it on the Environment page, sign in,
+      # choose your own password (the site demands it), then delete this variable.
+      - key: OWNER_INITIAL_PASSWORD
+        generateValue: true
+
+      # ── Database: Supabase → Connect → "Session pooler" (IPv4, port 5432) ──
+      - key: DB_HOST # e.g. aws-0-ap-southeast-1.pooler.supabase.com — the host name only
+        sync: false
+      - key: DB_USER # e.g. postgres.<project ref>
+        sync: false
+      - key: DB_PASSWORD # the database password chosen when the Supabase project was created
+        sync: false
+      - key: DB_PORT
+        value: "5432"
+      - key: DB_NAME
+        value: postgres
+      - key: DB_SCHEMA # own schema: Supabase publishes "public" through its Data API
+        value: acadivo
+
+      # ── Owner account (created at the first start; see OWNER_INITIAL_PASSWORD above) ──
+      - key: OWNER_FIRST_NAME
+        sync: false
+      - key: OWNER_LAST_NAME
+        sync: false
+      - key: OWNER_PHONE # Pakistani mobile number, 03XXXXXXXXX
+        sync: false
+
+      # ── Files: Supabase Storage through S3 (private bucket; the API streams every file) ──
+      # May be left empty at first: the service then starts with LOCAL files and a loud warning in
+      # the log — local files are deleted at every restart, so fill these in before real use.
+      - key: STORAGE_DRIVER
+        value: s3
+      - key: S3_DELIVERY
+        value: proxy
+      - key: S3_FORCE_PATH_STYLE
+        value: "true"
+      - key: S3_PREFIX
+        value: acadivo
+      - key: S3_ENDPOINT # https://<project ref>.storage.supabase.co/storage/v1/s3
+        sync: false
+      - key: S3_REGION # the project's region as shown on Supabase → Storage → S3, e.g. ap-southeast-1
+        sync: false
+      - key: S3_BUCKET # a PRIVATE bucket you created, e.g. acadivo
+        sync: false
+      - key: S3_ACCESS_KEY_ID # Supabase → Storage → S3 → access keys
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false

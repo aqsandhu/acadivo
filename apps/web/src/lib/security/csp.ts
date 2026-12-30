@@ -5,7 +5,8 @@
  * nonce through the "x-nonce" request header.
  *
  *   script-src  'nonce-…' 'strict-dynamic'  → only scripts Next itself loads can run
- *   connect-src 'self' + the API origin and its websocket (Socket.io)
+ *   connect-src 'self' + the API origin and its websocket (Socket.io); with a relative API URL
+ *               (website and API on one address) the page's own wss:// origin
  *   img-src     'self' data: blob: + the API origin (local /uploads) + media origins + the map tile host
  *   frame-src   only the Jitsi server (embedded online classes)
  *   frame-ancestors 'none', object-src 'none', base-uri 'self', form-action 'self'
@@ -68,6 +69,25 @@ export interface CspOptions {
   dev?: boolean;
   /** Origins allowed in <iframe> (the Jitsi server for embedded live classes). */
   frameOrigins?: string[];
+  /**
+   * The page's own public origin (https://host), from the request. Used when the API shares the
+   * website's address (relative apiUrl): its websocket origin is listed explicitly, because
+   * browsers older than about 2022 do not let 'self' cover ws:// / wss://, and an https page
+   * gets upgrade-insecure-requests.
+   */
+  selfOrigin?: string | null;
+}
+
+/**
+ * The public origin of a request from its Host and X-Forwarded-Proto headers, or null when the
+ * host is not a plain host[:port] (it ends up in a response header, so nothing else is accepted).
+ */
+export function requestOrigin(host: string | null | undefined, forwardedProto: string | null | undefined, fallbackProtocol = "http:"): string | null {
+  const h = (host ?? "").trim().toLowerCase();
+  if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*|\[[0-9a-f:]+\])(?::\d{1,5})?$/.test(h) || h.length > 253) return null;
+  const proto = (forwardedProto ?? "").split(",")[0]!.trim().toLowerCase();
+  const scheme = proto === "https" || proto === "http" ? proto : fallbackProtocol.replace(/:$/, "") === "https" ? "https" : "http";
+  return `${scheme}://${h}`;
 }
 
 /** Origin of an absolute URL, or null for relative / invalid ones. */
@@ -104,13 +124,16 @@ export function createNonce(): string {
   return btoa(bin);
 }
 
-export function buildCsp({ nonce, apiUrl, mediaOrigins = [], dev = false, frameOrigins = [jitsiOrigin()] }: CspOptions): string {
+export function buildCsp({ nonce, apiUrl, mediaOrigins = [], dev = false, frameOrigins = [jitsiOrigin()], selfOrigin = null }: CspOptions): string {
   const api = originOf(apiUrl);
+  // API on the website's own address (relative NEXT_PUBLIC_API_URL): REST is 'self'; Socket.io's
+  // websocket is the same host over ws(s).
+  const self = api ? null : originOf(selfOrigin);
   const unique = (xs: (string | null | undefined | false)[]) => Array.from(new Set(xs.filter(Boolean) as string[]));
 
   // Map tiles are plain <img> requests: img-src only (nothing is fetched from the tile host by script).
   const tiles = mapTileOrigin();
-  const connect = unique(["'self'", api, api && wsOriginOf(api), dev && "ws://localhost:*", dev && "ws://127.0.0.1:*"]);
+  const connect = unique(["'self'", api, api && wsOriginOf(api), self && wsOriginOf(self), dev && "ws://localhost:*", dev && "ws://127.0.0.1:*"]);
   const img = unique(["'self'", "data:", "blob:", api, ...DEFAULT_MEDIA_ORIGINS, ...mediaOrigins, tiles]);
   const media = unique(["'self'", "blob:", api, ...DEFAULT_MEDIA_ORIGINS, ...mediaOrigins]);
   const script = unique([`'nonce-${nonce}'`, "'strict-dynamic'", dev && "'unsafe-eval'"]);
@@ -133,14 +156,15 @@ export function buildCsp({ nonce, apiUrl, mediaOrigins = [], dev = false, frameO
   ];
   const parts = directives.map(([k, v]) => `${k} ${v.join(" ")}`);
   // Upgrade only in production behind https (it would break a plain-http API on localhost).
-  if (!dev && api?.startsWith("https://")) parts.push("upgrade-insecure-requests");
+  if (!dev && (api ?? self)?.startsWith("https://")) parts.push("upgrade-insecure-requests");
   return parts.join("; ");
 }
 
 /** Build the CSP for this deployment from the public env vars. */
-export function cspFromEnv(nonce: string): string {
+export function cspFromEnv(nonce: string, selfOrigin: string | null = null): string {
   return buildCsp({
     nonce,
+    selfOrigin,
     apiUrl: process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1",
     mediaOrigins: parseOrigins(process.env.NEXT_PUBLIC_MEDIA_ORIGINS),
     dev: process.env.NODE_ENV === "development",

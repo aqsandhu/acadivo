@@ -14,6 +14,10 @@
  *            (utils/fileUrl) — on S3 the API then redirects to a presigned GET (60 s), or streams
  *            the object when no static keys are configured. Only keys under `public/` (school
  *            logos, ad banners) are world-readable: S3 objects get the public ACL / CDN URL.
+ *            With S3_DELIVERY=proxy nothing is ever fetched from the bucket by a browser: the API
+ *            streams every file itself, `public/` keys included (their URL is then
+ *            `<API_URL>/uploads/public/…`). That is the mode for a fully PRIVATE bucket without
+ *            public ACLs — e.g. Supabase Storage — and it keeps the website's CSP to 'self'.
  *   reports  generated progress-report PDFs (private, only ever read by the API, which checks
  *            ownership before streaming a file).
  */
@@ -51,6 +55,8 @@ export interface ObjectStorage {
   url(key: string): string | null;
   /** Short-lived direct link to a private object (S3 presigned GET), or null when the API must stream it. */
   signedGetUrl?(key: string, expiresSeconds: number): string | null;
+  /** World-readable address of a `public/` object in the bucket / CDN, or null when the API serves it itself. */
+  directPublicUrl?(key: string): string | null;
   /** Cheap connectivity / permission check for the deep health endpoint. */
   check(): Promise<{ ok: boolean; detail?: string }>;
 }
@@ -128,6 +134,17 @@ export interface S3Settings {
   credentials?: { accessKeyId: string; secretAccessKey: string };
   /** Base URL of this API (private files are addressed through it). Default: env API_URL. */
   apiUrl?: string;
+  /**
+   * "redirect" (default): browsers fetch objects from the bucket (presigned GET for private files,
+   * the bucket / CDN URL for public ones). "proxy": the API streams every file — private bucket,
+   * no ACLs, nothing but the API's own origin in the page.
+   */
+  delivery?: "redirect" | "proxy";
+}
+
+/** Path part of an S3 endpoint ("" for a bare host; "/storage/v1/s3" for Supabase Storage). */
+function endpointPath(ep: URL): string {
+  return ep.pathname.replace(/\/+$/, "");
 }
 
 export class S3Storage implements ObjectStorage {
@@ -179,15 +196,18 @@ export class S3Storage implements ObjectStorage {
     if (this.s.endpoint) {
       const ep = new URL(this.s.endpoint);
       const protocol = ep.protocol === "http:" ? "http:" : "https:";
+      // An endpoint may carry a path (Supabase: https://<ref>.storage.supabase.co/storage/v1/s3).
+      const base = endpointPath(ep);
       return this.s.forcePathStyle
-        ? { protocol, host: ep.host, pathPrefix: `/${this.s.bucket}` }
-        : { protocol, host: `${this.s.bucket}.${ep.host}`, pathPrefix: "" };
+        ? { protocol, host: ep.host, pathPrefix: `${base}/${this.s.bucket}` }
+        : { protocol, host: `${this.s.bucket}.${ep.host}`, pathPrefix: base };
     }
     return { protocol: "https:", host: `${this.s.bucket}.s3.${this.s.region}.amazonaws.com`, pathPrefix: "" };
   }
 
   /** Presigned GET for a private object. Needs static keys (S3_ACCESS_KEY_ID / SECRET); otherwise null → the API streams. */
   signedGetUrl(key: string, expiresSeconds: number): string | null {
+    if (this.s.delivery === "proxy") return null;
     const c = this.s.credentials;
     if (!c?.accessKeyId || !c.secretAccessKey) return null;
     const h = this.host();
@@ -202,19 +222,26 @@ export class S3Storage implements ObjectStorage {
     });
   }
 
-  url(key: string) {
-    if (this.area !== "uploads") return null;
+  /** Bucket / CDN address of a `public/` object; null when the API serves it (S3_DELIVERY=proxy) or the key is private. */
+  directPublicUrl(key: string): string | null {
+    if (this.area !== "uploads" || !key.startsWith(PUBLIC_PREFIX) || this.s.delivery === "proxy") return null;
     const objectKey = this.objectKey(key);
-    // Private by default: the API's signature-checked route is the only address of the file.
-    if (!key.startsWith(PUBLIC_PREFIX)) return `${(this.s.apiUrl ?? env.API_URL).replace(/\/$/, "")}/uploads/${key}`;
     if (this.s.publicUrl) return `${this.s.publicUrl.replace(/\/$/, "")}/${objectKey}`;
     if (this.s.endpoint) {
       const ep = new URL(this.s.endpoint);
+      const base = endpointPath(ep);
       return this.s.forcePathStyle
-        ? `${ep.origin}/${this.s.bucket}/${objectKey}`
-        : `${ep.protocol}//${this.s.bucket}.${ep.host}/${objectKey}`;
+        ? `${ep.origin}${base}/${this.s.bucket}/${objectKey}`
+        : `${ep.protocol}//${this.s.bucket}.${ep.host}${base}/${objectKey}`;
     }
     return `https://${this.s.bucket}.s3.${this.s.region}.amazonaws.com/${objectKey}`;
+  }
+
+  url(key: string) {
+    if (this.area !== "uploads") return null;
+    // Private by default: the API's signature-checked route is the only address of the file.
+    // Public keys: the bucket / CDN address, or (proxy delivery) the API's open /uploads/public/… route.
+    return this.directPublicUrl(key) ?? `${(this.s.apiUrl ?? env.API_URL).replace(/\/$/, "")}/uploads/${key}`;
   }
 
   async check() {
@@ -240,24 +267,38 @@ export function s3SettingsFromEnv(): S3Settings {
     uploadAcl: env.S3_UPLOAD_ACL,
     credentials:
       env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY ? { accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: env.S3_SECRET_ACCESS_KEY } : undefined,
+    delivery: env.S3_DELIVERY,
   };
 }
 
 let sharedClient: S3Client | null = null;
 function s3Client(): S3Client {
   if (!sharedClient) {
-    const cfg: S3ClientConfig = {
-      region: env.S3_REGION,
-      ...(env.S3_ENDPOINT ? { endpoint: env.S3_ENDPOINT } : {}),
-      forcePathStyle: env.S3_FORCE_PATH_STYLE,
-    };
-    // Explicit keys when given; otherwise the SDK's default chain (IAM role, AWS_* env, profile).
-    if (env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY) {
-      cfg.credentials = { accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: env.S3_SECRET_ACCESS_KEY };
-    }
-    sharedClient = new S3Client(cfg);
+    sharedClient = new S3Client(s3ClientConfig());
   }
   return sharedClient;
+}
+
+/**
+ * Client settings (exported for tests). Checksums: since early 2025 the AWS SDK adds a CRC32
+ * checksum (and, for streams, an aws-chunked trailer) to every upload by default. Several
+ * S3-compatible services reject or mis-handle that (Supabase Storage, older MinIO / Spaces / R2).
+ * "WHEN_REQUIRED" restores the classic behaviour — a checksum only where the S3 API demands one —
+ * which AWS S3 itself accepts as before; SigV4 over TLS still protects the transfer.
+ */
+export function s3ClientConfig(): S3ClientConfig {
+  const cfg: S3ClientConfig = {
+    region: env.S3_REGION,
+    ...(env.S3_ENDPOINT ? { endpoint: env.S3_ENDPOINT } : {}),
+    forcePathStyle: env.S3_FORCE_PATH_STYLE,
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
+  };
+  // Explicit keys when given; otherwise the SDK's default chain (IAM role, AWS_* env, profile).
+  if (env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY) {
+    cfg.credentials = { accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: env.S3_SECRET_ACCESS_KEY };
+  }
+  return cfg;
 }
 
 export function localRoot(area: StorageArea): string {

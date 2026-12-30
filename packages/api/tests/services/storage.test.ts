@@ -5,7 +5,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand } from "@aws-sdk/client-s3";
-import { LocalStorage, S3Storage, assertSafeKey, getStorage, storageDriver, __setStorage, type ObjectStorage } from "../../src/services/storage";
+import { LocalStorage, S3Storage, assertSafeKey, getStorage, s3ClientConfig, storageDriver, __setStorage, type ObjectStorage } from "../../src/services/storage";
 import { reportStorage } from "../../src/modules/report/report.storage";
 import { storeBuffer } from "../../src/utils/upload";
 
@@ -125,6 +125,69 @@ describe("S3-compatible driver (mocked client)", () => {
     expect(link.searchParams.get("X-Amz-Signature")).toMatch(/^[a-f0-9]{64}$/);
     // without static keys (IAM role) there is nothing to presign with → the API streams the object instead
     expect(new S3Storage("uploads", c, settings).signedGetUrl("acadivo/t1/files/a.pdf", 60)).toBeNull();
+  });
+
+  it("an endpoint with a path (Supabase Storage: …/storage/v1/s3) keeps the path in public and presigned URLs", () => {
+    const c = fakeClient();
+    const supabase = { bucket: "acadivo", region: "ap-southeast-1", endpoint: "https://abcdefgh.storage.supabase.co/storage/v1/s3", forcePathStyle: true, prefix: "acadivo", apiUrl: "https://acadivo.onrender.com", credentials: { accessKeyId: "AKIDEXAMPLE", secretAccessKey: "secret" } };
+    const s = new S3Storage("uploads", c, supabase);
+    expect(s.url("public/logos/a.png")).toBe("https://abcdefgh.storage.supabase.co/storage/v1/s3/acadivo/acadivo/uploads/public/logos/a.png");
+    const link = new URL(s.signedGetUrl("acadivo/t1/files/a.pdf", 60)!);
+    expect(link.origin + link.pathname).toBe("https://abcdefgh.storage.supabase.co/storage/v1/s3/acadivo/acadivo/uploads/acadivo/t1/files/a.pdf");
+    // virtual-host style keeps it too; a trailing slash on the endpoint changes nothing
+    expect(new S3Storage("uploads", c, { ...supabase, forcePathStyle: false, endpoint: "https://s3.example.pk/base/" }).url("public/x.png")).toBe("https://acadivo.s3.example.pk/base/acadivo/uploads/public/x.png");
+  });
+
+  it("S3_DELIVERY=proxy (private bucket, no ACLs): every address is the API's own, nothing is presigned, no ACL is sent", async () => {
+    const c = fakeClient();
+    const s = new S3Storage("uploads", c, { ...settings, delivery: "proxy", uploadAcl: undefined, forcePathStyle: true, apiUrl: "https://acadivo.onrender.com/", credentials: { accessKeyId: "AKIDEXAMPLE", secretAccessKey: "secret" } });
+    await s.put("public/logos/a.png", PDF, { contentType: "image/png" });
+    expect(c.calls[0].input.ACL).toBeUndefined();
+    expect(s.url("public/logos/a.png")).toBe("https://acadivo.onrender.com/uploads/public/logos/a.png");
+    expect(s.directPublicUrl("public/logos/a.png")).toBeNull();
+    expect(s.url("acadivo/t1/files/a.pdf")).toBe("https://acadivo.onrender.com/uploads/acadivo/t1/files/a.pdf");
+    expect(s.signedGetUrl("acadivo/t1/files/a.pdf", 60)).toBeNull();
+    expect(await s.get("public/logos/a.png")).toEqual(PDF); // the API reads it from the bucket to stream it
+    expect(new S3Storage("reports", c, { ...settings, delivery: "proxy" }).url("t1/r.pdf")).toBeNull();
+  });
+
+  it("client settings: checksums only where S3 requires them (S3-compatible services reject the SDK's new default CRC32 trailers)", () => {
+    const cfg = s3ClientConfig();
+    expect(cfg.requestChecksumCalculation).toBe("WHEN_REQUIRED");
+    expect(cfg.responseChecksumValidation).toBe("WHEN_REQUIRED");
+  });
+
+  it("a real SDK client with these settings signs a plain PutObject: no checksum header, no aws-chunked trailer, path-style URL under the endpoint path", async () => {
+    // Build the request the SDK would send to Supabase Storage, and stop it before the network.
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { S3Client } = require("@aws-sdk/client-s3") as typeof import("@aws-sdk/client-s3");
+    let sent: { method: string; hostname: string; path: string; headers: Record<string, string> } | null = null;
+    const client = new S3Client({
+      ...s3ClientConfig(),
+      region: "ap-southeast-1",
+      endpoint: "https://abcdefgh.storage.supabase.co/storage/v1/s3",
+      forcePathStyle: true,
+      credentials: { accessKeyId: "AKIDEXAMPLE", secretAccessKey: "secret" },
+      requestHandler: {
+        handle: async (req: any) => {
+          sent = { method: req.method, hostname: req.hostname, path: req.path, headers: Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k.toLowerCase(), String(v)])) };
+          throw Object.assign(new Error("stopped before the network"), { name: "StoppedForTest" });
+        },
+      } as any,
+      maxAttempts: 1,
+    });
+    const s = new S3Storage("uploads", client, { bucket: "acadivo", region: "ap-southeast-1", prefix: "acadivo", forcePathStyle: true, delivery: "proxy" });
+    await expect(s.put("acadivo/t1/files/a.pdf", PDF, { contentType: "application/pdf" })).rejects.toThrow("stopped before the network");
+    expect(sent).not.toBeNull();
+    const r = sent!;
+    expect(r.method).toBe("PUT");
+    expect(r.hostname).toBe("abcdefgh.storage.supabase.co");
+    expect(r.path).toBe("/storage/v1/s3/acadivo/acadivo/uploads/acadivo/t1/files/a.pdf");
+    expect(Object.keys(r.headers).filter((h) => h.startsWith("x-amz-checksum") || h === "x-amz-trailer" || h === "x-amz-sdk-checksum-algorithm" || h === "x-amz-acl")).toEqual([]);
+    expect(r.headers["content-encoding"]).toBeUndefined(); // not aws-chunked
+    expect(r.headers["x-amz-content-sha256"]).toMatch(/^[a-f0-9]{64}$/); // a plain signed payload
+    expect(r.headers["content-length"]).toBe(String(PDF.length));
+    expect(r.headers.authorization).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\/\d{8}\/ap-southeast-1\/s3\/aws4_request/);
   });
 
   it("rejects unsafe keys before calling S3, and other errors propagate", async () => {

@@ -19,10 +19,11 @@ export async function truncateAll(): Promise<void> {
   const { PrismaClient } = (typeof jest !== "undefined" ? jest.requireActual("@prisma/client") : require("@prisma/client")) as typeof import("@prisma/client");
   const client = new PrismaClient({ datasources: { db: { url: TEST_DATABASE_URL } }, log: ["error"] });
   try {
-    const tables = await client.$queryRaw<Array<{ tablename: string }>>`
-      SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+    // The schema of the test connection (?schema=…, "public" by default) — never another one.
+    const tables = await client.$queryRaw<Array<{ schemaname: string; tablename: string }>>`
+      SELECT schemaname::text AS schemaname, tablename::text AS tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename <> '_prisma_migrations'`;
     if (tables.length > 0) {
-      const list = tables.map((t) => `"public"."${t.tablename}"`).join(", ");
+      const list = tables.map((t) => `"${t.schemaname}"."${t.tablename}"`).join(", ");
       await client.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`);
     }
   } finally {

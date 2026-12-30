@@ -34,6 +34,43 @@ describe("production configuration checks", () => {
     expect(configProblems({ ...good, ENCRYPTION_KEY: good.JWT_ACCESS_SECRET }).join()).toMatch(/must not reuse a JWT secret/);
   });
 
+  it("accepts secrets a host generates: random 256-bit values in base64 (44 characters), also as ENCRYPTION_KEY", () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { randomBytes } = require("crypto") as typeof import("crypto");
+    const gen = () => randomBytes(32).toString("base64");
+    for (let i = 0; i < 200; i++) {
+      const env = { ...good, JWT_ACCESS_SECRET: gen(), JWT_REFRESH_SECRET: gen(), JWT_RESET_SECRET: gen(), ENCRYPTION_KEY: gen() };
+      expect(env.ENCRYPTION_KEY).toHaveLength(44);
+      expect(configProblems(env)).toEqual([]);
+    }
+  });
+
+  it("field encryption works with a base64 key: 256-bit AES key derived with SHA-256, round trip, key-dependent", () => {
+    const before = process.env.ENCRYPTION_KEY;
+    const load = () => {
+      let mod!: typeof import("../../src/utils/crypto");
+      jest.isolateModules(() => {
+        mod = require("../../src/utils/crypto");
+      });
+      return mod;
+    };
+    try {
+      process.env.ENCRYPTION_KEY = "B0jrphAPOY7pg92AN0c9MN4yecczLMdwnx4OkA1KFUk="; // the shape of a generated value (not a real key)
+      const a = load();
+      const boxed = a.encrypt("35202-1234567-1");
+      expect(boxed).toMatch(/^enc:v1:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/);
+      expect(a.decrypt(boxed)).toBe("35202-1234567-1");
+      expect(a.encrypt("35202-1234567-1")).not.toBe(boxed); // fresh IV every time
+      expect(a.hmacHash("x")).toMatch(/^[a-f0-9]{64}$/);
+      process.env.ENCRYPTION_KEY = "C0jrphAPOY7pg92AN0c9MN4yecczLMdwnx4OkA1KFUk=";
+      const b = load();
+      expect(() => b.decrypt(boxed)).toThrow(); // another key cannot read it (GCM authentication)
+      expect(b.hmacHash("x")).not.toBe(a.hmacHash("x"));
+    } finally {
+      process.env.ENCRYPTION_KEY = before;
+    }
+  });
+
   it("requires public https URLs and no wildcard CORS", () => {
     expect(configProblems({ ...good, WEB_URL: "http://localhost:3000" }).join()).toMatch(/WEB_URL points to localhost/);
     expect(configProblems({ ...good, API_URL: "http://api.acadivo.pk" }).join()).toMatch(/API_URL must use https/);

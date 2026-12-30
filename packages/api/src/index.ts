@@ -13,8 +13,25 @@ import { closeRedis, redisHealth } from "./config/redis";
 import { logger } from "./utils/logger";
 import * as realtime from "./realtime";
 import { startCronJobs, stopCronJobs } from "./jobs/cron.jobs";
+import { createWebGateway, parseWebOrigin } from "./gateway/webGateway";
+import { trustProxySetting } from "./config/productionChecks";
+import { ensureOwnerFromEnv } from "./modules/super-admin/ownerBootstrap";
 
-const httpServer = createServer(app);
+// Single-service hosting (one public port): with WEB_INTERNAL_ORIGIN set, everything that is not
+// /api, /uploads, /socket.io or /health is streamed to the website before Express sees it.
+// See src/gateway/webGateway.ts. Unset (the default) → the Express app is served directly.
+const webTarget = parseWebOrigin(process.env.WEB_INTERNAL_ORIGIN);
+const gateway = webTarget
+  ? createWebGateway({
+      target: webTarget,
+      api: app,
+      trustProxy: trustProxySetting(env.TRUST_PROXY, env.NODE_ENV) !== false,
+      hsts: env.NODE_ENV === "production",
+      onError: (message) => logger.warn(message),
+    })
+  : null;
+
+const httpServer = createServer(gateway ? gateway.handler : app);
 
 // Realtime (Socket.io embedded in the API; see src/realtime) is attached in start(), so importing
 // this module (tests, scripts) opens no sockets or Redis connections.
@@ -40,6 +57,7 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
   } catch (err: any) {
     logger.warn(`Realtime close failed: ${err.message}`);
   }
+  gateway?.close();
   await new Promise<void>((resolve) => httpServer.close(() => resolve()));
   await Promise.allSettled([prisma.$disconnect(), closeRedis()]);
   logger.info("Shutdown complete");
@@ -60,7 +78,12 @@ export async function start(): Promise<void> {
   const redis = await redisHealth();
   logger.info(`Acadivo API listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
   logger.info(`Database: up | Redis: ${redis.status}${redis.status === "up" ? "" : " (in-memory fallback)"}`);
+  if (webTarget) logger.info(`Website gateway: pages are served from http://${webTarget.hostname}:${webTarget.port} on this port`);
   startCronJobs();
+  // First owner account from the environment (hosts without a shell). Never stops the service.
+  void ensureOwnerFromEnv().then((line) => {
+    if (line) logger[line.level](line.message);
+  });
 }
 
 if (require.main === module) {
