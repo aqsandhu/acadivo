@@ -148,7 +148,7 @@ Principal timetable, fees, exams and grading pages on web and mobile.
   Urdu texts; cut words on small phones with large text; doubled plan names; browser-language form messages.
 - **School holidays with dates** (Eid, Pakistan Day, winter break): managed in school settings (admin, principal; web and app),
   shown by name to every role, skipped by "next school day". Migration `20261230120000_school_holidays`.
-- Tests: API 1,064, web 399 + 88 staff-flow + 102 live, browser 80, app 290 + the 374 above, shared 83, socket 6.
+- Tests: API 1,071, web 399 + 88 staff-flow + 102 live, browser 80, app 290 + the 374 above, shared 83, socket 6.
 - Not checked: a phone in the hand, real SMS (needs the gateway account), push while the app is closed (needs Firebase).
 
 ## Needs the owner

@@ -21,6 +21,10 @@ timeout 180 "$adb" wait-for-device || { echo "::error::the emulator did not star
 for _ in $(seq 1 150); do [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -50 /tmp/emulator.log; exit 1; }
 for s in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb" shell settings put global $s 1; done
+# GPS on (Android 8 listens to the list of providers, newer ones to the mode).
+"$adb" shell settings put secure location_providers_allowed +gps || true
+"$adb" shell settings put secure location_providers_allowed +network || true
 "$adb" shell settings put secure location_mode 3 || true
+echo "location: mode $("$adb" shell settings get secure location_mode) providers $("$adb" shell settings get secure location_providers_allowed)"
 "$adb" shell input keyevent 82 || true
 echo "Android $("$adb" shell getprop ro.build.version.release) is up"

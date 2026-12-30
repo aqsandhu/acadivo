@@ -240,7 +240,10 @@ Future<void> _driverTrip(WidgetTester t) async {
   await t.waitFor(find.byKey(const Key('end-trip')), seconds: 40);
   if (!_device) return;
   // The phone's GPS: the green "sharing" strip, then a position on the server.
-  await t.waitFor(find.byKey(const Key('gps-ok')), seconds: 40);
+  final problem = find.byKey(const Key('gps-problem'));
+  await t.until(() => find.byKey(const Key('gps-ok')).evaluate().isNotEmpty || problem.evaluate().isNotEmpty, seconds: 40);
+  if (problem.evaluate().isNotEmpty) fail('[$_where] the app says: ${t.widget<Text>(problem).data}');
+  await t.waitFor(find.byKey(const Key('gps-ok')));
   final driver = await _apiAs(_roles['driver']!);
   var last = '';
   for (var i = 0; i < 40 && last.isEmpty; i++) {

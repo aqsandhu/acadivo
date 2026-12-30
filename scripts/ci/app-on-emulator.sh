@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs apps/mobile/integration_test on the running emulator (cwd: apps/mobile): app-on-emulator.sh <en|ur>
+# Runs apps/mobile/integration_test on the running emulator (cwd: apps/mobile): app-on-emulator.sh <en|ur> [roles]
 set -uo pipefail
 pkg=com.acadivo.app
 mkdir -p build/e2e-shots
@@ -15,7 +15,7 @@ adb logcat -c || true
 # `flutter test` shows the app's own lines only at the end, so the progress is read from the phone's log.
 adb logcat -v raw -s flutter:V > /tmp/phone.log 2>/dev/null & phone=$!
 timeout 2700 flutter test integration_test/app_test.dart -d emulator-5554 \
-  --dart-define=API_BASE_URL=http://10.0.2.2:5000/api/v1 --dart-define=E2E_LANG="$1" > /tmp/app-test.log 2>&1 & run=$!
+  --dart-define=API_BASE_URL=http://10.0.2.2:5000/api/v1 --dart-define=E2E_LANG="$1" --dart-define=E2E_ROLES="${2:-}" > /tmp/app-test.log 2>&1 & run=$!
 tail -f /tmp/phone.log --pid=$run | grep --line-buffered 'E2E' & show=$!
 # The first screen must come within 8 minutes; otherwise say what the phone says instead of waiting on.
 for _ in $(seq 96); do grep -q 'E2E ▶' /tmp/phone.log && break; kill -0 $run 2>/dev/null || break; sleep 5; done
