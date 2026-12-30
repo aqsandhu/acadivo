@@ -1,4 +1,6 @@
 // The driver's GPS check: Google Play services may be old or broken while the phone's GPS is on.
+import 'dart:async';
+
 import 'package:acadivo/core/location.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +32,24 @@ void main() {
     await sub.cancel();
     return asked?['forceLocationManager'];
   }
+
+  test('Google stops the positions as "off", the phone says on: goes on with the phone\'s own GPS', () async {
+    phoneSays(googleOn: true, gpsOn: true);
+    expect(await const GeolocatorSource().ensureAccess(), LocationAccess.granted);
+    final listens = <Object?>[];
+    void send(ByteData? data) => messenger.handlePlatformMessage(updates.name, data, (_) {});
+    messenger.setMockMethodCallHandler(updates, (call) async {
+      if (call.method != 'listen') return null;
+      final direct = (call.arguments as Map)['forceLocationManager'];
+      listens.add(direct);
+      scheduleMicrotask(() => send(direct == true
+          ? const StandardMethodCodec().encodeSuccessEnvelope({'latitude': 31.5, 'longitude': 74.3, 'timestamp': 0})
+          : const StandardMethodCodec().encodeErrorEnvelope(code: 'LOCATION_SERVICES_DISABLED')));
+      return null;
+    });
+    final p = await const GeolocatorSource().positions(title: 'a', text: 'b').first.timeout(const Duration(seconds: 5));
+    expect((p.lat, p.lng, listens.join(',')), (31.5, 74.3, 'false,true'));
+  });
 
   for (final (googleOn, gpsOn, access, fromPhone) in [
     (true, true, LocationAccess.granted, false),

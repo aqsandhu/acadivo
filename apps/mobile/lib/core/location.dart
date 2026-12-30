@@ -74,8 +74,8 @@ class GeolocatorSource implements LocationSource {
 
   static const _phone = MethodChannel('acadivo/location');
 
-  /// True when Google Play services say "off" while the phone's own GPS is on (old or broken Play
-  /// services). Positions are then taken from Android directly.
+  /// True when Google Play services say "off" while the phone's own GPS is on (some phones do, and
+  /// so does "No thanks" on Google's accuracy question). Positions then come from Android directly.
   static bool _direct = false;
 
   Future<bool> _gpsOn() async {
@@ -85,6 +85,11 @@ class GeolocatorSource implements LocationSource {
     } on PlatformException {
       // Play services could not answer: ask the phone below.
     }
+    return _useDirect();
+  }
+
+  /// Turns to Android's own GPS when that is on.
+  Future<bool> _useDirect() async {
     if (defaultTargetPlatform != TargetPlatform.android) return false;
     try {
       _direct = await _phone.invokeMethod<bool>('gpsOn') ?? false;
@@ -113,6 +118,24 @@ class GeolocatorSource implements LocationSource {
 
   @override
   Stream<GeoPoint> positions({required String title, required String text}) {
+    StreamSubscription<GeoPoint>? sub;
+    late final StreamController<GeoPoint> out;
+    void listen() {
+      sub = _positions(title, text).listen(out.add, onError: (Object e, StackTrace st) async {
+        if (e is LocationServiceDisabledException && !_direct && await _useDirect()) {
+          await sub?.cancel();
+          if (out.hasListener) listen();
+        } else if (!out.isClosed) {
+          out.addError(e, st);
+        }
+      });
+    }
+
+    out = StreamController(onListen: listen, onCancel: () => sub?.cancel());
+    return out.stream;
+  }
+
+  Stream<GeoPoint> _positions(String title, String text) {
     const filter = 10; // metres: no callbacks (and no GPS wake-ups) while the van stands still
     final LocationSettings settings = switch (defaultTargetPlatform) {
       TargetPlatform.android => AndroidSettings(
