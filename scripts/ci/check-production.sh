@@ -23,7 +23,9 @@ docker run --rm -v acadivo_certbot_data:/le -v /tmp/le:/src:ro alpine cp -r /src
 CA=/tmp/le/live/$D/fullchain.pem
 web() { curl -sS --cacert "$CA" "$@"; }
 
-"${C[@]}" up -d --wait --wait-timeout 240 || die "not every service became healthy"
+# The runner's own web servers must not hold ports 80 and 443.
+sudo systemctl stop nginx apache2 2>/dev/null || true
+"${C[@]}" up -d --wait --wait-timeout 240 || { sudo ss -ltnp '( sport = :80 or sport = :443 )'; sleep 10; "${C[@]}" up -d --wait --wait-timeout 240; } || die "not every service became healthy"
 "${C[@]}" ps
 
 [ "$("${C[@]}" ps api --format '{{.State}}' | grep -c running)" = 2 ] || die "expected 2 API replicas"
