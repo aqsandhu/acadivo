@@ -979,7 +979,7 @@ class _VanCard extends StatelessWidget {
                   if (jStr(trip, ['delayNote']).isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
-                      child: Text(jStr(trip, ['delayNote']), style: t.textTheme.bodySmall?.copyWith(color: on.withValues(alpha: 0.92))),
+                      child: Text(jStr(trip, ['delayNote']), textDirection: textDirectionOf(jStr(trip, ['delayNote'])), textAlign: appStart(context), style: t.textTheme.bodySmall?.copyWith(color: on.withValues(alpha: 0.92))),
                     ),
                 ]),
         ),

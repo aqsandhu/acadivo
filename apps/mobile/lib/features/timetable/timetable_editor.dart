@@ -349,7 +349,7 @@ class _PeriodFormScreenState extends ConsumerState<PeriodFormScreen> {
                               const SizedBox(height: 6),
                               Text(context.tr(c.headline), style: t.textTheme.bodyMedium),
                               if (c.message.isNotEmpty)
-                                Text(c.message, textDirection: TextDirection.ltr, style: t.textTheme.bodySmall),
+                                Text(c.message, textDirection: textDirectionOf(c.message), textAlign: appStart(context), style: writtenStyle(context, t.textTheme.bodySmall, c.message)),
                             ],
                             const SizedBox(height: 6),
                             Text(context.tr('Change the day, the time, the teacher or the room and save again.'), style: t.textTheme.bodySmall),

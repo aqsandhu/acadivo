@@ -248,7 +248,7 @@ class _FeeDiscountsScreenState extends ConsumerState<FeeDiscountsScreen> {
           final rows = d.list(const ['discounts']);
           final on = rows.where((r) => jBool(r, ['isActive'], true)).toList();
           final off = rows.where((r) => !jBool(r, ['isActive'], true)).toList();
-          return ListView(padding: kPagePadding.copyWith(bottom: 96), children: [
+          return ListView(padding: underFab(context), children: [
             ScreenBanner(
               key: const Key('discounts-banner'),
               area: Area.marigold,

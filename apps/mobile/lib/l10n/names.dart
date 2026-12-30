@@ -187,6 +187,7 @@ final List<_Finder> _finders = [
   (_, raw) => _subject(raw),
   (k, _) => sectionWords[k],
   (k, _) => peopleWords[k],
+  (k, _) => holidayWords[k],
 ];
 
 String? _firstHit(String raw) {
@@ -282,6 +283,13 @@ String displayName(String text, String lang) {
   return b.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
+/// A holiday name typed in English: "Eid-ul-Fitr" → «عید الفطر», "Summer vacation 2027" →
+/// «گرمیوں کی چھٹیاں 2027». A name the list does not know stays as the school wrote it.
+String displayHoliday(String name, String lang) {
+  if (lang != 'ur' || name.trim().isEmpty) return name;
+  return holidayWords[_norm(name.replaceAll(RegExp(r'[()]'), ' '))] ?? displayName(name, lang);
+}
+
 /// A stored people word typed in English: "Father" → "والد", "Librarian" → "لائبریرین".
 String displayPersonWord(String text, String lang) => lang != 'ur' || text.trim().isEmpty ? text : peopleWords[_norm(text)] ?? text;
 
@@ -297,6 +305,9 @@ extension NamesX on BuildContext {
 
   /// A subject name in the reader's language.
   String subj(String name) => displaySubject(name, lang);
+
+  /// A holiday name in the reader's language.
+  String holiday(String name) => displayHoliday(name, lang);
 
   /// A system-made title or any listed name in the reader's language.
   String named(String text) => displayName(text, lang);

@@ -593,7 +593,7 @@ class ChildCard extends StatelessWidget {
       'LATE' => (context.tr('Came late today'), Tone.warn),
       'LEAVE' || 'EXCUSED' => (context.tr('On leave today'), Tone.warn),
       'HALF_DAY' => (context.tr('Half day today'), Tone.warn),
-      _ => (!restDay ? context.tr('Not marked yet today') : holidayName == null ? context.tr('No school today') : context.tr('No school today: {name}', {'name': holidayName}), Tone.neutral),
+      _ => (!restDay ? context.tr('Not marked yet today') : holidayName == null ? context.tr('No school today') : context.tr('No school today: {name}', {'name': context.holiday(holidayName!)}), Tone.neutral),
     };
 
     // A narrow phone with large text: the four facts go one under the other, so "Rs 4,500" or

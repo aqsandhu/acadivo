@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { className, classSection, displayName, examName, feeTitle, makeNames, monthName, personWord, sectionName, subjectName } from "./names";
+import { className, classSection, displayName, examName, feeTitle, holidayName, makeNames, monthName, personWord, sectionName, subjectName } from "./names";
 
 const LRI = "\u2066";
 const PDI = "\u2069";
@@ -198,5 +198,38 @@ describe("months, people words and the catch-all", () => {
     expect(ur.exam("Final term")).toBe("فائنل ٹرم");
     expect(en.cls("Class 5")).toBe("Class 5");
     expect(en.fee("Admission fee")).toBe("Admission fee");
+  });
+});
+
+describe("holidayName", () => {
+  it("the seeded holidays and the Pakistani calendar read in Urdu", () => {
+    const cases: Array<[string, string]> = [
+      ["Term break", "ٹرم کی چھٹیاں"],
+      ["Kashmir Day", "یومِ کشمیر"],
+      ["Pakistan Day", "یومِ پاکستان"],
+      ["Labour Day", "یومِ مزدور"],
+      ["Eid ul Fitr", "عید الفطر"],
+      ["Eid-ul-Fitr", "عید الفطر"],
+      ["Eid ul Adha", "عید الاضحیٰ"],
+      ["Eid-ul-Azha", "عید الاضحیٰ"],
+      ["Ashura", "عاشورہ"],
+      ["Eid Milad un Nabi", "عید میلاد النبی"],
+      ["Iqbal Day", "یومِ اقبال"],
+      ["Independence Day", "یومِ آزادی"],
+      ["Quaid-e-Azam Day", "یومِ قائدِ اعظم"],
+      ["Summer vacation", "گرمیوں کی چھٹیاں"],
+      ["Summer Vacations", "گرمیوں کی چھٹیاں"],
+      ["Winter vacation", "سردیوں کی چھٹیاں"],
+      ["winter break", "سردیوں کی چھٹیاں"],
+    ];
+    for (const [en, ur] of cases) expect([en, holidayName(en, "ur")]).toEqual([en, ur]);
+  });
+  it("a year stays with the name; unknown names and English stay as written", () => {
+    expect(holidayName("Summer vacation 2027", "ur")).toBe("گرمیوں کی چھٹیاں 2027");
+    expect(holidayName("Founder's Day", "ur")).toBe("Founder's Day");
+    expect(holidayName("عید الفطر", "ur")).toBe("عید الفطر");
+    expect(holidayName("Eid ul Fitr", "en")).toBe("Eid ul Fitr");
+    expect(makeNames("ur").holiday("Kashmir Day")).toBe("یومِ کشمیر");
+    expect(displayName("Pakistan Day", "ur")).toBe("یومِ پاکستان");
   });
 });

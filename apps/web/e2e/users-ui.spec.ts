@@ -79,8 +79,12 @@ test("chat teacher ↔ parent: live message, typing and seen ticks", async ({ br
   await t.page.goto(`${WEB}/messages?c=${cid}`);
   await p.page.goto(`${WEB}/messages?c=${cid}`);
   const text = `Browser chat ${Date.now()}`;
-  await p.page.getByLabel("Type a message…").fill(text.slice(0, 5));
-  await expect(t.page.getByText(/typing…/)).toBeVisible();
+  // "typing…" is live only: keep typing until the other browser's connection is up and shows it.
+  await expect(async () => {
+    await p.page.getByLabel("Type a message…").fill("");
+    await p.page.getByLabel("Type a message…").fill(text.slice(0, 5));
+    await expect(t.page.getByText(/typing…/).first()).toBeVisible({ timeout: 2_700 });
+  }).toPass({ timeout: 20_000 });
   await p.page.getByLabel("Type a message…").fill(text);
   await p.page.getByRole("button", { name: "Send message" }).click();
   await expect(t.page.getByRole("log").getByText(text)).toBeVisible();
@@ -123,12 +127,14 @@ test("profile: Urdu (RTL) and dark mode stick after reload", async ({ browser })
   await s.page.goto(`${WEB}/profile`);
   await s.page.getByRole("radio", { name: "اردو" }).click();
   await expect(s.page.locator("html")).toHaveAttribute("dir", "rtl");
-  await s.page.getByRole("radio", { name: /گہرا|Dark/ }).click();
+  await s.page.getByRole("radio", { name: /تاریک|Dark/ }).click();
   await s.page.reload();
   await expect(s.page.locator("html")).toHaveAttribute("dir", "rtl");
   await expect(s.page.locator("html")).toHaveClass(/dark/);
   await shot(s.page, "student-profile-mobile-dark-ur");
+  // The language is saved in the account: put it back, or the next test meets an Urdu student.
   await s.page.getByRole("radio", { name: "English" }).click();
+  await expect(s.page.locator("html")).toHaveAttribute("dir", "ltr");
   await s.ctx.close();
 });
 

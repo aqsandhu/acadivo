@@ -42,8 +42,8 @@ ok "database, redis, API and web ports are not published"
 
 # First owner, first sign-in: the temporary password must be changed before anything opens.
 out=$("${C[@]}" run --rm -T api node dist/scripts/bootstrap-owner.js --first-name Test --last-name Owner --phone 03001234567 --temp-password)
-echo "$out" | sed -E 's/(password[^:]*: *).*/\1***/I' | tail -12
-pw=$(echo "$out" | grep -oE '\b[A-Za-z0-9]{20}\b' | tail -1)
+echo "$out" | sed -E 's/[A-Za-z0-9]{5}(-[A-Za-z0-9]{5}){3}/*****/' | tail -12
+pw=$(echo "$out" | grep -oE '\b[A-Za-z0-9]{5}(-[A-Za-z0-9]{5}){3}\b' | head -1)
 [ -n "$pw" ] || die "no temporary password printed"
 res=$(web -X POST https://$D/api/v1/auth/login -H 'content-type: application/json' -d "{\"uniqueId\":\"SA-0001\",\"password\":\"$pw\"}")
 echo "$res" | grep -q '"accessToken"' && die "a temporary password opened a session"

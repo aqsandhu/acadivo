@@ -28,6 +28,7 @@ import { Field, FormError, FormGrid } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
+import { shown } from "@/lib/i18n/names";
 
 export interface Holiday {
   id: string;
@@ -110,7 +111,7 @@ export function HolidaysPanel() {
   );
   const remove = useMutation((h: Holiday) => api.delete(E.schoolAdmin.holiday(h.id)).then(() => h), {
     onSuccess: (h) => {
-      toast.success(t("school.settings.holidayDeleted", { name: h.name }));
+      toast.success(t("school.settings.holidayDeleted", { name: shown.holiday(h.name) }));
       refresh();
     },
     onError: (e) => toast.error(e.message),
@@ -136,7 +137,7 @@ export function HolidaysPanel() {
   const askDelete = async (h: Holiday) => {
     const yes = await confirm({
       title: t("school.settings.holidayDeleteTitle"),
-      body: t("school.settings.holidayDeleteBody", { name: h.name, when: when(h) }),
+      body: t("school.settings.holidayDeleteBody", { name: shown.holiday(h.name), when: when(h) }),
       danger: true,
       confirmLabel: t("school.settings.holidayDeleteYes"),
     });
@@ -154,7 +155,7 @@ export function HolidaysPanel() {
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <bdi className="font-semibold leading-snug">{h.name}</bdi>
+            <bdi className="font-semibold leading-snug">{shown.holiday(h.name)}</bdi>
             {now && <Badge tone="warning">{t("school.settings.holidayNow")}</Badge>}
           </span>
           <span className="mt-0.5 block text-[13px] leading-snug text-muted-foreground">
@@ -163,10 +164,10 @@ export function HolidaysPanel() {
           </span>
         </span>
         <span className="flex shrink-0 gap-1">
-          <Button type="button" size="icon" variant="ghost" aria-label={t("school.settings.holidayEditOne", { name: h.name })} onClick={() => open(h)} data-testid="holiday-edit">
+          <Button type="button" size="icon" variant="ghost" aria-label={t("school.settings.holidayEditOne", { name: shown.holiday(h.name) })} onClick={() => open(h)} data-testid="holiday-edit">
             <Pencil />
           </Button>
-          <Button type="button" size="icon" variant="ghost" aria-label={t("school.settings.holidayDeleteOne", { name: h.name })} onClick={() => void askDelete(h)} data-testid="holiday-delete">
+          <Button type="button" size="icon" variant="ghost" aria-label={t("school.settings.holidayDeleteOne", { name: shown.holiday(h.name) })} onClick={() => void askDelete(h)} data-testid="holiday-delete">
             <Trash2 />
           </Button>
         </span>

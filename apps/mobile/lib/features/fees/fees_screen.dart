@@ -289,7 +289,12 @@ class _FeeStepState extends State<_FeeStep> {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(context.named(jStr(r, ['feeStructure.name'], context.tr('Fee'))), style: t.textTheme.titleSmall),
-                      if (remarks.isNotEmpty) Text(remarks, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+                      if (remarks.isNotEmpty) Text(remarks,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textDirection: textDirectionOf(remarks),
+                            textAlign: appStart(context),
+                            style: writtenStyle(context, t.textTheme.bodySmall, remarks)),
                     ]),
                   ),
                   const SizedBox(width: 8),

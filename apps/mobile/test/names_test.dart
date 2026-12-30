@@ -37,6 +37,33 @@ void main() {
       expect(displayName('Transport fee', 'ur'), 'ٹرانسپورٹ فیس');
       expect(displayName('Join from the app when the class starts.', 'ur'), 'کلاس شروع ہونے پر ایپ سے شامل ہوں۔');
     });
+    test('holidays: the seeded ones and the Pakistani calendar', () {
+      const cases = {
+        'Term break': 'ٹرم کی چھٹیاں',
+        'Kashmir Day': 'یومِ کشمیر',
+        'Pakistan Day': 'یومِ پاکستان',
+        'Labour Day': 'یومِ مزدور',
+        'Eid ul Fitr': 'عید الفطر',
+        'Eid-ul-Fitr': 'عید الفطر',
+        'Eid ul Adha': 'عید الاضحیٰ',
+        'Eid-ul-Azha': 'عید الاضحیٰ',
+        'Ashura': 'عاشورہ',
+        'Eid Milad un Nabi': 'عید میلاد النبی',
+        'Iqbal Day': 'یومِ اقبال',
+        'Independence Day': 'یومِ آزادی',
+        'Quaid-e-Azam Day': 'یومِ قائدِ اعظم',
+        'Summer vacation': 'گرمیوں کی چھٹیاں',
+        'Summer Vacations': 'گرمیوں کی چھٹیاں',
+        'Winter vacation': 'سردیوں کی چھٹیاں',
+        'winter break': 'سردیوں کی چھٹیاں',
+      };
+      cases.forEach((en, ur) => expect(displayHoliday(en, 'ur'), ur, reason: en));
+      expect(displayHoliday('Summer vacation 2027', 'ur'), 'گرمیوں کی چھٹیاں 2027');
+      expect(displayHoliday("Founder's Day", 'ur'), "Founder's Day");
+      expect(displayHoliday('عید الفطر', 'ur'), 'عید الفطر');
+      expect(displayHoliday('Eid ul Fitr', 'en'), 'Eid ul Fitr');
+      expect(displayName('Pakistan Day', 'ur'), 'یومِ پاکستان');
+    });
     test('unknown names and English stay as written', () {
       expect(displayClass('Hifz Group', 'ur'), 'Hifz Group');
       expect(displaySubject('Robotics', 'ur'), 'Robotics');

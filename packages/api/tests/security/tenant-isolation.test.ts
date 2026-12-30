@@ -36,6 +36,7 @@ function bodyFor(key: string, b: Ids, a: Ids): Record<string, unknown> | undefin
     "PUT /school-admin/sections/:id": { name: "HX" }, "PATCH /school-admin/sections/:id": { name: "HX" },
     "PUT /school-admin/sections/:id/class-teacher": { teacherId: a.teacher },
     "PUT /school-admin/subjects/:id": { name: "Hacked" }, "PATCH /school-admin/subjects/:id": { name: "Hacked" },
+    "PUT /school-admin/holidays/:id": { name: "Hacked" }, "PATCH /school-admin/holidays/:id": { name: "Hacked" },
     "PUT /school-admin/announcements/:id": { title: "Hacked" }, "PATCH /school-admin/announcements/:id": { title: "Hacked" },
     "PATCH /principal/notices/:id": { title: "Hacked notice" }, "PUT /principal/notices/:id": { title: "Hacked notice" },
     "PATCH /principal/notices/:id/pin": { isPinned: true },

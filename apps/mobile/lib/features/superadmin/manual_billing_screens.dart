@@ -233,7 +233,7 @@ class _StudentAiPlansScreenState extends ConsumerState<StudentAiPlansScreen> {
               key: _list,
               path: ApiConstants.superStudentAi,
               query: {'status': _status, 'q': _q},
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
+              padding: underFab(context, const EdgeInsets.fromLTRB(16, 6, 16, 0)),
               emptyBuilder: (context) => Padding(
                 padding: const EdgeInsets.only(top: 24),
                 child: FriendlyEmpty(
@@ -702,7 +702,7 @@ class _PaymentsLedgerScreenState extends ConsumerState<PaymentsLedgerScreen> {
             key: _list,
             path: ApiConstants.superPayments,
             query: {'kind': _kind, 'q': _q},
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
+            padding: underFab(context, const EdgeInsets.fromLTRB(16, 6, 16, 0)),
             header: total == null
                 ? const SizedBox.shrink()
                 : TotalBand(

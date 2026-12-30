@@ -117,7 +117,7 @@ class AlumniPostCard extends ConsumerWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(context.tr(postKindLabel(kind)), style: t.textTheme.labelSmall?.copyWith(color: context.area(area).text, fontWeight: FontWeight.w700)),
                 Text(jStr(p, ['title']),
-                    style: t.textTheme.titleMedium, maxLines: 3, overflow: TextOverflow.ellipsis, textDirection: textDirectionOf(jStr(p, ['title'])), textAlign: appStart(context)),
+                    style: writtenStyle(context, t.textTheme.titleMedium, jStr(p, ['title'])), maxLines: 3, overflow: TextOverflow.ellipsis, textDirection: textDirectionOf(jStr(p, ['title'])), textAlign: appStart(context)),
                 Text([jStr(p, ['author.name']), fmtAgo(jDate(p, ['createdAt']), context.lang)].where((x) => x.isNotEmpty).dots(context.isUrdu),
                     style: t.textTheme.bodySmall),
               ]),
@@ -128,18 +128,18 @@ class AlumniPostCard extends ConsumerWidget {
             const SizedBox(height: 10),
             Wrap(spacing: 14, runSpacing: 4, children: [
               if (at != null) IconWords(Icons.schedule_rounded, context.dayTimeWords(at), bold: true),
-              if (jStr(p, ['company']).isNotEmpty) IconWords(Icons.apartment_rounded, jStr(p, ['company']), bold: true),
-              if (jStr(p, ['location']).isNotEmpty) IconWords(Icons.place_rounded, jStr(p, ['location'])),
+              if (jStr(p, ['company']).isNotEmpty) IconWords(Icons.apartment_rounded, _own(context, jStr(p, ['company'])), bold: true),
+              if (jStr(p, ['location']).isNotEmpty) IconWords(Icons.place_rounded, _own(context, jStr(p, ['location']))),
             ]),
           ],
           if (content.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text(content, textDirection: textDirectionOf(content), textAlign: appStart(context), maxLines: open ? 4 : null, overflow: open ? TextOverflow.ellipsis : null),
+            Text(content, textDirection: textDirectionOf(content), textAlign: appStart(context), style: writtenStyle(context, t.textTheme.bodyMedium, content), maxLines: open ? 4 : null, overflow: open ? TextOverflow.ellipsis : null),
           ],
           if (jStr(p, ['moderationNote']).isNotEmpty)
             Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: HintStrip('${context.tr('Note')}: ${jStr(p, ['moderationNote'])}', tone: status == 'REJECTED' ? Tone.bad : Tone.info)),
+                child: HintStrip('${context.tr('Note')}: ${bidiIsolate(jStr(p, ['moderationNote']))}', tone: status == 'REJECTED' ? Tone.bad : Tone.info)),
           if (kind == 'EVENT' && status == 'APPROVED' && canRsvp) ...[
             const SizedBox(height: 12),
             Text(context.tr('Will you come?'), style: t.textTheme.labelMedium?.copyWith(color: s.onSurfaceVariant)),
@@ -248,7 +248,10 @@ class _AlumniPostScreenState extends ConsumerState<AlumniPostScreen> {
                               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                 Text(context.dot([jStr(comments[i], ['author.name']), fmtAgo(jDate(comments[i], ['createdAt']), context.lang)]),
                                     style: t.textTheme.bodySmall),
-                                Text(jStr(comments[i], ['content']), textDirection: textDirectionOf(jStr(comments[i], ['content'])), textAlign: appStart(context)),
+                                Text(jStr(comments[i], ['content']),
+                                    textDirection: textDirectionOf(jStr(comments[i], ['content'])),
+                                    textAlign: appStart(context),
+                                    style: writtenStyle(context, t.textTheme.bodyMedium, jStr(comments[i], ['content']))),
                               ]),
                             ),
                           ]),
@@ -284,7 +287,10 @@ class _AlumniPostScreenState extends ConsumerState<AlumniPostScreen> {
 
 /// A list of posts of one or more kinds.
 class _PostList extends StatelessWidget {
-  const _PostList({super.key, required this.query, this.canRsvp = false, this.canDiscuss = false, this.empty = 'No posts yet', this.actionsFor, this.jobsOnly = false});
+  const _PostList({super.key, required this.query, this.canRsvp = false, this.canDiscuss = false, this.empty = 'No posts yet', this.actionsFor, this.jobsOnly = false, this.fab = false});
+
+  /// The screen has a floating button: the list keeps room under it.
+  final bool fab;
 
   /// The job board shows jobs and internships only (events / news have their own screen).
   final bool jobsOnly;
@@ -298,6 +304,7 @@ class _PostList extends StatelessWidget {
         path: ApiConstants.alumniPosts,
         query: query,
         pageSize: 15,
+        padding: fab ? underFab(context) : kPagePadding,
         emptyBuilder: (context) => FriendlyEmpty(area: jobsOnly ? Area.clay : Area.indigo, message: context.tr(empty)),
         filter: jobsOnly ? (p) => const ['JOB', 'INTERNSHIP'].contains(jStr(p, ['kind'])) : null,
         itemBuilder: (c, p, reload) =>
@@ -374,7 +381,12 @@ class _AlumniJobsScreenState extends ConsumerState<AlumniJobsScreen> {
   @override
   Widget build(BuildContext context) {
     final board = _PostList(
-        key: ValueKey('board-$_version'), query: const {'status': 'APPROVED'}, canDiscuss: widget.canPost, empty: 'No jobs or internships right now', jobsOnly: true);
+        key: ValueKey('board-$_version'),
+        query: const {'status': 'APPROVED'},
+        canDiscuss: widget.canPost,
+        empty: 'No jobs or internships right now',
+        jobsOnly: true,
+        fab: widget.canPost);
     if (!widget.canPost) {
       return Scaffold(appBar: AreaAppBar(title: Text(context.tr('Jobs & internships'))), body: board);
     }
@@ -391,6 +403,7 @@ class _AlumniJobsScreenState extends ConsumerState<AlumniJobsScreen> {
           board,
           _PostList(
             key: ValueKey('mine-$_version'),
+            fab: true,
             query: const {'mine': 'true'},
             empty: 'You have not shared anything yet',
             actionsFor: (c, p, reload) => [
@@ -447,13 +460,13 @@ class AlumnusCard extends StatelessWidget {
             const SizedBox(height: 10),
             if (work.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 4), child: IconWords(Icons.work_rounded, work, color: t.colorScheme.onSurface, bold: true)),
             if (jStr(p, ['university']).isNotEmpty)
-              Padding(padding: const EdgeInsets.only(bottom: 4), child: IconWords(Icons.account_balance_rounded, jStr(p, ['university']))),
-            if (jStr(p, ['currentCity']).isNotEmpty) IconWords(Icons.place_rounded, jStr(p, ['currentCity'])),
+              Padding(padding: const EdgeInsets.only(bottom: 4), child: IconWords(Icons.account_balance_rounded, _own(context, jStr(p, ['university'])))),
+            if (jStr(p, ['currentCity']).isNotEmpty) IconWords(Icons.place_rounded, _own(context, jStr(p, ['currentCity']))),
           ],
           if (jStr(p, ['mentorshipTopics']).isNotEmpty)
             Padding(
                 padding: const EdgeInsets.only(top: 10),
-                child: HintStrip('${context.tr('Can help with')}: ${jStr(p, ['mentorshipTopics'])}', area: Area.coral, icon: Icons.lightbulb_rounded)),
+                child: HintStrip('${context.tr('Can help with')}: ${bidiIsolate(jStr(p, ['mentorshipTopics']))}', area: Area.coral, icon: Icons.lightbulb_rounded)),
           if (link != null || action != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),
@@ -570,7 +583,12 @@ class _RequestCard extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(jStr(r, ['topic']), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium),
+                Text(jStr(r, ['topic']),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textDirection: textDirectionOf(jStr(r, ['topic'])),
+                    textAlign: appStart(context),
+                    style: writtenStyle(context, t.textTheme.titleMedium, jStr(r, ['topic']))),
                 Text(who, style: t.textTheme.bodySmall),
               ]),
             ),
@@ -578,16 +596,17 @@ class _RequestCard extends StatelessWidget {
           const SizedBox(height: 8),
           StatusChip(requestStatusLabel(status), tone: requestTone(status)),
           const SizedBox(height: 8),
-          Text(jStr(r, ['message']), textDirection: textDirectionOf(jStr(r, ['message'])), textAlign: appStart(context)),
+          Text(jStr(r, ['message']),
+              textDirection: textDirectionOf(jStr(r, ['message'])), textAlign: appStart(context), style: writtenStyle(context, t.textTheme.bodyMedium, jStr(r, ['message']))),
           if (jStr(r, ['adminNote']).isNotEmpty)
-            Padding(padding: const EdgeInsets.only(top: 8), child: HintStrip('${context.tr('Note from the school')}: ${jStr(r, ['adminNote'])}', tone: Tone.info)),
+            Padding(padding: const EdgeInsets.only(top: 8), child: HintStrip('${context.tr('Note from the school')}: ${bidiIsolate(jStr(r, ['adminNote']))}', tone: Tone.info)),
           if (jStr(r, ['mentorReply']).isNotEmpty)
             Container(
               width: double.infinity,
               margin: const EdgeInsets.only(top: 8),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(color: Tone.good.soft(t.colorScheme), borderRadius: BorderRadius.circular(12)),
-              child: Text('${context.tr("Mentor's reply")}: ${jStr(r, ['mentorReply'])}', key: const Key('mentor-reply'), style: t.textTheme.bodyMedium),
+              child: Text('${context.tr("Mentor's reply")}: ${bidiIsolate(jStr(r, ['mentorReply']))}', key: const Key('mentor-reply'), style: t.textTheme.bodyMedium),
             ),
           if (actions.isNotEmpty)
             Padding(
@@ -622,6 +641,13 @@ Future<String?> _askNote(BuildContext context, String title, String label, {Stri
       ],
     ),
   );
+}
+
+/// A name a person typed (a company, a city) shown alone on a line: sealed in its own direction
+/// when that differs from the app's, so "Lahore, Pakistan." keeps its full stop at the end in Urdu.
+String _own(BuildContext context, String text) {
+  final rtl = startsRtl(text);
+  return rtl == null || rtl == (Directionality.of(context) == TextDirection.rtl) ? text : bidiIsolate(text);
 }
 
 /// Mentor inbox: requests the school already approved.

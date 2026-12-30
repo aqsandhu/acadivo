@@ -11,7 +11,7 @@ import { NOTIFICATION_TEMPLATES, NotificationTemplateKey, renderTemplate, tpl, p
 import { formatAmount, formatDate, formatDateTime, formatMonth, formatterFor, formatTime } from "../../src/i18n/format";
 import { headerLang, normalizeLang, isAppLanguageHeader } from "../../src/i18n/lang";
 import { URDU_ERROR_MESSAGES } from "../../src/i18n/errorMessages.ur";
-import { localizeErrorMessage, localizeFieldMessage } from "../../src/i18n/localizeError";
+import { localizeClashLine, localizeDetails, localizeErrorMessage, localizeFieldMessage } from "../../src/i18n/localizeError";
 import { getPushProvider, MockPushProvider } from "../../src/services/providers/push.provider";
 import { getSmsProvider, MockSmsProvider } from "../../src/services/providers/sms.provider";
 
@@ -286,6 +286,31 @@ describe("i18n: API error messages", () => {
     expect(localizeErrorMessage({ message: "Something brand new", code: "SOME_NEW_CODE", status: 409 }, "ur")).toMatch(URDU);
     // English is never touched
     expect(localizeErrorMessage({ message: "Something brand new", code: "X", status: 400 }, "en")).toBe("Something brand new");
+  });
+
+  it("timetable clash lines are Urdu for an Urdu reader; the clash type and the school's own names stay", () => {
+    const details = {
+      "entries.0": [
+        "SECTION_SLOT: Monday period 1 is already taken for this section by Class 5-A Mathematics (Ayesha Khan)",
+        "TEACHER_BUSY: Teacher already has Class 6-B English (Bilal Ahmed) on Monday 08:00-08:40",
+        "ROOM_BUSY: Room R-12 is booked for entry #2 on Friday 09:00-09:40",
+      ],
+    };
+    const ur = localizeDetails("TIMETABLE_CLASH", details, "ur") as Record<string, string[]>;
+    const [slot, teacher, room] = ur["entries.0"];
+    expect(slot).toMatch(/^SECTION_SLOT: پیر کا پیریڈ 1 /);
+    expect(slot).toContain("Class 5-A Mathematics (Ayesha Khan)");
+    expect(teacher).toMatch(/^TEACHER_BUSY: استاد پیر کو /);
+    expect(teacher).toContain("08:00–08:40");
+    expect(room).toMatch(/^ROOM_BUSY: کمرہ /);
+    expect(room).toContain("جمعہ");
+    expect(room).toContain("اندراج 2");
+    for (const line of [slot, teacher, room]) expect(line.replace(/^[A-Z_]+: /, "")).not.toMatch(/\b(period|already|Teacher|Room|booked|Monday|Friday|entry)\b/);
+    // English readers get the lines untouched
+    expect(localizeDetails("TIMETABLE_CLASH", details, "en")).toBe(details);
+    expect(localizeClashLine("Teacher is not active")).toBe("یہ استاد فعال نہیں۔");
+    expect(localizeClashLine("Class 5-A has overlapping periods on Tuesday")).toMatch(/منگل کے پیریڈ/);
+    expect(localizeClashLine("Something new")).toBe("Something new");
   });
 
   it("common field messages have Urdu versions", () => {

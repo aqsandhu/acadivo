@@ -135,7 +135,7 @@ class _Headline extends StatelessWidget {
         : marked
             ? context.tr(statusLabel(st))
             : holiday != null
-                ? context.tr(holiday.title.$1, holiday.title.$2)
+                ? context.tr(holiday.title.$1, holiday.holidayName == null ? null : {'name': context.holiday(holiday.holidayName!)})
                 : context.tr('Not marked yet');
     return AppCard(
       padding: const EdgeInsets.all(16),

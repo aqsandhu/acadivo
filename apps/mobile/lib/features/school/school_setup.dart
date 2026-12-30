@@ -184,7 +184,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
               for (final sec in jList(c['sections']))
                 if (jStr(sec, ['classTeacher.fullName'], jName(sec['classTeacher'])).isEmpty) 1
           ].length;
-          return ListView(padding: kPagePadding.copyWith(bottom: 96), children: [
+          return ListView(padding: underFab(context), children: [
             ScreenBanner(
               key: const Key('classes-banner'),
               area: Area.pine,
@@ -324,7 +324,7 @@ class _SubjectsScreenState extends ConsumerState<SubjectsScreen> {
         ),
       ]);
     }
-    return ListView(padding: kPagePadding.copyWith(bottom: 96), children: [
+    return ListView(padding: underFab(context), children: [
       ScreenBanner(
         key: const Key('subjects-banner'),
         area: Area.sky,
@@ -373,7 +373,7 @@ class _SubjectsScreenState extends ConsumerState<SubjectsScreen> {
     for (final a in rows) {
       groups.putIfAbsent('${jStr(a, ['class.name'])} - ${jStr(a, ['section.name'])}', () => []).add(a);
     }
-    return ListView(padding: kPagePadding.copyWith(bottom: 96, top: 0), children: [
+    return ListView(padding: underFab(context, kPagePadding.copyWith(top: 0)), children: [
       for (final g in groups.entries) ...[
         SectionTitle(context.cls(g.key), icon: Icons.class_rounded, area: Area.pine),
         RowGroup(children: [

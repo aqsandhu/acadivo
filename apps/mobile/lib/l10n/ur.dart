@@ -395,6 +395,7 @@ const Map<String, String> urduStrings = {
   'Discount': 'رعایت',
   'Late fine': 'تاخیر کا جرمانہ',
   'Paid': 'ادا شدہ',
+  'paid': 'ادا شدہ',
   'Remaining': 'باقی',
   'Due date': 'آخری تاریخ',
   'Instalments': 'قسطیں',

@@ -159,7 +159,7 @@ class _LiveClassesScreenState extends ConsumerState<LiveClassesScreen> {
             actionIcon: Icons.videocam_rounded,
             onAction: isTeacher && when == 'upcoming' ? _schedule : null,
           ),
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+          padding: underFab(context, const EdgeInsets.fromLTRB(16, 12, 16, 0)),
           header: widget.manage && when == 'upcoming' ? const _Overview() : null,
           itemBuilder: (context, lc, reload) => LiveClassCard(
             lc: lc,

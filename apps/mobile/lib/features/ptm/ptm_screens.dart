@@ -85,7 +85,7 @@ class BookingCard extends ConsumerWidget {
           ]),
           if (jStr(b, ['agenda']).isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text('${context.tr('Topic')}: ${jStr(b, ['agenda'])}'),
+            Text('${context.tr('Topic')}: ${bidiIsolate(jStr(b, ['agenda']))}'),
           ],
           if (jStr(b, ['teacherNotes']).isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -186,7 +186,7 @@ class _TeacherPtmScreenState extends ConsumerState<TeacherPtmScreen> {
             actionLabel: when == 'upcoming' ? context.tr('Add available times') : null,
             onAction: when == 'upcoming' ? _publish : null,
           ),
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+          padding: underFab(context, const EdgeInsets.fromLTRB(16, 12, 16, 0)),
           itemBuilder: (context, b, reload) => BookingCard(b: b, viewer: 'TEACHER', onChanged: _reload),
         );
     return DefaultTabController(
@@ -218,7 +218,7 @@ class _TeacherPtmScreenState extends ConsumerState<TeacherPtmScreen> {
               actionLabel: context.tr('Add available times'),
               onAction: _publish,
             ),
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+            padding: underFab(context, const EdgeInsets.fromLTRB(16, 12, 16, 0)),
             groupHeader: (context, prev, s) {
               final d = jDate(s, ['startAt']);
               final p = prev == null ? null : jDate(prev, ['startAt']);
@@ -687,7 +687,7 @@ class _StaffPtmScreenState extends ConsumerState<StaffPtmScreen> {
             if (await push<bool>(context, const CreatePtmDayScreen()) == true) _list.currentState?.reload();
           },
         ),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+        padding: underFab(context, const EdgeInsets.fromLTRB(16, 12, 16, 0)),
         itemBuilder: (context, ev, reload) {
           final t = Theme.of(context);
           final s = t.colorScheme;

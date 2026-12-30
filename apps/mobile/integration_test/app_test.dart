@@ -8,6 +8,7 @@
 //
 // It changes data: use a throw-away database. Run by .github/workflows/system-check.yml.
 import 'package:acadivo/constants/api_constants.dart';
+import 'package:acadivo/features/attendance/mark_attendance.dart';
 import 'package:acadivo/features/auth/login_screen.dart';
 import 'package:acadivo/features/common/widgets.dart';
 import 'package:acadivo/features/shell/home_shell.dart';
@@ -27,6 +28,9 @@ const _tiles = bool.fromEnvironment('E2E_MAP_TILES', defaultValue: true);
 
 /// `false` where the phone's own services (GPS, notification tray) do not exist.
 const _device = bool.fromEnvironment('E2E_DEVICE', defaultValue: true);
+
+/// Only these roles, e.g. `teacher,driver` (default: all).
+const _only = String.fromEnvironment('E2E_ROLES');
 
 const _roles = {
   'super': 'SA-0001',
@@ -121,6 +125,15 @@ Future<void> _back(WidgetTester t) async {
   await t.wait(500);
 }
 
+/// Back to the home screen from any depth.
+Future<void> _home(WidgetTester t) async {
+  final nav = t.state<NavigatorState>(find.byType(Navigator).first);
+  for (var i = 0; i < 6 && nav.canPop(); i++) {
+    nav.pop();
+    await t.wait(600);
+  }
+}
+
 Future<void> _signOut(WidgetTester t) async {
   await _tab(t, more: true);
   await t.scrollTo(find.byKey(const Key('sign-out')));
@@ -174,6 +187,9 @@ Future<void> _markAttendance(WidgetTester t) async {
   final row = find.byKey(const Key('more-feature-attendance'));
   await t.scrollTo(row);
   await t.tap(row);
+  // More than one class: the list of classes comes first.
+  await t.until(() => find.byType(ClassBadge).evaluate().isNotEmpty || find.byType(TeacherAttendanceScreen).evaluate().isNotEmpty);
+  if (find.byType(ClassBadge).evaluate().isNotEmpty) await t.tapOn(find.byType(ClassBadge));
   final late = find.byKey(const Key('att-LATE'));
   final rest = find.byKey(const Key('attendance-holiday'));
   await t.until(() => late.evaluate().isNotEmpty || rest.evaluate().isNotEmpty);
@@ -181,7 +197,7 @@ Future<void> _markAttendance(WidgetTester t) async {
   await t.tapOn(late);
   await t.tapOn(find.byKey(const Key('attendance-save')));
   await t.waitFor(find.byWidgetPredicate((w) => w.key == const Key('attendance-next') || w.key == const Key('attendance-all-done')));
-  await _back(t);
+  await _home(t);
 }
 
 Future<void> _notificationArrives(WidgetTester t) async {
@@ -268,7 +284,7 @@ void main() {
 
     var opened = 0;
     var first = true;
-    for (final role in _roles.keys) {
+    for (final role in _roles.keys.where((r) => _only.isEmpty || _only.split(',').contains(r))) {
       await _signIn(t, role);
       if (first) {
         // Language is a setting of the phone, kept across sign-outs.

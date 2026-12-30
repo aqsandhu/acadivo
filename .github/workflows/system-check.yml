@@ -163,7 +163,7 @@ jobs:
       - name: Logs
         if: failure()
         run: |
-          adb logcat -d -t 400 '*:W' | tail -200 || true
+          timeout 30 adb logcat -d -t 400 '*:W' | tail -200 || true
           docker compose -f docker/docker-compose.yml --env-file .env logs --tail 60 api
 
       - uses: actions/upload-artifact@v4

@@ -7,6 +7,8 @@ import { ApiResponse } from "../../utils/ApiResponse";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { ApiError } from "../../utils/ApiError";
 import { getActor } from "../academic-common/access";
+import { requestLang } from "../../i18n/lang";
+import { localizeClashLine } from "../../i18n/localizeError";
 import * as S from "./timetable.service";
 
 export const list = asyncHandler(async (req: Request, res: Response) => {
@@ -45,7 +47,15 @@ export const remove = asyncHandler(async (req: Request, res: Response) => {
 });
 
 export const check = asyncHandler(async (req: Request, res: Response) => {
-  return ApiResponse.success(res, await S.checkClashes(getActor(req), req.body), "Clash check");
+  const result = await S.checkClashes(getActor(req), req.body);
+  const lang = requestLang(req);
+  if (lang === "en") return ApiResponse.success(res, result, "Clash check");
+  // The sentences a person reads follow the reader's language; types and ids stay as they are.
+  return ApiResponse.success(
+    res,
+    { ...result, clashes: result.clashes.map((c) => ({ ...c, message: localizeClashLine(c.message, lang) })), warnings: result.warnings.map((w) => localizeClashLine(w, lang)) },
+    "Clash check",
+  );
 });
 
 export const audit = asyncHandler(async (req: Request, res: Response) => {

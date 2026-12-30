@@ -315,7 +315,7 @@ function EntryForm({ entry, classId, sectionId, siblings, onClose }: { entry: Re
       : t("classroom.timetable.changeTime");
   }
   const timeClash = rawClashes.some((c) => c.type === "SECTION_SLOT");
-  const clashes = rawClashes.map((c) => (c.type ? tx(`classroom.timetable.clashType.${c.type}`) + (locale === "en" && c.text ? ` ${c.text}` : "") : c.text));
+  const clashes = rawClashes.map((c) => (c.type ? tx(`classroom.timetable.clashType.${c.type}`) + (c.text && (locale === "en" || /[\u0600-\u06FF]/.test(c.text)) ? ` ${c.text}` : "") : c.text));
   return (
     <Modal
       open

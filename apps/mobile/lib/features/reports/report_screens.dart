@@ -82,7 +82,7 @@ class ReportCard extends ConsumerWidget {
         if (status == 'REJECTED' && jStr(r, ['rejectionReason']).isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(jStr(r, ['rejectionReason']), style: t.textTheme.bodySmall?.copyWith(color: Tone.bad.color(s))),
+            child: Text(jStr(r, ['rejectionReason']), textDirection: textDirectionOf(jStr(r, ['rejectionReason'])), textAlign: appStart(context), style: t.textTheme.bodySmall?.copyWith(color: Tone.bad.color(s))),
           ),
         if (ready) ...[
           const SizedBox(height: 12),
@@ -145,7 +145,7 @@ class _ChildReportsScreenState extends State<ChildReportsScreen> {
         key: _list,
         path: ApiConstants.parentChildReports(widget.studentId),
         hints: const ['reports', 'requests'],
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+        padding: underFab(context, const EdgeInsets.fromLTRB(16, 12, 16, 0)),
         emptyMessage: context.tr('No reports yet. Tap "Request a report" to ask the teacher.'),
         emptyBuilder: (context) => Padding(
           padding: const EdgeInsets.only(top: 24),

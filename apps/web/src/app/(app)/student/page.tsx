@@ -292,7 +292,7 @@ export default function StudentDashboard() {
               icon={<CalendarCheck />}
               label={t("family.sdash.attendanceMonth")}
               value={f.percent(pickNum(d, "attendance.percentage"))}
-              hint={attStatus in TODAY_SAYS ? t(TODAY_SAYS[attStatus as keyof typeof TODAY_SAYS]) : attToday ? undefined : restDay ? (restDay.holidayName ? t("family.home.holidayToday", { name: restDay.holidayName }) : t("family.home.noSchoolToday")) : t("family.home.todayNotMarked")}
+              hint={attStatus in TODAY_SAYS ? t(TODAY_SAYS[attStatus as keyof typeof TODAY_SAYS]) : attToday ? undefined : restDay ? (restDay.holidayName ? t("family.home.holidayToday", { name: shown.holiday(restDay.holidayName) }) : t("family.home.noSchoolToday")) : t("family.home.todayNotMarked")}
               href="/student/attendance"
             />
             <StatCard

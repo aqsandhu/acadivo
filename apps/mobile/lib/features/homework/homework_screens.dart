@@ -556,7 +556,7 @@ class _TeacherHomeworkScreenState extends State<TeacherHomeworkScreen> {
                   },
                 ),
               );
-          return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 96), children: [
+          return ListView(padding: underFab(context, const EdgeInsets.fromLTRB(16, 0, 16, 0)), children: [
             if (open.isNotEmpty) ...[
               GroupTitle(context.tr('Running now'), count: open.length, tone: Tone.info, icon: Icons.edit_note_rounded),
               ...open.map(card),

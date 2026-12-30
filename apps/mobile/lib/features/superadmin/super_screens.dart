@@ -167,7 +167,7 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
         ]),
         if (jStr(school, ['statusReason']).isNotEmpty) ...[
           const SizedBox(height: 8),
-          Text('${context.tr('Reason')}: ${jStr(school, ['statusReason'])}', style: t.textTheme.bodySmall),
+          Text('${context.tr('Reason')}: ${bidiIsolate(jStr(school, ['statusReason']))}', style: t.textTheme.bodySmall),
         ],
       ]),
       actions: [
@@ -255,7 +255,7 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
             path: ApiConstants.superSchools,
             query: {'search': _search},
             hints: const ['schools', 'tenants'],
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
+            padding: underFab(context, const EdgeInsets.fromLTRB(16, 6, 16, 0)),
             filter: _status.isEmpty ? null : (s) => jStr(s, ['status'], 'PENDING') == _status,
             headerBuilder: _search.isNotEmpty || _status.isNotEmpty
                 ? null
@@ -303,7 +303,7 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
                       if (jStr(s, ['statusReason']).isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 4),
-                          child: Text(jStr(s, ['statusReason']), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+                          child: Text(jStr(s, ['statusReason']), textDirection: textDirectionOf(jStr(s, ['statusReason'])), textAlign: appStart(context), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
                         ),
                     ]),
                   ),
@@ -389,7 +389,7 @@ class _AdsAdminScreenState extends ConsumerState<AdsAdminScreen> {
         key: _list,
         path: ApiConstants.superAds,
         hints: const ['ads', 'advertisements'],
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+        padding: underFab(context, const EdgeInsets.fromLTRB(16, 12, 16, 0)),
         headerBuilder: (context, total) => Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: ScreenBanner(
@@ -457,10 +457,16 @@ class _AdsAdminScreenState extends ConsumerState<AdsAdminScreen> {
                       if (image.isEmpty) ...[const AreaIcon(Area.rose, Icons.local_offer_rounded, size: 40), const SizedBox(width: 12)],
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          if (jStr(ad, ['advertiserName']).isNotEmpty) Text(jStr(ad, ['advertiserName']), style: t.textTheme.labelSmall),
-                          Text(title, textAlign: appStart(context), style: writtenStyle(context, t.textTheme.titleSmall, title)),
+                          if (jStr(ad, ['advertiserName']).isNotEmpty)
+                            Text(jStr(ad, ['advertiserName']),
+                                textDirection: textDirectionOf(jStr(ad, ['advertiserName'])), textAlign: appStart(context), style: writtenStyle(context, t.textTheme.labelSmall, jStr(ad, ['advertiserName']))),
+                          Text(title, textDirection: textDirectionOf(title), textAlign: appStart(context), style: writtenStyle(context, t.textTheme.titleSmall, title)),
                           Text(text,
-                              maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: appStart(context), style: writtenStyle(context, t.textTheme.bodySmall, text)),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              textDirection: textDirectionOf(text),
+                              textAlign: appStart(context),
+                              style: writtenStyle(context, t.textTheme.bodySmall, text)),
                           if (jStr(ad, ['ctaLabel']).isNotEmpty)
                             Padding(
                               padding: const EdgeInsets.only(top: 8),
@@ -468,6 +474,7 @@ class _AdsAdminScreenState extends ConsumerState<AdsAdminScreen> {
                                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                                 decoration: BoxDecoration(color: context.area(Area.rose).solid, borderRadius: BorderRadius.circular(20)),
                                 child: Text(jStr(ad, ['ctaLabel']),
+                                    textDirection: textDirectionOf(jStr(ad, ['ctaLabel'])),
                                     style: t.textTheme.labelMedium?.copyWith(color: context.area(Area.rose).on, fontWeight: FontWeight.w600)),
                               ),
                             ),

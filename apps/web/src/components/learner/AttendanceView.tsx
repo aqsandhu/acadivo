@@ -109,7 +109,7 @@ export function AttendanceView({ path }: { path: string }) {
           {thisMonth.initialLoading ? (
             <div className="mt-1.5 h-7 w-32 animate-pulse rounded-lg bg-muted" />
           ) : (
-            <p className="font-display text-2xl font-semibold leading-tight">{todayRec ? tx(`enums.attendance.${todayStatus}`) : holiday ? (holiday.holidayName ? t("family.home.holidayToday", { name: holiday.holidayName }) : t("family.home.noSchoolToday")) : t("family.att.notMarked")}</p>
+            <p className="font-display text-2xl font-semibold leading-tight">{todayRec ? tx(`enums.attendance.${todayStatus}`) : holiday ? (holiday.holidayName ? t("family.home.holidayToday", { name: shown.holiday(holiday.holidayName) }) : t("family.home.noSchoolToday")) : t("family.att.notMarked")}</p>
           )}
           {todayRec?.remarks ? (
             <p className="mt-0.5 text-sm text-muted-foreground" dir="auto">{String(todayRec.remarks)}</p>

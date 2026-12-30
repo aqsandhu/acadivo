@@ -272,7 +272,7 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
             path: widget.tabs[i].path,
             query: {'search': _search},
             hints: const ['users', 'teachers', 'students', 'parents', 'staff'],
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            padding: underFab(context, const EdgeInsets.fromLTRB(16, 8, 16, 0)),
             emptyBuilder: (context) => Padding(
               padding: const EdgeInsets.only(top: 24),
               child: _search.isNotEmpty

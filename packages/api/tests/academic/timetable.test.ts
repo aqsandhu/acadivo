@@ -59,6 +59,22 @@ describe("Timetable — create with clash detection", () => {
     expect(room.status).toBe(409);
     expect(JSON.stringify(room.body.error.details)).toContain("ROOM_BUSY");
 
+    // an Urdu reader gets the clash line in Urdu; the type in front of it stays for the clients
+    const roomUr = await request(app)
+      .post("/api/v1/timetable")
+      .set(auth(sc.principal))
+      .set("Accept-Language", "ur")
+      .send(entry(sc, { sectionId: sc.sectionB.id, teacherId: sc.otherTeacher.id, roomNumber: " r-101 " }));
+    expect(roomUr.status).toBe(409);
+    expect(roomUr.body.message).toBe("ٹائم ٹیبل میں ٹکراؤ ملا۔");
+    const urLine = (Object.values(roomUr.body.error.details)[0] as string[])[0];
+    expect(urLine).toMatch(/^ROOM_BUSY: کمرہ .*پیر.*مصروف ہے۔$/);
+    expect(urLine).not.toMatch(/is booked for/);
+    const dryUr = await request(app).post("/api/v1/timetable/check-clashes").set(auth(sc.admin)).set("Accept-Language", "ur").send(entry(sc, { startTime: "08:30", endTime: "09:10", periodNumber: 2 }));
+    expect(dryUr.body.data.ok).toBe(false);
+    expect(dryUr.body.data.clashes[0].message).toMatch(/[\u0600-\u06FF]/);
+    expect(dryUr.body.data.clashes[0].message).not.toMatch(/already/);
+
     // back-to-back periods do not clash; different room ok; warning: teacher not assigned to subject
     const ok = await request(app)
       .post("/api/v1/timetable")

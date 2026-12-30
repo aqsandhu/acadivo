@@ -97,31 +97,36 @@ class _ReportCard extends StatelessWidget {
     final pct = _percentOf(r) ?? 0;
     final rank = jNum(r, ['rank']);
     final status = jStr(r, ['status']);
+    // A small phone or large text leaves the middle column too narrow for "Position 3" beside the
+    // ring and the grade: there the chips get the card's whole width, under the row.
+    final tight = MediaQuery.sizeOf(context).width / MediaQuery.textScalerOf(context).scale(1) < 340;
+    final chips = Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      if (status.isNotEmpty) StatusChip(status),
+      if (rank != null) StatusChip(context.tr('Position {n}', {'n': rank}), tone: Tone.info, icon: Icons.emoji_events_rounded),
+    ]);
+    final row = Row(children: [
+      ProgressRing(percent: pct, size: tight ? 60 : 76, stroke: tight ? 7 : 8, label: fmtPercent(pct)),
+      SizedBox(width: tight ? 12 : 16),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${context.tr(statusLabel(jStr(r, ['term'])))} · ${ltr(jStr(r, ['academicYear']))}',
+              style: t.textTheme.titleMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 4),
+          _Marks(r),
+          if (!tight) ...[const SizedBox(height: 8), chips],
+        ]),
+      ),
+      const SizedBox(width: 8),
+      GradeBadge(jStr(r, ['grade']), percent: pct, size: 44),
+      // The whole card opens the report; on a tight card the arrow's room goes to the term and year.
+      if (!tight) ...[const SizedBox(width: 2), const Chevron()],
+    ]);
     return AppCard(
       onTap: onTap,
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 12, 16),
-      child: Row(children: [
-        ProgressRing(percent: pct, size: 76, stroke: 8, label: fmtPercent(pct)),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${context.tr(statusLabel(jStr(r, ['term'])))} · ${ltr(jStr(r, ['academicYear']))}',
-                style: t.textTheme.titleMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
-            const SizedBox(height: 4),
-            _Marks(r),
-            const SizedBox(height: 8),
-            Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              if (status.isNotEmpty) StatusChip(status),
-              if (rank != null)
-                StatusChip(context.tr('Position {n}', {'n': rank}), tone: Tone.info, icon: Icons.emoji_events_rounded),
-            ]),
-          ]),
-        ),
-        const SizedBox(width: 8),
-        GradeBadge(jStr(r, ['grade']), percent: pct, size: 44),
-        const SizedBox(width: 2),
-        const Chevron(),
-      ]),
+      padding: EdgeInsetsDirectional.fromSTEB(tight ? 14 : 16, 16, tight ? 14 : 12, 16),
+      child: tight && (status.isNotEmpty || rank != null)
+          ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [row, const SizedBox(height: 10), chips])
+          : row,
     );
   }
 }
@@ -362,13 +367,13 @@ class _SubjectRow extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Expanded(
-                  child: Text(context.subj(jStr(detail, ['subject.name'])), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall)),
+                  child: Text(context.subj(jStr(detail, ['subject.name'])), maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall)),
               const SizedBox(width: 8),
               _Marks(detail),
             ]),
             const SizedBox(height: 6),
             PercentBar(percent: pct, color: percentColor(context, pct)),
-            if (remarks.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(remarks, style: t.textTheme.bodySmall)),
+            if (remarks.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(remarks, textDirection: textDirectionOf(remarks), textAlign: appStart(context), style: writtenStyle(context, t.textTheme.bodySmall, remarks))),
           ]),
         ),
         const SizedBox(width: 12),

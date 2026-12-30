@@ -37,6 +37,7 @@ export async function seedSchool(): Promise<SeededSchool> {
   const structure = await prisma.feeStructure.findFirstOrThrow({ where: { tenantId } });
 
   const announcement = await prisma.announcement.create({ data: { tenantId, postedBy: sc.principal.id, title: `${marker} notice`, content: `${marker} announcement body`, targetAudience: "ALL" } });
+  const holiday = await prisma.schoolHoliday.create({ data: { tenantId, name: `${marker} holiday`, startDate: new Date("2031-05-01"), endDate: new Date("2031-05-02"), createdBy: sc.admin.id } });
   const exam = await prisma.exam.create({ data: { tenantId, name: `${marker} exam`, type: "MIDTERM", classId: sc.class1.id, subjectId: sc.math.id, startDate: new Date(), maxMarks: 100, term: "FIRST", academicYear, status: "COMPLETED" } });
   const mark = await prisma.mark.create({ data: { tenantId, studentId: sc.s1.id, subjectId: sc.math.id, classId: sc.class1.id, sectionId: sc.sectionA.id, teacherId: sc.mathTeacher.id, examId: exam.id, examType: "MIDTERM", totalMarks: 100, obtainedMarks: 77, percentage: 77, grade: "B", remarks: `${marker} mark`, academicYear } });
   const scheme = await prisma.gradingScheme.create({ data: { tenantId, name: `${marker} scheme`, grades: [{ grade: "A", minPercentage: 50, maxPercentage: 100, gpa: 4 }, { grade: "F", minPercentage: 0, maxPercentage: 49.99, gpa: 0 }], academicYear } });
@@ -89,7 +90,7 @@ export async function seedSchool(): Promise<SeededSchool> {
       principal: sc.principal.id, admin: sc.admin.id, teacher: sc.classTeacher.id, mathTeacher: sc.mathTeacher.id,
       student: sc.s1.id, student2: sc.s2.id, parent: sc.parent1.id, parent2: sc.parent2.id,
       class: sc.class1.id, section: sc.sectionA.id, subject: sc.math.id, teacherSubject: teacherSubject.id,
-      announcement: announcement.id, homework: ac.hwDone.id, homeworkOpen: ac.hwOpen.id, submission: submission.id,
+      announcement: announcement.id, holiday: holiday.id, homework: ac.hwDone.id, homeworkOpen: ac.hwOpen.id, submission: submission.id,
       attendance: attendance.id, alert: alert.id, schedule: schedule.id, exam: exam.id, mark: mark.id,
       result: ac.published.id, draftResult: ac.unpublished.id, result2: ac.s2Result.id,
       feeStructure: structure.id, feeRecord: ac.partialRecord.id, paidRecord: ac.paidRecord.id,

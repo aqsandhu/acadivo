@@ -67,7 +67,7 @@ class _ConversationsListState extends ConsumerState<ConversationsList> {
       key: _list,
       path: ApiConstants.conversations,
       hints: const ['conversations'],
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+      padding: underFab(context, const EdgeInsets.fromLTRB(16, 12, 16, 0)),
       emptyBuilder: (context) => Padding(
         padding: const EdgeInsets.only(top: 40),
         child: FriendlyEmpty(

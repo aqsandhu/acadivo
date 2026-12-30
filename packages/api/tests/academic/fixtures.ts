@@ -14,6 +14,7 @@ import { randomUUID } from "crypto";
 import { prisma } from "../../src/lib/prisma";
 import { signToken } from "../../src/utils/jwt";
 import { globalErrorHandler } from "../../src/middleware/errorHandler";
+import { localizeErrorResponses } from "../../src/middleware/localizeErrors";
 import attendanceRoutes from "../../src/modules/attendance/attendance.routes";
 import homeworkRoutes from "../../src/modules/homework/homework.routes";
 import timetableRoutes from "../../src/modules/timetable/timetable.routes";
@@ -28,6 +29,7 @@ export { prisma, notifyLog };
 export function buildApp() {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
+  app.use(localizeErrorResponses); // as in src/app.ts: errors in the reader's language
   app.use("/api/v1/attendance", attendanceRoutes);
   app.use("/api/v1/homework", homeworkRoutes);
   app.use("/api/v1/timetable", timetableRoutes);

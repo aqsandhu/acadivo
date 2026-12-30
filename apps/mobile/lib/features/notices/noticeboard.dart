@@ -192,7 +192,7 @@ class _NoticeboardScreenState extends ConsumerState<NoticeboardScreen> {
           path: ApiConstants.announcements,
           query: {'archived': archived ? 'true' : 'false', 'studentId': widget.studentId},
           hints: const ['announcements', 'notices'],
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+          padding: underFab(context, const EdgeInsets.fromLTRB(16, 12, 16, 0)),
           emptyBuilder: (context) => Padding(
             padding: const EdgeInsets.only(top: 40),
             child: FriendlyEmpty(

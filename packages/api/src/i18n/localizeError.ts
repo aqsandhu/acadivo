@@ -16,7 +16,7 @@
  */
 
 import { URDU_ERROR_MESSAGES } from "./errorMessages.ur";
-import { formatAmount, formatDate, formatDateTime } from "./format";
+import { formatAmount, formatDate, formatDateTime, formatWeekday } from "./format";
 import type { Lang } from "./lang";
 
 type Details = unknown;
@@ -38,6 +38,15 @@ const retryOf = (d: any): number | undefined => {
 const ORDER_STATUS: Record<string, string> = { placed: "موصول", preparing: "تیار ہو رہا", ready: "تیار", collected: "وصول", cancelled: "منسوخ" };
 const COPY_STATUS: Record<string, string> = { "on loan": "جاری شدہ", lost: "گم شدہ", damaged: "خراب", "on hold": "محفوظ", withdrawn: "واپس لی گئی", available: "دستیاب", reserved: "محفوظ" };
 const TERM_UR: Record<string, string> = { First: "پہلا ٹرم", Second: "دوسرا ٹرم", Third: "تیسرا ٹرم", Final: "فائنل ٹرم" };
+
+/** A Latin name or time kept in reading order inside the Urdu sentence (LRI … PDI, invisible). */
+const ltr = (v: string) => `\u2066${v}\u2069`;
+const dayUr = (name: string) => formatWeekday(name, "ur");
+/** "Class 5-A Mathematics (Ayesha Khan)" stays as the school wrote it; "entry #2" of the same request is said in Urdu. */
+const clashLabel = (label: string) => {
+  const m = label.match(/^entry #(\d+)$/);
+  return m ? `اسی فہرست کے اندراج ${m[1]}` : ltr(label);
+};
 
 /** Messages that carry numbers, names or dates. Checked in order; the first match wins. */
 const PATTERNS: Array<[RegExp, (m: RegExpMatchArray, details: Details) => string]> = [
@@ -87,6 +96,14 @@ const PATTERNS: Array<[RegExp, (m: RegExpMatchArray, details: Details) => string
   [/^This section already has a live class at that time \("(.*)",/, (m) => `اس وقت اس سیکشن کی ایک آن لائن کلاس پہلے سے ہے ("${m[1]}")۔`],
   [/^You can join from /, (_m, d: any) => (d?.opensAt ? `آپ ${formatDateTime(d.opensAt, "ur")} سے شامل ہو سکیں گے۔` : "ابھی شامل ہونے کا وقت نہیں ہوا۔")],
   [/^Overlaps an existing slot/, () => "یہ وقت پہلے سے موجود ایک وقت سے ٹکراتا ہے۔"],
+  // Timetable clashes (the lines under a 409 TIMETABLE_CLASH, and the dry-run check).
+  [/^(\w+day) period (\d+) is already taken for this section by (.+)$/, (m) => `${dayUr(m[1])} کا پیریڈ ${m[2]} اس سیکشن میں پہلے سے ${clashLabel(m[3])} کے پاس ہے۔`],
+  [/^Teacher already has (.+) on (\w+day) (\d{1,2}:\d{2})-(\d{1,2}:\d{2})$/, (m) => `استاد ${dayUr(m[2])} کو ${ltr(`${m[3]}–${m[4]}`)} پر پہلے سے ${clashLabel(m[1])} پڑھا رہے ہیں۔`],
+  [/^Room (.+) is booked for (.+) on (\w+day) (\d{1,2}:\d{2})-(\d{1,2}:\d{2})$/, (m) => `کمرہ ${ltr(m[1])} ${dayUr(m[3])} کو ${ltr(`${m[4]}–${m[5]}`)} پر ${clashLabel(m[2])} کے لیے مصروف ہے۔`],
+  [/^(.+) double-booked on (\w+day) (\d{1,2}:\d{2})$/, (m) => `${m[1].startsWith("Room ") ? `کمرہ ${ltr(m[1].slice(5))}` : ltr(m[1])} ${dayUr(m[2])} کو ${ltr(m[3])} پر دو جگہ درج ہے۔`],
+  [/^(.+) has overlapping periods on (\w+day)$/, (m) => `${ltr(m[1])} کے ${dayUr(m[2])} کے پیریڈ ایک دوسرے سے ٹکرا رہے ہیں۔`],
+  [/^Teacher is not active$/, () => "یہ استاد فعال نہیں۔"],
+  [/^Teacher is not assigned to this subject for this section/, () => "یہ استاد اس سیکشن میں اس مضمون کے لیے مقرر نہیں (مضمون مقرر کریں تاکہ استاد ہوم ورک اور نمبر درج کر سکے)۔"],
   [/^A message can go to at most (\d+) people at once \((\d+) selected\)/, (m) => `ایک پیغام ایک وقت میں زیادہ سے زیادہ ${m[1]} افراد کو بھیجا جا سکتا ہے (${m[2]} منتخب)۔ بڑے گروپ کے لیے اطلاع استعمال کریں۔`],
   [/^Meetings can be cancelled until (\d+) hours before/, (m) => `ملاقات ${m[1]} گھنٹے پہلے تک منسوخ کی جا سکتی ہے۔ براہِ کرم اسکول سے رابطہ کریں۔`],
   [/^Meetings can be changed until (\d+) hours before/, (m) => `ملاقات کا وقت ${m[1]} گھنٹے پہلے تک تبدیل کیا جا سکتا ہے۔`],
@@ -308,10 +325,25 @@ export function localizeFieldMessage(message: string): string {
   return urduForMessage(message) ?? message;
 }
 
+/** "TEACHER_BUSY: Teacher already has …" (or the bare sentence) with the sentence in Urdu. */
+export function localizeClashLine(line: string, lang: Lang = "ur"): string {
+  if (lang !== "ur" || typeof line !== "string") return line;
+  const m = line.match(/^([A-Z_]+): (.*)$/s);
+  const text = m ? m[2] : line;
+  const ur = urduForMessage(text);
+  return ur ? (m ? `${m[1]}: ${ur}` : ur) : line;
+}
+
 const FIELD_DETAIL_CODES = new Set(["VALIDATION_ERROR", "INVALID_QUERY", "INVALID_PARAMS"]);
 
 /** Validation `details` ({ field: [messages] } or [{ path, msg }]) with Urdu messages. */
 export function localizeDetails(code: string, details: unknown, lang: Lang): unknown {
+  if (lang === "ur" && code === "TIMETABLE_CLASH" && details && typeof details === "object" && !Array.isArray(details)) {
+    // { "entries.0": ["TEACHER_BUSY: Teacher already has …"] }: the type stays (clients branch on it), the sentence is Urdu.
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(details as Record<string, unknown>)) out[k] = Array.isArray(v) ? v.map((x) => (typeof x === "string" ? localizeClashLine(x) : x)) : v;
+    return out;
+  }
   if (lang !== "ur" || !details || !FIELD_DETAIL_CODES.has(code)) return details;
   if (Array.isArray(details)) {
     return details.map((d) => {

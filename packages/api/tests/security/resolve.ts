@@ -17,6 +17,7 @@ export function resolve(path: string, ids: Ids): Record<string, string> | null {
     [/^\/school-admin\/subjects\//, one(ids.subject)],
     [/^\/school-admin\/assignments\//, one(ids.teacherSubject)],
     [/^\/school-admin\/announcements\//, one(ids.announcement)],
+    [/^\/school-admin\/holidays\//, one(ids.holiday)],
     [/^\/principal\/(notices|announcements)\//, one(ids.announcement)],
     [/^\/teacher\/classes\//, { classId: ids.class }],
     [/^\/teacher\/students\//, { studentId: ids.student }],

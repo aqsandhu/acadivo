@@ -539,6 +539,102 @@ const WORDS: Dict = {
   girl: "لڑکی",
 };
 
+/** Holidays a school is likely to enter in English (the seeded ones and the Pakistani calendar). */
+const HOLIDAYS: Dict = {
+  "term break": "ٹرم کی چھٹیاں",
+  "term holidays": "ٹرم کی چھٹیاں",
+  "mid term break": "ٹرم کی چھٹیاں",
+  "term end break": "ٹرم کی چھٹیاں",
+  "semester break": "ٹرم کی چھٹیاں",
+  "kashmir day": "یومِ کشمیر",
+  "kashmir solidarity day": "یومِ کشمیر",
+  "pakistan day": "یومِ پاکستان",
+  "pakistan resolution day": "یومِ پاکستان",
+  "labour day": "یومِ مزدور",
+  "labor day": "یومِ مزدور",
+  "may day": "یومِ مزدور",
+  "workers day": "یومِ مزدور",
+  "eid ul fitr": "عید الفطر",
+  "eid al fitr": "عید الفطر",
+  "eidul fitr": "عید الفطر",
+  "eid e fitr": "عید الفطر",
+  "eid fitr": "عید الفطر",
+  "eid ul fitar": "عید الفطر",
+  "choti eid": "عید الفطر",
+  "eid ul fitr holidays": "عید الفطر",
+  "eid ul adha": "عید الاضحیٰ",
+  "eid al adha": "عید الاضحیٰ",
+  "eidul adha": "عید الاضحیٰ",
+  "eid ul azha": "عید الاضحیٰ",
+  "eid al azha": "عید الاضحیٰ",
+  "eid ul adha holidays": "عید الاضحیٰ",
+  "eid e qurban": "عید الاضحیٰ",
+  "bakra eid": "عید الاضحیٰ",
+  "bari eid": "عید الاضحیٰ",
+  "eid holidays": "عید کی چھٹیاں",
+  "eid break": "عید کی چھٹیاں",
+  "eid vacation": "عید کی چھٹیاں",
+  "eid vacations": "عید کی چھٹیاں",
+  "eid": "عید",
+  "ashura": "عاشورہ",
+  "ashoora": "عاشورہ",
+  "youm e ashur": "عاشورہ",
+  "youm e ashura": "عاشورہ",
+  "9 and 10 muharram": "عاشورہ",
+  "9th and 10th muharram": "عاشورہ",
+  "muharram holidays": "محرم کی چھٹیاں",
+  "muharram": "محرم",
+  "chehlum": "چہلم",
+  "eid milad un nabi": "عید میلاد النبی",
+  "eid milad": "عید میلاد النبی",
+  "eid e milad un nabi": "عید میلاد النبی",
+  "eid e milad": "عید میلاد النبی",
+  "milad un nabi": "عید میلاد النبی",
+  "12 rabi ul awal": "عید میلاد النبی",
+  "12 rabi ul awwal": "عید میلاد النبی",
+  "shab e barat": "شبِ برات",
+  "shab e meraj": "شبِ معراج",
+  "shab e miraj": "شبِ معراج",
+  "iqbal day": "یومِ اقبال",
+  "independence day": "یومِ آزادی",
+  "defence day": "یومِ دفاع",
+  "defense day": "یومِ دفاع",
+  "youm e takbir": "یومِ تکبیر",
+  "youm e takbeer": "یومِ تکبیر",
+  "quaid e azam day": "یومِ قائدِ اعظم",
+  "quaid day": "یومِ قائدِ اعظم",
+  "quaid e azam birthday": "یومِ قائدِ اعظم",
+  "birthday of quaid e azam": "یومِ قائدِ اعظم",
+  "quaid e azam day and christmas": "یومِ قائدِ اعظم اور کرسمس",
+  "christmas": "کرسمس",
+  "christmas day": "کرسمس",
+  "new year": "نیا سال",
+  "new years day": "نیا سال",
+  "new year day": "نیا سال",
+  "summer vacation": "گرمیوں کی چھٹیاں",
+  "summer vacations": "گرمیوں کی چھٹیاں",
+  "summer holidays": "گرمیوں کی چھٹیاں",
+  "summer break": "گرمیوں کی چھٹیاں",
+  "winter vacation": "سردیوں کی چھٹیاں",
+  "winter vacations": "سردیوں کی چھٹیاں",
+  "winter holidays": "سردیوں کی چھٹیاں",
+  "winter break": "سردیوں کی چھٹیاں",
+  "spring break": "بہار کی چھٹیاں",
+  "spring holidays": "بہار کی چھٹیاں",
+  "spring vacation": "بہار کی چھٹیاں",
+  "spring vacations": "بہار کی چھٹیاں",
+  "public holiday": "عام تعطیل",
+  "national holiday": "عام تعطیل",
+  "gazetted holiday": "عام تعطیل",
+  "local holiday": "مقامی تعطیل",
+  "holiday": "چھٹی",
+  "school holiday": "چھٹی",
+  "day off": "چھٹی",
+  "exam preparation break": "امتحان کی تیاری کی چھٹیاں",
+  "preparation leave": "امتحان کی تیاری کی چھٹیاں",
+  "prep leave": "امتحان کی تیاری کی چھٹیاں",
+};
+
 type Finder = (key: string, raw: string) => string | null;
 
 const byDict =
@@ -641,8 +737,8 @@ function title(finders: readonly Finder[], value: unknown, locale: Locale): stri
     .trim();
 }
 
-const FEE_FINDERS: readonly Finder[] = [byDict(FEES), byDict(EXAMS), findClass, findSubject, findSection, byDict(WORDS)];
-const EXAM_FINDERS: readonly Finder[] = [byDict(EXAMS), findSubject, findClass, findSection, byDict(FEES), byDict(WORDS)];
+const FEE_FINDERS: readonly Finder[] = [byDict(FEES), byDict(EXAMS), findClass, findSubject, findSection, byDict(WORDS), byDict(HOLIDAYS)];
+const EXAM_FINDERS: readonly Finder[] = [byDict(EXAMS), findSubject, findClass, findSection, byDict(FEES), byDict(WORDS), byDict(HOLIDAYS)];
 
 /** A fee title or payment note: "Monthly tuition — Class 5", "Tuition fee for December 2026", "Exam fee". */
 export function feeTitle(text: unknown, locale: Locale): string {
@@ -668,6 +764,13 @@ export function personWord(text: unknown, locale: Locale): string {
   return WORDS[norm(raw)] ?? raw;
 }
 
+/** A holiday name typed in English: "Eid-ul-Fitr" → «عید الفطر», "Summer vacation 2027" → «گرمیوں کی چھٹیاں 2027». Unknown names stay as written. */
+export function holidayName(text: unknown, locale: Locale): string {
+  const raw = text == null ? "" : String(text);
+  if (locale !== "ur" || !raw.trim()) return raw;
+  return HOLIDAYS[norm(raw.replace(/[()]/g, " "))] ?? title(FEE_FINDERS, raw, locale);
+}
+
 /** Any short stored label when the kind is not known: tries classes, subjects, fees, exams, months, people words. */
 export function displayName(text: unknown, locale: Locale): string {
   return title(FEE_FINDERS, text, locale);
@@ -684,6 +787,8 @@ export interface Names {
   exam: (text: unknown) => string;
   month: (text: unknown) => string;
   person: (text: unknown) => string;
+  /** A holiday name ("Eid-ul-Fitr"). */
+  holiday: (text: unknown) => string;
   any: (text: unknown) => string;
 }
 
@@ -697,6 +802,7 @@ export function makeNames(locale: Locale): Names {
     exam: (n) => examName(n, locale),
     month: (n) => monthName(n, locale),
     person: (n) => personWord(n, locale),
+    holiday: (n) => holidayName(n, locale),
     any: (n) => displayName(n, locale),
   };
 }
@@ -726,5 +832,6 @@ export const shown: Names = {
   exam: (n) => examName(n, screenLocale),
   month: (n) => monthName(n, screenLocale),
   person: (n) => personWord(n, screenLocale),
+  holiday: (n) => holidayName(n, screenLocale),
   any: (n) => displayName(n, screenLocale),
 };

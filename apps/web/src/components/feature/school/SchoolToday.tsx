@@ -122,7 +122,7 @@ export function useTodayAttendance() {
 export function useAttendanceHeadline(a: ReturnType<typeof useTodayAttendance>): string {
   const { t } = useI18n();
   const f = useFormat();
-  if (a.markedCount === 0) return a.schoolDay ? t("school.today.noneMarked") : a.holidayName ? t("school.today.holidayToday", { name: a.holidayName }) : t("school.today.noSchoolToday");
+  if (a.markedCount === 0) return a.schoolDay ? t("school.today.noneMarked") : a.holidayName ? t("school.today.holidayToday", { name: shown.holiday(a.holidayName) }) : t("school.today.noSchoolToday");
   if (a.notMarked.length === 0) return t("school.today.allMarked", { rate: f.percent(a.rate ?? 0), absent: f.number(a.absent) });
   return t("school.today.someMarked", { rate: f.percent(a.rate ?? 0), marked: f.number(a.markedCount), total: f.number(a.sections.length) });
 }

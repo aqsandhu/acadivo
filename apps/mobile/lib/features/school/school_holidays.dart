@@ -101,13 +101,13 @@ class _HolidaysCardState extends ConsumerState<HolidaysCard> {
     final yes = await confirm(
       context,
       context.tr('Remove this holiday?'),
-      message: context.tr('{name} ({when}) will count as ordinary school days again.', {'name': h.name, 'when': h.when(context)}),
+      message: context.tr('{name} ({when}) will count as ordinary school days again.', {'name': context.holiday(h.name), 'when': h.when(context)}),
       yes: context.tr('Remove holiday'),
       danger: true,
     );
     if (!yes || !mounted) return;
     final ok = await guard(context, () => ref.read(actionsProvider).api.delete('${ApiConstants.adminHolidays}/${h.id}'),
-        success: context.tr('{name} removed', {'name': h.name}));
+        success: context.tr('{name} removed', {'name': context.holiday(h.name)}));
     if (ok) await _load();
   }
 
@@ -130,30 +130,34 @@ class _HolidaysCardState extends ConsumerState<HolidaysCard> {
               borderRadius: BorderRadius.circular(16),
               border: now ? Border.all(color: tone.text, width: 2) : null,
             ),
+            // The tile has a fixed size: with large text the day and month shrink to fit, never spill.
             child: ExcludeSemantics(
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Text('${h.start.day}', style: t.textTheme.titleMedium?.copyWith(color: tone.text, height: 1)),
-                Text(DateFormat('MMM', loc).format(h.start), style: t.textTheme.labelSmall?.copyWith(color: tone.text)),
-              ]),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text('${h.start.day}', style: t.textTheme.titleMedium?.copyWith(color: tone.text, height: 1)),
+                  Text(DateFormat('MMM', loc).format(h.start), style: t.textTheme.labelSmall?.copyWith(color: tone.text)),
+                ]),
+              ),
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(now ? context.dot([h.name, context.tr('Today')]) : h.name, style: t.textTheme.titleSmall),
+              Text(now ? context.dot([context.holiday(h.name), context.tr('Today')]) : context.holiday(h.name), style: t.textTheme.titleSmall),
               Text(h.when(context, today: today), style: t.textTheme.bodySmall),
               if (h.days > 1) Text(context.tr('{n} days', {'n': h.days}), style: t.textTheme.bodySmall),
             ]),
           ),
           IconButton(
             key: Key('holiday-edit-${h.id}'),
-            tooltip: context.tr('Change {name}', {'name': h.name}),
+            tooltip: context.tr('Change {name}', {'name': context.holiday(h.name)}),
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => _open(h),
           ),
           IconButton(
             key: Key('holiday-delete-${h.id}'),
-            tooltip: context.tr('Remove {name}', {'name': h.name}),
+            tooltip: context.tr('Remove {name}', {'name': context.holiday(h.name)}),
             icon: const Icon(Icons.delete_outline_rounded),
             onPressed: () => _delete(h),
           ),

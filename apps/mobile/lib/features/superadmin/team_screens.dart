@@ -74,7 +74,7 @@ class _SuperAdminsScreenState extends ConsumerState<SuperAdminsScreen> {
         builder: (context, d, _) {
           final rows = d.list(const ['admins']);
           final t = Theme.of(context);
-          return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [
+          return ListView(padding: underFab(context, const EdgeInsets.fromLTRB(16, 12, 16, 0)), children: [
             ScreenBanner(
               key: const Key('team-banner'),
               area: Area.slate,

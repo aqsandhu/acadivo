@@ -26,6 +26,14 @@ export 'school_sky.dart';
 
 const kPagePadding = EdgeInsets.fromLTRB(16, 12, 16, 24);
 
+/// Room a list keeps free under a floating "Add" button, so its last row can be scrolled clear of
+/// the button: the button (56) and its margin (16), some air, and the phone's own bottom bar
+/// (gesture area), which the button sits above.
+double fabClearance(BuildContext context) => 96 + MediaQuery.viewPaddingOf(context).bottom;
+
+/// [base] with the bottom of [fabClearance]: the padding of every list on a screen with a floating button.
+EdgeInsets underFab(BuildContext context, [EdgeInsets base = kPagePadding]) => base.copyWith(bottom: fabClearance(context));
+
 void showToast(BuildContext context, String message, {bool error = false}) {
   final m = ScaffoldMessenger.maybeOf(context);
   if (m == null) return;
@@ -708,7 +716,8 @@ class BusyButton extends StatelessWidget {
             ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: s.onPrimary))
             : Row(mainAxisSize: MainAxisSize.min, children: [
                 if (icon != null) ...[Icon(icon, size: 20), const SizedBox(width: 8)],
-                Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+                // A long label on a narrow phone ("Send code to my phone") takes a second line instead of being cut.
+                Flexible(child: Text(label, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis)),
               ]),
       ),
     );

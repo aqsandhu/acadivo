@@ -157,7 +157,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
             if ((byDay[c] ?? const []).isNotEmpty) nextDay = c;
           }
           final t = Theme.of(context);
-          return ListView(padding: editable ? const EdgeInsets.fromLTRB(0, 12, 0, 96) : const EdgeInsets.fromLTRB(0, 12, 0, 24), children: [
+          return ListView(padding: editable ? underFab(context, const EdgeInsets.fromLTRB(0, 12, 0, 0)) : const EdgeInsets.fromLTRB(0, 12, 0, 24), children: [
             PickChipRow(children: [
               for (final day in days)
                 PickChip(
