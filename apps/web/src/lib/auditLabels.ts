@@ -54,6 +54,7 @@ const MODELS: Record<string, Pair> = {
   SchoolSubscription: ["School plan", "ادارے کا پلان"],
   Section: ["Section", "سیکشن"],
   Setting: ["School settings", "ادارے کی ترتیبات"],
+  SchoolHoliday: ["Holiday", "چھٹی"],
   Student: ["Student", "طالب علم"],
   StudentAiSubscription: ["Student AI plan", "طالب علم AI پلان"],
   SuperAdmin: ["Super admin", "سپر ایڈمن"],

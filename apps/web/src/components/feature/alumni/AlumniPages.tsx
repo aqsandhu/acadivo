@@ -1,7 +1,7 @@
 "use client";
 /** Page bodies of the alumni area (/alumni/…) and the student "Alumni & careers" page. */
 import { useState } from "react";
-import { Briefcase, CalendarDays, GraduationCap, HeartHandshake, Newspaper, Pencil, Plus, Trash2, UserRound, Users } from "lucide-react";
+import { Briefcase, CalendarDays, ChevronRight, Eye, EyeOff, GraduationCap, HeartHandshake, Newspaper, Pencil, Plus, Trash2, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
@@ -18,18 +18,52 @@ import { NeedsYou } from "@/components/feature/dashboard/NeedsYou";
 import { EmptyState } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toaster";
-import { AlumniDirectory, AlumniProfileForm, MentorList, PostFeed, PostForm, RequestList, str } from "./AlumniParts";
+import { AreaIcon } from "@/components/ui/area-icon";
+import { Skeleton } from "@/components/ui/skeleton";
+import { AlumniDirectory, AlumniProfileForm, AlumnusCard, MentorList, PostFeed, PostForm, RequestList, str } from "./AlumniParts";
 
-/** /alumni — the alumni home: who waits for you, the network in four tiles, then events and news. */
+/** How the directory shows this person: exactly the parts they chose to share. */
+export function publicView(me: Rec): Rec {
+  const p = (me.privacy ?? {}) as Record<string, boolean>;
+  return {
+    id: me.id,
+    name: me.name,
+    batchYear: me.batchYear,
+    currentCity: p.showCity ? me.currentCity : null,
+    occupation: p.showOccupation ? me.occupation : null,
+    organization: p.showOrganization ? me.organization : null,
+    university: p.showUniversity ? me.university : null,
+    linkedinUrl: p.showLinkedin ? me.linkedinUrl : null,
+    mentorshipOptIn: me.mentorshipOptIn,
+    mentorshipTopics: me.mentorshipOptIn ? me.mentorshipTopics : null,
+  };
+}
+
+/** /alumni — the alumni home: who waits for you, the network in four tiles, then events and news beside your own card and the newest jobs. */
 export function AlumniHome() {
   const { t } = useI18n();
   const [kind, setKind] = useState<"EVENT" | "NEWS">("EVENT");
   // Students whose request the school approved and who wait for this mentor's answer.
   const waiting = useApi<Rec[]>(E.alumni.requests, { status: "PENDING_MENTOR", limit: 100 });
+  const me = useApi<Rec>(E.alumni.me);
+  const batches = useApi<Rec[]>(E.alumni.batches);
+  const jobs = useApi<Rec[]>(E.alumni.posts, { kind: "JOB", limit: 3 });
   const n = (waiting.data ?? []).length;
+  const listed = Boolean((me.data?.privacy as Record<string, boolean> | undefined)?.showInDirectory);
+  const people = (batches.data ?? []).reduce((a, b) => a + (Number(b.count) || 0), 0);
   return (
     <div className="page-container">
-      <Hero subtitle={t("alumni.home.sub")} />
+      <Hero
+        subtitle={t("alumni.home.sub")}
+        context={
+          me.data?.batchYear ? (
+            <>
+              <GraduationCap className="h-3.5 w-3.5" aria-hidden />
+              <span>{t("alumni.batchOf", { year: str(me.data.batchYear) })}</span>
+            </>
+          ) : undefined
+        }
+      />
       <div className="space-y-6">
         {n > 0 && (
           <NeedsYou
@@ -39,24 +73,82 @@ export function AlumniHome() {
         <section aria-label={t("alumni.home.tiles")}>
           <h2 className="font-display mb-3 text-lg font-semibold">{t("alumni.home.tiles")}</h2>
           <TileGrid className="grid-cols-2 sm:grid-cols-4 xl:grid-cols-4">
-            <ActionTile area="slate" icon={<Users />} label={t("alumni.navDirectory")} href="/alumni/directory" />
+            <ActionTile area="slate" icon={<Users />} label={t("alumni.navDirectory")} href="/alumni/directory" hint={people > 1 ? t("alumni.home.peopleN", { n: people }) : undefined} />
             <ActionTile area="clay" icon={<Briefcase />} label={t("alumni.navJobs")} href="/alumni/jobs" />
             <ActionTile area="coral" icon={<HeartHandshake />} label={t("alumni.navMentorship")} href="/alumni/mentorship" count={n} />
             <ActionTile area="indigo" icon={<UserRound />} label={t("alumni.navProfile")} href="/alumni/profile" />
           </TileGrid>
         </section>
-        <section aria-label={t("alumni.home.happening")}>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-display text-lg font-semibold">{t("alumni.home.happening")}</h2>
-            <Tabs label={t("alumni.navHome")} value={kind} onChange={setKind} items={[{ value: "EVENT", label: t("alumni.post.EVENT"), icon: <CalendarDays /> }, { value: "NEWS", label: t("alumni.post.NEWS"), icon: <Newspaper /> }]} />
-          </div>
-          <PostFeed
-            key={kind}
-            query={{ kind }}
-            canDiscuss
-            empty={kind === "EVENT" ? <EmptyState illustration="calendar" area="indigo" title={t("alumni.home.noEvents")} description={t("alumni.home.noEventsHint")} /> : <EmptyState illustration="bell" area="rose" title={t("alumni.home.noNews")} />}
-          />
-        </section>
+        <div className="grid gap-6 lg:grid-cols-3 lg:items-start">
+          <section aria-label={t("alumni.home.happening")} className="min-w-0 lg:col-span-2">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-lg font-semibold">{t("alumni.home.happening")}</h2>
+              <Tabs label={t("alumni.navHome")} value={kind} onChange={setKind} items={[{ value: "EVENT", label: t("alumni.post.EVENT"), icon: <CalendarDays /> }, { value: "NEWS", label: t("alumni.post.NEWS"), icon: <Newspaper /> }]} />
+            </div>
+            <PostFeed
+              key={kind}
+              query={{ kind }}
+              canDiscuss
+              empty={kind === "EVENT" ? <EmptyState illustration="calendar" area="indigo" title={t("alumni.home.noEvents")} description={t("alumni.home.noEventsHint")} /> : <EmptyState illustration="bell" area="rose" title={t("alumni.home.noNews")} />}
+            />
+          </section>
+          <aside className="min-w-0 space-y-6">
+            <section aria-labelledby="al-me" data-testid="alumni-my-card">
+              <h2 id="al-me" className="font-display mb-3 text-lg font-semibold">
+                {t("alumni.profile.preview")}
+              </h2>
+              {me.initialLoading ? (
+                <Skeleton className="h-44 rounded-[20px]" />
+              ) : me.data ? (
+                <div className="space-y-2.5">
+                  {listed || me.data.mentorshipOptIn ? (
+                    <AlumnusCard person={publicView(me.data)} />
+                  ) : (
+                    <div className="surface flex items-start gap-3 p-4">
+                      <AreaIcon area="slate" size={40}>
+                        <EyeOff />
+                      </AreaIcon>
+                      <p className="min-w-0 flex-1 text-[15px] leading-relaxed">{t("alumni.profile.hidden")}</p>
+                    </div>
+                  )}
+                  <Link href="/alumni/profile" className="surface flex min-h-[52px] items-center gap-3 px-4 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-muted/50">
+                    {listed ? <Pencil className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
+                    <span className="min-w-0 flex-1">{listed ? t("alumni.home.editCard") : t("alumni.home.joinDirectory")}</span>
+                    <ChevronRight className="h-4 w-4 rtl:-scale-x-100" aria-hidden />
+                  </Link>
+                </div>
+              ) : null}
+            </section>
+            {(jobs.data ?? []).length > 0 && (
+              <section aria-labelledby="al-jobs" data-testid="alumni-new-jobs">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h2 id="al-jobs" className="font-display text-lg font-semibold">
+                    {t("alumni.home.newJobs")}
+                  </h2>
+                  <Button asChild variant="ghost" size="sm">
+                    <Link href="/alumni/jobs">{t("common.viewAll")}</Link>
+                  </Button>
+                </div>
+                <ul className="surface divide-y overflow-hidden">
+                  {(jobs.data ?? []).map((j) => (
+                    <li key={str(j.id)}>
+                      <Link href="/alumni/jobs" className="flex min-h-[64px] items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50">
+                        <AreaIcon area="clay" size={40}>
+                          <Briefcase />
+                        </AreaIcon>
+                        <span className="min-w-0 flex-1">
+                          <bdi className="block font-medium leading-snug [overflow-wrap:anywhere]">{str(j.title)}</bdi>
+                          {(j.company || j.location) && <bdi className="mt-0.5 block text-[13px] text-muted-foreground">{[j.company, j.location].filter(Boolean).map(str).join(" · ")}</bdi>}
+                        </span>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60 rtl:-scale-x-100" aria-hidden />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </aside>
+        </div>
       </div>
     </div>
   );

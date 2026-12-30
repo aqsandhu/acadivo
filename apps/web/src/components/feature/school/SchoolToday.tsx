@@ -23,6 +23,7 @@ import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { shown } from "@/lib/i18n/names";
+import { readSchoolDay } from "@/lib/school-day";
 
 const DAY_CODES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
@@ -69,6 +70,8 @@ export function useTodayAttendance() {
   const { classes, initialLoading: classesLoading } = useClasses();
   const q = useApi<Rec>(E.schoolAdmin.reportAttendance, { from: `${today}T00:00:00.000Z`, to: `${today}T23:59:59.000Z` });
   const schoolDays = useSchoolDays();
+  // The API's own answer for today (working days AND dated holidays); both home screens load this already.
+  const dash = useApi<Rec>(E.schoolAdmin.dashboard);
   // Class names are shown in the screen's language: rebuild them when it changes.
   const { locale } = useI18n();
   return useMemo(() => {
@@ -94,6 +97,10 @@ export function useTodayAttendance() {
     const marked = sections.filter((s) => s.marked);
     const records = marked.reduce((n, s) => n + s.records, 0);
     const absent = marked.reduce((n, s) => n + s.absent, 0);
+    // Same rule as every other role. Until it arrives (or if it was cached before midnight) the weekly
+    // working days answer, exactly as before holidays existed.
+    const api = readSchoolDay(dash.data);
+    const fromApi = api && api.date === today ? api : null;
     return {
       loading: classesLoading || q.initialLoading,
       error: q.error && !q.data ? q.error : undefined,
@@ -104,16 +111,18 @@ export function useTodayAttendance() {
       absent,
       /** Percent present among the students marked so far; null while nothing is marked. */
       rate: marked.length ? pickNum(q.data, "overall.attendancePercentage", "overall.rate") : null,
-      schoolDay: schoolDays.includes(pkWeekday()),
+      schoolDay: fromApi ? fromApi.isSchoolDay : schoolDays.includes(pkWeekday()),
+      /** The holiday today falls in ("Eid-ul-Fitr"), when there is one. */
+      holidayName: fromApi?.holidayName ?? null,
     };
-  }, [classes, classesLoading, q.data, q.error, q.initialLoading, schoolDays, locale]);
+  }, [classes, classesLoading, q.data, q.error, q.initialLoading, schoolDays, locale, dash.data, today]);
 }
 
 /** One sentence that is true whatever the state: never "0%" when nobody has marked yet. */
 export function useAttendanceHeadline(a: ReturnType<typeof useTodayAttendance>): string {
   const { t } = useI18n();
   const f = useFormat();
-  if (a.markedCount === 0) return a.schoolDay ? t("school.today.noneMarked") : t("school.today.noSchoolToday");
+  if (a.markedCount === 0) return a.schoolDay ? t("school.today.noneMarked") : a.holidayName ? t("school.today.holidayToday", { name: a.holidayName }) : t("school.today.noSchoolToday");
   if (a.notMarked.length === 0) return t("school.today.allMarked", { rate: f.percent(a.rate ?? 0), absent: f.number(a.absent) });
   return t("school.today.someMarked", { rate: f.percent(a.rate ?? 0), marked: f.number(a.markedCount), total: f.number(a.sections.length) });
 }

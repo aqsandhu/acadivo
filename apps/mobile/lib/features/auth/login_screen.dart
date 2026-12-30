@@ -230,15 +230,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                   const AcadivoMark(size: 52),
                   const SizedBox(height: 10),
-                  const Text('Acadivo',
-                      style: TextStyle(
-                          fontFamily: AppTheme.headingFont,
-                          fontSize: 30,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.4,
-                          height: 1.15,
-                          color: Colors.white,
-                          shadows: [Shadow(color: Color(0x59000000), blurRadius: 10, offset: Offset(0, 1))])),
+                  // The name is one word: on a narrow phone with large text it shrinks, it never breaks.
+                  const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text('Acadivo',
+                        key: Key('login-wordmark'),
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                            fontFamily: AppTheme.headingFont,
+                            fontSize: 30,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.4,
+                            height: 1.15,
+                            color: Colors.white,
+                            shadows: [Shadow(color: Color(0x59000000), blurRadius: 10, offset: Offset(0, 1))])),
+                  ),
                   Text(context.tr('Your school, in your hand'), style: SkyText.subtitle(context).copyWith(fontSize: context.isUrdu ? 15 : 14)),
                 ]),
               ),

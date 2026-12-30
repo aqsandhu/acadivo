@@ -62,6 +62,34 @@ function today(): Date {
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY);
 const isSchoolDay = (d: Date) => d.getUTCDay() !== 0 && d.getUTCDay() !== 6; // Mon–Fri
 
+/**
+ * A few real-looking upcoming holidays: the next national days (at least two days away) and a
+ * one-week term break three to four weeks ahead, Monday to Friday. No two share a day.
+ */
+export function upcomingDemoHolidays(from: Date): Array<{ name: string; startDate: Date; endDate: Date }> {
+  const FIXED: Array<[number, number, string]> = [
+    [2, 5, "Kashmir Day"],
+    [3, 23, "Pakistan Day"],
+    [5, 1, "Labour Day"],
+    [8, 14, "Independence Day"],
+    [11, 9, "Iqbal Day"],
+    [12, 25, "Quaid-e-Azam Day"],
+  ];
+  const earliest = addDays(from, 2);
+  const national = FIXED.map(([m, d, name]) => {
+    let day = new Date(Date.UTC(from.getUTCFullYear(), m - 1, d));
+    if (day < earliest) day = new Date(Date.UTC(from.getUTCFullYear() + 1, m - 1, d));
+    return { name, startDate: day, endDate: day };
+  })
+    .sort((a, b) => a.startDate.getTime() - b.startDate.getTime())
+    .slice(0, 3);
+  let monday = addDays(from, 21);
+  while (monday.getUTCDay() !== 1) monday = addDays(monday, 1);
+  const termBreak = { name: "Term break", startDate: monday, endDate: addDays(monday, 4) };
+  const clashes = national.some((h) => h.startDate <= termBreak.endDate && h.endDate >= termBreak.startDate);
+  return [...(clashes ? [] : [termBreak]), ...national].sort((a, b) => a.startDate.getTime() - b.startDate.getTime());
+}
+
 function gradeFor(pct: number): string {
   if (pct >= 90) return "A+";
   if (pct >= 80) return "A";
@@ -695,6 +723,10 @@ async function main() {
     }
     for (const t of teachers) notif.push({ tenantId, userId: t.id, title: "Staff meeting on Friday", body: "Monthly staff meeting on Friday at 1:30 PM.", type: "ANNOUNCEMENT", senderId: principal.id, createdAt: addDays(now, -3) });
     await prisma.notification.createMany({ data: notif });
+
+    // Dated holidays (the "is there school today?" rule reads them). Always upcoming and never
+    // today or tomorrow, so the demo dashboards and registers stay on an ordinary day.
+    await prisma.schoolHoliday.createMany({ data: upcomingDemoHolidays(today()).map((h) => ({ ...h, tenantId, createdBy: principal.id })) });
 
     console.log(`    ${teachers.length} teachers, ${sectionsCtx.length} sections, ${students.length} students, ${new Set(students.map((s) => s.parentId)).size} parents`);
 

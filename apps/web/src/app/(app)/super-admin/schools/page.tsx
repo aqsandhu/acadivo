@@ -31,7 +31,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
-import { ChoiceCard, MoreOptions, PlanPill, SchoolMark, Steps, TIERS } from "../_parts";
+import { ChoiceCard, MoreOptions, PlanName, PlanPill, SchoolMark, Steps, TIERS } from "../_parts";
 
 const STATUSES = ["ACTIVE", "PENDING", "SUSPENDED", "INACTIVE"] as const;
 
@@ -490,8 +490,10 @@ function OnboardModal({ onClose }: { onClose: () => void }) {
             <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label={t("platform.schools.plan")}>
               {planCards.map(({ tier, plan }) => (
                 <ChoiceCard key={tier} checked={form.plan === tier} onSelect={() => setForm((p) => ({ ...p, plan: tier }))} testId={`onboard-plan-${tier}`}>
-                  <PlanPill tier={tier} />
-                  <p className="font-display mt-2 text-[17px] font-semibold">{plan ? planName(plan.name, locale) : tx(`enums.plan.${tier}`)}</p>
+                  <PlanPill tier={tier} unlessNamed={plan ? planName(plan.name, locale) : tx(`enums.plan.${tier}`)} className="mb-2" />
+                  <p className="font-display text-[17px] font-semibold">
+                    <PlanName tier={tier} name={plan ? planName(plan.name, locale) : tx(`enums.plan.${tier}`)} />
+                  </p>
                   {plan && (
                     <p className="mt-0.5 text-sm text-muted-foreground">
                       {Number(plan.priceMonthly) > 0 ? (

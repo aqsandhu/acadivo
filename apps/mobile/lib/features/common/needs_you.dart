@@ -126,7 +126,9 @@ class NeedsYouCard extends StatelessWidget {
             AreaIcon.soft(n.area, n.icon),
             const SizedBox(width: 12),
             Expanded(
-              child: BalancedText(n.text, maxLines: 3, style: t.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
+              // Up to five lines: on a narrow phone with large text the amount at the end of the
+              // sentence ("… Rs 50,750") must still be there.
+              child: BalancedText(n.text, maxLines: 5, style: t.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
             ),
             const SizedBox(width: 10),
             Container(

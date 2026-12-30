@@ -51,7 +51,7 @@ class BookingCard extends ConsumerWidget {
         ? context.tr('About {name}', {'name': jStr(b, ['studentName'])})
         : [
             context.tr('Parent: {name}', {'name': jStr(b, ['parentName'])}),
-            if (jStr(b, ['studentClass']).isNotEmpty) jStr(b, ['studentClass']),
+            if (jStr(b, ['studentClass']).isNotEmpty) context.cls(jStr(b, ['studentClass'])),
             if (viewer == 'STAFF') jStr(b, ['teacherName']),
           ].dots(context.isUrdu);
     final location = jStr(b, ['location']);
@@ -354,11 +354,15 @@ class _PtmNotesScreenState extends ConsumerState<PtmNotesScreen> {
                 onTap: () => setState(() => _status = 'NO_SHOW')),
           ]),
           const SizedBox(height: 16),
-          TextField(
+          TypedDirection(
             controller: _notes,
-            minLines: 4,
-            maxLines: 10,
-            decoration: InputDecoration(labelText: context.tr("Teacher's notes"), hintText: context.tr('What was discussed, next steps…')),
+            builder: (context, typed) => TextField(
+              controller: _notes,
+              textDirection: typed,
+              minLines: 4,
+              maxLines: 10,
+              decoration: InputDecoration(labelText: context.tr("Teacher's notes"), hintText: context.tr('What was discussed, next steps…')),
+            ),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -631,11 +635,15 @@ class _SlotPickerScreenState extends ConsumerState<SlotPickerScreen> {
                 ),
               ),
             if (widget.booking == null)
-              TextField(
+              TypedDirection(
                 controller: _agenda,
-                minLines: 2,
-                maxLines: 4,
-                decoration: InputDecoration(labelText: context.tr('What would you like to discuss? (optional)')),
+                builder: (context, typed) => TextField(
+                  controller: _agenda,
+                  textDirection: typed,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: InputDecoration(labelText: context.tr('What would you like to discuss? (optional)')),
+                ),
               ),
           ]);
         },

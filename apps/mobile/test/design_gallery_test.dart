@@ -32,6 +32,18 @@ final _fx = Platform.environment['ACADIVO_FIXTURES'] ?? '';
 final _only = Platform.environment['ACADIVO_ONLY'] ?? '';
 final _shot = GlobalKey();
 
+/// Small-phone check: ACADIVO_WIDTH=320 and/or ACADIVO_TEXT_SCALE=1.3 render the same pictures
+/// narrower / with larger text; any overflow then fails the test.
+final _width = double.tryParse(Platform.environment['ACADIVO_WIDTH'] ?? '');
+final _scale = double.tryParse(Platform.environment['ACADIVO_TEXT_SCALE'] ?? '');
+void _smallPhone(WidgetTester tester, Size size) {
+  tester.view.physicalSize = Size(_width ?? size.width, size.height) * 2;
+  if (_scale != null) {
+    tester.platformDispatcher.textScaleFactorTestValue = _scale!;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  }
+}
+
 Future<void> _loadFonts() async {
   final flutterRoot = Platform.environment['FLUTTER_ROOT'] ?? File(Platform.resolvedExecutable).parent.parent.parent.parent.path;
   final dir = '$flutterRoot/bin/cache/artifacts/material_fonts';
@@ -117,7 +129,7 @@ void main() {
     if (_only.isNotEmpty && !RegExp(_only).hasMatch(name)) return;
     debugDisableShadows = false;
     SkyPhase.debugOverride = phase;
-    tester.view.physicalSize = size * 2;
+    _smallPhone(tester, size);
     tester.view.devicePixelRatio = 2;
     tester.view.padding = const FakeViewPadding(top: 2 * 44);
     addTearDown(tester.view.reset);
@@ -159,6 +171,9 @@ void main() {
       File('$_out/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
     });
     debugDisableShadows = true;
+    // Let a request that started while the picture was taken finish, so no timer outlives the test.
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
   }
 
   for (final phase in SkyPhase.values) {
@@ -186,6 +201,9 @@ void main() {
     }
     testWidgets('more $tag', (t) async {
       await shoot(t, 'more-teacher-$tag', const HomeShell(), role: 'teacher', tab: ShellTab.more, locale: Locale(lang), dark: dark, size: const Size(390, 1700));
+    }, skip: skip);
+    // Its own test: a second sign-in inside one test keeps the first test's session and paints nothing.
+    testWidgets('more principal $tag', (t) async {
       await shoot(t, 'more-principal-$tag', const HomeShell(), role: 'principal', tab: ShellTab.more, locale: Locale(lang), dark: dark, size: const Size(390, 2600));
     }, skip: skip);
     testWidgets('widgets $tag', (t) async {

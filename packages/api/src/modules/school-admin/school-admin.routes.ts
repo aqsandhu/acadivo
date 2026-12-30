@@ -120,6 +120,13 @@ router.get("/reports/enrollment", c.enrollmentReport);
 router.get("/profile", c.getSchoolProfile);
 router.put("/profile", validate(v.schoolProfileSchema), c.updateSchoolProfile);
 
+// ── Holidays (dated days off; the "is there school today?" rule reads them) ──
+router.get("/holidays", validate(v.holidayListQuery, "query"), c.listHolidays);
+router.post("/holidays", validate(v.createHolidaySchema), c.createHoliday);
+router.put("/holidays/:id", id, validate(v.updateHolidaySchema), c.updateHoliday);
+router.patch("/holidays/:id", id, validate(v.updateHolidaySchema), c.updateHoliday);
+router.delete("/holidays/:id", id, c.deleteHoliday);
+
 // ── Settings ──
 router.get("/settings", c.getSettings);
 router.put("/settings", validate(v.settingsUpdateSchema), c.updateSettings);

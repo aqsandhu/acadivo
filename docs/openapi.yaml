@@ -24445,6 +24445,267 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/ServerError"
+  /api/v1/school-admin/holidays:
+    get:
+      tags:
+        - School Administration
+      summary: Holidays
+      operationId: getSchoolAdminHolidays
+      description: "Roles: ADMIN, PRINCIPAL. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - ADMIN
+        - PRINCIPAL
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}-\d{2}$
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}-\d{2}$
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Holiday"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+    post:
+      tags:
+        - School Administration
+      summary: Create / send holidays
+      operationId: postSchoolAdminHolidays
+      description: "Roles: ADMIN, PRINCIPAL. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - ADMIN
+        - PRINCIPAL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 2
+                  maxLength: 80
+                startDate:
+                  type: string
+                  pattern: ^\d{4}-\d{2}-\d{2}$
+                endDate:
+                  type: string
+                  pattern: ^\d{4}-\d{2}-\d{2}$
+              required:
+                - name
+                - startDate
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Holiday"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/school-admin/holidays/{id}:
+    put:
+      tags:
+        - School Administration
+      summary: Update holidays
+      operationId: putSchoolAdminHolidaysById
+      description: "Roles: ADMIN, PRINCIPAL. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - ADMIN
+        - PRINCIPAL
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 2
+                  maxLength: 80
+                startDate:
+                  type: string
+                  pattern: ^\d{4}-\d{2}-\d{2}$
+                endDate:
+                  type: string
+                  pattern: ^\d{4}-\d{2}-\d{2}$
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Holiday"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+    patch:
+      tags:
+        - School Administration
+      summary: Update holidays
+      operationId: patchSchoolAdminHolidaysById
+      description: "Roles: ADMIN, PRINCIPAL. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - ADMIN
+        - PRINCIPAL
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 2
+                  maxLength: 80
+                startDate:
+                  type: string
+                  pattern: ^\d{4}-\d{2}-\d{2}$
+                endDate:
+                  type: string
+                  pattern: ^\d{4}-\d{2}-\d{2}$
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Holiday"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+    delete:
+      tags:
+        - School Administration
+      summary: Delete holidays
+      operationId: deleteSchoolAdminHolidaysById
+      description: "Roles: ADMIN, PRINCIPAL. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - ADMIN
+        - PRINCIPAL
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
   /api/v1/school-admin/notifications:
     get:
       tags:
@@ -38004,6 +38265,36 @@ components:
           type: integer
         isActive:
           type: boolean
+      additionalProperties: true
+    Holiday:
+      type: object
+      description: "A dated day off (Eid, 23 March, winter break). Calendar days in the school time zone, both ends included. Read by the school-day rule: on a holiday `schoolDay.isSchoolDay` is false and `schoolDay.holidayName` carries the name."
+      properties:
+        id:
+          type: string
+          description: Database id (cuid/uuid)
+        name:
+          type: string
+          maxLength: 80
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        days:
+          type: integer
+          description: Length in days (1 for a single day).
+        createdBy:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
       additionalProperties: true
     TeacherAssignment:
       type: object

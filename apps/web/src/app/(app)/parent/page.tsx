@@ -398,7 +398,7 @@ function ChildCard({ kid, go, nextHw, booking, studentAiOn, familyDue, feeInNeed
               {look ? look.icon : holiday ? <Sun /> : <Clock3 />}
             </span>
             <div className="min-w-0 flex-1">
-              <p className="font-display text-[17px] font-semibold leading-snug">{today ? (status in TODAY_SAYS ? t(TODAY_SAYS[status as keyof typeof TODAY_SAYS], { name: first }) : t("family.pdash.today", { status: tx(`enums.attendance.${status}`) })) : holiday ? t("family.home.noSchoolToday") : t("family.home.todayNotMarked")}</p>
+              <p className="font-display text-[17px] font-semibold leading-snug">{today ? (status in TODAY_SAYS ? t(TODAY_SAYS[status as keyof typeof TODAY_SAYS], { name: first }) : t("family.pdash.today", { status: tx(`enums.attendance.${status}`) })) : holiday ? (holiday.holidayName ? t("family.home.holidayToday", { name: holiday.holidayName }) : t("family.home.noSchoolToday")) : t("family.home.todayNotMarked")}</p>
               <p className="text-[13px] text-muted-foreground">{today?.remarks ? <bdi>{String(today.remarks)}</bdi> : today ? f.longDay(new Date()) : holiday ? (holiday.nextSchoolDay ? t("family.home.noSchoolTodayHint", { day: f.longDay(dayAtNoon(holiday.nextSchoolDay)) }) : f.longDay(new Date())) : t("family.home.todayNotMarkedHint")}</p>
             </div>
           </div>

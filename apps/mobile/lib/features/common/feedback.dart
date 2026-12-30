@@ -238,14 +238,22 @@ class ProgressRing extends StatelessWidget {
           child: SizedBox(width: size, height: size, child: Center(child: child)),
         ),
         child: center ??
-            Text(text,
-                textDirection: TextDirection.ltr,
-                style: TextStyle(
-                    fontFamily: AppTheme.headingFont,
-                    fontWeight: FontWeight.w600,
-                    fontSize: size * 0.24,
-                    height: 1.1,
-                    color: t.colorScheme.onSurface)),
+            // The number always stays inside the ring, also with the phone's large text.
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: stroke + 1),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(text,
+                    maxLines: 1,
+                    textDirection: TextDirection.ltr,
+                    style: TextStyle(
+                        fontFamily: AppTheme.headingFont,
+                        fontWeight: FontWeight.w600,
+                        fontSize: size * 0.24,
+                        height: 1.1,
+                        color: t.colorScheme.onSurface)),
+              ),
+            ),
       ),
     );
   }

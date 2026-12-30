@@ -98,7 +98,9 @@ class FeatureTile extends StatelessWidget {
   static double extentOf(BuildContext context, {bool solid = true}) {
     final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
     final line = context.isUrdu ? 14 * 1.75 : 13 * 1.25;
-    return 14 + (solid ? 56 : 48) + 8 + 2 * line * scale + 10;
+    // Larger text: Nastaliq needs a little more than its line box, or the second line is cut.
+    final slack = context.isUrdu ? (scale - 1).clamp(0.0, 1.0) * 28 : 0.0;
+    return 14 + (solid ? 56 : 48) + 8 + 2 * line * scale + 10 + slack;
   }
 
   @override
@@ -167,7 +169,11 @@ class FeatureTileGrid extends StatelessWidget {
   final bool solid;
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
-        final cols = c.maxWidth < 440 ? 3 : (c.maxWidth / 132).floor().clamp(3, 8);
+        // A narrow phone with large text: two wider tiles instead of three whose labels would
+        // break in the middle of a word ("Homewo-rk").
+        final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+        final cramped = (c.maxWidth - 20) / 3 / scale < 84;
+        final cols = cramped ? 2 : (c.maxWidth < 440 ? 3 : (c.maxWidth / 132).floor().clamp(3, 8));
         return GridView(
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: cols,

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Activity, BadgeCheck, Ban, Bot, Building2, CalendarClock, ChevronRight, CreditCard, Hourglass, Megaphone, MessageCircle, Plus, Receipt, Search, Send, ShieldAlert, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
-import { asList, pickNum } from "@/lib/api/normalize";
+import { asList, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { AREA } from "@/lib/areas";
 import { useAuth } from "@/lib/auth/AuthProvider";
@@ -21,7 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
-import { PlanPill, SchoolMark, SectionTitle, TIERS, tierArea } from "./_parts";
+import { PlanPill, roleArea, SchoolMark, SectionTitle, TIERS, tierArea } from "./_parts";
 
 const ROLE_ORDER = ["STUDENT", "PARENT", "TEACHER", "ADMIN", "PRINCIPAL", "DRIVER", "ALUMNI"];
 const roleRank = (role: string) => {
@@ -41,6 +41,8 @@ export default function SuperAdminDashboard() {
   const growth = useApi<Rec>(canView ? E.superAdmin.analytics : null, { period: "30d" });
   // Payments that a gateway started and never finished: someone has to look at them.
   const waitingPay = useApi<unknown>(canBill ? E.superAdmin.payments : null, { status: "PENDING", limit: 1 });
+  // The newest money in: the three latest payments, so the owner sees them without opening the ledger.
+  const lastPay = useApi<Rec[]>(canBill ? E.superAdmin.payments : null, { page: 1, limit: 3 });
   const d = q.data;
   const loading = q.initialLoading;
 
@@ -80,7 +82,7 @@ export default function SuperAdminDashboard() {
   const roles = Object.keys(roleCounts)
     .sort((a, b) => roleRank(a) - roleRank(b))
     .map((k) => ({ key: k, label: tx(`enums.role.${k}`), value: Number(roleCounts[k]) || 0 }));
-  const maxRole = Math.max(1, ...roles.map((r) => r.value));
+  const roleSum = Math.max(1, roles.reduce((a, r) => a + r.value, 0));
   const totalUsers = pickNum(d, "users.total");
   const plans = TIERS.map((p) => ({ tier: p, value: pickNum(d?.schools?.byPlan as Rec, p) }));
   const series = asList<Rec>(growth.data?.growth?.users).map((p) => ({ label: f.dayMonth(p.date), value: Number(p.count) || 0 }));
@@ -176,12 +178,32 @@ export default function SuperAdminDashboard() {
                 <div className="px-3 pb-1 pt-2 sm:px-4">
                   {growth.initialLoading ? (
                     <Skeleton className="mx-2 mb-3 h-[168px]" />
-                  ) : series.length ? (
+                  ) : series.length < 4 ? null : series.length ? (
                     <AreaChart data={series} area="slate" format={f.number} label={t("platform.dash.growthTitle")} height={176} />
                   ) : (
                     <p className="px-2 py-10 text-center text-sm text-muted-foreground">{t("platform.dash.noGrowth")}</p>
                   )}
                 </div>
+                {/* Who these people are: one bar in the colours each role has everywhere, with the figures under it. */}
+                {!loading && roles.length > 0 && (
+                  <div className="px-5 pb-4 pt-3" data-testid="sa-roles">
+                    <p className="mb-2 text-sm font-medium">{t("platform.dash.whoTheyAre")}</p>
+                    <div className="flex h-3 overflow-hidden rounded-full bg-muted" role="img" aria-label={roles.map((r) => `${r.label} ${r.value}`).join(", ")}>
+                      {roles.map((r) => (r.value > 0 ? <span key={r.key} className={cn("h-full min-w-[3px] border-e-2 border-card last:border-e-0", AREA[roleArea(r.key)].bar)} style={{ width: `${(r.value / roleSum) * 100}%` }} /> : null))}
+                    </div>
+                    <ul className="mt-3 grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-4">
+                      {roles.map((r) => (
+                        <li key={r.key} className="flex items-center justify-between gap-2 text-sm">
+                          <span className="inline-flex min-w-0 items-center gap-2">
+                            <span aria-hidden className={cn("h-2.5 w-2.5 shrink-0 rounded-full", AREA[roleArea(r.key)].bar)} />
+                            <span className="truncate text-muted-foreground">{r.label}</span>
+                          </span>
+                          <span className="font-display font-semibold ltr-nums">{f.number(r.value)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 <Link href="/super-admin/analytics" className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-1 border-t px-5 py-3 text-[13px] text-muted-foreground transition-colors hover:bg-muted/40">
                   <span className="font-medium text-foreground/80">{t("platform.dash.todayLine")}</span>
                   <span className="inline-flex items-center gap-1.5">
@@ -243,29 +265,8 @@ export default function SuperAdminDashboard() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-              <div className="surface p-5">
-                <h3 className="mb-4 text-[15px] font-semibold">{t("platform.dash.usersByRole")}</h3>
-                {loading ? (
-                  <Skeleton className="h-48" />
-                ) : roles.length === 0 ? (
-                  <EmptyState compact />
-                ) : (
-                  <ul className="space-y-3">
-                    {roles.map((r) => (
-                      <li key={r.key} className="grid grid-cols-[minmax(0,6.5rem)_1fr_auto] items-center gap-3 text-sm">
-                        <span className="truncate text-muted-foreground">{r.label}</span>
-                        <span className="h-2.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-                          <span className={cn("block h-full rounded-full", AREA.slate.bar)} style={{ width: `${Math.max(3, (r.value / maxRole) * 100)}%`, opacity: 0.45 + 0.55 * (r.value / maxRole) }} />
-                        </span>
-                        <span className="font-display min-w-[2ch] text-end font-semibold ltr-nums">{f.number(r.value)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              <div className="surface overflow-hidden lg:col-span-2">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:items-start">
+              <div className={cn("surface overflow-hidden", canBill ? "lg:col-span-2" : "lg:col-span-3")}>
                 <div className="flex items-center justify-between gap-3 p-5 pb-2">
                   <h3 className="text-[15px] font-semibold">{t("platform.dash.recentSchools")}</h3>
                   <Button asChild variant="ghost" size="sm">
@@ -316,6 +317,59 @@ export default function SuperAdminDashboard() {
                   </ul>
                 )}
               </div>
+
+              {canBill && (
+                <div className="surface overflow-hidden" data-testid="sa-payments">
+                  <div className="flex items-center justify-between gap-3 p-5 pb-2">
+                    <h3 className="text-[15px] font-semibold">{t("platform.dash.latestPayments")}</h3>
+                    <Button asChild variant="ghost" size="sm">
+                      <Link href="/super-admin/payments">{t("common.viewAll")}</Link>
+                    </Button>
+                  </div>
+                  {lastPay.initialLoading ? (
+                    <div className="space-y-3 p-5 pt-2">
+                      <Skeleton className="h-12" />
+                      <Skeleton className="h-12" />
+                    </div>
+                  ) : asList<Rec>(lastPay.data).length === 0 ? (
+                    <EmptyState
+                      compact
+                      className="pb-6"
+                      area="marigold"
+                      title={t("platform.dash.noPaymentsYet")}
+                      description={t("platform.dash.noPaymentsHint")}
+                      action={
+                        <Button asChild size="sm">
+                          <Link href="/super-admin/payments?record=1">
+                            <Receipt /> {t("platform.dash.jobPayment")}
+                          </Link>
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <ul className="divide-y">
+                      {asList<Rec>(lastPay.data).map((r) => (
+                        <li key={String(r.id)}>
+                          <Link href="/super-admin/payments" className="flex min-h-[64px] items-center gap-3 px-5 py-3 transition-colors hover:bg-muted/50">
+                            <AreaIcon area={r.kind === "STUDENT_AI" ? "violet" : "marigold"} size={40}>
+                              {r.kind === "STUDENT_AI" ? <Sparkles /> : <Building2 />}
+                            </AreaIcon>
+                            <div className="min-w-0 flex-1">
+                              <p className="font-medium leading-snug [overflow-wrap:anywhere]">{pickStr(r, "school.name") || t("platform.dash.studentAiPlan")}</p>
+                              <p className="mt-0.5 text-[13px] text-muted-foreground">
+                                {r.kind === "STUDENT_AI" ? t("platform.dash.studentAiPlan") : r.tier ? tx(`enums.plan.${r.tier}`) : ""}
+                                {(r.kind === "STUDENT_AI" || r.tier) && <span aria-hidden> · </span>}
+                                {f.relative(r.paidAt ?? r.createdAt)}
+                              </p>
+                            </div>
+                            <b className="font-display shrink-0 ltr-nums">{f.money(pickNum(r, "amount"))}</b>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
             </div>
           </section>
         )}

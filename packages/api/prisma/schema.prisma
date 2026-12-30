@@ -423,6 +423,7 @@ model Tenant {
   auditLogs               AuditLog[]
   gradingSchemes          GradingScheme[]
   settings                Setting[]
+  holidays                SchoolHoliday[]
   userPreferences         UserPreference[]
   questions               Question[]
 
@@ -2220,6 +2221,25 @@ model Setting {
   @@index([tenantId])
   @@index([category])
   @@index([key])
+}
+
+/// A dated day off (Eid, 23 March, winter break): one calendar day or a run of days, both ends
+/// included. Read by the "is there school today?" rule (academic-common/school-day.ts).
+model SchoolHoliday {
+  id        String   @id @default(uuid())
+  tenantId  String
+  name      String
+  startDate DateTime @db.Date
+  endDate   DateTime @db.Date
+  createdBy String?
+  updatedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, startDate])
+  @@index([tenantId, endDate])
 }
 
 // ═══════════════════════════════════════════════════

@@ -80,6 +80,26 @@ const teacher = await record("teacher", [
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date());
 teacher["/attendance/class-sheet"] = await s.teacher.get(`/attendance/class-sheet?classId=${classId}&sectionId=${sectionId}&date=${today}`);
 teacher["/exams"] = await s.teacher.get(`/exams?classId=${classId}&limit=50`);
+// Marks entry: the students of the class and the marks sheet of its first exam.
+teacher["/teacher/classes/*/students"] = await s.teacher.get(`/teacher/classes/${classId}/students?sectionId=${sectionId}&limit=100`);
+const exam = list(teacher["/exams"].data)[0];
+const subjectId = own?.subjects?.[0]?.id;
+if (exam && subjectId) {
+  try {
+    teacher["/exams/*/marks-sheet"] = await s.teacher.get(`/exams/${exam.id}/marks-sheet?sectionId=${sectionId}&subjectId=${subjectId}`);
+  } catch (e) {
+    console.warn(`no marks sheet: ${e.message}`);
+  }
+}
+// Filling a report: the numbers the API pre-fills for the first waiting request.
+const waiting = list(teacher["/report/requests?status=PENDING"].data)[0];
+if (waiting) {
+  try {
+    teacher["/report/requests/*/prefill"] = await s.teacher.get(`/report/requests/${waiting.id}/prefill`);
+  } catch (e) {
+    console.warn(`no report prefill: ${e.message}`);
+  }
+}
 let best = null;
 for (const h of teacherHw.slice(0, 10)) {
   const b = await s.teacher.get(`/homework/${h.id}/submissions`);

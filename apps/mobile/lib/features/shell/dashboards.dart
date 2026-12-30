@@ -536,7 +536,7 @@ class _ParentDashboard extends ConsumerWidget {
               ),
             if (child.isNotEmpty) ...[
               const SizedBox(height: 14),
-              ChildCard(child: child, features: features, restDay: restDayToday(data) != null),
+              ChildCard(child: child, features: features, restDay: restDayToday(data) != null, holidayName: restDayToday(data)?.holidayName),
               _needsCard(context, needsFor(user.role, data, child: child, readyReports: ready.length), features),
             ],
             ..._tiles(context, sections, primary: true),
@@ -567,7 +567,10 @@ class _NoChild extends StatelessWidget {
 /// The parent's picture of one child today: attendance in words, homework,
 /// last result and fees. Each line opens its screen.
 class ChildCard extends StatelessWidget {
-  const ChildCard({super.key, required this.child, required this.features, this.restDay = false});
+  const ChildCard({super.key, required this.child, required this.features, this.restDay = false, this.holidayName});
+
+  /// The dated holiday today falls in ("Eid-ul-Fitr"): said with "No school today".
+  final String? holidayName;
 
   /// The school's weekly rest day: "No school today" instead of "Not marked yet today" (a mark still wins).
   final bool restDay;
@@ -590,12 +593,16 @@ class ChildCard extends StatelessWidget {
       'LATE' => (context.tr('Came late today'), Tone.warn),
       'LEAVE' || 'EXCUSED' => (context.tr('On leave today'), Tone.warn),
       'HALF_DAY' => (context.tr('Half day today'), Tone.warn),
-      _ => (context.tr(restDay ? 'No school today' : 'Not marked yet today'), Tone.neutral),
+      _ => (!restDay ? context.tr('Not marked yet today') : holidayName == null ? context.tr('No school today') : context.tr('No school today: {name}', {'name': holidayName}), Tone.neutral),
     };
 
+    // A narrow phone with large text: the four facts go one under the other, so "Rs 4,500" or
+    // "Attendance" is never broken or cut.
+    final cramped = MediaQuery.sizeOf(context).width / (MediaQuery.textScalerOf(context).scale(10) / 10) < 300;
     Widget cell(String feature, String label, String value, {Tone? tone, Key? key}) {
       final st = featureStyle(feature);
       return Expanded(
+        flex: cramped ? 0 : 1,
         child: InkWell(
           key: key,
           onTap: () => _openFeature(context, features, feature),
@@ -654,22 +661,24 @@ class ChildCard extends StatelessWidget {
         const SizedBox(height: 8),
         Divider(height: 1, indent: 6, endIndent: 6, color: s.outlineVariant),
         const SizedBox(height: 4),
-        IntrinsicHeight(
-          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final pair in [
+          [
             cell('attendance', context.tr('Attendance'), fmtPercent(pct)),
             cell('homework', context.tr('Homework'),
                 hw == 0 ? context.tr('All done') : context.tr('{n} not done', {'n': hw}),
                 tone: hw == 0 ? Tone.good : Tone.warn),
-          ]),
-        ),
-        IntrinsicHeight(
-          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ],
+          [
             cell('results', context.tr('Last result'),
                 hasResult ? ltrIsolate('${fmtPercent(jNum(stats, ['latestResult.percentage']))} · ${jStr(stats, ['latestResult.grade'])}') : context.tr('Not yet')),
             cell('fees', context.tr(due > 0 ? 'Fee to pay' : 'Fees'), due > 0 ? fmtMoney(due) : context.tr('Nothing to pay'),
                 tone: due > 0 ? Tone.warn : Tone.good, key: const Key('child-fees')),
-          ]),
-        ),
+          ],
+        ])
+          if (cramped)
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: pair)
+          else
+            IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: pair)),
       ]),
     );
   }

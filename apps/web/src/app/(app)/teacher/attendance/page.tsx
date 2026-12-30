@@ -177,7 +177,7 @@ export default function TeacherAttendance() {
               <Sun className="h-6 w-6" />
             </span>
             <div className="min-w-0">
-              <h2 className="font-display text-xl font-semibold leading-tight">{t("classroom.attendance.holidayTitle")}</h2>
+              <h2 className="font-display text-xl font-semibold leading-tight">{restDay.holidayName ? t("classroom.attendance.holidayNamedTitle", { name: restDay.holidayName }) : t("classroom.attendance.holidayTitle")}</h2>
               {restDay.nextSchoolDay && <p className="mt-1 text-[15px] text-muted-foreground">{t("classroom.attendance.holidayBody", { day: f.longDay(dayAtNoon(restDay.nextSchoolDay)) })}</p>}
               <p className="mt-1 text-sm text-muted-foreground">{t("classroom.attendance.holidayOpen")}</p>
             </div>

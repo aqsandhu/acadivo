@@ -26,6 +26,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toaster";
+import { missingKeys } from "../_parts";
 
 const permLabel = (p: string) => `platform.team.perm.${p}` as TKey;
 const permHint = (p: string) => `platform.team.permHint.${p}` as TKey;
@@ -183,9 +184,14 @@ function AdminForm({ admin, onClose }: { admin: Rec | null; onClose: () => void 
   const toast = useToast();
   const [perms, setPerms] = useState<string[]>(asList<string>(admin?.permissions));
   const [form, setForm] = useState({ firstName: "", lastName: "", email: "", phone: "", password: "" });
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => {
+    setForm((p) => ({ ...p, [k]: e.target.value }));
+    setMissing((p) => (p[k] ? { ...p, [k]: "" } : p));
+  };
   const [created, setCreated] = useState<Rec | null>(null);
   const [needPerm, setNeedPerm] = useState(false);
+  const [missing, setMissing] = useState<Record<string, string>>({});
+  const LABELS = { firstName: t("common.firstName"), lastName: t("common.lastName"), email: t("common.email"), phone: t("common.phone"), password: t("auth.password") } as const;
   const m = useMutation(() => (admin ? api.patch<Rec>(E.superAdmin.adminPermissions(String(admin.id)), { permissions: perms }) : api.post<Rec>(E.superAdmin.admins, { ...form, permissions: perms })), {
     onSuccess: ({ data }) => {
       toast.success(admin ? t("platform.team.saved") : t("platform.team.created"));
@@ -195,7 +201,8 @@ function AdminForm({ admin, onClose }: { admin: Rec | null; onClose: () => void 
       else onClose();
     },
   });
-  const fe = m.fieldErrors;
+  const fe: Record<string, string | undefined> = { ...m.fieldErrors };
+  for (const k of Object.keys(missing)) if (missing[k]) fe[k] = missing[k];
   const all = perms.length === SUPER_ADMIN_PERMISSIONS.length;
   if (created)
     return (
@@ -226,6 +233,16 @@ function AdminForm({ admin, onClose }: { admin: Rec | null; onClose: () => void 
         noValidate
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
+          // Empty boxes are named one by one and the cursor goes to the first, instead of a server error list.
+          if (!admin) {
+            const miss = missingKeys(form, ["firstName", "lastName", "email", "phone", "password"]);
+            if (miss.length) {
+              setMissing(Object.fromEntries(miss.map((k) => [k, t("platform.schools.fillIn", { field: LABELS[k] })])));
+              const formEl = e.currentTarget as HTMLFormElement;
+              requestAnimationFrame(() => formEl.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
+              return;
+            }
+          }
           // A new member with nothing allowed could not open anything: point at the list instead of a server error.
           if (!admin && perms.length === 0) {
             setNeedPerm(true);

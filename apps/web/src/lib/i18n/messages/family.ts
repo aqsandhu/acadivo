@@ -62,6 +62,7 @@ export const family = {
     todayNotMarked: ["Today's attendance is not marked yet", "آج کی حاضری ابھی نہیں لگی"],
     todayNotMarkedHint: ["It shows here as soon as the teacher marks it.", "استاد کے حاضری لگاتے ہی یہاں نظر آئے گی۔"],
     noSchoolToday: ["No school today", "آج چھٹی ہے"],
+    holidayToday: ["No school today: {name}", "آج {name} کی چھٹی ہے"],
     noSchoolTodayHint: ["It is a holiday. School is back on {day}.", "آج اسکول بند ہے۔ اسکول {day} کو کھلے گا۔"],
     roll: ["Roll no. {n}", "رول نمبر {n}"],
     daysPresent: ["{a} of {b} days at school", "{b} میں سے {a} دن حاضر"],

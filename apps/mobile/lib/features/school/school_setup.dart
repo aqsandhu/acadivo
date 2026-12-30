@@ -22,6 +22,7 @@ import '../common/form_page.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
 import 'admin_parts.dart';
+import 'school_holidays.dart';
 
 /// "2026-2027" for a year starting in [now]'s school year (April onwards = new year).
 String currentAcademicYear([DateTime? now]) {
@@ -731,6 +732,7 @@ class _SchoolSettingsScreenState extends ConsumerState<SchoolSettingsScreen> {
                         const SizedBox(height: 12),
                       ],
                     ),
+                    const HolidaysCard(),
                     SettingsCard(
                       title: context.tr('Attendance'),
                       about: context.tr('When a student counts as late, and when parents get an alert.'),

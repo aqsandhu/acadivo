@@ -16,7 +16,7 @@
  */
 
 import { URDU_ERROR_MESSAGES } from "./errorMessages.ur";
-import { formatAmount, formatDateTime } from "./format";
+import { formatAmount, formatDate, formatDateTime } from "./format";
 import type { Lang } from "./lang";
 
 type Details = unknown;
@@ -41,6 +41,16 @@ const TERM_UR: Record<string, string> = { First: "پہلا ٹرم", Second: "د�
 
 /** Messages that carry numbers, names or dates. Checked in order; the first match wins. */
 const PATTERNS: Array<[RegExp, (m: RegExpMatchArray, details: Details) => string]> = [
+  [
+    /^These dates overlap the holiday "(.+)" \(/,
+    (m, d: any) => {
+      const h = d?.holiday;
+      const when = h?.startDate ? (h.startDate === h.endDate ? formatDate(h.startDate, "ur") : `${formatDate(h.startDate, "ur")} سے ${formatDate(h.endDate, "ur")}`) : "";
+      return `یہ تاریخیں چھٹی ”${h?.name ?? m[1]}“${when ? ` (${when})` : ""} سے ٹکرا رہی ہیں۔ دوسری تاریخیں چنیں یا اُس چھٹی کو بدل دیں۔`;
+    },
+  ],
+  [/^A holiday can be at most (\d+) days long/, (m) => `ایک چھٹی زیادہ سے زیادہ ${m[1]} دن کی ہو سکتی ہے۔`],
+  [/^A school can keep at most (\d+) holidays/, (m) => `ایک اسکول زیادہ سے زیادہ ${m[1]} چھٹیاں رکھ سکتا ہے؛ پہلے پرانی چھٹیاں حذف کریں۔`],
   [/^Access denied for role:/, () => "آپ کو یہ کام کرنے کی اجازت نہیں۔"],
   [/^Permission denied: requires/, () => "آپ کو یہ کام کرنے کی اجازت نہیں۔"],
   [/^Upload error:/, () => "فائل اپ لوڈ نہیں ہو سکی۔ براہِ کرم دوبارہ کوشش کریں۔"],
@@ -240,8 +250,9 @@ function urduForCode(code: string, details: Details): string | undefined {
 export function localizeErrorMessage(input: { message: string; code: string; status: number; details?: Details }, lang: Lang): string {
   if (lang !== "ur") return input.message;
   const message = typeof input.message === "string" ? input.message : "";
-  // A message that is already Urdu (a few modules write their own) stays as it is.
-  if (/[\u0600-\u06FF]/.test(message)) return message;
+  // A message that is already Urdu (a few modules write their own) stays as it is. A quoted name
+  // inside an English sentence ('overlap the holiday "عید الفطر"') does not make it Urdu.
+  if (/[\u0600-\u06FF]/.test(message.replace(/"[^"]*"/g, ""))) return message;
   return urduForMessage(message, input.details) ?? urduForCode(input.code, input.details) ?? byStatus(input.status);
 }
 

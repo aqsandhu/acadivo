@@ -519,7 +519,7 @@ class _MarkAttendanceScreenState extends ConsumerState<MarkAttendanceScreen> {
                               key: const Key('attendance-holiday'),
                               area: Area.leaf,
                               picture: SpotPicture.restDay,
-                              title: context.tr('Today is a holiday'),
+                              title: context.tr(_restDay!.registerTitle.$1, _restDay!.registerTitle.$2),
                               message: [
                                 if (_restDay!.nextSchoolDay != null) context.tr('School is back on {day}', {'day': _restDay!.nextLabel(context.lang)}),
                                 context.tr('Is the school open today? You can still mark attendance.'),

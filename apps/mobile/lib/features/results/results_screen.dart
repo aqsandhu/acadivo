@@ -246,18 +246,21 @@ class ResultDetailScreen extends StatelessWidget {
             ),
             if (best != null && weakest != null && details.length > 1 && _percentOf(best) != _percentOf(weakest)) ...[
               const SizedBox(height: 12),
-              Row(children: [
-                Expanded(
-                    child: _Highlight(
-                        tone: Tone.good, icon: Icons.star_rounded, label: context.tr('Best subject'), value: context.subj(jStr(best, ['subject.name'])))),
-                const SizedBox(width: 12),
-                Expanded(
-                    child: _Highlight(
-                        tone: Tone.warn,
-                        icon: Icons.trending_up_rounded,
-                        label: context.tr('Needs more work'),
-                        value: context.subj(jStr(weakest, ['subject.name'])))),
-              ]),
+              // Side by side; one under the other when the phone is narrow or its text large, so
+              // the subject's name is never cut.
+              Builder(builder: (context) {
+                final first = _Highlight(
+                    tone: Tone.good, icon: Icons.star_rounded, label: context.tr('Best subject'), value: context.subj(jStr(best, ['subject.name'])));
+                final second = _Highlight(
+                    tone: Tone.warn,
+                    icon: Icons.trending_up_rounded,
+                    label: context.tr('Needs more work'),
+                    value: context.subj(jStr(weakest, ['subject.name'])));
+                final cramped = MediaQuery.sizeOf(context).width / (MediaQuery.textScalerOf(context).scale(10) / 10) < 340;
+                return cramped
+                    ? Column(key: const Key('result-highlights-stacked'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [first, const SizedBox(height: 10), second])
+                    : Row(children: [Expanded(child: first), const SizedBox(width: 12), Expanded(child: second)]);
+              }),
             ],
             SectionTitle(context.tr('Subjects')),
             AppCard(
@@ -292,14 +295,21 @@ class _Fact extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     return Column(mainAxisSize: MainAxisSize.min, children: [
-      Text(value,
-          textDirection: TextDirection.ltr,
-          style: TextStyle(
-              fontFamily: AppTheme.headingFont, fontWeight: FontWeight.w600, fontSize: 20, height: 1.2, color: context.area(Area.violet).text)),
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(value,
+            maxLines: 1,
+            textDirection: TextDirection.ltr,
+            style: TextStyle(
+                fontFamily: AppTheme.headingFont, fontWeight: FontWeight.w600, fontSize: 20, height: 1.2, color: context.area(Area.violet).text)),
+      ),
       const SizedBox(height: 2),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Text(label, textAlign: TextAlign.center, maxLines: 2, style: t.textTheme.bodySmall),
+        // A single word ("Percentage") shrinks rather than break in the middle.
+        child: label.trim().contains(' ')
+            ? Text(label, textAlign: TextAlign.center, maxLines: 2, style: t.textTheme.bodySmall)
+            : FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, style: t.textTheme.bodySmall)),
       ),
     ]);
   }

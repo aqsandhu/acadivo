@@ -12,7 +12,7 @@ import 'package:acadivo/features/superadmin/plans_screens.dart';
 import 'package:acadivo/features/superadmin/super_screens.dart';
 import 'package:acadivo/features/superadmin/team_screens.dart';
 import 'package:acadivo/features/timetable/timetable_editor.dart';
-import 'package:acadivo/l10n/names.dart';
+import 'package:acadivo/l10n/l10n.dart';
 import 'package:acadivo/models/class_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -75,6 +75,17 @@ final settings = {
   'school_end_time': {'value': '13:30'},
   'school_days': {'value': 'MON,TUE,WED,THU,FRI,SAT'},
 };
+/// Upcoming holidays, relative to the day the gallery runs (never today).
+final holidays = [
+  for (final (i, h) in const [('Eid-ul-Fitr', 12, 3), ('Pakistan Day', 40, 1), ('Summer vacation', 150, 61)].indexed)
+    {
+      'id': 'hol$i',
+      'name': h.$1,
+      'startDate': DateTime.now().toUtc().add(Duration(hours: 5, days: h.$2)).toIso8601String().substring(0, 10),
+      'endDate': DateTime.now().toUtc().add(Duration(hours: 5, days: h.$2 + h.$3 - 1)).toIso8601String().substring(0, 10),
+      'days': h.$3,
+    },
+];
 final profile = {'name': 'Allama Iqbal Public School', 'code': 'LHR001', 'city': 'Lahore', 'address': '45-B, Main Boulevard, Gulberg III, Lahore', 'phone': '+924235870001', 'email': 'info@aips.edu.pk'};
 final structures = [
   {'id': 'f1', 'name': 'Monthly tuition — Class 10', 'feeType': 'TUITION', 'frequency': 'MONTHLY', 'amount': 6500, 'class': {'name': 'Class 10'}, 'academicYear': '2026-2027', 'lateFeePerDay': 50, 'isActive': true},
@@ -220,10 +231,11 @@ final adminShots = <Shot>[
               body: Align(
                   alignment: Alignment.bottomCenter,
                   child: HandOverCard(
-                      title: 'Ali Raza is admitted',
-                      message: 'Class 5 - A · Give these IDs to the family.',
-                      lines: const [(label: 'Student ID', value: 'STD-LHR001-0032'), (label: 'Parent ID', value: 'PRT-LHR001-0032')],
-                      nextLabel: 'Add another student')))),
+                      title: c.tr('{name} is admitted', {'name': 'Ali Raza'}),
+                      message: c.dot([c.cls('Class 5 - A'), c.tr('Give these IDs to the family. They set their own password at first login with a code sent by SMS.')]),
+                      lines: [(label: c.tr('Student ID'), value: 'STD-LHR001-0032'), (label: c.tr('Parent ID'), value: 'PRT-LHR001-0032')],
+                      nextLabel: c.tr('Add another student'),
+                      onNext: () {})))),
       const {},
       role: 'ADMIN'),
   Shot('compose', const ComposeNotificationScreen(), {ApiConstants.adminClasses: classTree}, role: 'ADMIN', height: 900),
@@ -241,7 +253,7 @@ final adminShots = <Shot>[
   Shot('subjects', const SubjectsScreen(), {ApiConstants.adminSubjects: subjects, ApiConstants.adminAssignments: assignments}, role: 'ADMIN'),
   Shot('subjects-who', const SubjectsScreen(), {ApiConstants.adminSubjects: subjects, ApiConstants.adminAssignments: assignments},
       role: 'ADMIN', act: (t) => _tap(t, find.byType(Tab).last)),
-  Shot('settings', const SchoolSettingsScreen(), {ApiConstants.adminSettings: settings, ApiConstants.adminProfile: profile}, role: 'ADMIN', height: 2100),
+  Shot('settings', const SchoolSettingsScreen(), {ApiConstants.adminSettings: settings, ApiConstants.adminProfile: profile, ApiConstants.adminHolidays: holidays}, role: 'ADMIN', height: 2500),
   Shot('fee-structures', const FeeStructuresScreen(), {ApiConstants.feeStructures: structures}, role: 'ADMIN'),
   Shot('discounts', const FeeDiscountsScreen(), {ApiConstants.feeDiscounts: discounts}, role: 'ADMIN'),
   Shot('grading', const GradingSchemesScreen(), {ApiConstants.gradingSchemes: schemes}, role: 'ADMIN', height: 1000),

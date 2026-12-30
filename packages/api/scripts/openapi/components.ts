@@ -270,6 +270,21 @@ export const schemas: Record<string, any> = {
     properties: { id, name: { type: "string" }, code: { type: "string" }, description: strN, creditHours: { type: "integer" }, isActive: { type: "boolean" } },
     additionalProperties: true,
   },
+  Holiday: {
+    type: "object",
+    description: "A dated day off (Eid, 23 March, winter break). Calendar days in the school time zone, both ends included. Read by the school-day rule: on a holiday `schoolDay.isSchoolDay` is false and `schoolDay.holidayName` carries the name.",
+    properties: {
+      id,
+      name: { type: "string", maxLength: 80 },
+      startDate: { type: "string", format: "date" },
+      endDate: { type: "string", format: "date" },
+      days: { type: "integer", description: "Length in days (1 for a single day)." },
+      createdBy: strN,
+      createdAt: { type: "string", format: "date-time" },
+      updatedAt: { type: "string", format: "date-time" },
+    },
+    additionalProperties: true,
+  },
   TeacherAssignment: {
     type: "object",
     description: "Teacher ↔ subject ↔ class/section assignment.",
@@ -706,6 +721,8 @@ export const responseRules: ResponseRule[] = [
   { test: /\/(assignments|teacher-assignments)$/, methods: ["get"], schema: "TeacherAssignment", list: true },
   { test: /\/(assignments|assign-subject)/, schema: "TeacherAssignment" },
   { test: /\/profile$/, schema: "Person" },
+  { test: /^\/school-admin\/holidays$/, methods: ["get"], schema: "Holiday", list: true },
+  { test: /^\/school-admin\/holidays(\/\{id\})?$/, methods: ["post", "put", "patch"], schema: "Holiday" },
   { test: /^\/school-admin\/settings$/, schema: "ActionResult" },
 
   // timetable

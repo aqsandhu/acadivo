@@ -27,7 +27,7 @@ describe("school day from the API payload", () => {
   const sunday = { schoolDay: { date: "2026-12-27", dayOfWeek: 0, isSchoolDay: false, workingDays: ["MON", "TUE", "WED", "THU", "FRI"], nextSchoolDay: "2026-12-28" } };
 
   it("reads the block and ignores payloads without one", () => {
-    expect(readSchoolDay(sunday)).toEqual({ date: "2026-12-27", isSchoolDay: false, nextSchoolDay: "2026-12-28" });
+    expect(readSchoolDay(sunday)).toEqual({ date: "2026-12-27", isSchoolDay: false, holidayName: null, nextSchoolDay: "2026-12-28" });
     expect(readSchoolDay(undefined)).toBeNull();
     expect(readSchoolDay({})).toBeNull();
     expect(readSchoolDay({ schoolDay: { date: "soon", isSchoolDay: false } })).toBeNull();
@@ -41,6 +41,15 @@ describe("school day from the API payload", () => {
     expect(restDayToday({ schoolDay: { ...sunday.schoolDay, isSchoolDay: true } }, "2026-12-27")).toBeNull();
     // Unknown (loading, older API) is treated as a school day: nothing is hidden.
     expect(restDayToday(undefined, "2026-12-27")).toBeNull();
+  });
+
+  it("carries the holiday's name on a dated holiday (Eid), and none on an ordinary rest day", () => {
+    const eid = { schoolDay: { date: "2027-03-10", dayOfWeek: 3, isSchoolDay: false, holidayName: " Eid-ul-Fitr ", workingDays: ["MON", "TUE", "WED", "THU", "FRI"], nextSchoolDay: "2027-03-15" } };
+    expect(readSchoolDay(eid)).toEqual({ date: "2027-03-10", isSchoolDay: false, holidayName: "Eid-ul-Fitr", nextSchoolDay: "2027-03-15" });
+    expect(restDayToday(eid, "2027-03-10")).toMatchObject({ holidayName: "Eid-ul-Fitr", nextSchoolDay: "2027-03-15" });
+    expect(restDayToday(eid, "2027-03-11")).toBeNull();
+    expect(readSchoolDay({ schoolDay: { ...eid.schoolDay, holidayName: "" } })?.holidayName).toBeNull();
+    expect(readSchoolDay({ schoolDay: { ...eid.schoolDay, holidayName: 7 } })?.holidayName).toBeNull();
   });
 
   it("dayAtNoon is that same day in Pakistan", () => {

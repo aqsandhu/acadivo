@@ -597,11 +597,15 @@ class _ScheduleLiveClassScreenState extends ConsumerState<ScheduleLiveClassScree
             validator: (v) => (v ?? '').trim().length < 2 ? context.tr('Required') : null,
           ),
           const SizedBox(height: 14),
-          TextFormField(
+          TypedDirection(
             controller: _desc,
-            minLines: 2,
-            maxLines: 5,
-            decoration: InputDecoration(labelText: context.tr('What to prepare'), helperText: context.tr('optional')),
+            builder: (context, typed) => TextFormField(
+              controller: _desc,
+              textDirection: typed,
+              minLines: 2,
+              maxLines: 5,
+              decoration: InputDecoration(labelText: context.tr('What to prepare'), helperText: context.tr('optional')),
+            ),
           ),
           const SizedBox(height: 14),
           Row(children: [
@@ -629,7 +633,8 @@ class _ScheduleLiveClassScreenState extends ConsumerState<ScheduleLiveClassScree
                 },
                 child: InputDecorator(
                   decoration: InputDecoration(labelText: context.tr('Starts'), suffixIcon: const Icon(Icons.schedule_rounded)),
-                  child: Text(_start.format(context)),
+                  // Same "2:45 PM" as everywhere else in the app (the Urdu system format would read "PM 2:45").
+                  child: Text(fmtTime(DateTime(_day.year, _day.month, _day.day, _start.hour, _start.minute)), key: const Key('live-start-time')),
                 ),
               ),
             ),

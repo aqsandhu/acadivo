@@ -31,6 +31,8 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { shown } from "@/lib/i18n/names";
+import { friendlyError } from "@/lib/i18n/validation";
+import { ChipGroup } from "@/components/ui/chips";
 
 export const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
 export const postTone = (s: string): Tone => (s === "APPROVED" ? "success" : s === "REJECTED" ? "danger" : "warning");
@@ -45,6 +47,44 @@ export function safeHttps(url: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+/** One required box of a form: its key, the label the user sees and, where needed, a shortest length. */
+export type FillRule = { key: string; label: string; min?: number };
+
+/**
+ * What is still wrong in a form before it is sent: "empty" or "short" per key, in the order of the rules.
+ * The forms here check this themselves so the message comes in the reader's language, next to the box
+ * (the browser's own bubble said "Please fill out this field" in English on Urdu screens).
+ */
+export function unfilled(values: Record<string, string>, rules: FillRule[]): Record<string, "empty" | "short"> {
+  const out: Record<string, "empty" | "short"> = {};
+  for (const r of rules) {
+    const v = (values[r.key] ?? "").trim();
+    if (!v) out[r.key] = "empty";
+    else if (r.min && v.length < r.min) out[r.key] = "short";
+  }
+  return out;
+}
+
+/** Turns `unfilled` into messages and moves the cursor to the first box that needs attention. */
+function useFillCheck() {
+  const { t, locale } = useI18n();
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const check = (form: HTMLFormElement, values: Record<string, string>, rules: FillRule[], extra: Record<string, string> = {}) => {
+    const bad = unfilled(values, rules);
+    const next: Record<string, string> = { ...extra };
+    for (const r of rules) {
+      if (bad[r.key] === "empty") next[r.key] = t("platform.schools.fillIn", { field: r.label });
+      else if (bad[r.key] === "short") next[r.key] = friendlyError(`String must contain at least ${r.min} character(s)`, locale) ?? "";
+    }
+    setErrors(next);
+    if (Object.keys(next).length === 0) return true;
+    requestAnimationFrame(() => form.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
+    return false;
+  };
+  const clear = (key: string) => setErrors((p) => (p[key] ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== key)) : p));
+  return { errors, check, clear };
 }
 
 const KIND_ICON: Record<string, ReactNode> = { EVENT: <CalendarDays />, NEWS: <Newspaper />, JOB: <Briefcase />, INTERNSHIP: <GraduationCap /> };
@@ -296,7 +336,11 @@ export function PostForm({ post, kinds, onClose }: { post?: Rec | null; kinds: s
     company: str(post?.company),
     applyUrl: str(post?.applyUrl),
   });
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+  const fill = useFillCheck();
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => {
+    setForm((p) => ({ ...p, [k]: e.target.value }));
+    fill.clear(k);
+  };
   const isEvent = form.kind === "EVENT";
   const isJob = form.kind === "JOB" || form.kind === "INTERNSHIP";
   const m = useMutation(
@@ -320,8 +364,12 @@ export function PostForm({ post, kinds, onClose }: { post?: Rec | null; kinds: s
       },
     }
   );
+  const fe = (k: string) => fill.errors[k] || m.fieldErrors[k];
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    const rules: FillRule[] = [{ key: "title", label: t("common.title"), min: 3 }, ...(isEvent ? [{ key: "eventAt", label: t("alumni.post.eventAt") }] : []), { key: "content", label: t("alumni.post.content") }];
+    const link = form.applyUrl.trim();
+    if (!fill.check(e.currentTarget as HTMLFormElement, form, rules, link && !safeHttps(link) ? { applyUrl: t("common.httpUrlOnly") } : {})) return;
     void m.run();
   };
   return (
@@ -342,37 +390,38 @@ export function PostForm({ post, kinds, onClose }: { post?: Rec | null; kinds: s
         </>
       }
     >
-      <form id="alumni-post-form" onSubmit={submit} className="space-y-4">
+      <form id="alumni-post-form" onSubmit={submit} className="space-y-4" noValidate>
         <FormError message={m.error?.message} />
         <FormGrid>
           {!post && (
-            <Field label={t("alumni.post.kind")}>
-              <Select value={form.kind} onChange={set("kind")} options={kinds.map((k) => ({ value: k, label: tx(`alumni.post.${k}`, k) }))} />
-            </Field>
+            <div className="sm:col-span-2">
+              <p className="mb-1.5 text-sm font-medium">{t("alumni.post.kind")}</p>
+              <ChipGroup single label={t("alumni.post.kind")} value={[form.kind]} onChange={(v) => v[0] && setForm((p) => ({ ...p, kind: v[0]! }))} options={kinds.map((k) => ({ value: k, label: tx(`alumni.post.${k}`, k) }))} />
+            </div>
           )}
-          <Field label={t("common.title")} error={m.fieldErrors.title}>
+          <Field label={t("common.title")} error={fe("title")}>
             <Input required minLength={3} maxLength={160} value={form.title} onChange={set("title")} />
           </Field>
           {isEvent && (
-            <Field label={t("alumni.post.eventAt")} error={m.fieldErrors.eventAt}>
+            <Field label={t("alumni.post.eventAt")} error={fe("eventAt")}>
               <Input required type="datetime-local" value={form.eventAt} onChange={set("eventAt")} />
             </Field>
           )}
           {(isEvent || isJob) && (
-            <Field label={t("alumni.post.location")} optional error={m.fieldErrors.location}>
+            <Field label={t("alumni.post.location")} optional error={fe("location")}>
               <Input maxLength={200} value={form.location} onChange={set("location")} />
             </Field>
           )}
           {isJob && (
-            <Field label={t("alumni.post.company")} optional error={m.fieldErrors.company}>
+            <Field label={t("alumni.post.company")} optional error={fe("company")}>
               <Input maxLength={160} value={form.company} onChange={set("company")} />
             </Field>
           )}
-          <Field label={t("alumni.post.applyUrl")} optional hint={t("common.httpUrlOnly")} error={m.fieldErrors.applyUrl}>
+          <Field label={t("alumni.post.applyUrl")} optional hint={t("common.httpUrlOnly")} error={fe("applyUrl")}>
             <Input type="url" dir="ltr" pattern="https://.*" maxLength={500} value={form.applyUrl} onChange={set("applyUrl")} placeholder="https://" />
           </Field>
         </FormGrid>
-        <Field label={t("alumni.post.content")} error={m.fieldErrors.content}>
+        <Field label={t("alumni.post.content")} error={fe("content")}>
           <Textarea required rows={6} maxLength={5000} value={form.content} onChange={set("content")} />
         </Field>
       </form>
@@ -551,6 +600,7 @@ function AskMentor({ mentor, onClose }: { mentor: Rec; onClose: () => void }) {
   const toast = useToast();
   const [topic, setTopic] = useState("");
   const [message, setMessage] = useState("");
+  const fill = useFillCheck();
   const m = useMutation(() => api.post(E.alumni.requests, { mentorId: str(mentor.id), topic: topic.trim(), message: message.trim() }), {
     onSuccess: () => {
       toast.success(t("alumni.mentor.sent"));
@@ -578,17 +628,19 @@ function AskMentor({ mentor, onClose }: { mentor: Rec; onClose: () => void }) {
       <form
         id="ask-mentor-form"
         className="space-y-4"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
+          if (!fill.check(e.currentTarget, { topic, message }, [{ key: "topic", label: t("alumni.mentor.topic"), min: 3 }, { key: "message", label: t("alumni.mentor.message"), min: 10 }])) return;
           void m.run();
         }}
       >
         <FormError message={m.error?.message} />
-        <Field label={t("alumni.mentor.topic")} error={m.fieldErrors.topic}>
-          <Input required minLength={3} maxLength={160} value={topic} onChange={(e) => setTopic(e.target.value)} />
+        <Field label={t("alumni.mentor.topic")} error={fill.errors.topic || m.fieldErrors.topic}>
+          <Input required minLength={3} maxLength={160} value={topic} onChange={(e) => { setTopic(e.target.value); fill.clear("topic"); }} />
         </Field>
-        <Field label={t("alumni.mentor.message")} hint={t("alumni.mentor.messageHint")} error={m.fieldErrors.message}>
-          <Textarea required minLength={10} maxLength={1500} rows={5} value={message} onChange={(e) => setMessage(e.target.value)} />
+        <Field label={t("alumni.mentor.message")} hint={t("alumni.mentor.messageHint")} error={fill.errors.message || m.fieldErrors.message}>
+          <Textarea required minLength={10} maxLength={1500} rows={5} value={message} onChange={(e) => { setMessage(e.target.value); fill.clear("message"); }} />
         </Field>
       </form>
     </Modal>
@@ -916,7 +968,7 @@ function ProfileEditor({ profile }: { profile: Rec }) {
           {t("common.saveChanges")}
         </Button>
       </div>
-      <aside className="space-y-3">
+      <aside className="space-y-3 lg:sticky lg:top-24 lg:self-start">
         <h2 className="text-sm font-semibold">{t("alumni.profile.preview")}</h2>
         {flags.showInDirectory || flags.mentorshipOptIn ? <AlumnusCard person={preview} /> : <EmptyState compact title={t("alumni.profile.hidden")} />}
       </aside>

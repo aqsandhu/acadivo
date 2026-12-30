@@ -149,14 +149,11 @@ class AppTheme {
         height: height,
         letterSpacing: 0,
         color: scheme.onSurface,
+        // English app too: an Urdu name, subject or message is drawn in Nastaliq like everywhere
+        // else in the product, not in whatever Arabic face the phone happens to have.
+        fontFamilyFallback: const [urduFont],
       );
-      return urdu
-          ? st.copyWith(
-              fontFamilyFallback: const [urduFont],
-              height: urduLineHeight,
-              leadingDistribution: TextLeadingDistribution.even,
-            )
-          : st;
+      return urdu ? st.copyWith(height: urduLineHeight, leadingDistribution: TextLeadingDistribution.even) : st;
     }
 
     const semi = FontWeight.w600;

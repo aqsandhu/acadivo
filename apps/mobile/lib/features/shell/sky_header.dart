@@ -37,11 +37,16 @@ class SkySubtitle extends StatelessWidget {
     if (!context.isUrdu) return Text(text, maxLines: 2, overflow: TextOverflow.ellipsis, style: base);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       for (final line in text.split('\n').where((l) => l.trim().isNotEmpty))
-        Text(line,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.fade,
-            style: startsRtl(line) == false ? base.copyWith(height: 1.3, fontSize: (base.fontSize ?? 13) - 1) : base),
+        // A line too long for the sky (narrow phone, large text) shrinks a little; it is never
+        // cut, because the class or the school's name would lose its end.
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(line,
+              maxLines: 1,
+              softWrap: false,
+              style: startsRtl(line) == false ? base.copyWith(height: 1.3, fontSize: (base.fontSize ?? 13) - 1) : base),
+        ),
     ]);
   }
 }
@@ -197,7 +202,12 @@ class _SkyDelegate extends SliverPersistentHeaderDelegate {
             child: Opacity(
               opacity: open,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                if (greeting != null) Text(greeting!, maxLines: 1, overflow: TextOverflow.ellipsis, style: SkyText.greeting(context)),
+                if (greeting != null)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(greeting!, maxLines: 1, style: SkyText.greeting(context)),
+                  ),
                 Semantics(
                   header: true,
                   // A long name shrinks a little instead of wrapping over the school.

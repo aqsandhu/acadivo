@@ -37,7 +37,7 @@ import { EmptyState, ErrorState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { emptyPayment, GrantWarnings, paymentBody, paymentReady, PaymentFields, useDuplicateAwareGrant, type PaymentForm } from "@/components/feature/admin/ManualBilling";
-import { ChoiceCard, MoreOptions, PlanPill, SchoolMark, tierArea } from "../../_parts";
+import { ChoiceCard, MoreOptions, PlanName, PlanPill, SchoolMark, tierArea } from "../../_parts";
 import { DateField } from "@/components/ui/date-field";
 
 type StatusAction = "ACTIVE" | "INACTIVE" | "SUSPENDED" | "DELETE";
@@ -755,11 +755,13 @@ function PlanModal({ schoolId, mode, current, currentTier, onClose }: { schoolId
                   const isCurrent = String(p.id) === currentPlanId;
                   return (
                     <ChoiceCard key={String(p.id)} checked={planId === p.id} onSelect={() => { setPicked(String(p.id)); setHint(null); }} area={tierArea(p.tier)}>
-                      <span className="flex flex-wrap items-center gap-1.5 pe-7">
-                        <PlanPill tier={p.tier} />
+                      <span className="flex flex-wrap items-center gap-1.5 pe-7 empty:hidden [&:not(:empty)]:mb-2">
+                        <PlanPill tier={p.tier} unlessNamed={planName(p.name, locale)} />
                         {isCurrent && <Badge tone="outline">{t("platform.schools.currentPlan")}</Badge>}
                       </span>
-                      <p className="font-display mt-2 text-[17px] font-semibold">{planName(p.name, locale)}</p>
+                      <p className="font-display text-[17px] font-semibold">
+                        <PlanName tier={p.tier} name={planName(p.name, locale)} />
+                      </p>
                       <p className="mt-0.5 text-sm text-muted-foreground">
                         {Number(p.priceMonthly) > 0 ? (
                           <>

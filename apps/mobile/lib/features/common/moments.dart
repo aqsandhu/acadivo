@@ -217,9 +217,21 @@ class StickyBarMark extends StatefulWidget {
     for (final st in _live) {
       if (!st.mounted || !(st as _StickyBarMarkState)._active || ModalRoute.of(st.context)?.isCurrent == false) continue;
       final box = st.context.findRenderObject();
-      if (box is RenderBox && box.hasSize && box.size.height > h) h = box.size.height;
+      if (box is! RenderBox || !box.hasSize || _inScaffoldSlot(st.context, box)) continue;
+      if (box.size.height > h) h = box.size.height;
     }
     return h;
+  }
+
+  /// True when the bar is its page's `Scaffold.bottomNavigationBar`: the Scaffold itself already
+  /// lifts a floating toast above that slot, so counting the bar again would push the toast into
+  /// the middle of the page.
+  static bool _inScaffoldSlot(BuildContext context, RenderBox bar) {
+    final scaffold = Scaffold.maybeOf(context);
+    final page = scaffold?.context.findRenderObject();
+    if (scaffold?.widget.bottomNavigationBar == null || page is! RenderBox || !page.hasSize) return false;
+    final gap = page.size.height - bar.localToGlobal(Offset(0, bar.size.height), ancestor: page).dy;
+    return gap.abs() < 1 && bar.size.width == page.size.width;
   }
 
   @override

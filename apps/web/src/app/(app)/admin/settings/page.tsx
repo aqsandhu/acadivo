@@ -16,6 +16,7 @@ import { ChipGroup } from "@/components/ui/chips";
 import { Field, FormError, FormGrid } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
+import { HolidaysPanel } from "@/components/feature/school/SchoolHolidays";
 import { SchoolProfilePanel } from "@/components/feature/school/SchoolProfile";
 import { ErrorState, Spinner } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
@@ -105,6 +106,10 @@ export default function SchoolSettings() {
       <PageHeader icon={<Settings />} title={t("school.settings.title")} description={t("school.settings.subtitle")} />
       <div className="mb-6">
         <SchoolProfilePanel />
+      </div>
+      {/* Saved on its own (not part of "Save all" below): a holiday is added, changed or removed one at a time. */}
+      <div className="mb-6">
+        <HolidaysPanel />
       </div>
       {q.initialLoading ? (
         <Spinner />

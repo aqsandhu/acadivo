@@ -1,8 +1,9 @@
 /**
  * "Is there school today?": one rule for every role.
- * The API works it out from the school's own working days (Pakistan calendar day) and sends it as
+ * The API works it out from the school's own working days and its dated holidays (Eid, 23 March,
+ * winter break; Pakistan calendar day) and sends it as
  * `schoolDay` with the payloads parents, students and teachers already load (dashboard, attendance,
- * class sheet). The staff home screens apply the same rule to the same setting (feature/school/SchoolToday).
+ * class sheet, staff dashboards). The staff home screens read the same block (feature/school/SchoolToday).
  * A rest day only changes what the screen says; it never blocks marking attendance.
  */
 import type { Rec } from "@/lib/api/types";
@@ -12,6 +13,8 @@ export interface SchoolDay {
   /** The school's today, yyyy-mm-dd (Pakistan). */
   date: string;
   isSchoolDay: boolean;
+  /** The holiday today falls in ("Eid-ul-Fitr"); null on an ordinary day or a plain weekly rest day. */
+  holidayName: string | null;
   /** First school day after `date`, yyyy-mm-dd. */
   nextSchoolDay: string | null;
 }
@@ -23,7 +26,8 @@ export function readSchoolDay(data: Rec | null | undefined): SchoolDay | null {
   const s = data?.schoolDay as Rec | undefined;
   if (!s || typeof s.isSchoolDay !== "boolean" || !DAY_RE.test(String(s.date))) return null;
   const next = String(s.nextSchoolDay ?? "");
-  return { date: String(s.date), isSchoolDay: s.isSchoolDay, nextSchoolDay: DAY_RE.test(next) ? next : null };
+  const holiday = typeof s.holidayName === "string" ? s.holidayName.trim() : "";
+  return { date: String(s.date), isSchoolDay: s.isSchoolDay, holidayName: holiday || null, nextSchoolDay: DAY_RE.test(next) ? next : null };
 }
 
 /**

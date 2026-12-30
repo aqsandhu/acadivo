@@ -1,7 +1,7 @@
 /// "Is there school today?" and the home greeting: one rule each, for every role.
 ///
-/// The API works the rest day out from the school's own working days (Pakistan
-/// calendar day) and sends it as `schoolDay` with the dashboards, the attendance
+/// The API works the rest day out from the school's own working days and its dated
+/// holidays (Eid, 23 March, winter break; Pakistan calendar day) and sends it as `schoolDay` with the dashboards, the attendance
 /// month and the class sheet. A rest day only changes what a screen says; it
 /// never blocks marking attendance. Pure (no widgets), so it is unit-tested.
 library;
@@ -12,7 +12,17 @@ import 'json.dart';
 
 /// The school's rest day today, with the day school is back.
 class RestDay {
-  const RestDay(this.nextSchoolDay);
+  const RestDay(this.nextSchoolDay, {this.holidayName});
+
+  /// The holiday today falls in ("Eid-ul-Fitr"); null on a plain weekly rest day.
+  final String? holidayName;
+
+  /// English key and values for the headline: "No school today", or with the holiday's name.
+  /// Translate with `context.tr(title.$1, title.$2)`.
+  (String, Map<String, Object?>?) get title => holidayName == null ? ('No school today', null) : ('No school today: {name}', {'name': holidayName});
+
+  /// The same for the teacher's register: "Today is a holiday", or with the holiday's name.
+  (String, Map<String, Object?>?) get registerTitle => holidayName == null ? ('Today is a holiday', null) : ('Today is a holiday: {name}', {'name': holidayName});
 
   /// First school day after today; null when the API did not say.
   final DateTime? nextSchoolDay;
@@ -36,7 +46,8 @@ RestDay? restDayToday(dynamic data, {DateTime? now}) {
   final date = '${s['date'] ?? ''}';
   if (!_dayRe.hasMatch(date) || date != pakistanToday(now)) return null;
   final next = '${s['nextSchoolDay'] ?? ''}';
-  return RestDay(_dayRe.hasMatch(next) ? DateTime.parse(next) : null);
+  final holiday = s['holidayName'] is String ? (s['holidayName'] as String).trim() : '';
+  return RestDay(_dayRe.hasMatch(next) ? DateTime.parse(next) : null, holidayName: holiday.isEmpty ? null : holiday);
 }
 
 /// The greeting on every home screen (English key; translate with `context.tr`).

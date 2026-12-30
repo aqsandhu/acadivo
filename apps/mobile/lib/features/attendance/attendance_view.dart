@@ -134,7 +134,9 @@ class _Headline extends StatelessWidget {
         ? monthName
         : marked
             ? context.tr(statusLabel(st))
-            : context.tr(holiday != null ? 'No school today' : 'Not marked yet');
+            : holiday != null
+                ? context.tr(holiday.title.$1, holiday.title.$2)
+                : context.tr('Not marked yet');
     return AppCard(
       padding: const EdgeInsets.all(16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

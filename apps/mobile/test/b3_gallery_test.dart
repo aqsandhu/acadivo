@@ -27,6 +27,18 @@ final _only = Platform.environment['ACADIVO_ONLY'] ?? '';
 final _variants = (Platform.environment['ACADIVO_VARIANTS'] ?? 'en-light,ur-light,ur-dark').split(',');
 final _shot = GlobalKey();
 
+/// Small-phone check: ACADIVO_WIDTH=320 and/or ACADIVO_TEXT_SCALE=1.3 render the same pictures
+/// narrower / with larger text; any overflow then fails the test.
+final _width = double.tryParse(Platform.environment['ACADIVO_WIDTH'] ?? '');
+final _scale = double.tryParse(Platform.environment['ACADIVO_TEXT_SCALE'] ?? '');
+void _smallPhone(WidgetTester tester, Size size) {
+  tester.view.physicalSize = Size(_width ?? size.width, size.height) * 2;
+  if (_scale != null) {
+    tester.platformDispatcher.textScaleFactorTestValue = _scale!;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  }
+}
+
 Future<void> _loadFonts() async {
   final flutterRoot = Platform.environment['FLUTTER_ROOT'] ?? File(Platform.resolvedExecutable).parent.parent.parent.parent.path;
   final dir = '$flutterRoot/bin/cache/artifacts/material_fonts';
@@ -81,7 +93,7 @@ void main() {
         final lang = v.split('-').first;
         final dark = v.endsWith('dark');
         debugDisableShadows = false;
-        tester.view.physicalSize = Size(390, shot.height) * 2;
+        _smallPhone(tester, Size(390, shot.height));
         tester.view.devicePixelRatio = 2;
         tester.view.padding = const FakeViewPadding(top: 2 * 44);
         addTearDown(tester.view.reset);

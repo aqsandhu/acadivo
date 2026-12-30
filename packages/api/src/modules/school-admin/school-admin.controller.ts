@@ -14,6 +14,7 @@ import * as structure from "./structure.service";
 import * as noticeboard from "./noticeboard.service";
 import * as messaging from "./messaging.service";
 import * as reports from "./reports.service";
+import * as holidays from "./holiday.service";
 import type { ListQuery } from "./school-admin.validator";
 
 function actor(req: Request): people.Actor {
@@ -151,6 +152,12 @@ export const enrollmentReport = asyncHandler(async (req: Request, res: Response)
 // ── School profile ──
 export const getSchoolProfile = asyncHandler(async (req: Request, res: Response) => ok(res, await structure.getSchoolProfile(actor(req)), "School profile"));
 export const updateSchoolProfile = asyncHandler(async (req: Request, res: Response) => ok(res, await structure.updateSchoolProfile(actor(req), req.body), "School profile updated"));
+
+// ── Holidays ──
+export const listHolidays = asyncHandler(async (req: Request, res: Response) => ok(res, await holidays.listHolidays(actor(req), req.query as { from?: string; to?: string }), "Holidays"));
+export const createHoliday = asyncHandler(async (req: Request, res: Response) => ok(res, await holidays.createHoliday(actor(req), req.body), "Holiday added", 201));
+export const updateHoliday = asyncHandler(async (req: Request, res: Response) => ok(res, await holidays.updateHoliday(actor(req), req.params.id, req.body), "Holiday updated"));
+export const deleteHoliday = asyncHandler(async (req: Request, res: Response) => ok(res, await holidays.deleteHoliday(actor(req), req.params.id), "Holiday deleted"));
 
 // ── Settings ──
 export const getSettings = asyncHandler(async (req: Request, res: Response) => ok(res, await structure.getSettings(actor(req)), "Settings"));

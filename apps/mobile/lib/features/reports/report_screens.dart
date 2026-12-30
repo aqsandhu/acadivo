@@ -520,7 +520,7 @@ class _FillReportScreenState extends ConsumerState<FillReportScreen> {
     Icons.sentiment_satisfied_rounded,
     Icons.sentiment_very_satisfied_rounded,
   ];
-  static const _phrases = ['Works hard in class.', 'Is polite and helpful.', 'Should practise more at home.', 'Should take more part in class.'];
+  static final _phrases = [trKey('Works hard in class.'), trKey('Is polite and helpful.'), trKey('Should practise more at home.'), trKey('Should take more part in class.')];
 
   void _addPhrase(String p) {
     final cur = _remarks.text.trimRight();

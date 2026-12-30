@@ -534,7 +534,10 @@ class _FormPageState extends ConsumerState<FormPage> {
   List<Widget> _fields(Iterable<FieldSpec> fields) => [
         for (final f in fields) ...[
           if (f.section != null) SectionTitle(context.tr(f.section!)),
-          Padding(padding: const EdgeInsets.only(bottom: 14), child: _field(f)),
+          // Urdu: a floating Nastaliq label stands well above its field's border; a little more
+          // air keeps it clear of the heading or the field above.
+          if (f.section != null && context.isUrdu) const SizedBox(height: 6),
+          Padding(padding: EdgeInsets.only(bottom: context.isUrdu ? 18 : 14), child: _field(f)),
         ],
       ];
 

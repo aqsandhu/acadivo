@@ -174,6 +174,8 @@ export const E = {
     reportEnrollment: "/school-admin/reports/enrollment",
     settings: "/school-admin/settings",
     profile: "/school-admin/profile",
+    holidays: "/school-admin/holidays",
+    holiday: (holidayId: string) => `/school-admin/holidays/${id(holidayId)}`,
   },
 
   fee: {

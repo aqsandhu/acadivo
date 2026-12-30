@@ -316,6 +316,28 @@ export const settingsUpdateSchema = z.union([
   z.object({ settings: z.record(z.string().max(100), z.union([z.string(), z.number(), z.boolean()])) }),
 ]);
 
+// ── Holidays (dated days off: Eid, 23 March, winter break) ──
+
+/** A real calendar day, YYYY-MM-DD (31 February is refused, not rolled into March). */
+const calendarDay = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the date as YYYY-MM-DD")
+  .refine((v) => {
+    const d = new Date(`${v}T00:00:00.000Z`);
+    return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v && d.getUTCFullYear() >= 2000 && d.getUTCFullYear() <= 2100;
+  }, "Enter a real date");
+const holidayName = z.string().trim().min(2, "Enter the holiday's name").max(80, "The holiday's name can be at most 80 characters");
+
+export const createHolidaySchema = z
+  .object({ name: holidayName, startDate: calendarDay, endDate: emptyToUndef(calendarDay) })
+  .refine((v) => !v.endDate || v.endDate >= v.startDate, { message: "The last day of a holiday cannot be before its first day", path: ["endDate"] });
+export const updateHolidaySchema = z
+  .object({ name: holidayName.optional(), startDate: calendarDay.optional(), endDate: emptyToUndef(calendarDay) })
+  .refine((v) => v.name !== undefined || v.startDate !== undefined || v.endDate !== undefined, { message: "Nothing to update" })
+  .refine((v) => !v.startDate || !v.endDate || v.endDate >= v.startDate, { message: "The last day of a holiday cannot be before its first day", path: ["endDate"] });
+export const holidayListQuery = z.object({ from: emptyToUndef(calendarDay), to: emptyToUndef(calendarDay) });
+
 /** School profile (FIX-WEB): printed on receipts, result cards and report PDFs and shown in the app header. */
 const optText = (max: number) => z.union([z.string().trim().max(max), z.null()]).optional();
 export const schoolProfileSchema = z

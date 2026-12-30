@@ -110,11 +110,11 @@ function Plans() {
               <article key={String(p.id)} data-testid={`plan-card-${p.tier}`} className={cn("surface relative flex flex-col overflow-hidden", p.isActive === false && "opacity-65")}>
                 <span aria-hidden className={cn("h-1.5 w-full", AREA[a].bar)} />
                 <div className={cn("p-5 pb-4", AREA[a].wash)}>
-                  <div className="flex items-center justify-between gap-2">
-                    <PlanPill tier={p.tier} />
+                  <div className="flex items-center justify-between gap-2 empty:hidden [&:not(:empty)]:mb-3">
+                    <PlanPill tier={p.tier} unlessNamed={planName(p.name, locale)} />
                     {p.isActive === false && <Badge tone="neutral">{t("platform.plans.hidden")}</Badge>}
                   </div>
-                  <h3 className="font-display mt-3 text-xl font-semibold">{planName(p.name, locale)}</h3>
+                  <h3 className="font-display text-xl font-semibold">{planName(p.name, locale)}</h3>
                   <p className="mt-2 flex flex-wrap items-baseline gap-x-1.5">
                     <span className="num-block font-display text-[30px] font-semibold leading-none tracking-tight">{free ? t("platform.schools.freeForever") : f.money(p.priceMonthly)}</span>
                     {!free && <span className="text-sm text-muted-foreground">{t("platform.plans.perMonth")}</span>}

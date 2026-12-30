@@ -41,10 +41,14 @@ export function SchoolMark({ name, code, logoUrl, size = 44, className }: { name
  */
 const pillInk = (a: Area) => ({ color: `color-mix(in oklab, ${areaColor(a)} 52%, hsl(var(--foreground)))` });
 
+/** True when two labels say the same word, whatever the case or spaces around it. */
+export const sameWord = (a: string, b: string) => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
+
 /** Plan name in the colour of its tier. */
-export function PlanPill({ tier, className, children }: { tier: unknown; className?: string; children?: ReactNode }) {
+export function PlanPill({ tier, className, children, unlessNamed }: { tier: unknown; className?: string; children?: ReactNode; /** The plan's name printed right beside the pill: when it says the same word, the pill is left out ("Free / Free"). */ unlessNamed?: string }) {
   const { tx } = useI18n();
   const a = tierArea(tier);
+  if (unlessNamed !== undefined && sameWord(unlessNamed, tx(`enums.plan.${String(tier)}`))) return null;
   return (
     <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", AREA[a].soft, className)} style={pillInk(a)}>
       <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", AREA[a].bar)} />
@@ -183,5 +187,20 @@ export function StepCard({ n, title, hint, children, area = "pine", className, d
       </header>
       {children}
     </section>
+  );
+}
+
+/** The required fields still empty, in form order: `[key, label]` pairs in, the missing keys out. */
+export function missingKeys<K extends string>(form: Record<K, string>, required: readonly K[]): K[] {
+  return required.filter((k) => !String(form[k] ?? "").trim());
+}
+
+/** A plan's name with a dot in its tier colour: the heading of a plan card. */
+export function PlanName({ tier, name, className }: { tier: unknown; name: string; className?: string }) {
+  return (
+    <span className={cn("inline-flex items-center gap-2", className)}>
+      <span aria-hidden className={cn("h-2.5 w-2.5 shrink-0 rounded-full", AREA[tierArea(tier)].bar)} />
+      {name}
+    </span>
   );
 }
