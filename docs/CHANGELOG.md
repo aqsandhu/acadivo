@@ -4,6 +4,16 @@ All notable changes to the Acadivo platform will be documented in this file.
 
 ---
 
+## [2.3.0] - 2026-12-30 — System check, school holidays
+
+- School holidays with dates (settings, web and app); every role sees the holiday's name on that day.
+- The whole system is tested on every relevant push: Docker stack, production compose, Android emulator, iOS build.
+- Fixed: nginx dropped the forwarded headers (the API refused every request in production), backup retention, unattended
+  restore, release signing, misplaced toasts, Urdu text direction, cut words on small phones.
+- The app's `pubspec.lock` is committed.
+
+---
+
 ## [2.2.0] - 2026-12-27 — New look, easier flows
 
 - One design system for web and app (`docs/DESIGN_SYSTEM.md`); every screen of all eight roles redesigned, English and Urdu,

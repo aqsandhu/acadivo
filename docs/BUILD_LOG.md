@@ -129,6 +129,26 @@ Principal timetable, fees, exams and grading pages on web and mobile.
 - Tests: API 1,025, web 367 + 88 staff-flow + 102 live, end-to-end in a real browser 54 (72 skipped by design: screenshot captures, desktop-only flows on the phone project, one flow that reads the SMS log), app 248 (374 skipped: they need a live API), shared 83, socket 6: 0 failed.
 - Not checked: a real phone (the app was judged in a browser build), real map tiles, SMS, push, full Docker build.
 
+### 2026-12-30 — The tests that were left, and what they found
+- **374 app tests** that were skipped before: 32 against a live API (all passed at once) and 342 picture tests (4 looked for
+  outdated words, fixed). All 400+ pictures were then looked at one by one. `apps/mobile/tool/make_gallery_fixtures.mjs`
+  records their data from a running API.
+- **System check** workflow (`.github/workflows/system-check.yml`, `scripts/ci/`), on relevant pushes and every Monday:
+  the Docker stack with the browser tests, real map tiles, restart, backup and restore; the production compose file with
+  nginx, TLS, two API replicas, first owner and monitoring; the real app on Android emulators, where all eight roles open
+  all 97 features, attendance is marked, a notification reaches the phone's tray, GPS reaches the server and the parent
+  sees the van on real tiles; the shrunk release build; an iOS build without signing.
+- **Launch blocker found and fixed:** a `proxy_set_header` in each nginx location dropped `X-Forwarded-Proto`, so in
+  production the API would have answered every request with `403 HTTPS_REQUIRED`.
+- Also fixed: `backup.sh` deleted weekly and monthly copies after 7 days; `restore.sh --force` still waited for a key; the
+  documented `pg_restore` command failed on Prisma's `?schema=public`; the release workflow used a Flutter version the
+  app cannot build with and ignored the upload key; toasts floated in mid-page on 17 screens; reversed or untranslated
+  Urdu texts; cut words on small phones with large text; doubled plan names; browser-language form messages.
+- **School holidays with dates** (Eid, Pakistan Day, winter break): managed in school settings (admin, principal; web and app),
+  shown by name to every role, skipped by "next school day". Migration `20261230120000_school_holidays`.
+- Tests: API 1,064, web 399 + 88 staff-flow + 102 live, browser 80, app 290 + the 374 above, shared 83, socket 6.
+- Not checked: a phone in the hand, real SMS (needs the gateway account), push while the app is closed (needs Firebase).
+
 ## Needs the owner
 
 Everything below already works in the code with a **mock** (messages are printed in the server log,
