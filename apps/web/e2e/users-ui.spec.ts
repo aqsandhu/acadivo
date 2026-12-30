@@ -138,6 +138,14 @@ test("profile: Urdu (RTL) and dark mode stick after reload", async ({ browser })
   await s.ctx.close();
 });
 
+// Language and theme are saved in the account. The pictures end in Urdu; later tests look for English labels.
+test.afterAll(async () => {
+  for (const id of [IDS.teacher, IDS.student, IDS.parent]) {
+    const s = await apiLogin(id);
+    await s.send("PATCH", "/users/me", { language: "en" });
+  }
+});
+
 const GALLERY: Array<[string, string, string]> = [
   [IDS.teacher, "TEACHER", "/teacher"],
   [IDS.teacher, "TEACHER", "/teacher/homework"],
