@@ -135,20 +135,22 @@ Principal timetable, fees, exams and grading pages on web and mobile.
   records their data from a running API.
 - **System check** workflow (`.github/workflows/system-check.yml`, `scripts/ci/`), on relevant pushes and every Monday:
   the Docker stack with the browser tests, real map tiles, restart, backup and restore; the production compose file with
-  nginx, TLS, two API replicas, first owner and monitoring; the real app on Android emulators, where all eight roles open
+  nginx, TLS, two API replicas, first owner and monitoring; the real app on Android 14 and Android 8 emulators, where all eight roles open
   all 97 features, attendance is marked, a notification reaches the phone's tray, GPS reaches the server and the parent
   sees the van on real tiles; the shrunk release build; an iOS build without signing.
 - **Launch blocker found and fixed:** a `proxy_set_header` in each nginx location dropped `X-Forwarded-Proto`, so in
   production the API would have answered every request with `403 HTTPS_REQUIRED`.
 - **Monitoring had never run:** Loki refused its config, Grafana had no dashboards, Prometheus was turned away by the HTTPS
   rule and every alert asked for metrics nobody exported. Dashboards, alerts, logs and a website probe now work and are checked.
+- **Found on the phones:** on Android 8 Google's location service answered "off" while GPS was on, so the driver's van was never
+  shared (the app now goes on with Android's own GPS); "Plan & billing" broke while its plan list was still loading.
 - Also fixed: `backup.sh` deleted weekly and monthly copies after 7 days; `restore.sh --force` still waited for a key; the
   documented `pg_restore` command failed on Prisma's `?schema=public`; the release workflow used a Flutter version the
   app cannot build with and ignored the upload key; toasts floated in mid-page on 17 screens; reversed or untranslated
   Urdu texts; cut words on small phones with large text; doubled plan names; browser-language form messages.
 - **School holidays with dates** (Eid, Pakistan Day, winter break): managed in school settings (admin, principal; web and app),
   shown by name to every role, skipped by "next school day". Migration `20261230120000_school_holidays`.
-- Tests: API 1,071, web 399 + 88 staff-flow + 102 live, browser 80, app 290 + the 374 above, shared 83, socket 6.
+- Tests: API 1,071, web 399 + 88 staff-flow + 102 live, browser 80, app 296 + the 374 above, shared 83, socket 6.
 - Not checked: a phone in the hand, real SMS (needs the gateway account), push while the app is closed (needs Firebase).
 
 ## Needs the owner

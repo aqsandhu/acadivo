@@ -121,7 +121,7 @@ jobs:
       matrix:
         include:
           - { api: 34, lang: en, release: true }
-          - { api: 26, lang: ur, release: false, roles: driver }
+          - { api: 26, lang: ur, release: false }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -154,7 +154,7 @@ jobs:
 
       - name: Every role, every feature, on the phone
         working-directory: apps/mobile
-        run: ../../scripts/ci/app-on-emulator.sh ${{ matrix.lang }} ${{ matrix.roles }}
+        run: ../../scripts/ci/app-on-emulator.sh ${{ matrix.lang }}
 
       - name: Release build starts (shrunk code)
         if: matrix.release
