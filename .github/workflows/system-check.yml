@@ -19,6 +19,7 @@ on:
       - "monitoring/**"
       - "packages/api/prisma/**"
       - "packages/api/scripts/**"
+      - "scripts/ci/**"
       - "package-lock.json"
       - "apps/web/e2e/**"
       - ".github/workflows/system-check.yml"
