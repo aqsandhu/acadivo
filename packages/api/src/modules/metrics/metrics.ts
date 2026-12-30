@@ -1,4 +1,5 @@
 import client from "prom-client";
+import { isRedisReady } from "../../config/redis";
 
 // Create a Registry to register the metrics
 const register = new client.Registry();
@@ -29,10 +30,10 @@ export const httpRequestDuration = new client.Histogram({
   registers: [register],
 });
 
-// Active connections gauge
+// HTTP requests being handled right now (the middleware counts them in and out).
 export const activeConnectionsGauge = new client.Gauge({
   name: "acadivo_active_connections",
-  help: "Number of active connections",
+  help: "Number of HTTP requests being handled right now",
   registers: [register],
 });
 
@@ -45,18 +46,47 @@ export const dbQueryDuration = new client.Histogram({
   registers: [register],
 });
 
-// Redis connection status
+/**
+ * Where the two "live state" gauges read their value at scrape time. They used to be plain
+ * gauges that nobody ever set, so they always said 0. Tests may replace a source.
+ */
+export const metricSources = {
+  /** True while the API's Redis connection is serving commands. */
+  redisReady: (): boolean => isRedisReady(),
+  /** Socket.io clients connected to THIS process (0 before realtime starts). */
+  socketConnections: (): number => {
+    // Required lazily: realtime pulls in the database layer, metrics must load without it.
+    const { getIO } = require("../../realtime") as typeof import("../../realtime");
+    return getIO()?.engine?.clientsCount ?? 0;
+  },
+};
+
+function read<T>(source: () => T, fallback: T): T {
+  try {
+    return source();
+  } catch {
+    return fallback;
+  }
+}
+
+// Redis connection status, read on every scrape.
 export const redisConnectedGauge = new client.Gauge({
   name: "acadivo_redis_connected",
-  help: "Redis connection status (1 = connected, 0 = disconnected)",
+  help: "Redis connection status (1 = connected, 0 = disconnected or not configured)",
   registers: [register],
+  collect() {
+    this.set(read(metricSources.redisReady, false) ? 1 : 0);
+  },
 });
 
-// Socket.io connections gauge
+// Socket.io connections of this process, read on every scrape.
 export const socketConnectionsGauge = new client.Gauge({
   name: "acadivo_socket_connections_active",
-  help: "Number of active Socket.io connections",
+  help: "Number of active Socket.io connections on this API process",
   registers: [register],
+  collect() {
+    this.set(read(metricSources.socketConnections, 0));
+  },
 });
 
 // User registration counter

@@ -1,13 +1,20 @@
-# Prometheus configuration for Acadivo
+# Prometheus configuration for Acadivo (docker/docker-compose.prod.yml).
+# Every job below has a matching service in that compose file. Dashboards (monitoring/grafana)
+# and alerts (alert_rules.yml) use only metrics from these jobs.
 
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
-alerting:
-  alertmanagers:
-    - static_configs:
-        - targets: ['alertmanager:9093']
+# No Alertmanager runs in this stack, so firing alerts are SHOWN, not sent:
+#   Prometheus → /alerts, Grafana → Alerting → Alert rules, and the "Alerts firing" panel.
+# To get e-mail / Slack / WhatsApp notices later: add a `prom/alertmanager` service to
+# docker-compose.prod.yml (monitoring-network, its own alertmanager.yml with the receivers) and
+# uncomment:
+# alerting:
+#   alertmanagers:
+#     - static_configs:
+#         - targets: ['alertmanager:9093']
 
 rule_files:
   - "alert_rules.yml"
@@ -17,13 +24,14 @@ scrape_configs:
     static_configs:
       - targets: ['localhost:9090']
 
+  # Server: CPU, memory, disks.
   - job_name: 'node-exporter'
     static_configs:
       - targets: ['node-exporter:9100']
 
   # API (REST + embedded realtime). Every replica is discovered through Docker's DNS.
-  # In production /api/v1/metrics needs `Authorization: Bearer <METRICS_TOKEN>`:
-  # put the token in /etc/prometheus/metrics_token (mounted secret).
+  # Metric names start with `acadivo_`. In production /api/v1/metrics needs
+  # `Authorization: Bearer <METRICS_TOKEN>`: the token is read from the mounted file.
   - job_name: 'acadivo-api'
     metrics_path: /api/v1/metrics
     authorization:
@@ -41,3 +49,28 @@ scrape_configs:
   - job_name: 'postgres-exporter'
     static_configs:
       - targets: ['postgres-exporter:9187']
+
+  # Log store (how many lines arrive: LogVolumeSpike alert).
+  - job_name: 'loki'
+    static_configs:
+      - targets: ['loki:3100']
+
+  # Website checks from inside the Docker network (blackbox-exporter opens the pages):
+  #   nginx over HTTP, the Next.js website itself, and nginx over HTTPS (also reads the
+  #   certificate's expiry date). `probe_success` is 1 when the page answered.
+  - job_name: 'website'
+    metrics_path: /probe
+    static_configs:
+      - targets: ['http://nginx/nginx-health', 'http://web:3000/login']
+        labels: { module: http_2xx }
+      - targets: ['https://nginx/nginx-health']
+        labels: { module: https_internal }
+    relabel_configs:
+      - source_labels: [module]
+        target_label: __param_module
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115

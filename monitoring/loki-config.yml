@@ -1,4 +1,6 @@
-auth_enabled: true
+# Loki (log store) for docker-compose.prod.yml. It is reachable only inside the monitoring network
+# (no published port), so it runs without its own login; people read logs through Grafana.
+auth_enabled: false
 
 server:
   http_listen_port: 3100
@@ -33,15 +35,14 @@ schema_config:
         prefix: index_
         period: 24h
 
-# Basic auth for Loki
-auth:
-  type: basic
-  basic:
-    username: ${LOKI_USER:-loki}
-    password: ${LOKI_PASSWORD:-changeme}
+# Logs older than 30 days are deleted, so they never fill the disk.
+compactor:
+  working_directory: /loki/compactor
+  shared_store: filesystem
+  retention_enabled: true
 
 limits_config:
-  enforce_metric_name: false
+  retention_period: 720h
   reject_old_samples: true
   reject_old_samples_max_age: 168h
 

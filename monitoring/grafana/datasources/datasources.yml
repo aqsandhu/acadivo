@@ -2,18 +2,17 @@ apiVersion: 1
 
 datasources:
   - name: Prometheus
+    uid: prometheus
     type: prometheus
     access: proxy
     url: http://prometheus:9090
     isDefault: true
     editable: false
 
+  # Inside the monitoring network only, no login (see loki-config.yml).
   - name: Loki
+    uid: loki
     type: loki
     access: proxy
     url: http://loki:3100
     editable: false
-    basicAuth: true
-    basicAuthUser: ${LOKI_USER:-loki}
-    secureJsonData:
-      basicAuthPassword: ${LOKI_PASSWORD}

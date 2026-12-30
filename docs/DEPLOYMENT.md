@@ -618,8 +618,34 @@ the seed prints every demo ID at the end. With `NODE_ENV=production` it needs `-
   (`Authorization: Bearer HEALTH_TOKEN` in production).
 - Metrics: `docker-compose.prod.yml` runs Prometheus, Grafana, Loki/Promtail and exporters; Prometheus
   scrapes `/api/v1/metrics` with `METRICS_TOKEN`, read from `secrets/metrics_token` (`METRICS_TOKEN_FILE`;
-  see production step 3; keep it equal to `METRICS_TOKEN`). Alert rules:
-  `monitoring/alert_rules.yml`. Keep Grafana off the public internet (SSH tunnel or a firewall rule).
+  see production step 3; keep it equal to `METRICS_TOKEN`). Keep Grafana off the public internet: it
+  listens on `127.0.0.1:3001` only, open it through an SSH tunnel (`ssh -L 3001:127.0.0.1:3001 server`,
+  then `http://localhost:3001`, user `admin`, password `GRAFANA_ADMIN_PASSWORD`).
+- What is measured (Prometheus jobs in `monitoring/prometheus.yml`):
+
+  | Job | Source | Metrics |
+  |---|---|---|
+  | `acadivo-api` | every API replica | `acadivo_http_requests_total`, `acadivo_http_request_duration_seconds`, `acadivo_socket_connections_active`, `acadivo_redis_connected`, `acadivo_active_connections`, Node.js `acadivo_nodejs_*` / `acadivo_process_*` |
+  | `website` | blackbox-exporter opens `http://nginx/nginx-health`, `https://nginx/nginx-health`, `http://web:3000/login` | `probe_success`, `probe_ssl_earliest_cert_expiry` |
+  | `postgres-exporter`, `redis-exporter`, `node-exporter`, `loki` | database, Redis, the server, the log store | `pg_*`, `redis_*`, `node_*`, `loki_*` |
+
+  Realtime (Socket.io) runs inside the API, so there is no separate socket job. The `route` label is the
+  route pattern (`/api/v1/students/:id`); requests that match no route are counted as `unmatched`.
+- Dashboards (Grafana → Dashboards → Acadivo, files in `monitoring/grafana/dashboards/`): System Overview,
+  API Performance, Socket Real-time, Logs & Security. Logs come from every container through
+  Promtail → Loki with the labels `service` (compose service: `api`, `web`, `nginx`, `postgres` …),
+  `container` and `logstream`; they are kept 30 days. Example: `{service="api"} |= "error"`.
+- Alerts: `monitoring/alert_rules.yml` (API down / replica down / restarting / errors / slow / lost Redis,
+  website down, certificate expiring, database, Redis, memory, CPU, disk, monitoring target down, log
+  spike). There is **no Alertmanager yet**, so alerts are shown, not sent: Grafana → Alerting → Alert
+  rules, the "Alerts firing" panel, or Prometheus `/alerts`. To receive e-mail / Slack notices, add a
+  `prom/alertmanager` service and uncomment the `alerting:` block in `monitoring/prometheus.yml`. Until
+  then keep the external uptime check above: it is the only thing that tells you when the whole server
+  is off. During the HTTP-only bootstrap (`NGINX_MODE=http`) `WebsiteDown` fires for
+  `https://nginx/nginx-health` until the first certificate is installed.
+- After changing a rule, test it:
+  `docker run --rm -v "$PWD/monitoring:/m:ro" --entrypoint promtool prom/prometheus:v2.50.0 test rules /m/alert_rules.test.yml`,
+  then `docker compose … restart prometheus`.
 - Logs: `docker compose logs -f api`; the audit log is in Super admin → Audit log.
 - Watch the AI cost in Super admin → AI & pricing → Usage by school.
 

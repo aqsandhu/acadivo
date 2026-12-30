@@ -47,7 +47,7 @@ pw=$(echo "$out" | grep -oE '\b[A-Za-z0-9]{5}(-[A-Za-z0-9]{5}){3}\b' | head -1)
 [ -n "$pw" ] || die "no temporary password printed"
 res=$(web -X POST https://$D/api/v1/auth/login -H 'content-type: application/json' -d "{\"uniqueId\":\"SA-0001\",\"password\":\"$pw\"}")
 echo "$res" | grep -q '"accessToken"' && die "a temporary password opened a session"
-echo "$res" | grep -qi 'change' || die "first sign-in did not ask for a new password: $(echo "$res" | head -c 300)"
+echo "$res" | grep -q 'PASSWORD_SETUP_REQUIRED' || die "first sign-in did not ask for a new password: $(echo "$res" | head -c 300)"
 ok "owner account created; first sign-in asks for a new password"
 ! "${C[@]}" run --rm -T api node dist/prisma/seed.js >/tmp/seed.txt 2>&1 || die "the demo seed ran in production"
 ok "demo seed refuses to run in production"
@@ -66,6 +66,53 @@ curl -fsS http://127.0.0.1:3001/api/health | grep -q '"database": *"ok"' || die 
 n=$(curl -fsS -u "admin:$(grep ^GRAFANA_ADMIN_PASSWORD .env | cut -d= -f2)" 'http://127.0.0.1:3001/api/search?type=dash-db' | jq length)
 [ "$n" -ge 1 ] || die "Grafana shows no dashboards"
 ok "Grafana: $n dashboards"
+# The four dashboards, both data sources, and the numbers the dashboards and alerts are built on.
+GP=$(grep ^GRAFANA_ADMIN_PASSWORD .env | cut -d= -f2)
+graf() { curl -fsS -u "admin:$GP" "http://127.0.0.1:3001$1"; }
+for u in system-overview api-performance socket-realtime logs-security; do
+  [ "$(graf "/api/dashboards/uid/acadivo-$u" | jq '.dashboard.panels|length')" -ge 5 ] || die "Grafana dashboard acadivo-$u is missing or empty"
+done
+ok "Grafana: the 4 Acadivo dashboards are loaded"
+for u in prometheus loki; do
+  [ "$(graf "/api/datasources/uid/$u/health" | jq -r .status)" = OK ] || die "Grafana data source $u is not healthy"
+done
+ok "Grafana reaches Prometheus and Loki"
+# pq <PromQL>: how many series the expression returns right now.
+pq() { "${C[@]}" exec -T prometheus </dev/null wget -qO- "http://127.0.0.1:9090/api/v1/query?query=$(jq -rn --arg q "$1" '$q|@uri')" | jq '.data.result|length'; }
+for i in $(seq 1 20); do
+  miss=""
+  while IFS='|' read -r want q; do
+    [ "$(pq "$q")" -ge "$want" ] || miss="$miss [$q]"
+  done <<'EOQ'
+2|up{job="acadivo-api"} == 1
+2|acadivo_redis_connected{job="acadivo-api"} == 1
+2|acadivo_socket_connections_active{job="acadivo-api"}
+1|sum(rate(acadivo_http_requests_total{job="acadivo-api"}[5m])) > 0
+1|histogram_quantile(0.95, sum by (le) (rate(acadivo_http_request_duration_seconds_bucket{job="acadivo-api"}[5m]))) >= 0
+3|probe_success{job="website"} == 1
+1|probe_ssl_earliest_cert_expiry{job="website"} > time()
+1|pg_up == 1
+1|sum(pg_stat_activity_count) > 0
+1|redis_up == 1
+1|node_memory_MemAvailable_bytes > 0
+1|sum(rate(loki_distributor_lines_received_total[5m])) > 0
+EOQ
+  [ -z "$miss" ] && break; sleep 5
+done
+[ -z "$miss" ] || die "Prometheus has no data for:$miss"
+ok "Prometheus: the dashboard and alert expressions return data"
+bad=$("${C[@]}" exec -T prometheus wget -qO- http://127.0.0.1:9090/api/v1/rules | jq -r '[.data.groups[].rules[] | select(.health!="ok") | .name] | join(" ")')
+[ -z "$bad" ] || die "alert rules that cannot be evaluated: $bad"
+fire=$("${C[@]}" exec -T prometheus wget -qO- http://127.0.0.1:9090/api/v1/alerts | jq -r '[.data.alerts[] | select(.state=="firing" and .labels.severity=="critical" and .labels.service!="infrastructure") | .labels.alertname] | unique | join(" ")')
+[ -z "$fire" ] || die "critical alerts on a healthy stack: $fire"
+ok "alert rules load, no critical alert on a healthy stack"
+# Logs: the API's lines reach Loki with the label the dashboards use.
+for i in $(seq 1 20); do
+  l=$(graf "/api/datasources/proxy/uid/loki/loki/api/v1/query?query=$(jq -rn '"sum(count_over_time({service=\"api\"}[15m]))"|@uri')" | jq -r '.data.result[0].value[1] // 0')
+  [ "${l%.*}" -ge 1 ] && break; sleep 5
+done
+[ "${l%.*}" -ge 1 ] || die "Loki has no log lines with service=\"api\""
+ok "Loki: $l API log lines (label service=\"api\")"
 sleep 20
 bad=$("${C[@]}" ps -a --format '{{.Service}} {{.State}}' | grep -v ' running' || true)
 [ -z "$bad" ] || die "stopped or restarting: $bad"

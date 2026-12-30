@@ -1,159 +1,173 @@
-# Acadivo Prometheus Alert Rules (14 rules)
+# Acadivo Prometheus alert rules.
+# Every expression uses metrics that this stack really exports (jobs in prometheus.yml):
+#   acadivo_*  the API            node_*  node-exporter        pg_*  postgres-exporter
+#   redis_*    redis-exporter     probe_* blackbox (website)   loki_* Loki      up  Prometheus
+# Tested by monitoring/alert_rules.test.yml:
+#   docker run --rm -v "$PWD/monitoring:/m:ro" --entrypoint promtool prom/prometheus:v2.50.0 test rules /m/alert_rules.test.yml
+# There is no Alertmanager yet (see prometheus.yml): alerts show in Prometheus /alerts and Grafana.
 
 groups:
-  - name: acadivo-alerts
-    interval: 15s
+  - name: acadivo-api
     rules:
-      # 1. API High Error Rate
+      - alert: APIDown
+        expr: absent(up{job="acadivo-api"} == 1)
+        for: 1m
+        labels: { severity: critical, service: api }
+        annotations:
+          summary: "The API is down"
+          description: "No API replica has answered for 1 minute. The app and website cannot load data."
+
+      - alert: APIReplicaDown
+        expr: up{job="acadivo-api"} == 0
+        for: 2m
+        labels: { severity: warning, service: api }
+        annotations:
+          summary: "An API replica is down"
+          description: "API replica {{ $labels.instance }} has not answered for 2 minutes (wrong METRICS_TOKEN also shows like this)."
+
+      - alert: APIRestartingOften
+        expr: changes(acadivo_process_start_time_seconds{job="acadivo-api"}[15m]) > 2
+        for: 1m
+        labels: { severity: warning, service: api }
+        annotations:
+          summary: "The API keeps restarting"
+          description: "API replica {{ $labels.instance }} restarted more than 2 times in 15 minutes. Look at `docker compose logs api`."
+
       - alert: APIHighErrorRate
-        expr: rate(http_requests_total{job="acadivo-api",status=~"5.."}[5m]) / rate(http_requests_total{job="acadivo-api"}[5m]) > 0.1
+        expr: |
+          sum(rate(acadivo_http_requests_total{job="acadivo-api",status=~"5.."}[5m]))
+            / sum(rate(acadivo_http_requests_total{job="acadivo-api"}[5m])) > 0.1
+          and sum(rate(acadivo_http_requests_total{job="acadivo-api"}[5m])) > 0.1
         for: 2m
-        labels:
-          severity: critical
-          service: api
+        labels: { severity: critical, service: api }
         annotations:
-          summary: "API high error rate detected"
-          description: "API 5xx error rate is above 10% for more than 2 minutes"
+          summary: "Many API requests fail"
+          description: "More than 10% of API requests ended in a server error (5xx) for 2 minutes."
 
-      # 2. API High Latency
       - alert: APIHighLatency
-        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{job="acadivo-api"}[5m])) > 2
+        expr: histogram_quantile(0.95, sum by (le) (rate(acadivo_http_request_duration_seconds_bucket{job="acadivo-api"}[5m]))) > 2
         for: 3m
-        labels:
-          severity: warning
-          service: api
+        labels: { severity: warning, service: api }
         annotations:
-          summary: "API latency is high"
-          description: "95th percentile latency is above 2 seconds"
+          summary: "The API is slow"
+          description: "5% of requests take longer than 2 seconds."
 
-      # 3. Socket Server Down
-      - alert: SocketServerDown
-        expr: up{job="acadivo-socket"} == 0
-        for: 1m
-        labels:
-          severity: critical
-          service: socket
-        annotations:
-          summary: "Socket server is down"
-          description: "Socket.io server has been down for more than 1 minute"
-
-      # 4. High Socket Connection Count
-      - alert: HighSocketConnections
-        expr: socketio_connections_active > 10000
+      - alert: APIEventLoopLag
+        expr: acadivo_nodejs_eventloop_lag_p99_seconds{job="acadivo-api"} > 0.5
         for: 5m
-        labels:
-          severity: warning
-          service: socket
+        labels: { severity: warning, service: api }
         annotations:
-          summary: "High socket connection count"
-          description: "Socket connections exceed 10,000"
+          summary: "An API process is overloaded"
+          description: "Node.js on {{ $labels.instance }} is more than half a second behind. Add an API replica or find the heavy request."
 
-      # 5. Database Connection Failed
-      - alert: DatabaseConnectionFailed
-        expr: pg_up == 0
+      - alert: APIRedisDisconnected
+        expr: acadivo_redis_connected{job="acadivo-api"} == 0
         for: 2m
-        labels:
-          severity: critical
-          service: database
+        labels: { severity: critical, service: api }
         annotations:
-          summary: "Database connection failed"
-          description: "PostgreSQL exporter cannot connect to database"
+          summary: "The API lost its Redis connection"
+          description: "Replica {{ $labels.instance }} runs on its in-memory fallback: realtime events, OTP codes and logouts are not shared between replicas."
 
-      # 6. Redis Down
+      - alert: HighSocketConnections
+        expr: sum(acadivo_socket_connections_active{job="acadivo-api"}) > 10000
+        for: 5m
+        labels: { severity: warning, service: realtime }
+        annotations:
+          summary: "Very many live connections"
+          description: "More than 10,000 realtime connections are open. Plan more API replicas."
+
+  - name: acadivo-website
+    rules:
+      - alert: WebsiteDown
+        expr: probe_success{job="website"} == 0
+        for: 2m
+        labels: { severity: critical, service: web }
+        annotations:
+          summary: "The website does not answer"
+          description: "{{ $labels.instance }} has not answered for 2 minutes (nginx = the front door, web:3000 = the Next.js site)."
+
+      - alert: SSLCertificateExpiring
+        expr: (probe_ssl_earliest_cert_expiry{job="website"} - time()) / 86400 < 14
+        for: 10m
+        labels: { severity: warning, service: nginx }
+        annotations:
+          summary: "The HTTPS certificate expires soon"
+          description: "The certificate expires in {{ $value | printf \"%.0f\" }} days. certbot should have renewed it: look at `docker compose logs certbot`."
+
+  - name: acadivo-data
+    rules:
+      - alert: DatabaseDown
+        expr: pg_up == 0 or up{job="postgres-exporter"} == 0
+        for: 2m
+        labels: { severity: critical, service: database }
+        annotations:
+          summary: "The database does not answer"
+          description: "PostgreSQL (or its exporter) has not answered for 2 minutes."
+
+      - alert: DatabaseConnectionsHigh
+        expr: sum(pg_stat_activity_count) / max(pg_settings_max_connections) > 0.8
+        for: 5m
+        labels: { severity: warning, service: database }
+        annotations:
+          summary: "The database is almost out of connections"
+          description: "More than 80% of PostgreSQL's connections are in use. Add PgBouncer or lower the API pool size."
+
       - alert: RedisDown
-        expr: up{job="redis"} == 0 or redis_connected_clients == 0
+        expr: redis_up == 0 or up{job="redis-exporter"} == 0
         for: 1m
-        labels:
-          severity: critical
-          service: redis
+        labels: { severity: critical, service: redis }
         annotations:
-          summary: "Redis is down or unreachable"
-          description: "Redis server is not responding"
+          summary: "Redis does not answer"
+          description: "Redis (or its exporter) has not answered for 1 minute."
 
-      # 7. High Memory Usage
+      - alert: RedisMemoryHigh
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.9 and redis_memory_max_bytes > 0
+        for: 5m
+        labels: { severity: warning, service: redis }
+        annotations:
+          summary: "Redis is almost full"
+          description: "Redis uses more than 90% of its memory limit."
+
+  - name: acadivo-server
+    rules:
       - alert: HighMemoryUsage
         expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes > 0.85
         for: 5m
-        labels:
-          severity: warning
-          service: infrastructure
+        labels: { severity: warning, service: infrastructure }
         annotations:
-          summary: "High memory usage"
-          description: "Memory usage is above 85%"
+          summary: "The server is short of memory"
+          description: "More than 85% of RAM has been in use for 5 minutes."
 
-      # 8. High CPU Usage
       - alert: HighCPUUsage
-        expr: 100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
         for: 5m
-        labels:
-          severity: warning
-          service: infrastructure
+        labels: { severity: warning, service: infrastructure }
         annotations:
-          summary: "High CPU usage"
-          description: "CPU usage is above 80% for more than 5 minutes"
+          summary: "The server's CPU is busy"
+          description: "CPU use has been above 80% for 5 minutes."
 
-      # 9. Disk Space Low
       - alert: DiskSpaceLow
-        expr: (node_filesystem_avail_bytes / node_filesystem_size_bytes) < 0.1
+        expr: node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|squashfs|nsfs|devtmpfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|ramfs|squashfs|nsfs|devtmpfs"} < 0.1
         for: 5m
-        labels:
-          severity: critical
-          service: infrastructure
+        labels: { severity: critical, service: infrastructure }
         annotations:
-          summary: "Disk space critically low"
-          description: "Less than 10% disk space remaining"
+          summary: "A disk is almost full"
+          description: "Less than 10% is free on {{ $labels.mountpoint }}. A full disk stops the database."
 
-      # 10. Web Frontend Down
-      - alert: WebFrontendDown
-        expr: up{job="acadivo-web"} == 0
-        for: 2m
-        labels:
-          severity: critical
-          service: web
-        annotations:
-          summary: "Web frontend is down"
-          description: "Next.js web server is not responding"
-
-      # 11. Nginx High Error Rate
-      - alert: NginxHighErrorRate
-        expr: rate(nginx_http_requests_total{status=~"5.."}[5m]) > 0.05
-        for: 2m
-        labels:
-          severity: warning
-          service: nginx
-        annotations:
-          summary: "Nginx high error rate"
-          description: "Nginx 5xx error rate is above 5%"
-
-      # 12. SSL Certificate Expiry
-      - alert: SSLCertificateExpiring
-        expr: (ssl_certificate_expiry_seconds / 86400) < 7
-        for: 1m
-        labels:
-          severity: warning
-          service: nginx
-        annotations:
-          summary: "SSL certificate expiring soon"
-          description: "SSL certificate will expire in less than 7 days"
-
-      # 13. Container Restart Rate
-      - alert: ContainerRestartRate
-        expr: rate(container_restarts_total[15m]) > 3
+  - name: acadivo-monitoring
+    rules:
+      - alert: MonitoringTargetDown
+        expr: up{job!~"acadivo-api|website"} == 0
         for: 5m
-        labels:
-          severity: warning
-          service: docker
+        labels: { severity: warning, service: monitoring }
         annotations:
-          summary: "Container restarting frequently"
-          description: "Container has restarted more than 3 times in 15 minutes"
+          summary: "A monitoring part is down"
+          description: "Prometheus cannot read {{ $labels.job }} ({{ $labels.instance }}): its numbers and alerts are blind."
 
-      # 14. Log Volume Spike
       - alert: LogVolumeSpike
-        expr: rate(loki_distributor_lines_received_total[5m]) > 10000
+        expr: sum(rate(loki_distributor_lines_received_total[5m])) > 1000
         for: 5m
-        labels:
-          severity: info
-          service: logging
+        labels: { severity: info, service: logging }
         annotations:
-          summary: "Log volume spike detected"
-          description: "Log ingestion rate is abnormally high"
+          summary: "Unusually many log lines"
+          description: "More than 1,000 log lines per second arrive: a crash loop or an attack. See the Logs & Security dashboard."

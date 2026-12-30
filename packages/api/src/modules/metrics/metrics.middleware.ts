@@ -1,34 +1,33 @@
 import { Request, Response, NextFunction } from "express";
-import { httpRequestCounter, httpRequestDuration } from "./metrics";
+import { activeConnectionsGauge, apiErrorCounter, httpRequestCounter, httpRequestDuration } from "./metrics";
 
 /**
- * Express middleware to automatically collect HTTP request metrics.
- * Tracks request count and duration with method, route, and status labels.
+ * Label for the `route` of a request: the full route PATTERN ("/api/v1/students/:id"), never
+ * the raw URL. Requests that match no route share one label, so scanners and typos cannot
+ * create an endless number of time series in Prometheus.
+ */
+export function routeLabel(req: Request): string {
+  const pattern = req.route?.path;
+  if (typeof pattern !== "string") return "unmatched";
+  return `${req.baseUrl || ""}${pattern}` || "/";
+}
+
+/**
+ * Express middleware that records every HTTP request: count and duration (method, route,
+ * status), requests in flight, and server errors (5xx).
  */
 export function metricsMiddleware(req: Request, res: Response, next: NextFunction) {
   const start = process.hrtime.bigint();
+  activeConnectionsGauge.inc();
 
-  // Capture the original end function
-  const originalEnd = res.end.bind(res);
-
-  // Override res.end to capture response status
-  res.end = function (chunk?: any, encoding?: any, cb?: any): Response {
-    const duration = Number(process.hrtime.bigint() - start) / 1e9; // Convert to seconds
-    const route = req.route?.path || req.path || "/unknown";
-    const status = res.statusCode.toString();
-    const method = req.method;
-
-    httpRequestCounter.inc({ method, route, status });
-    httpRequestDuration.observe({ method, route, status }, duration);
-
-    // Call the original end function
-    if (typeof encoding === "function") {
-      cb = encoding;
-      encoding = undefined;
-    }
-    originalEnd(chunk, encoding, cb);
-    return res;
-  } as any;
+  // "close" fires exactly once, after a normal response and after an aborted one.
+  res.once("close", () => {
+    activeConnectionsGauge.dec();
+    const labels = { method: req.method, route: routeLabel(req), status: String(res.statusCode) };
+    httpRequestCounter.inc(labels);
+    httpRequestDuration.observe(labels, Number(process.hrtime.bigint() - start) / 1e9);
+    if (res.statusCode >= 500) apiErrorCounter.inc({ type: "http_5xx" });
+  });
 
   next();
 }

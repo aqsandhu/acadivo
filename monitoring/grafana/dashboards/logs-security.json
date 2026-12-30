@@ -1,120 +1,261 @@
 {
-  "dashboard": {
-    "id": null,
-    "title": "Acadivo - Logs & Security",
-    "tags": [
-      "acadivo",
-      "logs",
-      "security"
-    ],
-    "timezone": "Asia/Karachi",
-    "schemaVersion": 36,
-    "refresh": "30s",
-    "panels": [
-      {
-        "id": 1,
-        "title": "Log Volume",
-        "type": "timeseries",
-        "datasource": {
-          "type": "loki",
-          "uid": "loki"
-        },
-        "targets": [
-          {
-            "expr": "sum(rate({job=\"acadivo\"}[5m]))",
-            "legendFormat": "Logs/sec"
-          }
-        ],
-        "gridPos": {
-          "h": 8,
-          "w": 12,
-          "x": 0,
-          "y": 0
-        }
+  "uid": "acadivo-logs-security",
+  "title": "Acadivo - Logs & Security",
+  "description": "Container logs through Loki. Label `service` is the compose service: api, web, nginx, postgres, redis \u2026",
+  "tags": [
+    "acadivo",
+    "logs",
+    "security"
+  ],
+  "timezone": "Asia/Karachi",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "editable": true,
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Log lines per second by service",
+      "description": "Which container writes how much.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
       },
-      {
-        "id": 2,
-        "title": "Error Logs",
-        "type": "timeseries",
-        "datasource": {
-          "type": "loki",
-          "uid": "loki"
-        },
-        "targets": [
-          {
-            "expr": "sum(rate({job=\"acadivo\"} |= \"ERROR\" [5m]))",
-            "legendFormat": "Errors/sec"
-          }
-        ],
-        "gridPos": {
-          "h": 8,
-          "w": 12,
-          "x": 12,
-          "y": 0
-        }
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
       },
-      {
-        "id": 3,
-        "title": "Auth Failures",
-        "type": "timeseries",
-        "datasource": {
-          "type": "loki",
-          "uid": "loki"
-        },
-        "targets": [
-          {
-            "expr": "sum(rate({job=\"acadivo\"} |= \"Authentication failed\" [5m]))",
-            "legendFormat": "Auth Failures"
-          }
-        ],
-        "gridPos": {
-          "h": 8,
-          "w": 12,
-          "x": 0,
-          "y": 8
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service) (rate({service=~\".+\"}[5m]))",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "legendFormat": "{{service}}"
         }
-      },
-      {
-        "id": 4,
-        "title": "Cross-Tenant Blocks",
-        "type": "timeseries",
-        "datasource": {
-          "type": "loki",
-          "uid": "loki"
-        },
-        "targets": [
-          {
-            "expr": "sum(rate({job=\"acadivo\"} |= \"Cross-tenant\" [5m]))",
-            "legendFormat": "Blocks"
-          }
-        ],
-        "gridPos": {
-          "h": 8,
-          "w": 12,
-          "x": 12,
-          "y": 8
-        }
-      },
-      {
-        "id": 5,
-        "title": "Recent Security Events",
-        "type": "logs",
-        "datasource": {
-          "type": "loki",
-          "uid": "loki"
-        },
-        "targets": [
-          {
-            "expr": "{job=\"acadivo\"} |= \"WARN\" or \"ERROR\" or \"security\" | json"
-          }
-        ],
-        "gridPos": {
-          "h": 16,
-          "w": 24,
-          "x": 0,
-          "y": 16
-        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
       }
-    ]
-  }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "API errors and warnings",
+      "description": "Log lines of level error / warn written by the API.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate({service=\"api\"} |~ `\"level\":\"error\"` [5m]))",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "legendFormat": "error"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate({service=\"api\"} |~ `\"level\":\"warn\"` [5m]))",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "legendFormat": "warn"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Login and auth events",
+      "description": "API lines tagged [auth] (failed logins, lockouts, OTP problems).",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate({service=\"api\"} |= `[auth]` [5m]))",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "legendFormat": "auth events"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Refused requests at nginx",
+      "description": "401 = not signed in, 403 = forbidden, 429 = rate limited (too many requests from one address).",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 7,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (status) (rate({service=\"nginx\"} | regexp `\" (?P<status>\\d{3}) ` | status=~\"401|403|429\" [5m]))",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "legendFormat": "{{status}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Server errors at nginx (5xx)",
+      "description": "What visitors really got: includes API down (502/504).",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 7,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate({service=\"nginx\"} |~ `\" 5\\d\\d ` [5m]))",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "legendFormat": "5xx"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "type": "logs",
+      "title": "Recent API errors and warnings",
+      "description": "Newest first.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service=\"api\"} |~ `\"level\":\"(error|warn)\"`",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "prettifyLogMessage": false
+      }
+    },
+    {
+      "id": 7,
+      "type": "logs",
+      "title": "Database and Redis problems",
+      "description": "Postgres ERROR / FATAL lines and Redis warnings.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service=~\"postgres|redis\"} |~ `ERROR|FATAL|PANIC| # `",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "prettifyLogMessage": false
+      }
+    }
+  ]
 }

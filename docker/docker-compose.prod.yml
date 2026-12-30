@@ -9,7 +9,7 @@
 # - several API replicas (realtime events cross replicas through the Redis adapter; cron jobs
 #   take a Redis lock so each job runs once)
 # - no database / redis / API / web ports published on the host
-# - monitoring stack (Prometheus, Grafana, Loki, exporters)
+# - monitoring stack (Prometheus, Grafana, Loki/Promtail, exporters; alerts in monitoring/alert_rules.yml)
 # Put real values in ../.env (NODE_ENV=production refuses weak secrets, see .env.example).
 # The Prometheus scrape token is read from ../secrets/metrics_token (METRICS_TOKEN_FILE): the same
 # value as METRICS_TOKEN, readable by uid 65534 (see docs/DEPLOYMENT.md → Monitoring).
@@ -132,12 +132,17 @@ services:
       - "127.0.0.1:3001:3000"
     volumes:
       - grafana_data:/var/lib/grafana
-      - ../monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ../monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ../monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
       - ../monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
       GF_USERS_ALLOW_SIGN_UP: "false"
+      # No calls home (update check, usage statistics).
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
     networks: [monitoring-network]
 
   loki:
@@ -155,6 +160,7 @@ services:
     volumes:
       - /var/log:/var/log:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro   # container names for the log labels
       - ../monitoring/promtail-config.yml:/etc/promtail/config.yml:ro
     command: -config.file=/etc/promtail/config.yml
     networks: [monitoring-network]
@@ -177,6 +183,16 @@ services:
     restart: always
     environment:
       REDIS_ADDR: redis://redis:6379
+    networks: [acadivo-network, monitoring-network]
+
+  # Opens the website from inside (nginx over HTTP and HTTPS, the Next.js site) for the
+  # WebsiteDown and SSLCertificateExpiring alerts: Prometheus job `website`.
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    restart: always
+    volumes:
+      - ../monitoring/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+    command: ["--config.file=/etc/blackbox_exporter/config.yml"]
     networks: [acadivo-network, monitoring-network]
 
   postgres-exporter:

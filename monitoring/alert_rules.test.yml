@@ -1,0 +1,135 @@
+# promtool unit tests: proof that the alerts can fire (and stay quiet when all is well).
+#   docker run --rm -v "$PWD/monitoring:/m:ro" --entrypoint promtool prom/prometheus:v2.50.0 test rules /m/alert_rules.test.yml
+rule_files:
+  - alert_rules.yml
+evaluation_interval: 15s
+
+tests:
+  # 1. Healthy system: nothing fires.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="acadivo-api",instance="api-1:5000"}'
+        values: '1x40'
+      - series: 'acadivo_redis_connected{job="acadivo-api",instance="api-1:5000"}'
+        values: '1x40'
+      - series: 'acadivo_http_requests_total{job="acadivo-api",instance="api-1:5000",status="200"}'
+        values: '0+30x40'
+      - series: 'probe_success{job="website",instance="http://web:3000/login"}'
+        values: '1x40'
+      - series: 'pg_up{job="postgres-exporter"}'
+        values: '1x40'
+      - series: 'redis_up{job="redis-exporter"}'
+        values: '1x40'
+    alert_rule_test:
+      - { eval_time: 9m, alertname: APIDown, exp_alerts: [] }
+      - { eval_time: 9m, alertname: APIHighErrorRate, exp_alerts: [] }
+      - { eval_time: 9m, alertname: APIRedisDisconnected, exp_alerts: [] }
+      - { eval_time: 9m, alertname: WebsiteDown, exp_alerts: [] }
+      - { eval_time: 9m, alertname: DatabaseDown, exp_alerts: [] }
+      - { eval_time: 9m, alertname: RedisDown, exp_alerts: [] }
+
+  # 2. Every API replica gone (Docker DNS returns nothing: no `up` series at all).
+  - interval: 15s
+    input_series:
+      - series: 'up{job="node-exporter",instance="node-exporter:9100"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: APIDown
+        exp_alerts:
+          - exp_labels: { severity: critical, service: api }
+            exp_annotations:
+              summary: "The API is down"
+              description: "No API replica has answered for 1 minute. The app and website cannot load data."
+
+  # 3. One replica down, the other up: only the replica alert.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="acadivo-api",instance="api-1:5000"}'
+        values: '1x20'
+      - series: 'up{job="acadivo-api",instance="api-2:5000"}'
+        values: '0x20'
+    alert_rule_test:
+      - { eval_time: 4m, alertname: APIDown, exp_alerts: [] }
+      - eval_time: 4m
+        alertname: APIReplicaDown
+        exp_alerts:
+          - exp_labels: { severity: warning, service: api, job: acadivo-api, instance: "api-2:5000" }
+            exp_annotations:
+              summary: "An API replica is down"
+              description: "API replica api-2:5000 has not answered for 2 minutes (wrong METRICS_TOKEN also shows like this)."
+
+  # 4. Half of the requests fail with 500.
+  - interval: 15s
+    input_series:
+      - series: 'acadivo_http_requests_total{job="acadivo-api",instance="api-1:5000",status="200"}'
+        values: '0+30x40'
+      - series: 'acadivo_http_requests_total{job="acadivo-api",instance="api-1:5000",status="500"}'
+        values: '0+30x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: APIHighErrorRate
+        exp_alerts:
+          - exp_labels: { severity: critical, service: api }
+            exp_annotations:
+              summary: "Many API requests fail"
+              description: "More than 10% of API requests ended in a server error (5xx) for 2 minutes."
+
+  # 5. Website, database, Redis and the API's Redis link down; certificate 5 days from expiry.
+  - interval: 15s
+    input_series:
+      - series: 'probe_success{job="website",instance="http://nginx/nginx-health"}'
+        values: '0x60'
+      - series: 'probe_ssl_earliest_cert_expiry{job="website",instance="https://nginx/nginx-health"}'
+        values: '432000x60'
+      - series: 'pg_up{job="postgres-exporter",instance="postgres-exporter:9187"}'
+        values: '0x60'
+      - series: 'up{job="redis-exporter",instance="redis-exporter:9121"}'
+        values: '0x60'
+      - series: 'acadivo_redis_connected{job="acadivo-api",instance="api-1:5000"}'
+        values: '0x60'
+      - series: 'acadivo_process_start_time_seconds{job="acadivo-api",instance="api-1:5000"}'
+        values: '100 100 200 200 300 300 400 400 500x50'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: WebsiteDown
+        exp_alerts:
+          - exp_labels: { severity: critical, service: web, job: website, instance: "http://nginx/nginx-health" }
+            exp_annotations:
+              summary: "The website does not answer"
+              description: "http://nginx/nginx-health has not answered for 2 minutes (nginx = the front door, web:3000 = the Next.js site)."
+      - eval_time: 12m
+        alertname: SSLCertificateExpiring
+        exp_alerts:
+          - exp_labels: { severity: warning, service: nginx, job: website, instance: "https://nginx/nginx-health" }
+            exp_annotations:
+              summary: "The HTTPS certificate expires soon"
+              description: "The certificate expires in 5 days. certbot should have renewed it: look at `docker compose logs certbot`."
+      - eval_time: 5m
+        alertname: DatabaseDown
+        exp_alerts:
+          - exp_labels: { severity: critical, service: database, job: postgres-exporter, instance: "postgres-exporter:9187" }
+            exp_annotations:
+              summary: "The database does not answer"
+              description: "PostgreSQL (or its exporter) has not answered for 2 minutes."
+      - eval_time: 5m
+        alertname: RedisDown
+        exp_alerts:
+          - exp_labels: { severity: critical, service: redis, job: redis-exporter, instance: "redis-exporter:9121" }
+            exp_annotations:
+              summary: "Redis does not answer"
+              description: "Redis (or its exporter) has not answered for 1 minute."
+      - eval_time: 5m
+        alertname: APIRedisDisconnected
+        exp_alerts:
+          - exp_labels: { severity: critical, service: api, job: acadivo-api, instance: "api-1:5000" }
+            exp_annotations:
+              summary: "The API lost its Redis connection"
+              description: "Replica api-1:5000 runs on its in-memory fallback: realtime events, OTP codes and logouts are not shared between replicas."
+      - eval_time: 4m
+        alertname: APIRestartingOften
+        exp_alerts:
+          - exp_labels: { severity: warning, service: api, job: acadivo-api, instance: "api-1:5000" }
+            exp_annotations:
+              summary: "The API keeps restarting"
+              description: "API replica api-1:5000 restarted more than 2 times in 15 minutes. Look at `docker compose logs api`."
