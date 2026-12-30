@@ -140,6 +140,8 @@ Principal timetable, fees, exams and grading pages on web and mobile.
   sees the van on real tiles; the shrunk release build; an iOS build without signing.
 - **Launch blocker found and fixed:** a `proxy_set_header` in each nginx location dropped `X-Forwarded-Proto`, so in
   production the API would have answered every request with `403 HTTPS_REQUIRED`.
+- **Monitoring had never run:** Loki refused its config, Grafana had no dashboards, Prometheus was turned away by the HTTPS
+  rule and every alert asked for metrics nobody exported. Dashboards, alerts, logs and a website probe now work and are checked.
 - Also fixed: `backup.sh` deleted weekly and monthly copies after 7 days; `restore.sh --force` still waited for a key; the
   documented `pg_restore` command failed on Prisma's `?schema=public`; the release workflow used a Flutter version the
   app cannot build with and ignored the upload key; toasts floated in mid-page on 17 screens; reversed or untranslated

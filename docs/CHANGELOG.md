@@ -9,7 +9,7 @@ All notable changes to the Acadivo platform will be documented in this file.
 - School holidays with dates (settings, web and app); every role sees the holiday's name on that day.
 - The whole system is tested on every relevant push: Docker stack, production compose, Android emulator, iOS build.
 - Fixed: nginx dropped the forwarded headers (the API refused every request in production), backup retention, unattended
-  restore, release signing, misplaced toasts, Urdu text direction, cut words on small phones.
+  restore, monitoring (logs, dashboards, alerts), release signing, misplaced toasts, Urdu text direction, cut words on small phones.
 - The app's `pubspec.lock` is committed.
 
 ---
