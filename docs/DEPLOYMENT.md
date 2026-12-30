@@ -443,8 +443,9 @@ the seed prints every demo ID at the end. With `NODE_ENV=production` it needs `-
    region). A backup on the same disk is not a backup. Keep `ENCRYPTION_KEY` safe separately — without it
    encrypted fields cannot be read.
 3. Managed Postgres: also turn on automated snapshots / point-in-time recovery.
-4. Test a restore every month on a spare database:
-   `pg_restore --clean --no-owner --dbname "$DATABASE_URL" acadivo_<date>.dump`.
+4. Test a restore every month on a spare database (libpq does not know Prisma's `?schema=public`, so cut it off):
+   `pg_restore --clean --if-exists --no-owner --exit-on-error --dbname "${DATABASE_URL%%\?*}" acadivo_<date>.dump`.
+   The "System check" workflow does exactly this on demo data (`scripts/ci/check-restart-and-backup.sh`).
 5. Files: with `STORAGE_DRIVER=local` back up `UPLOAD_DIR` and `REPORT_STORAGE_DIR` (the Docker volumes
    `api_uploads`, `api_reports`); with S3 turn on bucket versioning / replication.
 

@@ -73,7 +73,6 @@ apps/mobile/android/app/debug/
 apps/mobile/android/app/profile/
 apps/mobile/android/app/release/
 apps/mobile/*.iml
-apps/mobile/pubspec.lock
 apps/mobile/macos/Flutter/ephemeral/
 apps/mobile/linux/flutter/ephemeral/
 apps/mobile/windows/flutter/ephemeral/

@@ -92,7 +92,9 @@ log_ok "Pre-restore backup: $PRE_RESTORE_BACKUP"
 log_warn "Consider stopping the API service to prevent writes during restore"
 log_info "Run: docker compose stop api"
 echo ""
-read -p "Press Enter to continue with restore, or Ctrl+C to abort..."
+if [ "$FORCE" != true ]; then
+    read -r -p "Press Enter to continue with restore, or Ctrl+C to abort..."
+fi
 
 # ── Restore Database ───────────────────────────────────────────────────────
 log_info "Restoring database from backup..."
@@ -102,6 +104,7 @@ gunzip -c "$BACKUP_FILE" | psql \
     -p "$PG_PORT" \
     -U "$PG_USER" \
     -d "$PG_DB" \
+    --single-transaction \
     --set ON_ERROR_STOP=on \
     || { log_error "Restore failed!"; exit 1; }
 
@@ -117,7 +120,7 @@ log_info "Tables restored: $TABLE_COUNT"
 
 # Check user count
 USER_COUNT=$(psql -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" -d "$PG_DB" \
-    -t -c "SELECT count(*) FROM users;" 2>/dev/null | xargs || echo "N/A")
+    -t -c "SELECT count(*) FROM \"User\";" 2>/dev/null | xargs || echo "N/A")
 log_info "Users in database: $USER_COUNT"
 
 log_ok "✅ Restore completed successfully!"

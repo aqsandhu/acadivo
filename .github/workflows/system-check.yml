@@ -1,0 +1,190 @@
+# =============================================================================
+# Acadivo — System check: the parts unit tests cannot see
+#   stack       the Docker images as one running system (compose), demo data, browser tests, real map
+#   production  docker-compose.prod.yml on one machine: nginx + TLS, 2 API replicas, first owner, monitoring
+#   android     the real app on an Android emulator (oldest-ish and new), every role, every feature,
+#               GPS, notification tray, map; then the signed-size release build starts too
+#   ios         the iOS app compiles (no signing)
+# Uses only mock providers and demo data; nothing is deployed, no secret is needed.
+# =============================================================================
+name: System check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - "apps/mobile/**"
+      - "docker/**"
+      - "monitoring/**"
+      - "packages/api/prisma/**"
+      - "packages/api/scripts/**"
+      - "package-lock.json"
+      - "apps/web/e2e/**"
+      - ".github/workflows/system-check.yml"
+  schedule:
+    - cron: "0 1 * * 1" # Monday 06:00 in Pakistan
+
+concurrency:
+  group: system-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.27.4"
+  HUSKY: "0"
+  PUPPETEER_SKIP_DOWNLOAD: "1"
+
+jobs:
+  # ── The whole platform from its Docker images ───────────────────────────────
+  stack:
+    name: Docker stack + browser + real map
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      COMPOSE: docker compose -f docker/docker-compose.yml --env-file .env
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.x", cache: npm }
+
+      - name: Settings (throw-away secrets, mock providers)
+        run: scripts/ci/make-env.sh demo > .env
+
+      - name: Build the images and start everything
+        run: |
+          $COMPOSE build
+          $COMPOSE up -d --wait --wait-timeout 180
+          $COMPOSE ps
+
+      - name: Demo data (compiled seed inside the image)
+        run: $COMPOSE exec -T api node dist/prisma/seed.js --force-demo | tail -5
+
+      - name: Install the browser tests
+        run: |
+          npm ci --no-audit --no-fund
+          cd apps/web && npx playwright install --with-deps chromium
+
+      - name: Browser tests against the containers
+        working-directory: apps/web
+        env:
+          CI: "1"
+          WEB_URL: http://localhost:3000
+          E2E_API_URL: http://localhost:5000/api/v1
+          E2E_SUPER_ADMIN_ID: SA-0001
+          E2E_PRINCIPAL_ID: PRN-LHR001-0001
+          E2E_ADMIN_ID: ADM-LHR001-0001
+          E2E_TEACHER_ID: TCH-LHR001-0001
+          E2E_STUDENT_ID: STD-LHR001-0001
+          E2E_PARENT_ID: PRT-LHR001-0001
+          E2E_MAP: "1"
+          TZ: Asia/Karachi
+        run: npx playwright test -c e2e/playwright.config.ts
+
+      - name: Restart keeps the data; backup and restore work
+        run: scripts/ci/check-restart-and-backup.sh
+
+      - name: Container logs
+        if: failure()
+        run: $COMPOSE logs --tail 150
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-results
+          path: |
+            apps/web/test-results
+            apps/web/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ── The production compose file, as on the real server ──────────────────────
+  production:
+    name: Production compose (nginx, TLS, 2 replicas, monitoring)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Settings, test certificate, start, check
+        run: scripts/ci/check-production.sh
+
+  # ── The app on Android ──────────────────────────────────────────────────────
+  android:
+    name: Android ${{ matrix.api }} emulator (${{ matrix.lang }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 34, lang: en, release: true }
+          - { api: 26, lang: ur, release: false }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('apps/mobile/android/**/*.gradle', 'apps/mobile/pubspec.lock') }}
+          restore-keys: gradle-
+
+      - name: API with demo data
+        run: |
+          scripts/ci/make-env.sh demo > .env
+          docker compose -f docker/docker-compose.yml --env-file .env up -d --build --wait --wait-timeout 180 postgres redis api
+          docker compose -f docker/docker-compose.yml --env-file .env exec -T api node dist/prisma/seed.js --force-demo | tail -3
+
+      - name: Build the app
+        working-directory: apps/mobile
+        run: |
+          flutter pub get
+          flutter build apk --debug --target integration_test/app_test.dart \
+            --dart-define=API_BASE_URL=http://10.0.2.2:5000/api/v1 --dart-define=E2E_LANG=${{ matrix.lang }}
+
+      - name: Start the emulator
+        run: scripts/ci/start-emulator.sh ${{ matrix.api }}
+
+      - name: Every role, every feature, on the phone
+        working-directory: apps/mobile
+        run: ../../scripts/ci/app-on-emulator.sh ${{ matrix.lang }}
+
+      - name: Release build starts (shrunk code)
+        if: matrix.release
+        working-directory: apps/mobile
+        run: ../../scripts/ci/release-build-starts.sh
+
+      - name: Logs
+        if: failure()
+        run: |
+          adb logcat -d -t 400 '*:W' | tail -200 || true
+          docker compose -f docker/docker-compose.yml --env-file .env logs --tail 60 api
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-${{ matrix.api }}
+          path: apps/mobile/build/e2e-shots
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ── The app for iPhone compiles ─────────────────────────────────────────────
+  ios:
+    name: iOS build (no signing)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+      - name: flutter build ios
+        working-directory: apps/mobile
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign --dart-define=API_BASE_URL=https://example.invalid/api/v1

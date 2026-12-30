@@ -138,7 +138,8 @@ find "$BACKUP_DIR" -name "acadivo_monthly_*.sql.gz" -mtime +$RETENTION_MONTHLY -
 
 # ── Cleanup ──────────────────────────────────────────────────────────────────
 log_info "Cleaning up old local backups..."
-find "$BACKUP_DIR" -name "acadivo_*.sql.gz" -mtime +$RETENTION_DAILY -delete 2>/dev/null || true
+# Tagged one-off dumps (pre-deploy …) follow the daily rule; weekly and monthly copies have their own above.
+find "$BACKUP_DIR" -name "acadivo_*.sql.gz" ! -name "acadivo_weekly_*" ! -name "acadivo_monthly_*" -mtime +$RETENTION_DAILY -delete 2>/dev/null || true
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 BACKUP_COUNT=$(find "$BACKUP_DIR" -name "acadivo_*.sql.gz" | wc -l)

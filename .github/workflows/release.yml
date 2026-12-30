@@ -116,7 +116,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.19.0'
+          flutter-version: '3.27.4'   # same as ci.yml (the app needs >= 3.24)
           channel: stable
           cache: true
 
@@ -124,26 +124,29 @@ jobs:
         run: flutter pub get
         working-directory: apps/mobile
 
-      - name: Decode keystore
+      # android/app/build.gradle reads android/key.properties; without it a release would silently be
+      # signed with the debug key, so a missing secret stops the release here.
+      - name: Upload key
+        working-directory: apps/mobile/android
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android-keystore.jks
-        working-directory: apps/mobile
+          [ -n "$KEYSTORE" ] || { echo "::error::Add the ANDROID_KEYSTORE_* secrets first (docs/MOBILE.md)"; exit 1; }
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/upload.jks" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > key.properties
 
-      - name: Build APK
-        run: flutter build apk --release
+      # Repository variable API_BASE_URL, e.g. https://acadivo.pk/api/v1 (default: the app's built-in address).
+      - name: Build APK and AAB
         working-directory: apps/mobile
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-
-      - name: Build AAB
-        run: flutter build appbundle --release
-        working-directory: apps/mobile
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          API_BASE_URL: ${{ vars.API_BASE_URL || 'https://api.acadivo.com/api/v1' }}
+        run: |
+          flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL"
+          flutter build appbundle --release --dart-define=API_BASE_URL="$API_BASE_URL"
 
       - name: Rename APK with version
         run: |
