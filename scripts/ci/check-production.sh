@@ -2,7 +2,9 @@
 # Runs docker-compose.prod.yml the way docs/DEPLOYMENT.md describes it, on one machine, with a
 # self-signed certificate for acadivo.test, and checks what a real visitor would meet.
 set -euo pipefail
-C=(docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml --env-file .env)
+# GitHub's runner may hold port 443 on another local address (127.0.0.2), so nginx takes only ours here.
+printf 'services:\n  nginx:\n    ports: !override ["127.0.0.1:80:80", "127.0.0.1:443:443"]\n' > /tmp/ci-ports.yml
+C=(docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml -f /tmp/ci-ports.yml --env-file .env)
 D=acadivo.test
 ok() { echo "✓ $*"; }
 die() { echo "::error::$*"; "${C[@]}" ps -a; "${C[@]}" logs --tail 60; exit 1; }
