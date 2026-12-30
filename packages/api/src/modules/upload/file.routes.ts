@@ -29,7 +29,7 @@ import {
   setPlatformTenantId,
   signFileUrlsInJson,
   stripFileSignaturesDeep,
-  uploadsBaseUrl,
+  mentionsFileUrl,
   verifyFileSignature,
   viewerMayOpen,
 } from "../../utils/fileUrl";
@@ -113,7 +113,9 @@ export const serveUpload: RequestHandler = async (req: Request, res: Response, n
 
     const store = getStorage("uploads");
     if (store.driver === "s3") {
-      const direct = isPublic ? store.url(key) : store.signedGetUrl?.(key, S3_REDIRECT_SECONDS) ?? null;
+      // Public assets: the bucket / CDN address when there is one. With S3_DELIVERY=proxy (private
+      // bucket) both answers are null and the API streams the file itself.
+      const direct = isPublic ? (store.directPublicUrl ? store.directPublicUrl(key) : store.url(key)) : store.signedGetUrl?.(key, S3_REDIRECT_SECONDS) ?? null;
       if (direct) {
         res.removeHeader("Content-Disposition");
         res.setHeader("Cache-Control", isPublic ? "public, max-age=3600" : "private, no-store");
@@ -138,7 +140,6 @@ export const serveUpload: RequestHandler = async (req: Request, res: Response, n
 
 /** Sign private file URLs in every JSON response. Mount before any route. */
 export function signFileUrlsInResponses(req: Request, res: Response, next: NextFunction): void {
-  const base = uploadsBaseUrl();
   const send = res.send.bind(res);
   const json = res.json.bind(res);
   res.json = function signedJson(body?: unknown): Response {
@@ -149,7 +150,7 @@ export function signFileUrlsInResponses(req: Request, res: Response, next: NextF
       logger.error(`[files] response could not be serialised: ${(err as Error).message}`);
       return json(body);
     }
-    if (typeof text !== "string" || !text.includes(base)) return json(body);
+    if (typeof text !== "string" || !mentionsFileUrl(text)) return json(body);
     ensurePlatformTenantKnown();
     // Who is this response for? The signed-in caller, or (login / set-password) the user it logs in.
     const viewer: FileViewer = (req.user as FileViewer) ?? (res.locals.fileViewer as FileViewer) ?? null;

@@ -154,6 +154,11 @@ const envSchema = z.object({
   S3_PREFIX: z.preprocess(emptyToUndefined, z.string().optional()),
   /** "public-read" for Spaces / ACL-enabled buckets; leave empty when a bucket policy / CDN serves uploads. */
   S3_UPLOAD_ACL: z.preprocess(emptyToUndefined, z.enum(["private", "public-read"]).optional()),
+  /**
+   * How browsers get files with STORAGE_DRIVER=s3: "redirect" (presigned GET / bucket URL) or
+   * "proxy" (the API streams every file: fully private bucket without ACLs, e.g. Supabase Storage).
+   */
+  S3_DELIVERY: z.preprocess(emptyToUndefined, z.enum(["redirect", "proxy"]).default("redirect")),
 
   // Logging
   LOG_LEVEL: z.enum(["error", "warn", "info", "http", "verbose", "debug", "silly"]).default("info"),

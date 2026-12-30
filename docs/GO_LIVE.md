@@ -10,6 +10,33 @@ Urdu: [GO_LIVE.ur.md](./GO_LIVE.ur.md).
 - **Never run the demo seed (`npm run db:seed`) on the live server.** It deletes everything and creates
   demo accounts that all share one public password. (On a production server it refuses to run anyway.)
 
+## 0. Free start (optional): try it before paying for a server
+
+Acadivo can first go online **for free**, on one address like `https://acadivo.onrender.com`:
+[Render](https://render.com) runs the website and the API together, [Supabase](https://supabase.com)
+keeps the database and the files. Steps for the developer:
+[DEPLOYMENT.md → Render + Supabase (free start)](./DEPLOYMENT.md#render--supabase-free-start).
+
+What you should know before putting real school data there:
+
+- **It sleeps.** After 15 minutes without a visitor the site is switched off; the next visitor waits
+  about a minute. Reminders and other scheduled jobs do not run while it sleeps.
+- **No automatic backups.** Supabase's free plan keeps no backup of the database. Until you pay for
+  backups (or the developer takes them by hand), a mistake can lose everything.
+- **A project nobody uses for about a week is paused** by Supabase; it must be restored by hand in
+  the Supabase dashboard.
+- **It is small**: fine for showing it to a school and for a first few users, slow for a busy school.
+- **No SMS, AI or online payment yet** — those need the accounts in section 2. Until SMS is
+  connected, only you (the owner) can sign in for the first time.
+- **Your owner account:** the developer shows you one long one-time password on Render's
+  *Environment* page (`OWNER_INITIAL_PASSWORD`). Sign in on the website with `SA-0001` and it, choose
+  your own password when asked, and have the developer delete that value afterwards.
+- **Your own domain can be added later** (e.g. `acadivo.pk`) without rebuilding anything: the
+  developer adds it in Render and changes two settings.
+
+When a school starts using it every day, move to a paid plan (Render instance that never sleeps +
+Supabase with backups) or to your own server (section 1).
+
 ## 1. Domain and server (day 1)
 
 1. Buy a domain, e.g. `acadivo.pk` (PKNIC or a reseller) or `acadivo.com`.

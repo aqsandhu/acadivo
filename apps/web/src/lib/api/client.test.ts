@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { API_BASE_URL, ApiError, api, buildUrl, extractFieldErrors, onSessionExpired } from "./client";
+import { API_BASE_URL, ApiError, api, apiOrigin, buildUrl, extractFieldErrors, onSessionExpired } from "./client";
 import { tokenStore } from "./tokens";
 
 function json(status: number, body: unknown) {
@@ -173,5 +173,45 @@ describe("request", () => {
     const e = (await api.get("/x").catch((err: unknown) => err)) as ApiError;
     expect(e.isNetwork).toBe(true);
     expect(e.code).toBe("NETWORK_ERROR");
+  });
+});
+
+describe("apiOrigin (where Socket.io connects)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("is the origin of an absolute API URL", () => {
+    expect(apiOrigin()).toBe("http://localhost:5000");
+    expect(apiOrigin("https://api.acadivo.pk/api/v1")).toBe("https://api.acadivo.pk");
+    expect(apiOrigin("https://acadivo.pk:8443/api/v1/")).toBe("https://acadivo.pk:8443");
+  });
+
+  it("is the page's own origin for a relative API URL (website and API on one address)", () => {
+    expect(apiOrigin("/api/v1")).toBe(window.location.origin);
+    expect(window.location.origin).toMatch(/^https?:\/\//);
+    // anything that is neither absolute nor a rooted path keeps the old fallback
+    expect(apiOrigin("//evil.example/api/v1")).toBe("http://localhost:5000");
+    expect(apiOrigin("api/v1")).toBe("http://localhost:5000");
+  });
+
+  it("NEXT_PUBLIC_API_URL=/api/v1: requests go to the page's own address and the refresh call too", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "/api/v1/");
+    vi.resetModules();
+    const fresh = await import("./client");
+    expect(fresh.API_BASE_URL).toBe("/api/v1");
+    expect(fresh.buildUrl("/teacher/classes", { page: 2 })).toBe("/api/v1/teacher/classes?page=2");
+    expect(fresh.apiOrigin()).toBe(window.location.origin);
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ success: true, data: { ok: true } }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await fresh.api.get("/health/live");
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe("/api/v1/health/live");
+      expect(init.credentials).toBe("include"); // the refresh cookie travels on the same origin
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

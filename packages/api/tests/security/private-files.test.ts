@@ -156,6 +156,38 @@ describe("private by default (local storage)", () => {
     expect(signFileUrls({ nothing: "here" }, "internal")).toEqual({ nothing: "here" });
   });
 
+  it("after a move to a new address (FILE_URL_LEGACY_ORIGINS) files stored under the old one are handed out under the new one, signed as usual", () => {
+    const key = "acadivo/school-a/files/1_abc.pdf";
+    const old = "https://acadivo-old.onrender.com";
+    const oldUrl = `${old}/uploads/${key}`;
+    const oldPublic = `${old}/uploads/public/acadivo/school-a/images/logo.png`;
+    const viewer = { tenantId: "school-a", role: "TEACHER" };
+    // unknown origin: not ours, left alone
+    expect(keyFromFileUrl(oldUrl)).toBeNull();
+    expect(JSON.parse(signFileUrlsInJson(JSON.stringify({ a: oldUrl }), viewer)).a).toBe(oldUrl);
+    process.env.FILE_URL_LEGACY_ORIGINS = ` ${old}/ , not a url, ftp://files.example.pk`;
+    try {
+      expect(keyFromFileUrl(oldUrl)).toBe(key);
+      expect(keyFromFileUrl(`${oldUrl}?exp=1&sig=zzz`)).toBe(key);
+      expect(keyFromFileUrl("ftp://files.example.pk/uploads/x.png")).toBeNull();
+      const out = JSON.parse(signFileUrlsInJson(JSON.stringify({ a: oldUrl, pub: oldPublic, text: `see ${oldUrl}`, now: canonicalFileUrl(key) }), viewer));
+      expect(out.a).toBe(signedFileUrl(key)); // current address + fresh signature
+      expect(out.a.startsWith(`${process.env.API_URL}/uploads/`)).toBe(true);
+      expect(out.pub).toBe(canonicalFileUrl("public/acadivo/school-a/images/logo.png"));
+      expect(out.text).toBe(`see ${oldUrl}`);
+      expect(out.now).toBe(out.a);
+      // another school still gets nothing it can open — and no signature
+      expect(JSON.parse(signFileUrlsInJson(JSON.stringify({ a: oldUrl }), { tenantId: "school-b", role: "TEACHER" })).a).toBe(canonicalFileUrl(key));
+      // realtime payloads and what clients send back
+      expect(signFileUrls({ imageUrl: oldUrl }, "internal").imageUrl).toBe(signedFileUrl(key));
+      expect(signFileUrls(oldPublic, "internal")).toBe(canonicalFileUrl("public/acadivo/school-a/images/logo.png"));
+      expect(stripFileSignature(`${oldUrl}?exp=1&sig=zzz`)).toBe(canonicalFileUrl(key));
+    } finally {
+      delete process.env.FILE_URL_LEGACY_ORIGINS;
+    }
+    expect(keyFromFileUrl(oldUrl)).toBeNull();
+  });
+
   it("public assets are opt-in, images only, management only", async () => {
     const principal = await loginAs("PRINCIPAL", { tenant: teacher.tenant });
     const logo = await upload(principal, "image", PNG, "logo.png", "image/png", "?visibility=public");
@@ -255,6 +287,34 @@ describe("S3 driver", () => {
     expect(got.headers["content-disposition"]).toMatch(/^attachment/);
     expect(Buffer.from(got.body).toString()).toContain("secret homework");
     expect((await request(app).get(`/uploads/${keyFromFileUrl(res.body.data.url)}`)).status).toBe(403);
+  });
+
+  it("S3_DELIVERY=proxy (private bucket, e.g. Supabase Storage): the API streams private AND public files; no redirect, no bucket address anywhere", async () => {
+    const s3 = fakeS3();
+    __setStorage("uploads", new S3Storage("uploads", s3, { bucket: "acadivo-files", region: "ap-southeast-1", prefix: "prod", endpoint: "https://abcdefgh.storage.supabase.co/storage/v1/s3", forcePathStyle: true, delivery: "proxy", credentials: { accessKeyId: "AKIAEXAMPLE", secretAccessKey: "secretsecret" } }));
+    const principal = await loginAs("PRINCIPAL");
+
+    const doc = await upload(principal, "document", PDF, "marks.pdf", "application/pdf");
+    expect(doc.status).toBe(201);
+    expect(doc.body.data.url.startsWith(`${process.env.API_URL}/uploads/acadivo/`)).toBe(true);
+    const got = await request(app).get(pathOf(doc.body.data.url)).redirects(0);
+    expect(got.status).toBe(200); // streamed, although static keys exist
+    expect(got.headers["content-type"]).toBe("application/pdf");
+    expect(Buffer.from(got.body).toString()).toContain("secret homework");
+    expect((await request(app).get(`/uploads/${keyFromFileUrl(doc.body.data.url)}`)).status).toBe(403); // still private
+
+    const logo = await upload(principal, "image", PNG, "logo.png", "image/png", "?visibility=public");
+    expect(logo.status).toBe(201);
+    const put = s3.calls.filter((c) => c.name === "PutObjectCommand").pop()!;
+    expect(put.input.ACL).toBeUndefined();
+    expect(String(put.input.Key)).toContain("/uploads/public/acadivo/");
+    expect(logo.body.data.url).toMatch(new RegExp(`^${process.env.API_URL}/uploads/public/acadivo/[^?]+\\.png$`)); // the API's address, unsigned
+    const open = await request(app).get(pathOf(logo.body.data.url)).redirects(0);
+    expect(open.status).toBe(200);
+    expect(open.headers["content-type"]).toBe("image/png");
+    expect(open.headers["cache-control"]).toBe("public, max-age=604800");
+    expect(Buffer.compare(open.body, PNG)).toBe(0);
+    expect(JSON.stringify([doc.body, logo.body])).not.toContain("supabase");
   });
 
   it("public assets get the public ACL and the bucket / CDN address", async () => {

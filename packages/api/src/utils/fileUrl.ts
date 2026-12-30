@@ -51,6 +51,46 @@ export function uploadsBaseUrl(): string {
   return `${env.API_URL.replace(/\/$/, "")}/uploads/`;
 }
 
+/**
+ * Former public addresses of this API (FILE_URL_LEGACY_ORIGINS, comma separated origins), e.g. the
+ * host's own URL after a custom domain was added. File URLs stored under them are still recognised
+ * and are handed out under the current API_URL (signed as usual), so moving to a new domain needs
+ * no data migration.
+ */
+let legacyRaw: string | undefined;
+let legacyBases: string[] = [];
+function legacyUploadBases(): string[] {
+  const raw = process.env.FILE_URL_LEGACY_ORIGINS ?? "";
+  if (raw !== legacyRaw) {
+    legacyRaw = raw;
+    const current = uploadsBaseUrl();
+    legacyBases = [];
+    for (const item of raw.split(",")) {
+      try {
+        const u = new URL(item.trim());
+        if (u.protocol !== "https:" && u.protocol !== "http:") continue;
+        const base = `${u.origin}/uploads/`;
+        if (base !== current && !legacyBases.includes(base)) legacyBases.push(base);
+      } catch {
+        /* not a URL: ignored */
+      }
+    }
+  }
+  return legacyBases;
+}
+
+/** The base (current or former) that `value` starts with, or null. */
+function fileUrlBaseOf(value: string): string | null {
+  const current = uploadsBaseUrl();
+  if (value.startsWith(current)) return current;
+  return legacyUploadBases().find((b) => value.startsWith(b)) ?? null;
+}
+
+/** Cheap pre-check: can this text hold one of our file URLs? */
+export function mentionsFileUrl(text: string): boolean {
+  return text.includes(uploadsBaseUrl()) || legacyUploadBases().some((b) => text.includes(b));
+}
+
 export function isPublicKey(key: string): boolean {
   return key.startsWith(PUBLIC_KEY_PREFIX);
 }
@@ -84,8 +124,8 @@ export function signedFileUrl(key: string, nowMs = Date.now()): string {
 
 /** The storage key if `value` is a URL of a file stored by this API (signed or not), else null. */
 export function keyFromFileUrl(value: string): string | null {
-  const base = uploadsBaseUrl();
-  if (!value.startsWith(base)) return null;
+  const base = fileUrlBaseOf(value);
+  if (base === null) return null;
   const rest = value.slice(base.length).split(/[?#]/)[0];
   if (!rest) return null;
   try {
@@ -130,11 +170,12 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 let valueRe: RegExp | null = null;
 let valueReBase = "";
 function fileValueRegex(): RegExp {
-  const base = uploadsBaseUrl();
-  if (!valueRe || valueReBase !== base) {
-    valueReBase = base;
+  const bases = [uploadsBaseUrl(), ...legacyUploadBases()];
+  const cacheKey = bases.join("|");
+  if (!valueRe || valueReBase !== cacheKey) {
+    valueReBase = cacheKey;
     // A whole JSON string value that is one of our file URLs (never a URL inside longer text).
-    valueRe = new RegExp(`"${escapeRe(base)}[^"\\\\\\s]+"`, "g");
+    valueRe = new RegExp(`"(?:${bases.map(escapeRe).join("|")})[^"\\\\\\s]+"`, "g");
   }
   return valueRe;
 }
@@ -144,10 +185,13 @@ function fileValueRegex(): RegExp {
  * it). Works on the serialised text so it is independent of the shape of the payload.
  */
 export function signFileUrlsInJson(json: string, viewer: FileViewer, nowMs = Date.now()): string {
-  if (!json.includes(uploadsBaseUrl())) return json;
+  if (!mentionsFileUrl(json)) return json;
+  const current = uploadsBaseUrl();
   return json.replace(fileValueRegex(), (quoted) => {
     const key = keyFromFileUrl(quoted.slice(1, -1));
-    if (key === null || isPublicKey(key)) return quoted;
+    if (key === null) return quoted;
+    // Public assets need no signature; one stored under a former address moves to the current one.
+    if (isPublicKey(key)) return quoted.startsWith(current, 1) ? quoted : `"${canonicalFileUrl(key)}"`;
     if (!viewerMayOpen(key, viewer)) return `"${canonicalFileUrl(key)}"`;
     return `"${signedFileUrl(key, nowMs)}"`;
   });
@@ -158,7 +202,9 @@ export function signFileUrls<T>(payload: T, viewer: FileViewer, nowMs = Date.now
   if (payload === null || payload === undefined) return payload;
   if (typeof payload === "string") {
     const key = keyFromFileUrl(payload);
-    if (key === null || isPublicKey(key) || !viewerMayOpen(key, viewer)) return payload;
+    if (key === null) return payload;
+    if (isPublicKey(key)) return (payload.startsWith(uploadsBaseUrl()) ? payload : canonicalFileUrl(key)) as unknown as T;
+    if (!viewerMayOpen(key, viewer)) return payload;
     return signedFileUrl(key, nowMs) as unknown as T;
   }
   if (typeof payload !== "object") return payload;
@@ -168,7 +214,7 @@ export function signFileUrls<T>(payload: T, viewer: FileViewer, nowMs = Date.now
   } catch {
     return payload;
   }
-  if (!json || !json.includes(uploadsBaseUrl())) return payload;
+  if (!json || !mentionsFileUrl(json)) return payload;
   return JSON.parse(signFileUrlsInJson(json, viewer, nowMs)) as T;
 }
 

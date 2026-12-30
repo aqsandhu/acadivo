@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { proxy, routeFor } from "./proxy";
-import { buildCsp, createNonce, originOf, parseOrigins } from "@/lib/security/csp";
+import { buildCsp, createNonce, originOf, parseOrigins, requestOrigin } from "@/lib/security/csp";
 
 function req(path: string, role?: string) {
   const headers = new Headers();
@@ -82,6 +82,53 @@ describe("proxy security headers", () => {
     expect(d["img-src"]).toContain("https://cdn.acadivo.pk");
     expect(d["script-src"]).not.toContain("'unsafe-eval'");
     expect(d["upgrade-insecure-requests"]).toEqual([]);
+  });
+
+  it("API on the website's own address (NEXT_PUBLIC_API_URL=/api/v1): 'self' plus the page's own websocket origin, from the visitor's host", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "/api/v1");
+    vi.stubEnv("NODE_ENV", "production");
+    const behindProxy = (headers: Record<string, string>) => proxy(new NextRequest(new URL("/login", "http://127.0.0.1:3000"), { headers: new Headers(headers) }));
+
+    // behind the single-port gateway / a load balancer: Host + X-Forwarded-Proto say what the visitor used
+    const res = behindProxy({ host: "acadivo.onrender.com", "x-forwarded-proto": "https" });
+    const csp = res.headers.get("content-security-policy")!;
+    const d = directives(csp);
+    expect(d["connect-src"]).toEqual(["'self'", "wss://acadivo.onrender.com"]);
+    expect(d["img-src"]).toEqual(expect.arrayContaining(["'self'", "data:", "blob:"]));
+    expect(d["upgrade-insecure-requests"]).toEqual([]);
+    expect(csp).not.toMatch(/127\.0\.0\.1|localhost/);
+
+    // plain http (a LAN test box): ws://, and no upgrade that would break it
+    const plain = directives(behindProxy({ host: "192.168.1.20:8080" }).headers.get("content-security-policy")!);
+    expect(plain["connect-src"]).toEqual(["'self'", "ws://192.168.1.20:8080"]);
+    expect(plain["upgrade-insecure-requests"]).toBeUndefined();
+
+    // a forged Host can never put text into the policy
+    for (const host of ["evil.example; script-src *", "a b", "x,y", "host/path", "'self'", ""]) {
+      const forged = behindProxy({ host, "x-forwarded-proto": "https" }).headers.get("content-security-policy")!;
+      expect(directives(forged)["connect-src"]).toEqual(["'self'"]);
+      expect(directives(forged)["script-src"]).not.toContain("*");
+    }
+  });
+
+  it("requestOrigin: host[:port] only, scheme from the proxy header or the request", () => {
+    expect(requestOrigin("Acadivo.PK", "https")).toBe("https://acadivo.pk");
+    expect(requestOrigin("acadivo.pk:8443", "https, http")).toBe("https://acadivo.pk:8443");
+    expect(requestOrigin("acadivo.pk", null, "https:")).toBe("https://acadivo.pk");
+    expect(requestOrigin("acadivo.pk", undefined)).toBe("http://acadivo.pk");
+    expect(requestOrigin("acadivo.pk", "gopher")).toBe("http://acadivo.pk");
+    expect(requestOrigin("[::1]:3000", "http")).toBe("http://[::1]:3000");
+    for (const bad of [null, undefined, "", "a b", "a;b", "a/b", "a@b", "-a.pk", "a..pk", "a.pk:999999", "a.pk:", "*.pk"]) expect(requestOrigin(bad, "https")).toBeNull();
+  });
+
+  it("an absolute API URL keeps the old behaviour whatever the request host is", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.acadivo.pk/api/v1");
+    vi.stubEnv("NODE_ENV", "production");
+    const res = proxy(new NextRequest(new URL("/login", "http://127.0.0.1:3000"), { headers: new Headers({ host: "acadivo.pk", "x-forwarded-proto": "https" }) }));
+    expect(directives(res.headers.get("content-security-policy")!)["connect-src"]).toEqual(["'self'", "https://api.acadivo.pk", "wss://api.acadivo.pk"]);
+    expect(buildCsp({ nonce: "n", apiUrl: "/api/v1" })).toContain("connect-src 'self';"); // no request origin known → just 'self'
+    expect(buildCsp({ nonce: "n", apiUrl: "/api/v1", selfOrigin: "https://acadivo.pk" })).toContain("connect-src 'self' wss://acadivo.pk;");
+    expect(buildCsp({ nonce: "n", apiUrl: "/api/v1", selfOrigin: "https://acadivo.pk", dev: true })).not.toContain("upgrade-insecure-requests");
   });
 
   it("follows a self-hosted map tile server from NEXT_PUBLIC_MAP_TILE_URL (subdomain shards included)", () => {
