@@ -147,14 +147,14 @@ jobs:
         run: |
           flutter pub get
           flutter build apk --debug --target integration_test/app_test.dart \
-            --dart-define=API_BASE_URL=http://10.0.2.2:5000/api/v1 --dart-define=E2E_LANG=${{ matrix.lang }} ${{ matrix.roles }}
+            --dart-define=API_BASE_URL=http://10.0.2.2:5000/api/v1 --dart-define=E2E_LANG=${{ matrix.lang }}
 
       - name: Start the emulator
         run: scripts/ci/start-emulator.sh ${{ matrix.api }}
 
       - name: Every role, every feature, on the phone
         working-directory: apps/mobile
-        run: ../../scripts/ci/app-on-emulator.sh ${{ matrix.lang }}
+        run: ../../scripts/ci/app-on-emulator.sh ${{ matrix.lang }} ${{ matrix.roles }}
 
       - name: Release build starts (shrunk code)
         if: matrix.release
