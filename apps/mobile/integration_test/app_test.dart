@@ -7,6 +7,8 @@
 //     --dart-define=API_BASE_URL=http://10.0.2.2:5000/api/v1 --dart-define=E2E_LANG=ur
 //
 // It changes data: use a throw-away database. Run by .github/workflows/system-check.yml.
+import 'dart:async';
+
 import 'package:acadivo/constants/api_constants.dart';
 import 'package:acadivo/features/attendance/mark_attendance.dart';
 import 'package:acadivo/features/auth/login_screen.dart';
@@ -42,6 +44,12 @@ const _roles = {
   'driver': 'DRV-LHR001-0001',
   'alumni': 'ALM-LHR001-0031',
 };
+
+/// Also straight to the phone's log (tag `flutter`): the test framework keeps ordinary prints until the end.
+void _say(String line) {
+  Zone.root.print(line);
+  debugPrint(line);
+}
 
 final _problems = <String>[];
 String _where = 'start';
@@ -101,7 +109,7 @@ extension on WidgetTester {
 
 Future<void> _signIn(WidgetTester t, String role) async {
   _where = '$role: sign-in';
-  debugPrint('E2E ▶ $_where');
+  _say('E2E ▶ $_where');
   await t.waitFor(find.byType(LoginScreen));
   await t.enterText(find.byKey(const Key('login-id')), _roles[role]!);
   await t.enterText(find.byKey(const Key('login-password')), _password);
@@ -161,7 +169,7 @@ Future<int> _walkFeatures(WidgetTester t, String role) async {
     }
     seen.add(next);
     _where = '$role: ${next.replaceFirst('more-feature-', '')}';
-    debugPrint('E2E ▶ $_where');
+    _say('E2E ▶ $_where');
     final row = find.byKey(ValueKey(next));
     await t.ensureVisible(row);
     await t.wait(200);
@@ -181,7 +189,7 @@ Future<int> _walkFeatures(WidgetTester t, String role) async {
 
 Future<void> _markAttendance(WidgetTester t) async {
   _where = 'teacher: mark attendance';
-  debugPrint('E2E ▶ $_where');
+  _say('E2E ▶ $_where');
   await _tab(t, more: false);
   await _tab(t, more: true);
   final row = find.byKey(const Key('more-feature-attendance'));
@@ -202,7 +210,7 @@ Future<void> _markAttendance(WidgetTester t) async {
 
 Future<void> _notificationArrives(WidgetTester t) async {
   _where = 'teacher: live notification';
-  debugPrint('E2E ▶ $_where');
+  _say('E2E ▶ $_where');
   final title = 'E2E ${DateTime.now().millisecondsSinceEpoch}';
   final principal = await _apiAs(_roles['principal']!);
   await principal.post<dynamic>('/principal/notifications', data: {
@@ -225,7 +233,7 @@ Future<void> _notificationArrives(WidgetTester t) async {
 
 Future<void> _driverTrip(WidgetTester t) async {
   _where = 'driver: start a trip';
-  debugPrint('E2E ▶ $_where');
+  _say('E2E ▶ $_where');
   await _tab(t, more: false);
   final start = find.byWidgetPredicate((w) => w is InkWell && w.onTap != null && w.child is ConstrainedBox);
   await t.tapOn(start);
@@ -241,13 +249,13 @@ Future<void> _driverTrip(WidgetTester t) async {
     final trip = me['activeTrip'] as Map?;
     if (trip?['last'] != null) last = '${trip!['last']}';
   }
-  debugPrint('E2E   last position on the server: $last');
+  _say('E2E   last position on the server: $last');
   expect(last, isNotEmpty, reason: 'the van position from the phone GPS must reach the server');
 }
 
 Future<void> _parentSeesVan(WidgetTester t) async {
   _where = 'parent: van on the map';
-  debugPrint('E2E ▶ $_where');
+  _say('E2E ▶ $_where');
   await _tab(t, more: true);
   final row = find.byKey(const Key('more-feature-transport'));
   await t.scrollTo(row);
@@ -257,7 +265,7 @@ Future<void> _parentSeesVan(WidgetTester t) async {
   if (_tiles) {
     int loaded() => find.descendant(of: find.byType(VanMap), matching: find.byWidgetPredicate((w) => w is RawImage && w.image != null)).evaluate().length;
     final ok = await t.until(() => loaded() >= 2, seconds: 45);
-    debugPrint('E2E   map tiles drawn: ${loaded()}');
+    _say('E2E   map tiles drawn: ${loaded()}');
     expect(ok, isTrue, reason: 'real OpenStreetMap tiles must appear under the van');
   }
   await _back(t);
@@ -275,7 +283,7 @@ void main() {
       if (d.library == 'image resource service') return; // a picture that is not there has its own placeholder
       if (!_device && first.startsWith('SocketException')) return; // no system bus on a bare test machine
       _problems.add('[$_where] $first');
-      debugPrint('E2E ✗ [$_where] $first\n${d.stack.toString().split('\n').where((l) => l.contains('package:acadivo')).take(5).join('\n')}');
+      _say('E2E ✗ [$_where] $first\n${d.stack.toString().split('\n').where((l) => l.contains('package:acadivo')).take(5).join('\n')}');
     };
     addTearDown(() => FlutterError.onError = before);
 
@@ -309,14 +317,14 @@ void main() {
         await driver.post<dynamic>('/transport/driver/trips/$id/end');
       }
       final n = await _walkFeatures(t, role);
-      debugPrint('E2E ✓ $role: $n features opened');
+      _say('E2E ✓ $role: $n features opened');
       expect(n, greaterThan(0), reason: '$role has features');
       opened += n;
       if (role == 'driver') await _driverTrip(t);
       _where = '$role: sign-out';
       await _signOut(t);
     }
-    debugPrint('E2E ✓ all roles: $opened features opened, ${_problems.length} problems');
+    _say('E2E ✓ all roles: $opened features opened, ${_problems.length} problems');
     FlutterError.onError = before;
     expect(_problems, isEmpty, reason: _problems.join('\n'));
   }, timeout: const Timeout(Duration(minutes: 25)));
