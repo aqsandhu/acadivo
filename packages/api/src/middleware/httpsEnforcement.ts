@@ -1,7 +1,8 @@
 /**
  * @file src/middleware/httpsEnforcement.ts
- * @description HTTPS enforcement + HSTS. Active only in production; health probes are exempt so
- * load balancers can check the container over plain HTTP.
+ * @description HTTPS enforcement + HSTS. Active only in production; health probes and the metrics
+ * (bearer token required) are exempt: load balancers and Prometheus reach the container directly, over
+ * plain HTTP inside the server's own network. From outside, nginx sends plain HTTP to HTTPS first.
  */
 
 import { Request, Response, NextFunction } from "express";
@@ -9,7 +10,7 @@ import { env } from "../config/env";
 
 export function enforceHTTPS(req: Request, res: Response, next: NextFunction) {
   if (env.NODE_ENV !== "production") return next();
-  if (req.path === "/health" || req.path.startsWith("/api/v1/health")) return next();
+  if (req.path === "/health" || req.path.startsWith("/api/v1/health") || req.path === "/api/v1/metrics") return next();
 
   const proto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
   if (req.secure || proto === "https") {
