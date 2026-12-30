@@ -11,6 +11,8 @@ adb logcat -c
 adb shell am start -W -n $pkg/com.acadivo.acadivo.MainActivity
 sleep 20
 adb shell pidof $pkg >/dev/null || { adb logcat -d | grep -A25 'FATAL EXCEPTION'; exit 1; }
-adb logcat -d | grep -E "FATAL EXCEPTION|E flutter" && exit 1
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb shell cat /sdcard/ui.xml | grep -q "$pkg" || { echo "the app is not on the screen"; exit 1; }
+if adb logcat -d | grep -E "FATAL EXCEPTION|E flutter"; then echo "::error::errors in the release build"; exit 1; fi
+# (into a variable: `… | grep -q` closes the pipe early and pipefail would call that a failure)
+top=$(adb shell dumpsys activity activities | grep -E 'ResumedActivity' || true)
+echo "$top" | grep "$pkg" >/dev/null || { echo "::error::the app is not on the screen: $top"; exit 1; }
 echo "✓ release build opens"
