@@ -26,8 +26,17 @@ if ! grep -q 'E2E ▶' /tmp/phone.log; then
   adb logcat -d | grep -iE "flutter|FATAL|AndroidRuntime|$pkg" | tail -80
   kill $run 2>/dev/null
 fi
+# On a failure: what the phone itself says about GPS, and no endless wait for a test that stopped.
+( while kill -0 $run 2>/dev/null; do sleep 5
+    grep -q 'E2E ✗' /tmp/phone.log || continue
+    echo "location now: mode $(adb shell settings get secure location_mode) providers $(adb shell settings get secure location_providers_allowed)"
+    adb shell dumpsys location | grep -iE 'enabled|provider|allowed' | head -30
+    adb shell dumpsys package $pkg | grep -E 'LOCATION' | head
+    adb logcat -d | grep -iE 'geolocator|location' | tail -40 | cut -c1-220
+    sleep 120; kill $run 2>/dev/null; break
+  done ) & watch=$!
 wait $run
 code=$?
-kill $helper $shots $show $phone 2>/dev/null
+kill $watch $helper $shots $show $phone 2>/dev/null
 grep -vE '^ *$|E2E ▶' /tmp/app-test.log | tail -60
 exit $code
