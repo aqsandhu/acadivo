@@ -21,7 +21,7 @@ services:
     buildCommand: bash scripts/render-build.sh
     startCommand: bash scripts/render-start.sh
     healthCheckPath: /api/v1/health/live
-    autoDeployTrigger: commit
+    autoDeployTrigger: "off" # pushes do not build by themselves (500 free build minutes a month): deploy from the dashboard
     envVars:
       # ── Fixed, not secret ──
       - key: NODE_VERSION
