@@ -12,6 +12,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -71,10 +72,32 @@ abstract class LocationSource {
 class GeolocatorSource implements LocationSource {
   const GeolocatorSource();
 
+  static const _phone = MethodChannel('acadivo/location');
+
+  /// True when Google Play services say "off" while the phone's own GPS is on (old or broken Play
+  /// services). Positions are then taken from Android directly.
+  static bool _direct = false;
+
+  Future<bool> _gpsOn() async {
+    _direct = false;
+    try {
+      if (await Geolocator.isLocationServiceEnabled()) return true;
+    } on PlatformException {
+      // Play services could not answer: ask the phone below.
+    }
+    if (defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      _direct = await _phone.invokeMethod<bool>('gpsOn') ?? false;
+    } on Exception {
+      _direct = false;
+    }
+    return _direct;
+  }
+
   @override
   Future<LocationAccess> ensureAccess() async {
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) return LocationAccess.serviceOff;
+      if (!await _gpsOn()) return LocationAccess.serviceOff;
       var p = await Geolocator.checkPermission();
       if (p == LocationPermission.denied) p = await Geolocator.requestPermission();
       return switch (p) {
@@ -96,6 +119,7 @@ class GeolocatorSource implements LocationSource {
           accuracy: LocationAccuracy.high,
           distanceFilter: filter,
           intervalDuration: const Duration(seconds: 10),
+          forceLocationManager: _direct,
           foregroundNotificationConfig: ForegroundNotificationConfig(
             notificationTitle: title,
             notificationText: text,
