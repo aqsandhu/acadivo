@@ -874,7 +874,7 @@ void writeFlows(String? skip) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     expect(refreshed, greaterThanOrEqualTo(1));
-  }, skip: skip);
+  }, skip: skip ?? (ApiConstants.baseUrl == _base ? null : 'pass --dart-define=API_BASE_URL=\$ACADIVO_LIVE_API to test the socket'));
 
   // Needs the socket origin at compile time:
   //   flutter test --dart-define=API_BASE_URL=$ACADIVO_LIVE_API test/live_api_test.dart
