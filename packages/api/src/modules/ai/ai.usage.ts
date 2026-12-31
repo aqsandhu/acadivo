@@ -1,15 +1,18 @@
 /** Monthly AI usage accounting per tenant (requests, tokens, estimated cost) and quota reservation. */
 import { prisma } from "../../lib/prisma";
+import { schoolDateKey, schoolDayBounds } from "../academic-common/dates";
 
 export type UsageScope = "TEACHER" | "STUDENT";
 
 export function monthKey(d = new Date()): string {
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  return schoolDateKey(d).slice(0, 7); // the school's month (Asia/Karachi), like the students' daily limit
 }
 
-/** First instant of next month (UTC) — when institution quotas reset. */
+/** First instant of next month at the school — when institution quotas reset. */
 export function nextMonthStart(d = new Date()): Date {
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
+  const [y, m] = monthKey(d).split("-").map(Number) as [number, number];
+  const next = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+  return schoolDayBounds(next).start;
 }
 
 export async function getUsage(tenantId: string, scope: UsageScope, month = monthKey()) {

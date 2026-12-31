@@ -125,6 +125,7 @@ export const ROLE_MATRIX: Record<string, string> = {
   "PUT /api/v1/principal/notices/:id": "PR",
   "PATCH /api/v1/principal/notices/:id/pin": "PR",
   "POST /api/v1/principal/notices/:id/archive": "PR",
+  "POST /api/v1/principal/notices/:id/unarchive": "PR",
   "DELETE /api/v1/principal/notices/:id": "PR",
   "GET /api/v1/principal/announcements": "PR",
   "POST /api/v1/principal/announcements": "PR",

@@ -147,11 +147,11 @@ describe("canteen wallet", () => {
     for (const amount of [0, -5, 100001]) expect((await post(S.admin, `${C}/wallets/${S.s1.id}/topup`, { amount })).status).toBe(400);
   });
 
-  it("PKR amounts are kept to the paisa (2 decimals), never more", async () => {
-    const res = await post(S.parent1, `${C}/wallets/${S.s1.id}/topup-online`, { amount: 100.005, method: "JAZZCASH" });
-    expect(res.status).toBe(201);
-    const t = await prisma.canteenWalletTxn.findUniqueOrThrow({ where: { id: res.body.data.transactionId } });
-    expect(t.amount.toString()).toMatch(/^100(\.0+|\.01)?$/);
+  it("canteen money is whole rupees: an amount with paisa is refused, never rounded", async () => {
+    for (const amount of [100.005, 100.5]) {
+      const res = await post(S.parent1, `${C}/wallets/${S.s1.id}/topup-online`, { amount, method: "JAZZCASH" });
+      expect([amount, res.status]).toEqual([amount, 400]);
+    }
   });
 
   it("15 simultaneous confirmations credit the wallet once", async () => {

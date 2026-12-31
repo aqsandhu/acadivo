@@ -4,9 +4,13 @@ import request from "supertest";
 const app = buildApp();
 const SA = "/api/v1/super-admin";
 const day = (offset: number) => {
-  const d = new Date();
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1 + offset));
+  // the school's month (Pakistan), which starts five hours before the UTC month does
+  const [y, m] = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date()).split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(y, m - 1, 1 + offset));
 };
+
+/** On the 1st of a month only one school day of it has come yet: the second one (absent) does not count. */
+const secondDay = day(1).getTime() <= Date.now() + 5 * 3_600_000;
 
 /** Plan section 13: every person's school data is accessible to the super admin (read-only, audited). */
 describe("super-admin: a person's school data (USERS_DATA_VIEW)", () => {
@@ -53,7 +57,7 @@ describe("super-admin: a person's school data (USERS_DATA_VIEW)", () => {
     expect(d.school).toMatchObject({ id: s.tenantId, code: s.code });
     expect(d.student.class.name).toBe("Class 9");
     expect(d.student.parents).toEqual([expect.objectContaining({ id: s.parents[0].id, relation: "FATHER", isPrimary: true })]);
-    expect(d.student.attendance.summary).toMatchObject({ present: 1, absent: 1, total: 2, percentage: 50 });
+    expect(d.student.attendance.summary).toMatchObject(secondDay ? { present: 1, absent: 1, total: 2, percentage: 50 } : { present: 1, absent: 0, total: 1, percentage: 100 });
     expect(d.student.results).toEqual([expect.objectContaining({ term: "FIRST", percentage: 81, grade: "A", isPublished: false })]);
     expect(d.student.fees.totals).toMatchObject({ billed: 3000, paid: 1000, balance: 2000, overdue: 2000 });
     expect(d.student.fees.records).toEqual([expect.objectContaining({ name: "Monthly fee", balance: 2000, isOverdue: true })]);
@@ -71,13 +75,13 @@ describe("super-admin: a person's school data (USERS_DATA_VIEW)", () => {
     expect(two.activity).toMatchObject({ homeworkPosted: 1, attendanceSessionsMarked: 0 });
     const one = (await get(s.teacher.id).expect(200)).body.data.teacher;
     expect(one.classTeacherOf.class.name).toBe("Class 9");
-    expect(one.activity).toMatchObject({ homeworkPosted: 0, attendanceSessionsMarked: 2 });
+    expect(one.activity).toMatchObject({ homeworkPosted: 0, attendanceSessionsMarked: secondDay ? 2 : 1 });
   });
 
   it("parent: own children with attendance and dues, nothing of other families or schools", async () => {
     const d = (await get(s.parents[0].id).expect(200)).body.data.parent;
     expect(d.children).toHaveLength(1);
-    expect(d.children[0]).toMatchObject({ id: s.students[0].id, relation: "FATHER", class: { name: "Class 9" }, attendance: { present: 1, absent: 1 }, fees: { balance: 2000, overdue: 2000 } });
+    expect(d.children[0]).toMatchObject({ id: s.students[0].id, relation: "FATHER", class: { name: "Class 9" }, attendance: { present: 1, absent: secondDay ? 1 : 0 }, fees: { balance: 2000, overdue: 2000 } });
     expect(d.totals).toEqual({ balance: 2000, overdue: 2000 });
     const clean = (await get(s.parents[1].id).expect(200)).body.data.parent;
     expect(clean.totals).toEqual({ balance: 0, overdue: 0 });

@@ -324,7 +324,7 @@ describe("super admin — AI settings and usage", () => {
   });
 
   it("reports usage per school and per tier with a cost estimate", async () => {
-    const month = new Date().toISOString().slice(0, 7);
+    const month = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 7) /* the month in Pakistan */;
     await prisma.aiUsage.create({ data: { tenantId: other.tenantId, month, scope: "TEACHER", requests: 12, inputTokens: 4000, outputTokens: 6000, costMicroUsd: BigInt(2_500_000) } });
     await prisma.aiUsage.create({ data: { tenantId: other.tenantId, month, scope: "STUDENT", requests: 3, inputTokens: 900, outputTokens: 600, costMicroUsd: BigInt(500_000) } });
     const res = await request(app).get(`${SA}/ai/usage`).set(pauth(owner)).expect(200);

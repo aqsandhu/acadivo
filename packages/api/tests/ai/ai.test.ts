@@ -18,7 +18,7 @@ let sc: School;
 let other: School;
 let owner: PUser;
 
-const month = () => new Date().toISOString().slice(0, 7);
+const month = () => new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 7) /* the month in Pakistan */;
 const teacherUsage = async (tenantId: string) => (await prisma.aiUsage.findFirst({ where: { tenantId, month: month(), scope: "TEACHER" } }))?.requests ?? 0;
 const lastCall = () => mockAiCalls[mockAiCalls.length - 1];
 const sentText = (c = lastCall()) => `${c.system}\n${c.messages.map((m) => m.content).join("\n")}`;

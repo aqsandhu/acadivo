@@ -7,6 +7,7 @@
  *   - suggestSchoolCode                                            (LHR001, KHI004, …)
  */
 
+import { schoolDateKey } from "../academic-common/dates";
 import { getRequestContext, markExplicitAudit } from "../../lib/requestContext";
 import { NextFunction, Request, Response } from "express";
 import { AuditAction, AuditSeverity, Prisma } from "@prisma/client";
@@ -111,7 +112,7 @@ export const FREE_FALLBACK_LIMITS = {
 };
 
 function monthKey(d = new Date()): string {
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  return schoolDateKey(d).slice(0, 7); // the month in Pakistan: SMS counts start again at the school's midnight
 }
 
 export async function getTenantLimits(tenantId: string): Promise<TenantLimits> {
