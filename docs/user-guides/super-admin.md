@@ -49,6 +49,15 @@ Schools buy a plan themselves on their **Plan & billing** page. Until an online 
 (JazzCash / EasyPaisa) is connected, a school's **Go to payment** fails with "Online payment is not set up on this server yet":
 take the payment by bank transfer and set the plan on the school → **Subscription** → **Change plan**.
 
+## Super cashiers and cash
+
+- Menu → **Super cashiers and cash** → **Super cashiers** → add one: name, mobile, email and a temporary password.
+  The ID looks like `SC-0001`. It needs the *Manage super admins* permission.
+- A super cashier takes the payments for plans that schools and students buy **from Acadivo**, at the plan's price.
+  They never see a school's own fees, students' records or a school's cash.
+- Confirm their closed drawers, and approve or reject their take-back requests. Approving takes the plan period back,
+  unless something newer was bought on top.
+
 ## AI & pricing
 
 **AI & pricing** (permission: manage subscriptions) has two tabs.

@@ -43,7 +43,7 @@ The caller's own tenant decides whose cash it is: SA and SC only ever see the pl
 | POST `/sessions/:id/confirm` | O SA | `{ receivedAmount, note? }` note needed when it differs from counted (`DIFFERENCE_NOTE_REQUIRED`) | Session. 409 `NOT_CLOSED`, `ALREADY_CONFIRMED` |
 | GET `/entries` | C SC (own) O SA (all) | `direction, source, cashierId, sessionId, from, to, page, limit` | Entry[] + meta `{ …, totalIn, totalOut }` |
 | POST `/entries` | C SC | `{ source: "OTHER_INCOME"\|"EXPENSE"\|"BANK_DEPOSIT"\|"REFUND", amount, description, partyName?, reference? }` (reference needed for BANK_DEPOSIT) | Entry (201), with voucherNumber. 409 `NOT_ENOUGH_CASH`, `CASH_DRAWER_CLOSED` |
-| GET `/daybook` | C SC O SA | `date` (default today) | `{ date, totals: { received, cash, nonCash, expenses, deposits, refunds, reversed }, byMethod: [{ method, amount, count }], bySource: [{ source, amount, count }], byReceiver: [{ userId, name, uniqueId, role, amount, count }] (`userId` null = paid online), sessions: Session[], receipts: Receipt[] (latest 200) }`. C/SC get only their own receipts and drawers |
+| GET `/daybook` | C SC O SA | `date` (default today) | `{ date, totals: { received, cash, nonCash, otherIncome, expenses, deposits, refunds, reversed }, byMethod: [{ method, amount, count }], bySource: [{ source, amount, count }], byReceiver: [{ userId, name, uniqueId, role, amount, count }] (`userId` null = paid online), sessions: Session[], receipts: Receipt[] (latest 200) }`. C/SC get only their own receipts and drawers |
 | GET `/dashboard` | C SC | | `{ session, today: { received, cash, nonCash, count }, month: { received, count }, recent: Receipt[] (8), pendingReversals: number, unconfirmedSessions: number, dues?: { students, amount } (C), expiring?: { schools } (SC) }` |
 
 `Receipt` = `{ id, source: "FEE"\|"CANTEEN_TOPUP"\|"LIBRARY_FINE"\|"PLAN_PAYMENT", receiptNumber, paidAt, amount, method, status, payer: { name, uniqueId }, detail, receivedBy: { id, name }\|null, reversal: { id, status }\|null }`
@@ -96,7 +96,7 @@ GET `/structures`, `/student/:studentId`, `/defaulters`, `/summary`, `/discounts
 | GET `/plans/payments/:id/receipt` · `/receipt.pdf` | SC SA | | receipt |
 | GET `/plans/summary` | SC SA | `from, to` (default this month) | `{ from, to, total, count, byKind, byMethod, byTier (each [{ key, amount, count }]), byMonth: [{ month, amount }] (last 12), expiring: { in7: n, in30: n }, expired: n }` |
 
-`PlanPayment` = `{ id, receiptNumber, kind, school: { id, name, code }, student: { uniqueId, name }|null, tier, planName, period, amount, method, reference, note, status: "COMPLETED"|"PENDING"|"FAILED"|"REVERSED", gateway, paidAt, recordedBy: { id, name, uniqueId }|null, reversal: { id, status }|null }`
+`PlanPayment` = `{ id, receiptNumber, kind, school: { id, name, code }, student: { uniqueId, name }|null, tier, planName, sold: { unit: "MONTH"|"YEAR", count }|null, period, amount, method, reference, note, status: "COMPLETED"|"PENDING"|"FAILED"|"REVERSED", gateway, paidAt, recordedBy: { id, name, uniqueId }|null, reversal: { id, status }|null }`
 `method`: `CASH, BANK_TRANSFER, JAZZCASH, EASYPAISA, CHEQUE, OTHER`. (Fee methods keep their spelling: `CASH, BANK_TRANSFER, JAZZCASH, EASYPAYSA, CHEQUE, CARD`.)
 
 Notifications: drawer closed → office (`data.kind = "cash-session"`, sessionId), drawer confirmed → cashier (same kind), reversal asked → office, decided → cashier (`data.kind = "cash-reversal"`, reversalId).

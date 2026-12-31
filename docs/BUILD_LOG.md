@@ -153,6 +153,17 @@ Principal timetable, fees, exams and grading pages on web and mobile.
 - Tests: API 1,071, web 399 + 88 staff-flow + 102 live, browser 80, app 296 + the 374 above, shared 83, socket 6.
 - Not checked: a phone in the hand, real SMS (needs the gateway account), push while the app is closed (needs Firebase).
 
+## 2026-12-31 — Cash office: CASHIER and SUPER_CASHIER
+
+- Contract [CASH_OFFICE_CONTRACT.md](./CASH_OFFICE_CONTRACT.md); migration `20261231130000_cash_office`; API module `modules/cash`,
+  collecting side of `/fee` opened to the cashier; web `/cashier`, `/super-cashier`, cash office pages for principal, administration
+  and super admin; the same in the app.
+- Checked: API tests in `tests/cash` with exact sums, races and access limits; every flow in a real browser and through the
+  app's screens against the running API; an independent review of money and access.
+- Fixed on the way: a school lost its earlier paid plan when a renewal's receipt was taken back; two sales at once gave one
+  period; a cashier with an open drawer could be switched off; a lost connection could record a payment twice from the app.
+- Not checked: a phone in the hand, a real printer. Until an SMS gateway is connected, give a new cashier a temporary password.
+
 ## Needs the owner
 
 Everything below already works in the code with a **mock** (messages are printed in the server log,

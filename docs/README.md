@@ -4,7 +4,7 @@
 |---|---|
 | [BUILD_LOG.md](./BUILD_LOG.md) · [BUILD_LOG.ur.md](./BUILD_LOG.ur.md) | Status of each of the owner's 16 requirement sections, build log, accounts the owner must open |
 | [GO_LIVE.md](./GO_LIVE.md) · [GO_LIVE.ur.md](./GO_LIVE.ur.md) | Owner's ordered go-live checklist: domain, hosting, accounts and keys, first owner login, apps, first school |
-| [user-guides/](./user-guides/README.md) | Step-by-step guides for principal, administration, teacher, student, parent, super admin, van driver and alumni — English and Urdu |
+| [user-guides/](./user-guides/README.md) | Step-by-step guides for principal, administration, teacher, student, parent, super admin, van driver, cashier, super cashier and alumni — English and Urdu |
 | [SETUP.md](./SETUP.md) | Local development setup and troubleshooting |
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | System diagram, request lifecycle, auth, tenancy, realtime, notifications, jobs |
 | [API.md](./API.md) · [openapi.yaml](./openapi.yaml) | REST API overview and the generated OpenAPI 3.1 spec (Swagger UI at `/api/docs`) |
