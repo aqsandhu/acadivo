@@ -4,6 +4,7 @@
  * school or the platform's plan sales; a super admin's `?tenantId=` opens no school's drawer;
  * sub super admins need the right permission; and the cashier accounts themselves.
  */
+import { ensureDefaultPlans } from "../../src/modules/super-admin/subscriptions.service";
 import { as, closeDrawer, makeCashier, makeFee, makeSchool, makeStructure, makeSuperCashier, openDrawer, prisma, ref, request, app, rnd, School, U } from "./cash.fixtures";
 import { getApp, loginViaApi } from "../helpers";
 import { createSchool, getPlatform, makeSuperAdmin } from "../platform.fixtures";
@@ -24,6 +25,7 @@ describe("cash office: access", () => {
   const s = { structure: "", fee: "", openFee: "", payment: "", closedDrawer: "", openDrawer: "", reversal: "", loan: "" };
 
   beforeAll(async () => {
+    await ensureDefaultPlans(); // the plans of an empty database
     S = await makeSchool();
     O = await makeSchool();
     K = await makeCashier(S, "Kashif");
