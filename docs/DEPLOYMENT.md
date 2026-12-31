@@ -458,14 +458,10 @@ without repeating names, numbers or the password. The initial password is stored
 | **Build minutes** | The free plan has 500 build minutes a month, so a push does **not** deploy by itself (`autoDeployTrigger: "off"`). | Deploy by hand: service → **Manual Deploy**. |
 | **Charges with a card on file** | Outbound traffic above 5 GB a month is billed ($0.15 per GB, December 2026) and Render's docs describe no cap for it; extra build minutes stop at the spend limit (Workspace settings → Build Pipeline). Without a card Render stops the service until the next month instead. | Watch Billing → Included Bandwidth. |
 
-One more check after the first deploy — **visitor addresses**. Rate limits and the audit log use the
-visitor's IP address, which arrives through Render's proxies. Sign in once, then look at the newest
-row of the `AuditLog` table (Supabase → Table editor → schema `acadivo` → column `ipAddress`) and
-compare it with your own public IP. If it is not yours (an address of Render or its CDN instead),
-set `TRUST_PROXY` to the number of proxies in front of the service (try `2`, then `3`) until it is —
-otherwise all visitors share one rate-limit bucket (`RATE_LIMIT_MAX`, 1000 requests per 15 minutes).
-Do not set it higher than needed: too high a number lets a client fake its address. This was not
-measured on Render when this guide was written.
+**Visitor addresses.** Rate limits and the audit log use the visitor's IP address, which arrives through
+Render's proxies: `TRUST_PROXY=3` (set in `render.yaml`) gives the real address. It was measured on the
+live service on 31 December 2026: unset, the log showed an internal `10.…` address for everybody. If the
+log ever shows `10.…` or a CDN address again, adjust the number; never set it higher than needed.
 
 ### Adding your own domain later
 

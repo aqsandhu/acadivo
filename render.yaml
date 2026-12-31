@@ -30,6 +30,8 @@ services:
         value: production
       - key: NEXT_PUBLIC_API_URL # build time: the website calls the API on its own address
         value: /api/v1
+      - key: TRUST_PROXY # Render: CDN + load balancer + router; 3 gives the visitor's own address (measured on the live service)
+        value: "3"
       - key: SCHOOL_TIMEZONE
         value: Asia/Karachi
       - key: CRON_ENABLED # jobs run only while the service is awake (the free plan sleeps)
