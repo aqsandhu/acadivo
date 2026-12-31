@@ -160,6 +160,8 @@ export const enums = {
     PARENT: ["Parent", "والدین"],
     DRIVER: ["Van driver", "وین ڈرائیور"],
     ALUMNI: ["Alumni", "سابق طالب علم"],
+    CASHIER: ["Cashier", "کیشیئر"],
+    SUPER_CASHIER: ["Super cashier", "سپر کیشیئر"],
   },
   gender: {
     MALE: ["Male", "مرد"],
@@ -320,6 +322,7 @@ export const enums = {
     MENTORSHIP: ["Mentorship", "رہنمائی"],
     LIBRARY: ["Library", "لائبریری"],
     CANTEEN: ["Canteen", "کینٹین"],
+    CASH: ["Cash", "کیش"],
   },
   noticeCategory: {
     GENERAL: ["General", "عام"],

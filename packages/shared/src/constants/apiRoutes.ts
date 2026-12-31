@@ -23,6 +23,7 @@ export const API_MOUNTS = {
   SCHOOL_ADMIN: `${API_PREFIX}/school-admin`,
   SUPER_ADMIN: `${API_PREFIX}/super-admin`,
   FEE: `${API_PREFIX}/fee`,
+  CASH: `${API_PREFIX}/cash`, // cash office: cashier + super cashier
   RESULT: `${API_PREFIX}/result`,
   REPORT: `${API_PREFIX}/report`,
   COMMUNICATION: `${API_PREFIX}/communication`,

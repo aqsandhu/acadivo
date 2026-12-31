@@ -102,6 +102,8 @@ limited to the caller's school, and:
 | `PARENT` | only children linked to their account |
 | `DRIVER` | only their own vehicle, its route, stops and riders' first names, and their own trips (`/transport/driver/*`) |
 | `ALUMNI` | the alumni network of their institution (`/alumni`) and their own account |
+| `CASHIER` | their school's cash desk: `/cash` (own drawer, wallets, fines) and the collecting side of `/fee`; cannot change what is owed |
+| `SUPER_CASHIER` | the platform's plan sales (`/cash/plans/*`) and their own drawer; never a school's fees, people or drawers |
 
 ## Endpoint groups
 
@@ -124,6 +126,7 @@ limited to the caller's school, and:
 | Communication | `/communication` | contacts, conversations, messages with read receipts, unread count, announcements, notify |
 | Timetable | `/timetable` | entries, bulk, clash check; changes notify teachers and students |
 | Fees | `/fee` | structures, records, generate monthly records, installments, discounts (incl. sibling), payments, receipts (PDF), online payment (JazzCash/EasyPaisa via gateway), defaulters, reminders |
+| Cash office | `/cash` | cash drawers (open, count, close, confirm), petty cash and bank deposits, day book, taking back a receipt (ask, approve, reject), cashier accounts, wallet top-ups and library fines at the counter, plan sales by the platform — see [CASH_OFFICE_CONTRACT.md](./CASH_OFFICE_CONTRACT.md) |
 | Advertisements | `/advertisement` | user feed (Offers page), impression/view/click; admin CRUD + publish (also under `/super-admin/advertisements`) |
 | Billing | `/billing` | plans, entitlements, institution subscription + checkout + cancel, student AI plan + checkout, payment confirm (mock) — see [AI_AND_BILLING_CONTRACT.md](./AI_AND_BILLING_CONTRACT.md) |
 | AI | `/ai` | teacher draft (`generate` / `refine`), student verify, verification history; super-admin settings and usage under `/super-admin/ai` |

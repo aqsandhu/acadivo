@@ -10,7 +10,9 @@ import * as V from "./fee.validator";
 
 const router = Router();
 const STAFF = ["PRINCIPAL", "ADMIN", "SUPER_ADMIN"];
-const VIEWERS = [...STAFF, "STUDENT", "PARENT"]; // teachers have no fee access
+/** The school's cashier collects and reminds; what is owed is decided by STAFF only. */
+const COLLECTORS = [...STAFF, "CASHIER"];
+const VIEWERS = [...COLLECTORS, "STUDENT", "PARENT"]; // teachers have no fee access
 const PAYERS = ["STUDENT", "PARENT"];
 
 router.use(authenticate);
@@ -27,9 +29,9 @@ router.get("/my", authorize(...PAYERS), C.my);
 router.get("/student/:studentId", authorize(...VIEWERS), validate(V.studentIdParam, "params"), C.studentFees);
 
 // Reports
-router.get("/defaulters", authorize(...STAFF), validate(V.defaultersQuery, "query"), C.defaulters);
-router.get("/summary", authorize(...STAFF), validate(V.summaryQuery, "query"), C.summary);
-router.post("/reminders/send", authorize(...STAFF), validate(V.sendRemindersSchema), C.sendReminders);
+router.get("/defaulters", authorize(...COLLECTORS), validate(V.defaultersQuery, "query"), C.defaulters);
+router.get("/summary", authorize(...COLLECTORS), validate(V.summaryQuery, "query"), C.summary);
+router.post("/reminders/send", authorize(...COLLECTORS), validate(V.sendRemindersSchema), C.sendReminders);
 
 // Discounts
 router.get("/discounts", authorize(...VIEWERS), validate(V.discountQuery, "query"), C.listDiscounts);
@@ -53,10 +55,10 @@ router.get("/records/:id", authorize(...VIEWERS), validate(V.idParam, "params"),
 router.put("/records/:id", authorize(...STAFF), validate(V.idParam, "params"), validate(V.updateRecordSchema), C.updateRecord);
 router.delete("/records/:id", authorize(...STAFF), validate(V.idParam, "params"), C.deleteRecord);
 router.post("/records/:id/waive", authorize(...STAFF), validate(V.idParam, "params"), validate(V.waiveSchema), C.waive);
-router.post("/records/:id/remind", authorize(...STAFF), validate(V.idParam, "params"), validate(V.remindSchema), C.remind);
+router.post("/records/:id/remind", authorize(...COLLECTORS), validate(V.idParam, "params"), validate(V.remindSchema), C.remind);
 router.get("/records/:id/installments", authorize(...VIEWERS), validate(V.idParam, "params"), C.listInstallments);
 router.post("/records/:id/installments", authorize(...STAFF), validate(V.idParam, "params"), validate(V.installmentPlanSchema), C.createInstallments);
-router.post("/records/:id/payments", authorize(...STAFF), validate(V.idParam, "params"), validate(V.paymentSchema), C.recordPayment);
+router.post("/records/:id/payments", authorize(...COLLECTORS), validate(V.idParam, "params"), validate(V.paymentSchema), C.recordPayment);
 router.post("/records/:id/pay-online", authorize(...PAYERS), validate(V.idParam, "params"), validate(V.onlinePaySchema), C.payOnline);
 
 export default router;

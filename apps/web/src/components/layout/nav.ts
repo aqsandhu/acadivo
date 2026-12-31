@@ -7,7 +7,9 @@ import {
   Bot,
   Receipt,
   Sparkles,
+  Banknote,
   Bell,
+  HandCoins,
   BookOpen,
   BookOpenCheck,
   Building2,
@@ -112,6 +114,7 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/super-admin/subscriptions", label: "nav.subscriptions", icon: CreditCard, permission: "SUBSCRIPTIONS_MANAGE" },
         { href: "/super-admin/student-ai", label: "nav.studentAiPlans", icon: Sparkles, permission: "SUBSCRIPTIONS_MANAGE" },
         { href: "/super-admin/payments", label: "nav.payments", icon: Receipt, permission: "SUBSCRIPTIONS_MANAGE" },
+        { href: "/super-admin/cash", label: "platformCash.nav.office", icon: Banknote, permission: "SUBSCRIPTIONS_MANAGE" },
         { href: "/super-admin/ai", label: "ai.nav.aiPricing", icon: Bot, permission: "SUBSCRIPTIONS_MANAGE" },
         { href: "/super-admin/analytics", label: "nav.analytics", icon: BarChart3, mobile: true, permission: "ANALYTICS_VIEW" },
       ],
@@ -166,6 +169,7 @@ export const NAV: Record<Role, NavGroup[]> = {
       daily: true,
       items: [
         { href: "/principal/fees", label: "nav.fees", icon: Wallet, mobile: true },
+        { href: "/principal/cash", label: "cash.nav.office", icon: Banknote },
         { href: "/principal/billing", label: "ai.nav.billing", icon: Sparkles },
       ],
     },
@@ -213,6 +217,7 @@ export const NAV: Record<Role, NavGroup[]> = {
       daily: true,
       items: [
         { href: "/admin/fees", label: "nav.fees", icon: Wallet, mobile: true },
+        { href: "/admin/cash", label: "cash.nav.office", icon: Banknote },
         { href: "/admin/billing", label: "ai.nav.billing", icon: Sparkles },
       ],
     },
@@ -304,13 +309,40 @@ export const NAV: Record<Role, NavGroup[]> = {
       ],
     },
   ],
+  CASHIER: [
+    {
+      label: "cash.nav.group",
+      items: [
+        { href: "/cashier", label: "cash.nav.home", short: "cash.nav.homeShort", icon: LayoutDashboard, mobile: true },
+        { href: "/cashier/collect", label: "cash.nav.collect", icon: HandCoins, mobile: true },
+        { href: "/cashier/receipts", label: "cash.nav.receipts", icon: Receipt, mobile: true },
+        { href: "/cashier/drawer", label: "cash.nav.drawer", short: "cash.nav.drawerShort", icon: Banknote, mobile: true },
+        { href: "/cashier/dues", label: "cash.nav.dues", icon: ClipboardList },
+        { href: "/cashier/other", label: "cash.nav.other", short: "cash.nav.otherShort", icon: UtensilsCrossed },
+        { href: "/notifications", label: "nav.notifications", icon: Bell, badge: "notifications" },
+      ],
+    },
+  ],
+  SUPER_CASHIER: [
+    {
+      label: "platformCash.nav.group",
+      items: [
+        { href: "/super-cashier", label: "platformCash.nav.home", short: "platformCash.nav.homeShort", icon: LayoutDashboard, mobile: true },
+        { href: "/super-cashier/receive", label: "platformCash.nav.receive", short: "platformCash.nav.receiveShort", icon: HandCoins, mobile: true },
+        { href: "/super-cashier/payments", label: "platformCash.nav.payments", short: "platformCash.nav.paymentsShort", icon: Receipt, mobile: true },
+        { href: "/super-cashier/schools", label: "platformCash.nav.schools", short: "platformCash.nav.schoolsShort", icon: Building2, mobile: true },
+        { href: "/super-cashier/drawer", label: "platformCash.nav.drawer", icon: Banknote },
+        { href: "/notifications", label: "nav.notifications", icon: Bell, badge: "notifications" },
+      ],
+    },
+  ],
 };
 
 export function mobileNav(role: Role): NavItem[] {
   return NAV[role].flatMap((g) => g.items).filter((i) => i.mobile).slice(0, 4);
 }
 
-const ROLE_ROOTS = ["/super-admin", "/principal", "/admin", "/teacher", "/student", "/parent", "/driver", "/alumni"];
+const ROLE_ROOTS = ["/super-admin", "/principal", "/admin", "/teacher", "/student", "/parent", "/driver", "/alumni", "/cashier", "/super-cashier"];
 
 /** Is this nav link the current page? Role homes ("/alumni") match only themselves, not their sub-pages. */
 export function isActive(pathname: string, href: string) {
@@ -433,6 +465,13 @@ export const NAV_SYNONYMS: Record<string, string> = {
   jobs: "job jobs work career vacancy hiring nokri نوکری ملازمت روزگار",
   mentorship: "mentor mentorship guide guidance help advice rehnumai رہنمائی مشورہ",
   profile: "profile my details password photo account پروفائل پاس ورڈ تصویر اکاؤنٹ",
+  cash: "cash office cashier cashiers drawer daily cash count confirm money naqdi کیش آفس کیشیئر دراز نقدی روزانہ حساب",
+  collect: "take collect fee receive payment pay student counter fees lo فیس لیں وصول ادائیگی",
+  receive: "receive take payment plan school student ai money وصول ادائیگی پلان اسکول",
+  receipts: "receipt receipts payment payments print رسید رسیدیں پرنٹ ادائیگی",
+  drawer: "cash drawer open close count expense deposit bank kharcha دراز کھولیں بند گنتی خرچ بینک جمع",
+  dues: "unpaid dues defaulters who has not paid baqaya remind بقایا نادہندہ یاد دہانی",
+  other: "canteen top up library fine jurmana کینٹین لائبریری جرمانہ",
   driver: "trip van route start trip students board سفر وین روٹ",
 };
 

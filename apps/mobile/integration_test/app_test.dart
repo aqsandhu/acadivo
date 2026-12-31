@@ -43,6 +43,9 @@ const _roles = {
   'parent': 'PRT-LHR001-0001',
   'driver': 'DRV-LHR001-0001',
   'alumni': 'ALM-LHR001-0031',
+  // Cash office (docs/CASH_OFFICE_CONTRACT.md): the school's cashier and Acadivo's own.
+  'cashier': 'CSH-LHR001-0001',
+  'supercashier': 'SC-0001',
 };
 
 /// Also straight to the phone's log (tag `flutter`): the test framework keeps ordinary prints until the end.

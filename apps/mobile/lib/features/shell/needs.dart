@@ -177,6 +177,24 @@ List<Need> needsFor(UserRole role, Json data, {Json? child, int readyReports = 0
             _n(ending, trKey('1 school plan ends within 30 days'), trKey('{n} school plans end within 30 days')), trKey('See'), {'n': ending}));
       }
 
+    case UserRole.cashier || UserRole.superCashier:
+      // The drawer itself is the first card of the home screen; these are what else waits.
+      final ending = jInt(data, ['expiring.schools']);
+      if (role == UserRole.superCashier && ending > 0) {
+        out.add(Need('plans-ending', 'plan-schools',
+            _n(ending, trKey('1 school plan ends soon'), trKey('{n} school plans end soon')), trKey('See'), {'n': ending}));
+      }
+      final unconfirmed = jInt(data, ['unconfirmedSessions']);
+      if (unconfirmed > 0) {
+        out.add(Need('drawer-unconfirmed', 'cash-drawer',
+            _n(unconfirmed, trKey('1 closed drawer: hand its cash to the office'), trKey('{n} closed drawers: hand their cash to the office')), trKey('See'), {'n': unconfirmed}));
+      }
+      final asked = jInt(data, ['pendingReversals']);
+      if (asked > 0) {
+        out.add(Need('reversals-waiting', role == UserRole.cashier ? 'cash-receipts' : 'plan-payments',
+            _n(asked, trKey('1 take-back request is with the office'), trKey('{n} take-back requests are with the office')), trKey('See'), {'n': asked}));
+      }
+
     case UserRole.driver || UserRole.alumni || UserRole.unknown:
       break;
   }

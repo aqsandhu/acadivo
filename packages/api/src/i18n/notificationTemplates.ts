@@ -205,6 +205,27 @@ export const NOTIFICATION_TEMPLATES = {
       body: `${s(p.fee)} کے لیے ${f.amount(p.amount)} موصول ہو گئے۔ رسید نمبر ${s(p.receipt)}۔ ${Number(p.balance) > 0 ? `باقی رقم ${f.amount(p.balance)}۔` : "مکمل ادائیگی ہو گئی — شکریہ!"}`,
     })
   ),
+  "fee.paymentReversed": t(
+    (p, f) => ({ title: "Fee receipt corrected", body: `Receipt ${s(p.receipt)} for ${f.amount(p.amount)} no longer counts.${Number(p.balance) > 0 ? ` ${f.amount(p.balance)} is due on this fee.` : ""} Please contact the school office if you have a question.` }),
+    (p, f) => ({ title: "فیس کی رسید درست کی گئی", body: `${f.amount(p.amount)} کی رسید نمبر ${s(p.receipt)} اب شمار نہیں ہوگی۔${Number(p.balance) > 0 ? ` اس فیس کے ${f.amount(p.balance)} واجب الادا ہیں۔` : ""} کوئی سوال ہو تو براہِ کرم اسکول کے دفتر سے رابطہ کریں۔` })
+  ),
+  // ═══ Cash office ═══
+  "cash.drawerClosed": t(
+    (p, f) => ({ title: Number(p.difference) ? "Cash drawer closed with a difference" : "Cash drawer closed", body: `${s(p.cashier)} counted ${f.amount(p.counted)} (${s(p.number)}).${Number(p.difference) ? ` ${f.amount(Math.abs(Number(p.difference)))} ${Number(p.difference) < 0 ? "short" : "over"}.` : ""} Please confirm the cash you receive.` }),
+    (p, f) => ({ title: Number(p.difference) ? "کیش دراز فرق کے ساتھ بند ہوئی" : "کیش دراز بند ہو گئی", body: `${s(p.cashier)} کی گنتی ${f.amount(p.counted)} ہے (${s(p.number)})۔${Number(p.difference) ? ` ${f.amount(Math.abs(Number(p.difference)))} ${Number(p.difference) < 0 ? "کم" : "زیادہ"} ہیں۔` : ""} رقم وصول کر کے تصدیق کریں۔` })
+  ),
+  "cash.drawerConfirmed": t(
+    (p, f) => ({ title: "Your cash is confirmed", body: `${f.amount(p.received)} received for drawer ${s(p.number)}.${Number(p.difference) ? ` This is ${f.amount(Math.abs(Number(p.difference)))} ${Number(p.difference) < 0 ? "less" : "more"} than your count.` : ""}` }),
+    (p, f) => ({ title: "آپ کے کیش کی تصدیق ہو گئی", body: `دراز ${s(p.number)} کے ${f.amount(p.received)} وصول ہو گئے۔${Number(p.difference) ? ` یہ آپ کی گنتی سے ${f.amount(Math.abs(Number(p.difference)))} ${Number(p.difference) < 0 ? "کم" : "زیادہ"} ہیں۔` : ""}` })
+  ),
+  "cash.reversalAsked": t(
+    (p, f) => ({ title: "Request to take back a receipt", body: `${s(p.cashier)}: receipt ${s(p.receipt)}, ${f.amount(p.amount)}${colon(p.reason)}` }),
+    (p, f) => ({ title: "رسید واپس لینے کی درخواست", body: `${s(p.cashier)}: رسید نمبر ${s(p.receipt)}، ${f.amount(p.amount)}${colon(p.reason)}` })
+  ),
+  "cash.reversalDecided": t(
+    (p) => ({ title: p.approved ? "Receipt taken back" : "Receipt stays", body: `Receipt ${s(p.receipt)}: your request was ${p.approved ? "approved" : "not approved"}${colon(p.note)}` }),
+    (p) => ({ title: p.approved ? "رسید واپس لے لی گئی" : "رسید برقرار ہے", body: `رسید نمبر ${s(p.receipt)}: آپ کی درخواست ${p.approved ? "منظور ہو گئی" : "منظور نہیں ہوئی"}${colon(p.note)}` })
+  ),
   "fee.onlinePaymentStaff": t(
     (p, f) => ({ title: "Online fee payment received", body: `${f.amount(p.amount)} from ${s(p.name)} (${s(p.uniqueId)}). Receipt ${s(p.receipt)}.` }),
     (p, f) => ({ title: "آن لائن فیس موصول ہوئی", body: `${s(p.name)} (${s(p.uniqueId)}) کی جانب سے ${f.amount(p.amount)}۔ رسید نمبر ${s(p.receipt)}۔` })

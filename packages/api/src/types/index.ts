@@ -70,7 +70,7 @@ export interface AuditLogEntry {
 
 // ── ID Prefixes ──
 
-export const ID_PREFIXES: Record<Exclude<UserRole, 'SUPER_ADMIN'>, string> = {
+export const ID_PREFIXES: Record<Exclude<UserRole, 'SUPER_ADMIN' | 'SUPER_CASHIER'>, string> = {
   PRINCIPAL: 'PRN',
   ADMIN: 'ADM',
   TEACHER: 'TCH',
@@ -78,4 +78,5 @@ export const ID_PREFIXES: Record<Exclude<UserRole, 'SUPER_ADMIN'>, string> = {
   PARENT: 'PRT',
   DRIVER: 'DRV',
   ALUMNI: 'ALM',
+  CASHIER: 'CSH',
 };

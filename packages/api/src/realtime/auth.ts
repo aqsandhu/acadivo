@@ -8,12 +8,13 @@
  * the token must be newer than the user's last password change and must not be on the logout
  * blacklist.
  */
+import { isPlatformRole } from "../utils/roles";
 import type { Socket } from "socket.io";
 import { verifyToken, TokenPayload } from "../utils/jwt";
 import { SOCKET_ERROR_CODES, SocketErrorCode } from "./events";
 import { RealtimeDirectory, RealtimeRole, RealtimeUser } from "./types";
 
-const ROLES = new Set<RealtimeRole>(["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"]);
+const ROLES = new Set<RealtimeRole>(["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI", "CASHIER", "SUPER_CASHIER"]);
 
 export class RealtimeAuthError extends Error {
   data: { code: SocketErrorCode };
@@ -73,7 +74,7 @@ export async function verifySession(token: string, directory: RealtimeDirectory)
       throw new RealtimeAuthError(SOCKET_ERROR_CODES.AUTH_INVALID_TOKEN, "Token issued before password change");
     }
   }
-  if (record.role !== "SUPER_ADMIN" && record.tenantStatus && record.tenantStatus !== "ACTIVE") {
+  if (!isPlatformRole(record.role) && record.tenantStatus && record.tenantStatus !== "ACTIVE") {
     throw new RealtimeAuthError(SOCKET_ERROR_CODES.AUTH_TENANT_INACTIVE, "School account is not active");
   }
 

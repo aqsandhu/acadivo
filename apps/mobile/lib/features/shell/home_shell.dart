@@ -126,7 +126,8 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
     final user = ref.watch(currentUserProvider);
     if (user == null) return const SizedBox.shrink();
     final unread = ref.watch(notificationCenterProvider);
-    final messaging = hasMessages(user.role);
+    // Chat is for class life: not for the platform owner, a van driver, an alumnus or a cash desk.
+    final messaging = user.role.hasChat;
     final bar = shellBar(user.role);
     var tab = ref.watch(shellTabProvider);
     // A tab this role's bar does not have (a notification tap, an old state): its page opens on top instead.
@@ -313,7 +314,6 @@ class _MoreTab extends ConsumerWidget {
     final bar = shellBar(user.role);
     final unread = ref.watch(notificationCenterProvider);
     // Offers are for the school's families and staff: not the platform owner, a van driver or an alumnus (as on the website).
-    final offers = !const [UserRole.superAdmin, UserRole.driver, UserRole.alumni].contains(user.role);
 
     // Parent: features act on the selected child (first child by default).
     Json? child;
@@ -387,10 +387,10 @@ class _MoreTab extends ConsumerWidget {
           Semantics(label: context.tr('My profile'), child: Icon(Icons.edit_rounded, size: 20, color: s.onSurfaceVariant)),
         ]),
       ),
-      if (!bar.contains(ShellTab.alerts) || (hasMessages(user.role) && !bar.contains(ShellTab.messages))) ...[
+      if (!bar.contains(ShellTab.alerts) || (user.role.hasChat && !bar.contains(ShellTab.messages))) ...[
         const SizedBox(height: 12),
         RowGroup(children: [
-          if (hasMessages(user.role) && !bar.contains(ShellTab.messages))
+          if (user.role.hasChat && !bar.contains(ShellTab.messages))
             ListRow(
                 key: const Key('more-messages'),
                 area: Area.teal,
@@ -503,10 +503,10 @@ class _MoreTab extends ConsumerWidget {
           ]),
         ],
       ],
-      if (offers || pending > 0) ...[
+      if (user.role.hasOffers || pending > 0) ...[
         const SizedBox(height: 22),
         RowGroup(children: [
-          if (offers)
+          if (user.role.hasOffers)
             ListRow(
                 key: const Key('more-offers'),
                 area: Area.rose,

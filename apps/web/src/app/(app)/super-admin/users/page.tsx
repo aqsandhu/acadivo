@@ -26,7 +26,7 @@ import { EmptyState, ErrorState, ListSkeleton, Spinner } from "@/components/ui/s
 import { MoreOptions, RolePill } from "../_parts";
 import { PersonData } from "./PersonData";
 
-const ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI", "SUPER_ADMIN"];
+const ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "CASHIER", "ALUMNI", "SUPER_ADMIN", "SUPER_CASHIER"];
 
 export default function AllUsersPage() {
   const { t, tx } = useI18n();

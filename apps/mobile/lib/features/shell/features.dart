@@ -17,6 +17,10 @@ import '../ai/billing_screens.dart';
 import '../alumni/alumni_screens.dart';
 import '../transport/transport_screens.dart';
 import '../canteen/canteen_screens.dart';
+import '../cash/cash_desk.dart';
+import '../cash/cash_drawer.dart';
+import '../cash/cash_office.dart';
+import '../cash/plan_desk.dart';
 import '../library/library_screens.dart';
 import '../live/live_class_screens.dart';
 import '../ptm/ptm_screens.dart';
@@ -227,6 +231,10 @@ Feature _staffPtm() =>
 /// Phase 2 (P2-C): school van tracking + alumni network (free for every school).
 Feature _fleetFeature() =>
     Feature('transport', trKey('School vans'), (_) => const FleetScreen());
+
+/// The office's side of the cash office (principal, administration): the day book, drawers to
+/// confirm, take-back requests and the cashier accounts.
+Feature _cashOffice() => Feature('cash-office', trKey('Cash office'), (_) => const CashOfficeScreen());
 Feature _alumniReview() =>
     Feature('alumni', trKey('Alumni network'), (_) => const AlumniReviewScreen());
 
@@ -339,6 +347,7 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, 
         _staffPtm(),
         _fleetFeature(),
         _alumniReview(),
+        _cashOffice(),
       ];
 
     case UserRole.admin:
@@ -374,6 +383,7 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, 
         _staffPtm(),
         _fleetFeature(),
         _alumniReview(),
+        _cashOffice(),
       ];
 
     case UserRole.superAdmin:
@@ -393,6 +403,10 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, 
         Feature('payments', trKey('Payments received'), (_) => const PaymentsLedgerScreen(),
             permission: 'SUBSCRIPTIONS_MANAGE'),
         Feature('ai-pricing', trKey('AI models & pricing'), (_) => const SuperAiSettingsScreen(),
+            permission: 'SUBSCRIPTIONS_MANAGE'),
+        // The platform's cash office: plan payments only. The cashier accounts need SUPER_ADMINS_MANAGE.
+        Feature('cash-office', trKey('Cash office'),
+            (_) => CashOfficeScreen(canManageAccounts: permissions == null || permissions.contains('SUPER_ADMINS_MANAGE')),
             permission: 'SUBSCRIPTIONS_MANAGE'),
         // The website's Platform group, in its order: all users, the team, the audit log.
         Feature('all-users', trKey('All users'), (_) => const AllUsersScreen(),
@@ -420,6 +434,25 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, 
         Feature('alumni-jobs', trKey('Jobs & internships'), (_) => const AlumniJobsScreen(canPost: true)),
         Feature('alumni-mentorship', trKey('Mentorship'), (_) => const MentorInboxScreen()),
         Feature('alumni-profile', trKey('My alumni profile'), (_) => const AlumniProfileScreen()),
+      ];
+
+    // The school's cash desk: takes and records money, never changes what is owed.
+    case UserRole.cashier:
+      return [
+        Feature('cash-collect', trKey('Take a fee'), (_) => const TakeFeeScreen()),
+        Feature('cash-dues', trKey('Unpaid fees'), (_) => const CashDuesScreen()),
+        Feature('cash-receipts', trKey('Receipts'), (_) => const CashReceiptsScreen()),
+        Feature('cash-other', trKey('Canteen and library'), (_) => const CashOtherScreen()),
+        Feature('cash-drawer', trKey('Cash drawer'), (_) => const CashDrawerScreen()),
+      ];
+
+    // Acadivo's own cash desk: plans bought from Acadivo only, never a school's fees.
+    case UserRole.superCashier:
+      return [
+        Feature('plan-receive', trKey('Receive payment'), (_) => const PlanReceiveScreen()),
+        Feature('plan-payments', trKey('Plan payments'), (_) => const PlanPaymentsScreen()),
+        Feature('plan-schools', trKey("Schools' plans"), (_) => const SchoolPlansScreen()),
+        Feature('cash-drawer', trKey('Cash drawer'), (_) => const CashDrawerScreen()),
       ];
 
     case UserRole.unknown:

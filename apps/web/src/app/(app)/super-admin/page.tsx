@@ -24,7 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { PlanPill, roleArea, SchoolMark, SectionTitle, TIERS, tierArea } from "./_parts";
 
-const ROLE_ORDER = ["STUDENT", "PARENT", "TEACHER", "ADMIN", "PRINCIPAL", "DRIVER", "ALUMNI"];
+const ROLE_ORDER = ["STUDENT", "PARENT", "TEACHER", "ADMIN", "PRINCIPAL", "CASHIER", "DRIVER", "ALUMNI"];
 const roleRank = (role: string) => {
   const i = ROLE_ORDER.indexOf(role);
   return i < 0 ? ROLE_ORDER.length : i;

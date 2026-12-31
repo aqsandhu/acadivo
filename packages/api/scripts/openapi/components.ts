@@ -8,7 +8,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-export const ROLES = ["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"] as const;
+export const ROLES = ["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI", "CASHIER", "SUPER_CASHIER"] as const;
 
 const id = { type: "string", description: "Database id (cuid/uuid)" };
 const dt = { type: "string", format: "date-time" };
@@ -658,6 +658,11 @@ export const responseRules: ResponseRule[] = [
   { test: /^\/export\//, schema: "", media: "text/csv" },
   { test: /^\/import\/templates?\b/, methods: ["get"], schema: "", media: "text/csv" },
   { test: /^\/metrics$/, schema: "", media: "text/plain" },
+
+  // cash office (shapes: docs/CASH_OFFICE_CONTRACT.md)
+  { test: /^\/cash\/(sessions|entries|reversals|cashiers|students|wallets|fines|plans\/schools|plans\/payments)$/, methods: ["get"], schema: "ActionResult", list: true },
+  { test: /^\/cash\/(daybook|dashboard|plans\/summary|plans\/catalog)$/, schema: "Report" },
+  { test: /^\/cash\//, schema: "ActionResult" },
   { test: /^\/import\//, methods: ["post"], schema: "ImportResult" },
 
   // auth
@@ -836,6 +841,50 @@ export const deprecatedPaths = new Set<string>([
   "post /api/v1/upload",
 ]);
 
+/**
+ * Hand-written summaries, keyed "method /path-below-/api/v1". Everything else gets a summary
+ * made from its path (generate.ts → summary()).
+ */
+export const summaries: Record<string, string> = {
+  // drawer
+  "get /cash/session/current": "My cash drawer now, its latest entries and my last closed drawer",
+  "post /cash/session/open": "Open my cash drawer with an opening float",
+  "post /cash/session/close": "Count the cash and close my drawer (a difference needs a note)",
+  "get /cash/sessions": "Cash drawers: a cashier's own, the office's all",
+  "get /cash/sessions/{id}": "One cash drawer with all its entries",
+  "get /cash/sessions/{id}/report.pdf": "Closing slip of a cash drawer (PDF)",
+  "post /cash/sessions/{id}/confirm": "Office confirms the cash it received for a closed drawer",
+  "get /cash/entries": "Cash ledger: every rupee in and out, with totals",
+  "post /cash/entries": "Write a petty expense, bank deposit, refund or other cash income (voucher number)",
+  "get /cash/daybook": "Day book: everything received on one day, by method, kind and receiver",
+  "get /cash/dashboard": "Cashier's home figures: today, this month, dues or expiring plans",
+  // reversals
+  "get /cash/reversals": "Requests to take back a receipt",
+  "post /cash/reversals": "Ask to take back a wrong receipt (the office's own request is done at once)",
+  "post /cash/reversals/{id}/approve": "Approve: the receipt is taken back and the amount is owed again",
+  "post /cash/reversals/{id}/reject": "Refuse a request to take back a receipt",
+  // accounts
+  "get /cash/cashiers": "Cashier accounts (a school's cashiers, or the platform's super cashiers)",
+  "post /cash/cashiers": "Create a cashier account (CSH-… for a school, SC-… for the platform)",
+  "patch /cash/cashiers/{id}": "Change a cashier account, reset its password or switch it off",
+  // school counter
+  "get /cash/students": "Find a student at the counter with the balance owed and overdue",
+  "get /cash/wallets": "Students' canteen wallets with balances",
+  "post /cash/wallets/{studentId}/topup": "Top up a student's canteen wallet (cash goes into the drawer)",
+  "get /cash/fines": "Unpaid library fines",
+  "post /cash/fines/{loanId}/pay": "Take a library fine in cash",
+  // plans sold by Acadivo
+  "get /cash/plans/catalog": "Plans for sale with their prices, and the student AI plan",
+  "get /cash/plans/schools": "Schools with their plan, end date and last payment",
+  "post /cash/plans/school-payments": "Record a school's payment for a plan (price × periods)",
+  "get /cash/plans/students/lookup": "Look one student up by ID for the student AI plan",
+  "post /cash/plans/student-payments": "Record a student's payment for the AI plan (price × months)",
+  "get /cash/plans/payments": "Plan payments ledger with the total of what counts",
+  "get /cash/plans/payments/{id}/receipt": "Receipt of a plan payment",
+  "get /cash/plans/payments/{id}/receipt.pdf": "Receipt of a plan payment (PDF)",
+  "get /cash/plans/summary": "Plan sales summary: by kind, method, plan and month; plans ending soon",
+};
+
 export const tagInfo: Record<string, { name: string; description: string }> = {
   "": { name: "System", description: "Liveness and service info (outside /api/v1)." },
   health: { name: "Health", description: "Liveness/readiness probes for load balancers and Kubernetes." },
@@ -871,5 +920,6 @@ export const tagInfo: Record<string, { name: string; description: string }> = {
   transport: { name: "Transport", description: "Free. School van GPS tracking: vehicles, drivers (role DRIVER, ID prefix DRV-, transport endpoints + own account only), routes with ordered stops, student ↔ stop assignment, optional link to a TRANSPORT fee structure. The driver app starts / ends a trip (morning PICKUP / afternoon DROP), posts GPS every 10–15 s and marks students boarded / dropped. Positions are stored per trip (track kept TRANSPORT_TRACK_RETENTION_DAYS, default 30) and pushed over Socket.io (`transport:subscribe` → `transport:location`, `transport:trip`, `transport:rider`) only to that vehicle's families and school staff, and only while a trip is ACTIVE. Parents get the ETA to their stop (distance / speed estimate) and notifications: trip started, van approaching, boarded, dropped, delays." },
   alumni: { name: "Alumni", description: "Free. The office moves a student who graduated / left to role ALUMNI (ID STD-… becomes ALM-… with the same number; the old ID still signs in). Opt-in directory (name, batch, and per-field switches for city, occupation, organisation, university, https LinkedIn link — never phone / e-mail), institution events and news with comments and RSVP, job / internship posts by alumni moderated by the school, mentorship (alumni opt in; a student's request is approved by the school, then accepted or declined by the mentor)." },
   billing: { name: "Billing & Plans", description: "Normal use is free. Institution tiers (FREE/BASIC/STANDARD/PREMIUM, PKR/month) unlock premium features; the separate Student AI plan. Checkout runs through the payment gateway interface (mock in development)." },
+  cash: { name: "Cash Office", description: "The school's CASHIER (ID CSH-…): opens a cash drawer, takes fees (through /fee), canteen top-ups and library fines, writes petty expenses and bank deposits, counts and closes the drawer; the principal / administration confirm the cash and decide requests to take back a wrong receipt. A cashier cannot change what is owed. The platform's SUPER_CASHIER (ID SC-…) records only what schools and students pay Acadivo for plans, never a school's own fees; a super admin with SUBSCRIPTIONS_MANAGE confirms and decides there (accounts: SUPER_ADMINS_MANAGE). The tenant is always the caller's own. Errors: 409 CASH_DRAWER_CLOSED / CASH_DRAWER_ALREADY_OPEN / NOT_ENOUGH_CASH / NOT_CLOSED / ALREADY_CONFIRMED / REVERSAL_EXISTS / ALREADY_REVERSED / ALREADY_DECIDED / DRAWER_STILL_OPEN / PLAN_DOWNGRADE_NEEDS_ADMIN / DUPLICATE_PAYMENT_REFERENCE, 400 DIFFERENCE_NOTE_REQUIRED / REFERENCE_REQUIRED / AMOUNT_MISMATCH / ONLINE_PAYMENT." },
   ai: { name: "AI", description: "Teacher AI (draft or refine an answer to a student's question; needs AI_TEACHER) and Student AI (verify and explain the teacher's answer; the student's own plan). Errors: 402 FEATURE_NOT_IN_PLAN / STUDENT_AI_NOT_SUBSCRIBED, 422 AI_CONTENT_BLOCKED, 429 AI_QUOTA_EXCEEDED, 503 AI_PROVIDER_UNAVAILABLE." },
 };

@@ -220,9 +220,14 @@ class ListRow extends StatelessWidget {
     this.count = 0,
     this.danger = false,
     this.chevron,
+    this.subtitleLines = 2,
   });
   final String title;
   final String? subtitle;
+
+  /// How many lines the second line may take before it is cut (money rows allow three, so
+  /// the time is not lost on a small phone with large text).
+  final int subtitleLines;
 
   /// With [icon]: a soft area icon in front.
   final Area? area;
@@ -268,7 +273,7 @@ class ListRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: t.textTheme.titleSmall?.copyWith(color: danger ? Tone.bad.color(s) : null)),
               if (subtitle != null && subtitle!.isNotEmpty)
-                Text(subtitle!, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+                Text(subtitle!, maxLines: subtitleLines, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
             ]),
           ),
           if (count > 0) ...[const SizedBox(width: 8), CountBubble(count)],

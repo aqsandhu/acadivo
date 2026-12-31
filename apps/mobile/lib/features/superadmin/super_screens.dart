@@ -29,6 +29,7 @@ const _roleChoices = [
   Choice(RoleNames.teacher, 'Teachers'),
   Choice(RoleNames.student, 'Students'),
   Choice(RoleNames.parent, 'Parents'),
+  Choice(RoleNames.cashier, 'Cashiers'),
 ];
 
 List<String> _cities(dynamic v) =>

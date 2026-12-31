@@ -81,6 +81,13 @@ function bodyFor(key: string, b: Ids, a: Ids): Record<string, unknown> | undefin
     "POST /alumni/posts/:id/rsvp": { status: "GOING" },
     "POST /alumni/mentorship/requests/:id/decide": { decision: "APPROVE" },
     "POST /alumni/mentorship/requests/:id/respond": { accept: true, reply: "hacked" },
+    // Cash office
+    "POST /cash/sessions/:id/confirm": { receivedAmount: 400 },
+    "POST /cash/reversals/:id/approve": { note: "hacked approve" },
+    "POST /cash/reversals/:id/reject": { note: "hacked reject" },
+    "PATCH /cash/cashiers/:id": { firstName: "Hacked" },
+    "POST /cash/wallets/:studentId/topup": { amount: 100, method: "BANK_TRANSFER", reference: "HACK-1" },
+    "POST /cash/fines/:loanId/pay": {},
   };
   return bodies[k];
 }
@@ -98,12 +105,15 @@ describe("cross-tenant isolation — school A can never read or change school B"
     A = await seedSchool();
     B = await seedSchool();
     actors = [["PRINCIPAL", A.principal], ["ADMIN", A.admin], ["TEACHER", A.classTeacher], ["STUDENT", A.s1], ["PARENT", A.parent1]];
-    // Narrow roles (P2-C): school A's van driver and an alumnus probe school B too.
-    for (const id of [A.ids.driver, A.ids.alumnus]) {
+    // Narrow roles: school A's van driver, an alumnus and the cashier probe school B too.
+    for (const id of [A.ids.driver, A.ids.alumnus, A.ids.cashier]) {
       const u = await prisma.user.findUniqueOrThrow({ where: { id } });
       const token = signToken({ userId: u.id, role: u.role, tenantId: u.tenantId, uniqueId: u.uniqueId, type: "access" });
       actors.push([u.role, { id: u.id, uniqueId: u.uniqueId, role: u.role as never, firstName: u.firstName, token }]);
     }
+    // The cashier's drawer is open, so "your drawer is closed" cannot hide a missing tenant check.
+    const cashier = actors.find(([role]) => role === "CASHIER")![1];
+    await request(app).post(`${API}/cash/session/open`).set({ Authorization: `Bearer ${cashier.token}` }).send({ openingFloat: 0 }).expect(201);
     routes = listRoutes(getApp()).filter((r) => r.path.startsWith(API));
     const bUsers = await prisma.user.findMany({ where: { tenantId: B.tenantId }, select: { id: true, uniqueId: true } });
     // The caller may send B's ids in the URL (they come back in error messages at worst); what must never

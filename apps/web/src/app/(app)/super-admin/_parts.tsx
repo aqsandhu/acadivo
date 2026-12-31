@@ -149,7 +149,7 @@ export function Steps({ step, labels }: { step: number; labels: string[] }) {
 }
 
 /** One colour per kind of person, the same on every super admin page. */
-export const ROLE_AREA: Record<string, Area> = { SUPER_ADMIN: "indigo", PRINCIPAL: "pine", ADMIN: "slate", TEACHER: "sky", STUDENT: "violet", PARENT: "teal", DRIVER: "marigold", ALUMNI: "clay" };
+export const ROLE_AREA: Record<string, Area> = { SUPER_ADMIN: "indigo", PRINCIPAL: "pine", ADMIN: "slate", TEACHER: "sky", STUDENT: "violet", PARENT: "teal", DRIVER: "marigold", ALUMNI: "clay", CASHIER: "leaf", SUPER_CASHIER: "coral" };
 export const roleArea = (role: unknown): Area => ROLE_AREA[String(role ?? "").toUpperCase()] ?? "slate";
 
 /** A person's role in the colour of that role. */

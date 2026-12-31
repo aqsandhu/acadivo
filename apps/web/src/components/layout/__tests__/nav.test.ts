@@ -201,3 +201,57 @@ describe("quick search: which row Enter opens", () => {
     if (job) expect(page.score).toBeGreaterThan(job.score);
   });
 });
+
+describe("the cash office in the menu", () => {
+  const hrefs = (role: Role, permissions?: string[]) => visibleGroups(role, permissions).flatMap((g) => g.items.map((i) => i.href));
+
+  it("gives the school cashier their six pages, in the order of the day", () => {
+    expect(hrefs("CASHIER").filter((h) => h.startsWith("/cashier"))).toEqual(["/cashier", "/cashier/collect", "/cashier/receipts", "/cashier/drawer", "/cashier/dues", "/cashier/other"]);
+    expect(bottomBarItems("CASHIER").map((i) => i.href)).toEqual(["/cashier", "/cashier/collect", "/cashier/receipts", "/cashier/drawer"]);
+  });
+
+  it("gives the super cashier only the platform's plan pages", () => {
+    const h = hrefs("SUPER_CASHIER");
+    expect(h.filter((x) => x.startsWith("/super-cashier"))).toEqual(["/super-cashier", "/super-cashier/receive", "/super-cashier/payments", "/super-cashier/schools", "/super-cashier/drawer"]);
+    expect(h.some((x) => x.startsWith("/cashier") || x.startsWith("/super-admin"))).toBe(false);
+  });
+
+  it("keeps both cashiers narrow: no messages, notices or offers, short menu", () => {
+    for (const role of ["CASHIER", "SUPER_CASHIER"] as Role[]) {
+      const h = hrefs(role);
+      for (const p of ["/messages", "/notices", "/offers"]) expect(h).not.toContain(p);
+      expect(isCollapsible(visibleGroups(role))).toBe(false);
+      expect(all(role, "messages")).toEqual([]);
+    }
+  });
+
+  it("every cashier menu label has English and Urdu", () => {
+    for (const role of ["CASHIER", "SUPER_CASHIER"] as Role[])
+      for (const g of NAV[role])
+        for (const i of g.items)
+          for (const key of [i.label, i.short].filter(Boolean) as string[]) {
+            expect(translate("en", key), key).not.toBe(key);
+            expect(translate("ur", key), key).not.toBe(key);
+            expect(translate("ur", key), key).not.toBe(translate("en", key));
+          }
+  });
+
+  it("finds the cashier's pages by everyday words, in English and Urdu", () => {
+    expect(top("CASHIER", "drawer")).toBe("/cashier/drawer");
+    expect(top("CASHIER", "receipt")).toBe("/cashier/receipts");
+    expect(all("CASHIER", "فیس")).toContain("/cashier/collect");
+    expect(all("CASHIER", "دراز")).toContain("/cashier/drawer");
+  });
+
+  it("shows the cash office to the school office, and to a super admin only with the subscriptions permission", () => {
+    expect(hrefs("PRINCIPAL")).toContain("/principal/cash");
+    expect(hrefs("ADMIN")).toContain("/admin/cash");
+    expect(hrefs("SUPER_ADMIN", ["SUBSCRIPTIONS_MANAGE"])).toContain("/super-admin/cash");
+    expect(hrefs("SUPER_ADMIN", ["ADS_MANAGE"])).not.toContain("/super-admin/cash");
+    expect(top("ADMIN", "cashier")).toBe("/admin/cash");
+  });
+
+  it("a teacher, student or parent has no cash page", () => {
+    for (const role of ["TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"] as Role[]) expect(hrefs(role).some((h) => /\/cash(ier)?(\/|$)/.test(h))).toBe(false);
+  });
+});

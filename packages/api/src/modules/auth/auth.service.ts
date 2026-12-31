@@ -5,6 +5,7 @@
  * or email link), change password, 2FA login step, profile, sessions.
  */
 
+import { isPlatformRole } from "../../utils/roles";
 import { AuditAction, AuditSeverity, OtpPurpose, Prisma, User, UserRole } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../config/database";
@@ -112,7 +113,7 @@ export async function buildUserPayload(userId: string) {
     twoFactorEnabled: user.twoFactorEnabled,
     isVerified: user.isVerified,
     lastLoginAt: user.lastLoginAt,
-    school: user.role === "SUPER_ADMIN" ? null : {
+    school: isPlatformRole(user.role) ? null : {
       id: user.tenant.id,
       name: user.tenant.name,
       code: user.tenant.code,
@@ -208,10 +209,10 @@ async function resolveSingle(identifier: string): Promise<UserWithTenant | null>
 
 function assertTenantUsable(user: UserWithTenant) {
   if (!user.isActive) {
-    const who = user.role === "SUPER_ADMIN" ? "the Acadivo owner" : "your school";
+    const who = isPlatformRole(user.role) ? "the Acadivo owner" : "your school";
     throw ApiError.forbidden(`Your account has been deactivated. Please contact ${who}.`, "ACCOUNT_DISABLED");
   }
-  if (user.role === "SUPER_ADMIN") return;
+  if (isPlatformRole(user.role)) return;
   // Any school status other than ACTIVE (or a deleted school) blocks sign-in: TENANT_<REASON>.
   const state = tenantStateOf(user.tenant);
   if (!state.active) throw tenantBlockedError(state);

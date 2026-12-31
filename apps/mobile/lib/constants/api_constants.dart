@@ -312,4 +312,41 @@ class ApiConstants {
   static String alumniRequestDecide(String id) => '/alumni/mentorship/requests/$id/decide';
   static String alumniRequestRespond(String id) => '/alumni/mentorship/requests/$id/respond';
   static String alumniRequestCancel(String id) => '/alumni/mentorship/requests/$id/cancel';
+
+  // ── Cash office (docs/CASH_OFFICE_CONTRACT.md): CASHIER, SUPER_CASHIER and the office ──
+  static const String cashDashboard = '/cash/dashboard';
+  static const String cashSessionCurrent = '/cash/session/current';
+  static const String cashSessionOpen = '/cash/session/open';
+  static const String cashSessionClose = '/cash/session/close';
+  static const String cashSessions = '/cash/sessions';
+  static String cashSession(String id) => '/cash/sessions/$id';
+  static String cashSessionReport(String id) => '/cash/sessions/$id/report.pdf';
+  static String cashSessionConfirm(String id) => '/cash/sessions/$id/confirm';
+  static const String cashEntries = '/cash/entries';
+  static const String cashDaybook = '/cash/daybook';
+  static const String cashReversals = '/cash/reversals';
+  static String cashReversalApprove(String id) => '/cash/reversals/$id/approve';
+  static String cashReversalReject(String id) => '/cash/reversals/$id/reject';
+  static const String cashCashiers = '/cash/cashiers';
+  static String cashCashier(String id) => '/cash/cashiers/$id';
+  static const String cashStudents = '/cash/students';
+  static const String cashWallets = '/cash/wallets';
+  static String cashWalletTopup(String studentId) => '/cash/wallets/$studentId/topup';
+  static const String cashFines = '/cash/fines';
+  static String cashFinePay(String loanId) => '/cash/fines/$loanId/pay';
+  static const String cashPlanCatalog = '/cash/plans/catalog';
+  static const String cashPlanSchools = '/cash/plans/schools';
+  static const String cashPlanSchoolPayments = '/cash/plans/school-payments';
+  static const String cashPlanStudentLookup = '/cash/plans/students/lookup';
+  static const String cashPlanStudentPayments = '/cash/plans/student-payments';
+  static const String cashPlanPayments = '/cash/plans/payments';
+  static String cashPlanReceipt(String id) => '/cash/plans/payments/$id/receipt';
+  static String cashPlanReceiptPdf(String id) => '/cash/plans/payments/$id/receipt.pdf';
+  static const String cashPlanSummary = '/cash/plans/summary';
+  // Fees opened to the cashier.
+  static String feeStudent(String studentId) => '/fee/student/$studentId';
+  static const String feePayments = '/fee/payments';
+  static String feePaymentReceipt(String id) => '/fee/payments/$id/receipt';
+  static String feePaymentReceiptPdf(String id) => '/fee/payments/$id/receipt.pdf';
+  static String feeRecordRemind(String id) => '/fee/records/$id/remind';
 }

@@ -22,6 +22,8 @@ const Map<UserRole, List<String>> shellJobs = {
   UserRole.teacher: ['attendance', 'homework'],
   UserRole.student: ['homework', 'qa', 'results'],
   UserRole.parent: ['attendance', 'homework', 'fees'],
+  UserRole.cashier: ['cash-collect', 'cash-receipts', 'cash-drawer'],
+  UserRole.superCashier: ['plan-receive', 'plan-payments', 'plan-schools'],
   UserRole.alumni: ['alumni-directory', 'alumni-jobs', 'alumni-profile'],
 };
 
@@ -32,6 +34,12 @@ const Map<String, String> shellJobLabels = {
   'qa': 'Ask',
   'results': 'Results',
   'fees': 'Fees',
+  'cash-collect': 'Take a fee',
+  'cash-receipts': 'Receipts',
+  'cash-drawer': 'Drawer',
+  'plan-receive': 'Receive',
+  'plan-payments': 'Payments',
+  'plan-schools': 'Schools',
   'alumni-directory': 'Directory',
   'alumni-jobs': 'Jobs',
   'alumni-profile': 'Profile',
@@ -45,7 +53,7 @@ const Map<String, String> shellJobLabels = {
 List<int> shellBar(UserRole role) {
   final jobs = shellJobs[role];
   if (jobs == null) {
-    return [ShellTab.home, if (hasMessages(role)) ShellTab.messages, ShellTab.alerts, ShellTab.more];
+    return [ShellTab.home, if (role.hasChat) ShellTab.messages, ShellTab.alerts, ShellTab.more];
   }
   return [
     ShellTab.home,
@@ -55,8 +63,6 @@ List<int> shellBar(UserRole role) {
     ShellTab.more,
   ];
 }
-
-bool hasMessages(UserRole role) => !const [UserRole.superAdmin, UserRole.driver, UserRole.alumni].contains(role);
 
 /// The tab the shell shows. Any screen may switch it
 /// (`ref.read(shellTabProvider.notifier).state = ShellTab.more`).

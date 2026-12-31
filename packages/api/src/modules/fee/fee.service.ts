@@ -27,6 +27,8 @@ import { addDays, addMonths, daysBetween, keyOf, pkDateKey, schoolDayStart, toDa
 import { renderReceiptPdf, ReceiptData } from "../academic-common/pdf";
 import { loadLogo, schoolInfo } from "../academic-common/branding";
 import { getPaymentGateway, OnlineMethod } from "./payment.gateway";
+import { assertDrawerOpen, takeCash } from "../cash/drawer";
+import { activeReversals } from "../cash/reversal.lookup";
 
 // ── Money helpers ──
 
@@ -119,6 +121,11 @@ function requireStaff(actor: Actor) {
   if (!isStaff(actor)) throw ApiError.forbidden("Only the principal/administration can manage fees", "RBAC_FORBIDDEN");
 }
 
+/** Collecting money, reminders and collection figures: the office and the school's cashier. */
+function requireCollector(actor: Actor) {
+  if (!isStaff(actor) && actor.role !== "CASHIER") throw ApiError.forbidden("Only the school office or the cashier can do this", "RBAC_FORBIDDEN");
+}
+
 function requireFeeViewer(actor: Actor) {
   if (actor.role === "TEACHER") throw ApiError.forbidden("Teachers do not have access to fee records", "RBAC_FORBIDDEN");
 }
@@ -207,7 +214,7 @@ export async function listStructures(actor: Actor, f: { classId?: string; academ
   if (f.academicYear) where.academicYear = f.academicYear;
   if (f.feeType) where.feeType = f.feeType;
   if (f.isActive !== undefined) where.isActive = f.isActive;
-  if (isStaff(actor)) {
+  if (isStaff(actor) || actor.role === "CASHIER") {
     if (f.classId) where.OR = [{ classId: f.classId }, { classId: null }];
   } else {
     const ids = (await scopedStudentIds(actor, f.studentId)) ?? [];
@@ -613,7 +620,7 @@ export interface RecordFilters {
 }
 
 /** Every word must match the student's first/last name, ID or roll number. */
-function studentSearchWhere(search?: string): Prisma.StudentWhereInput | undefined {
+export function studentSearchWhere(search?: string): Prisma.StudentWhereInput | undefined {
   const words = (search ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 4);
   if (!words.length) return undefined;
   return {
@@ -860,6 +867,8 @@ export async function newReceiptNumber(tx: Prisma.TransactionClient, tenantId: s
  * optionally starting from a chosen instalment). Runs inside a transaction.
  */
 async function applyPayment(tx: Prisma.TransactionClient, recordId: string, amount: number, info: { paidAt: Date; method: PaymentMethod; transactionId?: string | null; receiptNumber: string; installmentId?: string | null; userId: string }) {
+  // One payment (or reversal) at a time per fee: both read the balance before they write it.
+  await tx.$queryRaw`SELECT "id" FROM "FeeRecord" WHERE "id" = ${recordId} FOR UPDATE`;
   const r = await tx.feeRecord.findUnique({ where: { id: recordId } });
   if (!r) throw ApiError.notFound("Fee record not found", "FEE_RECORD_NOT_FOUND");
   const balance = num(r.balance);
@@ -913,6 +922,51 @@ async function applyPayment(tx: Prisma.TransactionClient, recordId: string, amou
   });
 }
 
+/**
+ * A receipt was taken back: its amount is owed again. Instalments give it back from the one the
+ * payment was made for, then from the latest paid one. Runs inside the reversal's transaction.
+ */
+export async function unapplyPayment(tx: Prisma.TransactionClient, payment: { id: string; feeRecordId: string; installmentId: string | null; amount: Prisma.Decimal }, userId: string) {
+  await tx.$queryRaw`SELECT "id" FROM "FeeRecord" WHERE "id" = ${payment.feeRecordId} FOR UPDATE`;
+  const r = await tx.feeRecord.findUniqueOrThrow({ where: { id: payment.feeRecordId } });
+  const amount = num(payment.amount);
+  const paidAmount = Math.max(0, money(num(r.paidAmount) - amount));
+
+  const inst = await tx.installment.findMany({ where: { feeRecordId: r.id, isDeleted: false }, orderBy: { dueDate: "asc" } });
+  const latestFirst = [...inst].reverse();
+  const ordered = payment.installmentId ? [...inst.filter((i) => i.id === payment.installmentId), ...latestFirst.filter((i) => i.id !== payment.installmentId)] : latestFirst;
+  let left = amount;
+  for (const i of ordered) {
+    if (left <= 0) break;
+    const back = Math.min(num(i.paidAmount), left);
+    if (back <= 0) continue;
+    left = money(left - back);
+    const newPaid = money(num(i.paidAmount) - back);
+    await tx.installment.update({
+      where: { id: i.id },
+      data: { paidAmount: newPaid, status: computeStatus(num(i.amount), newPaid, i.dueDate), paidDate: null, ...(newPaid === 0 ? { paymentMethod: null, transactionId: null, receiptNumber: null } : {}), updatedBy: userId },
+    });
+    i.paidAmount = new Prisma.Decimal(newPaid);
+  }
+  const dueDate = inst.find((i) => num(i.amount) > num(i.paidAmount))?.dueDate ?? r.dueDate;
+  // The fee shows its latest receipt that still counts.
+  const last = await tx.feePayment.findFirst({ where: { feeRecordId: r.id, status: "COMPLETED", id: { not: payment.id } }, orderBy: { paidAt: "desc" } });
+  return tx.feeRecord.update({
+    where: { id: r.id },
+    data: {
+      paidAmount,
+      balance: money(num(r.finalAmount) - paidAmount),
+      status: computeStatus(num(r.finalAmount), paidAmount, dueDate),
+      dueDate,
+      paidDate: last?.paidAt ?? null,
+      paymentMethod: last?.method ?? null,
+      transactionId: last?.transactionId ?? null,
+      receiptNumber: last?.receiptNumber ?? null,
+      updatedBy: userId,
+    },
+  });
+}
+
 async function notifyPayment(tenantId: string, payment: { id: string; amount: Prisma.Decimal | number; receiptNumber: string | null; studentId: string; feeRecordId: string }, balance: number, feeName: string, senderId?: string) {
   return notifyStudentAndParents(tenantId, payment.studentId, {
     template: tpl("fee.paymentReceived", { amount: num(payment.amount), fee: feeName, receipt: payment.receiptNumber, balance }),
@@ -934,11 +988,18 @@ export interface PaymentInput {
 
 /** Administration records a payment received at the counter / bank / mobile wallet. */
 export async function recordPayment(actor: Actor, recordId: string, input: PaymentInput) {
-  requireStaff(actor);
-  const r = await loadRecord(actor, recordId, { feeStructure: { select: { name: true } } });
+  requireCollector(actor);
+  const cashier = actor.role === "CASHIER";
+  if (cashier) {
+    if (input.method === "CASH") await assertDrawerOpen(actor);
+    else if (input.method === "ONLINE") throw ApiError.badRequest("Online payments are recorded by the payment company", "INVALID_METHOD");
+    else if (!input.transactionId) throw ApiError.badRequest("Write the transaction or slip number of this payment", "REFERENCE_REQUIRED");
+  }
+  const r = await loadRecord(actor, recordId, { feeStructure: { select: { name: true } }, student: { select: { user: { select: { firstName: true, lastName: true } } } } });
   if (r.status === "WAIVED") throw ApiError.badRequest("This fee has been waived", "FEE_WAIVED");
   if (num(r.balance) <= 0) throw ApiError.badRequest("This fee is already fully paid", "ALREADY_PAID");
-  const paidAt = input.paidAt ? new Date(input.paidAt) : new Date();
+  // Cash at a cashier's counter is always taken now: a drawer cannot be back-dated.
+  const paidAt = input.paidAt && !(cashier && input.method === "CASH") ? new Date(input.paidAt) : new Date();
   if (paidAt.getTime() > Date.now() + 60_000) throw ApiError.badRequest("Payment date cannot be in the future", "FUTURE_DATE");
 
   let attempt = 0;
@@ -970,6 +1031,9 @@ export async function recordPayment(actor: Actor, recordId: string, input: Payme
             remarks: input.remarks ?? null,
           },
         });
+        if (input.method === "CASH") {
+          await takeCash(tx, actor, { source: "FEE", sourceId: payment.id, amount: money(input.amount), description: receiptNumber, partyName: fullName((r as any).student?.user) });
+        }
         return { payment, record };
       });
       await notifyPayment(actor.tenantId, payment, num(record.balance), (r as any).feeStructure?.name ?? "fee", actor.userId);
@@ -983,7 +1047,9 @@ export async function recordPayment(actor: Actor, recordId: string, input: Payme
 
 export async function listPayments(actor: Actor, f: { studentId?: string; feeRecordId?: string; method?: PaymentMethod; from?: string; to?: string; status?: string; page: number; limit: number }) {
   requireFeeViewer(actor);
-  const where: Prisma.FeePaymentWhereInput = { tenantId: actor.tenantId, status: f.status ?? "COMPLETED" };
+  // The office and the cashier also see receipts that were taken back (marked REVERSED, never in the total).
+  const desk = isStaff(actor) || actor.role === "CASHIER";
+  const where: Prisma.FeePaymentWhereInput = { tenantId: actor.tenantId, status: f.status ?? (desk ? { in: ["COMPLETED", "REVERSED"] } : "COMPLETED") };
   if (f.feeRecordId) where.feeRecordId = f.feeRecordId;
   if (f.method) where.method = f.method;
   if (f.from || f.to) where.paidAt = paidAtRange(f.from, f.to);
@@ -998,9 +1064,10 @@ export async function listPayments(actor: Actor, f: { studentId?: string; feeRec
       take: f.limit,
     }),
     prisma.feePayment.count({ where }),
-    prisma.feePayment.aggregate({ where, _sum: { amount: true } }),
+    prisma.feePayment.aggregate({ where: { AND: [where, { status: f.status ?? "COMPLETED" }] }, _sum: { amount: true } }),
   ]);
-  return { items: items.map(formatPayment), total, totalAmount: num(agg._sum.amount) };
+  const reversals = desk ? await activeReversals(items.map((p) => p.id)) : null;
+  return { items: items.map((p) => ({ ...formatPayment(p), ...(reversals ? { reversal: reversals.get(p.id) ?? null } : {}) })), total, totalAmount: num(agg._sum.amount) };
 }
 
 async function loadPayment(actor: Actor, id: string) {
@@ -1129,7 +1196,7 @@ export async function completeOnlinePayment(tenantId: string, gatewayRef: string
 
 async function notifyStaffOfOnlinePayment(tenantId: string, payment: { amount: Prisma.Decimal; receiptNumber: string | null; studentId: string; id: string }) {
   try {
-    const staff = await prisma.user.findMany({ where: { tenantId, role: "ADMIN", isActive: true, isDeleted: false }, select: { id: true } });
+    const staff = await prisma.user.findMany({ where: { tenantId, role: { in: ["ADMIN", "CASHIER"] }, isActive: true, isDeleted: false }, select: { id: true } });
     const student = await prisma.user.findUnique({ where: { id: payment.studentId }, select: { firstName: true, lastName: true, uniqueId: true } });
     await academicNotify({
       tenantId,
@@ -1218,7 +1285,7 @@ export async function getMyFees(actor: Actor) {
 // ═══════════════ Defaulters & summary ═══════════════
 
 export async function getDefaulters(actor: Actor, f: { classId?: string; sectionId?: string; minAmount?: number; minDaysOverdue?: number; feeType?: FeeType; asOf?: string; search?: string; page: number; limit: number }) {
-  requireStaff(actor);
+  requireCollector(actor);
   const asOf = toDateOnly(f.asOf);
   await refreshOverdueStatuses(actor.tenantId, asOf);
   const minDays = f.minDaysOverdue ?? 1;
@@ -1296,7 +1363,7 @@ export async function getDefaulters(actor: Actor, f: { classId?: string; section
 }
 
 export async function getFeeSummary(actor: Actor, f: { academicYear?: string; from?: string; to?: string; classId?: string }) {
-  requireStaff(actor);
+  requireCollector(actor);
   await refreshOverdueStatuses(actor.tenantId);
   const recordWhere: Prisma.FeeRecordWhereInput = {
     tenantId: actor.tenantId,
@@ -1422,7 +1489,7 @@ export async function sendFeeDueReminders(tenantId: string, date: Date | string 
 
 /** Administration nudges one student/parent about a specific fee right now. */
 export async function remindRecord(actor: Actor, id: string, message?: string) {
-  requireStaff(actor);
+  requireCollector(actor);
   const r = await loadRecord(actor, id, { feeStructure: { select: { name: true } } });
   if (num(r.balance) <= 0 || r.status === "WAIVED") throw ApiError.badRequest("Nothing is due on this fee", "NOTHING_DUE");
   const n = await notifyStudentAndParents(actor.tenantId, r.studentId, {

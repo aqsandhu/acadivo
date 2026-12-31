@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { BellRing, Download, FilePlus2, HandCoins, Layers, Pencil, Percent, Plus, Trash2, Users, Wallet } from "lucide-react";
+import { BellRing, Download, FilePlus2, HandCoins, Layers, Pencil, Percent, Plus, Trash2, Undo2, Users, Wallet } from "lucide-react";
 import { api, downloadFile } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -33,6 +33,8 @@ import { Select } from "@/components/ui/select";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
+import { ReversedBadge } from "@/components/feature/cash/parts";
+import { TakeBackModal } from "@/components/feature/cash/receipts";
 import { useToast } from "@/components/ui/toaster";
 import { shown } from "@/lib/i18n/names";
 import { DateField } from "@/components/ui/date-field";
@@ -777,6 +779,7 @@ function Payments() {
   const toast = useToast();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
+  const [takeBack, setTakeBack] = useState<Rec | null>(null);
   // The payments list has no search of its own: while searching, look through the latest 100.
   const term = search.trim().toLowerCase();
   const q = useApi<unknown>(E.fee.payments, term ? { page: 1, limit: 100 } : { page, limit: 25 });
@@ -831,7 +834,22 @@ function Payments() {
             },
           },
           { key: "receipt", header: t("school.fees.receipt"), mobileHidden: true, cell: (r) => <bdi dir="ltr" className="whitespace-nowrap font-mono text-[13px]">{String(r.receiptNumber ?? "—")}</bdi> },
-          { key: "amount", header: t("common.amount"), trailing: true, cell: (r) => <span className="font-semibold">{f.money(r.amount)}</span>, align: "end" },
+          {
+            key: "amount",
+            header: t("common.amount"),
+            trailing: true,
+            align: "end",
+            // A receipt that was taken back stays in the list, crossed out, so the books still add up.
+            cell: (r) =>
+              r.status === "REVERSED" ? (
+                <span className="inline-flex flex-col items-end gap-0.5" data-testid="payment-reversed">
+                  <span className="font-semibold text-muted-foreground line-through">{f.money(r.amount)}</span>
+                  <ReversedBadge />
+                </span>
+              ) : (
+                <span className="font-semibold">{f.money(r.amount)}</span>
+              ),
+          },
           { key: "method", header: t("school.fees.method"), meta: true, cell: (r) => tx(`enums.payment.${r.method}`) },
           { key: "date", header: t("school.fees.paidAt"), meta: true, cell: (r) => f.date(r.paidAt ?? r.createdAt) },
           {
@@ -839,13 +857,28 @@ function Payments() {
             header: "",
             align: "end",
             cell: (r) => (
-              <Button size="sm" variant="outline" onClick={() => void downloadFile(E.fee.receiptPdf(String(r.id)), `receipt-${r.receiptNumber ?? r.id}.pdf`).catch((e: Error) => toast.error(e.message))}>
-                <Download /> {t("school.fees.receipt")}
-              </Button>
+              <span className="inline-flex flex-wrap justify-end gap-2">
+                <Button size="sm" variant="outline" onClick={() => void downloadFile(E.fee.receiptPdf(String(r.id)), `receipt-${r.receiptNumber ?? r.id}.pdf`).catch((e: Error) => toast.error(e.message))}>
+                  <Download /> {t("school.fees.receipt")}
+                </Button>
+                {/* A wrong receipt is never deleted: the office takes it back with a reason. Online payments are refunded at the gateway. */}
+                {(r.status ?? "COMPLETED") === "COMPLETED" && !r.gateway && r.receiptNumber && (
+                  <Button size="sm" variant="ghost" className="text-[hsl(var(--destructive-ink))]" onClick={() => setTakeBack(r)} data-testid="payment-take-back">
+                    <Undo2 /> {t("cash.reversal.takeBack")}
+                  </Button>
+                )}
+              </span>
             ),
           },
         ]}
       />
+      {takeBack && (
+        <TakeBackModal
+          mode="office"
+          receipt={{ id: String(takeBack.id), receiptNumber: String(takeBack.receiptNumber ?? ""), amount: pickNum(takeBack, "amount"), payer: { name: fullName((((takeBack.student ?? takeBack.feeRecord?.student) as Rec | undefined)?.user ?? takeBack.student) as Rec) } }}
+          onClose={() => setTakeBack(null)}
+        />
+      )}
     </div>
   );
 }

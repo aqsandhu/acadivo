@@ -133,15 +133,17 @@ describe("canteen", () => {
     });
 
     it("answers 501 when no payment gateway is configured", async () => {
-      const prev = { env: process.env.NODE_ENV };
+      const prev = { env: process.env.NODE_ENV, allow: process.env.ALLOW_MOCK_PAYMENTS };
       setPaymentGateway(null);
       process.env.NODE_ENV = "production";
+      delete process.env.ALLOW_MOCK_PAYMENTS; // a developer's .env may opt in to the simulated checkout
       try {
         const res = await as(S.parent1).post(`/wallets/${S.s1.id}/topup-online`, { amount: 300, method: "JAZZCASH" });
         expect(res.status).toBe(501);
         expect(res.body.error.code).toBe("GATEWAY_NOT_CONFIGURED");
       } finally {
         process.env.NODE_ENV = prev.env;
+        if (prev.allow !== undefined) process.env.ALLOW_MOCK_PAYMENTS = prev.allow;
         setPaymentGateway(null);
       }
     });

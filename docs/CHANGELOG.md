@@ -4,6 +4,17 @@ All notable changes to the Acadivo platform will be documented in this file.
 
 ---
 
+## [2.4.0] - 2026-12-31 — Cash office: cashier and super cashier
+
+- New role **Cashier** (`CSH-…`) for each school, web and app: fees with receipts, canteen top-ups, library fines, expenses,
+  bank deposits, cash drawer with daily count, day book.
+- New role **Super cashier** (`SC-…`), appointed by the super admin: only the money for plans bought from Acadivo.
+- **Cash office** page for the school office and for the super admin: confirm drawers, approve taking a receipt back, cashier accounts.
+- Plan payments get receipt numbers (`ACD-…`) and a printable receipt; a reference is optional for cash.
+- Two plan sales for one school or student at the same moment now give two periods.
+
+---
+
 ## [2.3.1] - 2026-12-31 — Login name for the owner
 
 - `OWNER_LOGIN_NAME` gives the platform owner a login name of their choice instead of `SA-0001`; it signs in in any
