@@ -73,7 +73,8 @@ Future<T> withDuplicateCheck<T>(BuildContext context, Future<T> Function(bool al
         message: context.tr(
             'A payment with the same method and reference is already saved. Record it again only when one payment covers more than one plan, for example two siblings.'),
         yes: context.tr('Record again'));
-    if (!again) rethrow;
+    // Their own "Cancel": a plain line, never the server's note for developers.
+    if (!again) throw ApiException(trKey('Not saved. This reference is already recorded.'), statusCode: e.statusCode, code: e.code);
     return send(true);
   }
 }

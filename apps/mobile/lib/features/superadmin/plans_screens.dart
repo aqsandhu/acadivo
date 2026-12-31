@@ -299,6 +299,7 @@ class PlanFormScreen extends ConsumerWidget {
         FieldSpec('priceYearly', 'Price per year (Rs)', type: FieldType.number, initial: n('priceYearly') ?? 0),
         FieldSpec('maxStudents', 'Maximum students', type: FieldType.number, initial: n('maxStudents') ?? 100, section: 'Limits'),
         FieldSpec('maxTeachers', 'Maximum teachers', type: FieldType.number, initial: n('maxTeachers') ?? 10),
+        FieldSpec('maxStorageMb', 'File storage (MB)', type: FieldType.number, initial: n('maxStorageMb') ?? 1024),
         FieldSpec('smsQuotaMonthly', 'SMS per month', type: FieldType.number, initial: n('smsQuotaMonthly') ?? 0),
         FieldSpec('features', 'Features (one per line)',
             type: FieldType.multiline, required: false, initial: features is List ? features.join('\n') : '', section: 'What schools read on the plan card'),
@@ -311,6 +312,7 @@ class PlanFormScreen extends ConsumerWidget {
         'priceYearly': v['priceYearly'],
         'maxStudents': (v['maxStudents'] as num).toInt(),
         'maxTeachers': (v['maxTeachers'] as num).toInt(),
+        'maxStorageMb': (v['maxStorageMb'] as num).toInt(),
         'smsQuotaMonthly': (v['smsQuotaMonthly'] as num).toInt(),
         'features': [
           for (final f in '${v['features'] ?? ''}'.split(RegExp(r'[\n,]')))

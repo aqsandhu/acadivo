@@ -4,6 +4,7 @@
 #   production  docker-compose.prod.yml on one machine: nginx + TLS, 2 API replicas, first owner, monitoring
 #   android     the real app on an Android emulator (oldest-ish and new), every role, every feature,
 #               GPS, notification tray, map; then the signed-size release build starts too
+#   android-features  every feature of the app operated on the emulator, one job per role or area
 #   ios         the iOS app compiles (no signing)
 # Uses only mock providers and demo data; nothing is deployed, no secret is needed.
 # =============================================================================
@@ -171,6 +172,71 @@ jobs:
         if: always()
         with:
           name: android-${{ matrix.api }}
+          path: apps/mobile/build/e2e-shots
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ── Every feature of the app, operated ──────────────────────────────────────
+  # One file per role or area (apps/mobile/integration_test/features_*_test.dart): forms filled, buttons
+  # pressed on the real screens, the outcome read back from the server as the other person. Fresh demo
+  # data for every file, so each one can also be run alone:  scripts/ci/app-features-on-emulator.sh teacher en
+  android-features:
+    name: App features, ${{ matrix.file }} (${{ matrix.lang }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        file: [account, super, principal, office, teacher, student, parent, van, campus, alumni]
+        lang: [en]
+        include:
+          - { file: teacher, lang: ur }
+          - { file: parent, lang: ur }
+          - { file: account, lang: ur }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('apps/mobile/android/**/*.gradle', 'apps/mobile/pubspec.lock') }}
+          restore-keys: gradle-
+
+      - name: API with demo data (test payments on, no request limits)
+        run: |
+          scripts/ci/make-env.sh demo > .env
+          {
+            echo ALLOW_MOCK_PAYMENTS=true
+            echo CRON_ENABLED=false
+            for v in RATE_LIMIT_MAX RATE_LIMIT_AUTH_MAX RATE_LIMIT_AUTH_IP_MAX RATE_LIMIT_OTP_IP_MAX RATE_LIMIT_WRITE_MAX RATE_LIMIT_UPLOAD_MAX AI_RATE_LIMIT_PER_MINUTE; do echo "$v=1000000"; done
+          } >> .env
+          docker compose -f docker/docker-compose.yml --env-file .env up -d --build --wait --wait-timeout 180 postgres redis api
+          docker compose -f docker/docker-compose.yml --env-file .env exec -T api node dist/prisma/seed.js --force-demo | tail -3
+
+      - name: Start the emulator
+        run: scripts/ci/start-emulator.sh 34
+
+      - name: Operate every feature of this area on the phone
+        working-directory: apps/mobile
+        run: |
+          flutter pub get
+          ../../scripts/ci/app-features-on-emulator.sh ${{ matrix.file }} ${{ matrix.lang }}
+
+      - name: Logs
+        if: failure()
+        run: |
+          timeout 30 adb logcat -d -t 400 '*:W' | tail -200 || true
+          docker compose -f docker/docker-compose.yml --env-file .env logs --tail 60 api
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-features-${{ matrix.file }}-${{ matrix.lang }}
           path: apps/mobile/build/e2e-shots
           if-no-files-found: ignore
           retention-days: 7

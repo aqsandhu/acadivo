@@ -10,6 +10,7 @@ import '../../l10n/l10n.dart';
 import '../../models/class_section.dart';
 import '../../services/app_actions.dart';
 import '../attendance/class_life.dart';
+import '../auth/auth_controller.dart';
 import '../common/attachments.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
@@ -542,9 +543,14 @@ class _TeacherHomeworkScreenState extends State<TeacherHomeworkScreen> {
               ),
             ]);
           }
-          final open = rows.where((r) => !jBool(r, ['isOverdue'])).toList()
+          // The server also sends what other teachers gave to this teacher's classes. Those are not
+          // hers to check: they get a group of their own, with the teacher's name, and do not open.
+          final me = ProviderScope.containerOf(context, listen: false).read(authProvider).user?.id ?? '';
+          bool mine(Json r) => me.isEmpty || jStr(r, ['teacherId', 'teacher.id']).isEmpty || jStr(r, ['teacherId', 'teacher.id']) == me;
+          final others = rows.where((r) => !mine(r)).toList();
+          final open = rows.where((r) => mine(r) && !jBool(r, ['isOverdue'])).toList()
             ..sort((a, b) => (jDate(a, ['dueDate']) ?? DateTime(2100)).compareTo(jDate(b, ['dueDate']) ?? DateTime(2100)));
-          final past = rows.where((r) => jBool(r, ['isOverdue'])).toList();
+          final past = rows.where((r) => mine(r) && jBool(r, ['isOverdue'])).toList();
           Widget card(Json hw) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: HomeworkCard(
@@ -564,6 +570,26 @@ class _TeacherHomeworkScreenState extends State<TeacherHomeworkScreen> {
             if (past.isNotEmpty) ...[
               GroupTitle(context.tr('Deadline passed'), count: past.length, icon: Icons.event_available_rounded),
               ...past.map(card),
+            ],
+            if (open.isEmpty && past.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(context.tr('You have not given any homework yet'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
+              ),
+            if (others.isNotEmpty) ...[
+              GroupTitle(context.tr('Given by other teachers'), key: const Key('hw-by-others'), count: others.length, icon: Icons.groups_rounded),
+              for (final hw in others)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    HomeworkCard(homework: hw, teacher: true),
+                    if (jName(hw['teacher']).isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 14, top: 4),
+                        child: Text(context.tr('Teacher: {name}', {'name': jName(hw['teacher'])}), style: Theme.of(context).textTheme.bodySmall),
+                      ),
+                  ]),
+                ),
             ],
             if (d.totalPages > 1)
               Padding(

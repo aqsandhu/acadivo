@@ -126,4 +126,18 @@ void main() {
     expect(translate('ur', 'Roll no. {n}', {'n': 12}), 'رول نمبر 12');
     expect(translate('ur', 'A sentence that is not in the dictionary'), 'A sentence that is not in the dictionary');
   });
+
+  test('a count of one reads "1 student", not "1 students" (English); Urdu keeps its one form', () {
+    expect(translate('en', '{n} students', {'n': 1}), '1 student');
+    expect(translate('en', '{n} students', {'n': 5}), '5 students');
+    expect(translate('en', '{n} days absent', {'n': 1}), '1 day absent');
+    expect(translate('en', '{n} comments', {'n': 1}), '1 comment');
+    expect(translate('en', 'received in {n} payments', {'n': 1}), 'received in 1 payment');
+    expect(translate('en', '{s} schools · {u} people', {'s': '1', 'u': '68'}), '1 school · 68 people');
+    expect(translate('en', '{s} schools · {u} people', {'s': '3', 'u': '68'}), '3 schools · 68 people');
+    expect(translate('ur', '{n} students', {'n': 1}), translate('ur', '{n} students', {'n': 2}).replaceAll('2', '1'));
+    for (final one in englishOne.values) {
+      expect(one, isNot(contains('{n}')), reason: one);
+    }
+  });
 }

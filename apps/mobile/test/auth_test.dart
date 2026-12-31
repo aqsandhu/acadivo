@@ -88,6 +88,20 @@ void main() {
       auth = AuthController(api: fakeApi(adapter, tokens: tokens), tokens: tokens, store: store);
     });
 
+    test('changing the password keeps the new tokens the server answers with (the person stays signed in)', () async {
+      tokens.accessToken = 'old-access';
+      tokens.refreshToken = 'old-refresh';
+      adapter.handler = (r) => (200, ok({'changed': true, 'tokens': {'accessToken': 'new-access', 'refreshToken': 'new-refresh'}}));
+      await auth.changePassword('Old12345', 'New12345');
+      expect(adapter.to(ApiConstants.changePassword).single.data, {'currentPassword': 'Old12345', 'newPassword': 'New12345'});
+      expect(tokens.accessToken, 'new-access');
+      expect(tokens.refreshToken, 'new-refresh');
+      // An older server that sends no tokens: nothing is overwritten with an empty value.
+      adapter.handler = (r) => (200, ok({'changed': true}));
+      await auth.changePassword('New12345', 'Newer1234');
+      expect(tokens.accessToken, 'new-access');
+    });
+
     test('login sends ID + password, stores tokens securely and signs in', () async {
       adapter.handler = (r) => (200, ok(loginPayload('PARENT', uniqueId: 'PRT-LHR001-0123')));
       final o = await auth.login(' prt-lhr001-0123 ', 'Secret123');

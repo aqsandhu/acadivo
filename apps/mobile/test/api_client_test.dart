@@ -70,6 +70,26 @@ void main() {
       adapter.handler = FakeAdapter.offline;
       await expectLater(api.get('/x'), throwsA(isA<ApiException>().having((e) => e.isNetwork, 'isNetwork', isTrue)));
     });
+
+    test('a refused form says which field is wrong, not only "Validation failed"', () async {
+      Map<String, dynamic> refused(Map<String, dynamic> details) => {
+            'success': false,
+            'message': 'Validation failed',
+            'error': {'code': 'VALIDATION_ERROR', 'details': details}
+          };
+      final adapter = FakeAdapter((r) => (400, refused({'maxStorageMb': ['Required']})));
+      final api = fakeApi(adapter);
+      await expectLater(api.post('/super-admin/plans', body: {}), throwsA(isA<ApiException>().having((e) => e.message, 'message', 'Max storage mb: Required')));
+      adapter.handler = (r) => (400, refused({'root': ['Write an answer or attach at least one file']}));
+      await expectLater(api.post('/homework/1/submit', body: {}), throwsA(isA<ApiException>().having((e) => e.message, 'message', 'Write an answer or attach at least one file')));
+      adapter.handler = (r) => (400, refused({'items.0.quantity': ['Too big']}));
+      await expectLater(api.post('/canteen/orders', body: {}), throwsA(isA<ApiException>().having((e) => e.message, 'message', 'Quantity: Too big')));
+      adapter.handler = (r) => (400, refused({'guardianPhone': ['Enter a valid Pakistani mobile number, e.g. 03001234567']}));
+      await expectLater(api.post('/school-admin/students', body: {}),
+          throwsA(isA<ApiException>().having((e) => e.message, 'message', 'Enter a valid Pakistani mobile number, e.g. 03001234567')));
+      expect(fieldWords('root'), '');
+      expect(fieldWords('startTime'), 'Start time');
+    });
   });
 
   group('DataRepo (offline mode)', () {

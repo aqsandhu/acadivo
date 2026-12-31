@@ -100,7 +100,7 @@ Future<Dio> apiAs(String id, {String? pass}) async {
 Future<String> signInAnswer(String id, String pass) async {
   final dio = Dio(BaseOptions(baseUrl: ApiConstants.baseUrl, validateStatus: (_) => true));
   final r = await dio.post<dynamic>(ApiConstants.login, data: {'uniqueId': id, 'password': pass});
-  if (r.statusCode == 200) return 'OK';
+  if (r.statusCode == 200) return jsonEncode(r.data).contains('"requires2FA":true') ? 'SECURITY_CODE_NEEDED' : 'OK';
   final d = r.data;
   return d is Map && d['error'] is Map ? '${(d['error'] as Map)['code']}' : '${r.statusCode}';
 }
@@ -128,18 +128,20 @@ List<Map<String, dynamic>> rowsOf(Response<dynamic> r) {
 }
 
 /// GET [path] as [id]; the rows of the answer.
-Future<List<Map<String, dynamic>>> serverRows(String id, String path, {Map<String, dynamic>? query}) async {
-  final dio = await apiAs(id);
-  final r = await dio.get<dynamic>(path, queryParameters: query);
-  if (r.statusCode != 200) throw StateError('GET $path as $id: ${r.statusCode} ${r.data}');
-  return rowsOf(r);
-}
+Future<List<Map<String, dynamic>>> serverRows(String id, String path, {Map<String, dynamic>? query}) async => rowsOf(await _get(id, path, query));
 
-Future<dynamic> serverGet(String id, String path, {Map<String, dynamic>? query}) async {
-  final dio = await apiAs(id);
-  final r = await dio.get<dynamic>(path, queryParameters: query);
+Future<dynamic> serverGet(String id, String path, {Map<String, dynamic>? query}) async => body(await _get(id, path, query));
+
+/// GET as [id]; signs the checking client in again once when its session was ended meanwhile
+/// (a password change or sign-out everywhere done in the app).
+Future<Response<dynamic>> _get(String id, String path, Map<String, dynamic>? query) async {
+  var r = await (await apiAs(id)).get<dynamic>(path, queryParameters: query);
+  if (r.statusCode == 401) {
+    _clients.remove(id);
+    r = await (await apiAs(id)).get<dynamic>(path, queryParameters: query);
+  }
   if (r.statusCode != 200) throw StateError('GET $path as $id: ${r.statusCode} ${r.data}');
-  return body(r);
+  return r;
 }
 
 /// [s] without the invisible marks the app puts around IDs and numbers inside Urdu text.
@@ -200,11 +202,34 @@ extension E2ETester on WidgetTester {
     await wait(250);
   }
 
+  /// Scrolls the list [f] is in until it shows. Never moves a row of tabs or pages sideways (a
+  /// button in a bottom bar has the page view as its nearest scrolling parent).
+  Future<void> show(Finder f) async {
+    final e = f.evaluate();
+    if (e.isEmpty) return;
+    final list = Scrollable.maybeOf(e.first);
+    if (list == null || axisDirectionToAxis(list.axisDirection) != Axis.vertical) return;
+    await ensureVisible(f);
+  }
+
   /// Brings [f] on screen (scrolling the list it is in) and taps it like a finger.
   Future<void> tapOn(Finder f, {int seconds = 20, int after = 500}) async {
+    // Not there after a moment and nothing is loading: it may be further down a long list.
+    if (!await until(() => f.evaluate().isNotEmpty, seconds: 3) && find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+      final lists = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).hitTestable();
+      for (var i = 0; i < 25 && f.evaluate().isEmpty && lists.evaluate().isNotEmpty; i++) {
+        await drag(lists.last, const Offset(0, -260), warnIfMissed: false);
+        await wait(120);
+      }
+      // …or further up.
+      for (var i = 0; i < 40 && f.evaluate().isEmpty && lists.evaluate().isNotEmpty; i++) {
+        await drag(lists.last, const Offset(0, 260), warnIfMissed: false);
+        await wait(120);
+      }
+    }
     await waitFor(f, seconds: seconds);
     final target = f.hitTestable().evaluate().isNotEmpty ? f.hitTestable().first : f.first;
-    await ensureVisible(target);
+    await show(target);
     await wait(250);
     await tap(f.hitTestable().evaluate().isNotEmpty ? f.hitTestable().first : f.first, warnIfMissed: false);
     await wait(after);
@@ -217,6 +242,7 @@ extension E2ETester on WidgetTester {
 
   /// What the Text / SelectableText with [key] says, without the invisible direction marks.
   String textOf(String key) {
+    if (find.byKey(Key(key)).evaluate().isEmpty) return '';
     final w = widget(find.byKey(Key(key)).first);
     final s = w is Text ? (w.data ?? w.textSpan?.toPlainText() ?? '') : w is SelectableText ? (w.data ?? '') : '';
     return clean(s);
@@ -225,7 +251,7 @@ extension E2ETester on WidgetTester {
   /// Types [text] into the field [f] (a TextField / TextFormField or something around one).
   Future<void> type(Finder f, String text) async {
     await waitFor(f);
-    await ensureVisible(f.first);
+    await show(f.first);
     await wait(150);
     Finder box() {
       final inner = find.descendant(of: f.first, matching: find.byType(EditableText), matchRoot: true);
@@ -258,14 +284,14 @@ extension E2ETester on WidgetTester {
 
   /// Drags the last list on screen until [f] exists.
   Future<void> scrollTo(Finder f, {Finder? within, double by = -280}) async {
-    final lists = within ?? find.byType(Scrollable).hitTestable();
+    final lists = within ?? find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).hitTestable();
     for (var i = 0; i < 50 && f.evaluate().isEmpty; i++) {
       if (lists.evaluate().isEmpty) break;
       await drag(lists.last, Offset(0, by), warnIfMissed: false);
       await wait(120);
     }
     await waitFor(f, seconds: 5);
-    await ensureVisible(f.first);
+    await show(f.first);
     await wait(200);
   }
 
@@ -302,12 +328,12 @@ extension E2ETester on WidgetTester {
   /// "Yes" on the confirm dialog.
   Future<void> confirmYes() async {
     await waitFor(find.byType(AlertDialog));
-    await tapOn(find.descendant(of: find.byType(AlertDialog), matching: find.byType(FilledButton)));
+    await tapOn(find.descendant(of: find.byType(AlertDialog), matching: find.byWidgetPredicate((w) => w is FilledButton)));
   }
 
   Future<void> confirmNo() async {
     await waitFor(find.byType(AlertDialog));
-    await tapOn(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextButton)));
+    await tapOn(find.descendant(of: find.byType(AlertDialog), matching: find.byWidgetPredicate((w) => w is TextButton)));
   }
 }
 
@@ -339,7 +365,7 @@ Future<void> openFeature(WidgetTester t, String id) async {
     await t.wait(100);
   }
   await t.waitFor(row, seconds: 5, why: 'the feature "$id" in the More list');
-  await t.ensureVisible(row);
+  await t.show(row);
   await t.wait(200);
   await t.tap(row, warnIfMissed: false);
   await t.loaded();
@@ -360,7 +386,9 @@ Future<void> start(WidgetTester t, {String file = 'e2e'}) async {
       if (d.library == 'image resource service') return; // a picture that is not there has its own placeholder
       if (!onDevice && first.startsWith('SocketException')) return; // no system bus on a bare test machine
       _renderProblems.add('[$_where] $first');
-      say('E2E ✗ [$_where] $first\n${d.stack.toString().split('\n').where((l) => l.contains('package:acadivo')).take(5).join('\n')}');
+      // Where it is drawn: "The relevant error-causing widget was: Column Column:file:///…/x.dart:12:3".
+      final where = d.toString().split('\n').where((l) => l.contains('.dart:') && (l.contains('package:acadivo') || l.contains('/lib/'))).take(4).join(' ; ');
+      say('E2E ✗ [$_where] $first\nE2E   at $where\n${d.stack.toString().split('\n').where((l) => l.contains('package:acadivo')).take(5).join('\n')}');
     };
     addTearDown(() {
       FlutterError.onError = before;
@@ -433,12 +461,16 @@ Future<void> signOut(WidgetTester t) async {
 
 /// One feature, operated: [what] says what is done and checked. A failure is written down, the app
 /// goes back to the home screen and the next step still runs; [finish] fails the test at the end.
-Future<void> step(WidgetTester t, String role, String feature, String what, Future<void> Function() run, {bool needsDevice = false}) async {
+Future<void> step(WidgetTester t, String role, String feature, String what, Future<void> Function() run, {bool needsDevice = false, String? skip}) async {
   final name = '$role: $feature';
   if (_onlySteps.isNotEmpty && !_onlySteps.split(',').any(name.contains)) return;
   _where = name;
   if (needsDevice && !onDevice) {
     _row(role, feature, what, 'SKIPPED', 'needs a real phone (GPS, notification tray or file picker)');
+    return;
+  }
+  if (skip != null) {
+    _row(role, feature, what, 'SKIPPED', skip);
     return;
   }
   say('E2E ▶ $name');
@@ -577,3 +609,115 @@ Future<void> nextStep(WidgetTester t) async {
 
 /// A piece of shown text that contains [part] (never a text box).
 Finder labelHas(String part) => find.byWidgetPredicate((w) => (w is Text && ((w.data ?? w.textSpan?.toPlainText() ?? '').contains(part))) || (w is SelectableText && (w.data ?? '').contains(part)));
+
+// ── Looking things up (IDs differ on every seeded database) ─────────────────
+
+/// The server's own id of the person with sign-in ID [roleOrId] (a key of [ids] or an ID).
+Future<String> idOf(String roleOrId) async => '${(await serverGet(ids[roleOrId] ?? roleOrId, ApiConstants.me) as Map)['id']}';
+
+/// (classId, sectionId) of [className] / [section] among the classes of the teacher [role].
+Future<(String, String)> classOf(String role, String className, String section) async {
+  final rows = await serverRows(ids[role] ?? role, ApiConstants.teacherClasses);
+  final c = rows.firstWhere((c) => c['className'] == className && c['sectionName'] == section);
+  return ('${c['classId']}', '${c['sectionId']}');
+}
+
+/// Today as the API writes it (the school's day).
+String today() => DateTime.now().toUtc().add(const Duration(hours: 5)).toIso8601String().substring(0, 10);
+
+/// The list of rows inside an answer that is a map (first list found) or a list.
+List<Map<String, dynamic>> rowsIn(dynamic d) {
+  if (d is Map) {
+    for (final k in ['students', 'items', 'rows', 'results', 'data', ...d.keys]) {
+      if (d[k] is List) {
+        d = d[k];
+        break;
+      }
+    }
+  }
+  return d is List ? [for (final e in d) if (e is Map) Map<String, dynamic>.from(e)] : const [];
+}
+
+/// A class name ("Class 5 - A") / subject as the app writes it in the language under test.
+String cls(String name) => displayClass(name, lang);
+String subj(String name) => displaySubject(name, lang);
+
+/// The scrolling list of the More tab.
+Finder moreList() => find.descendant(of: find.byType(IndexedStack), matching: find.byType(Scrollable)).hitTestable();
+
+/// Opens the calendar of the form's date field [enLabel] and chooses day [day] of next month.
+Future<void> pickDate(WidgetTester t, String enLabel, {int day = 15}) async {
+  final a = tr(enLabel);
+  final field = find.byWidgetPredicate((w) => w is InputDecorator && (w.decoration.labelText == a || w.decoration.labelText == '$a (${tr('optional')})'));
+  await t.tapOn(field.first);
+  await pickDay(t, day: day);
+}
+
+/// In the open calendar: next month, [day], OK.
+Future<void> pickDay(WidgetTester t, {int day = 15, bool nextMonth = true}) async {
+  await t.waitFor(find.byType(DatePickerDialog));
+  final words = MaterialLocalizations.of(t.element(find.byType(DatePickerDialog)));
+  if (nextMonth) await t.tapOn(find.byTooltip(words.nextMonthTooltip), after: 600);
+  await t.tapOn(find.descendant(of: find.byType(DatePickerDialog), matching: find.text(words.formatDecimal(day))).first, after: 300);
+  await t.tapOn(find.descendant(of: find.byType(DatePickerDialog), matching: find.widgetWithText(TextButton, words.okButtonLabel)), after: 500);
+}
+
+/// The card (the app's own `AppCard`) around [inner].
+Finder cardOf(Finder inner) => find.ancestor(of: inner, matching: find.byType(AppCard)).first;
+
+/// The button (filled, outlined or text, with or without an icon) that shows [shown].
+Finder btn(String shown) => find.ancestor(of: label(shown), matching: find.byWidgetPredicate((w) => w is ButtonStyleButton));
+
+/// The scrolling list of the open tab (Home, More…).
+Finder moreOrHome() => find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).hitTestable();
+
+/// A test that starts the app on the sign-in screen and runs [run] (made of [step]s).
+void plainTest(String file, String title, Future<void> Function(WidgetTester t) run, {int minutes = 12}) {
+  testWidgets(title, (t) async {
+    await start(t, file: file);
+    try {
+      await run(t);
+      if (find.byType(HomeShell).evaluate().isNotEmpty) await signOut(t);
+    } finally {
+      finish();
+    }
+  }, timeout: Timeout(Duration(minutes: minutes)));
+}
+
+/// The file the test API writes its stand-in text messages to (`[SMS:mock] to +92…: text`); empty
+/// where the test cannot read it (an emulator against an API in Docker).
+const smsLog = String.fromEnvironment('E2E_SMS_LOG');
+
+/// Why a step that needs a texted code is skipped, or null when the texts can be read.
+String? get needsSms => smsLog.isEmpty ? 'needs the texted code: run with --dart-define=E2E_SMS_LOG=<the API log> (stand-in SMS)' : null;
+
+/// The newest 6-digit code texted after [since] (to a number ending in [phoneEnd] when given).
+Future<String> textedCode(WidgetTester t, {String phoneEnd = '', int seconds = 15}) async {
+  final from = await File(smsLog).length();
+  return textedCodeFrom(t, from - 4000 < 0 ? 0 : from - 4000, phoneEnd: phoneEnd, seconds: seconds);
+}
+
+Future<String> textedCodeFrom(WidgetTester t, int offset, {String phoneEnd = '', int seconds = 15}) async {
+  final end = DateTime.now().add(Duration(seconds: seconds));
+  while (DateTime.now().isBefore(end)) {
+    final all = await File(smsLog).readAsBytes();
+    final text = utf8.decode(all.sublist(offset.clamp(0, all.length)), allowMalformed: true);
+    final hits = RegExp(r'\[SMS:mock\] to (\+?\d+): Acadivo: (\d{6}) is your code').allMatches(text).where((m) => phoneEnd.isEmpty || m.group(1)!.endsWith(phoneEnd)).toList();
+    if (hits.isNotEmpty) return hits.last.group(2)!;
+    await t.wait(500);
+  }
+  fail('no texted code in $smsLog');
+}
+
+/// How long the stand-in SMS file is now (to read only what comes after).
+Future<int> smsMark() async => smsLog.isEmpty ? 0 : File(smsLog).length();
+
+/// Why a step is not run by a machine at all.
+const byHand = "needs a person with the phone in hand (the phone's own camera / file picker, or another app opens: browser, PDF viewer, dialer)";
+
+/// Any button (filled, outlined or text, with or without an icon).
+final Finder anyButton = find.byWidgetPredicate((w) => w is ButtonStyleButton);
+
+/// The filled (main) button, e.g. "Save" in a dialog; the quiet text button, e.g. "Cancel".
+final Finder filledButton = find.byWidgetPredicate((w) => w is FilledButton);
+final Finder textButton = find.byWidgetPredicate((w) => w is TextButton);

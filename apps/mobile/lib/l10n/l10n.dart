@@ -11,7 +11,25 @@ import 'ur_reports.dart';
 
 export 'names.dart';
 
+/// English counts of exactly one: "1 student", never "1 students". (Urdu words keep one form.)
+const englishOne = <String, String>{
+  '{n} students': '1 student',
+  '{n} periods': '1 period',
+  '{n} free times': '1 free time',
+  '{n} comments': '1 comment',
+  '{n} days absent': '1 day absent',
+  '{n} submitted': '1 submitted',
+  '{n} still without marks': '1 still without marks',
+  'received in {n} payments': 'received in 1 payment',
+  'received in the latest {n} payments': 'received in the latest payment',
+  'Notification sent to {n} people': 'Notification sent to 1 person',
+  '{s} schools · {u} people': '1 school · {u} people',
+};
+
+bool _isOne(Object? v) => v == 1 || v == '1';
+
 String translate(String languageCode, String en, [Map<String, Object?>? args]) {
+  if (languageCode != 'ur' && args != null && englishOne.containsKey(en) && _isOne(args['n'] ?? args['s'])) en = englishOne[en]!;
   var s = languageCode == 'ur' ? (urduStrings[en] ?? urduReportLabels[en] ?? en) : en;
   if (args != null) {
     // A Latin value (a name, class, ID or "Rs 500") dropped into an Urdu sentence is sealed as a

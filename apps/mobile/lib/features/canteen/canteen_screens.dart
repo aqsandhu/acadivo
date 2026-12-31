@@ -590,7 +590,8 @@ Future<bool?> _editLimit(BuildContext context, WidgetRef ref, String studentId, 
       ],
     ),
   );
-  c.dispose();
+  // Not disposed here: the dialog still draws its text box while it fades out (disposing at once
+  // threw "used after being disposed" on every save). It is freed with the dialog.
   return r;
 }
 
@@ -882,9 +883,9 @@ class _CounterWalletsViewState extends ConsumerState<_CounterWalletsView> {
         ],
       ),
     );
-    final amount = num.tryParse(c.text.trim()) ?? 0;
-    c.dispose();
-    if (ok != true || amount <= 0 || !mounted) return;
+    final amount = num.tryParse(c.text.trim()) ?? 0; // (the box is still drawn while the dialog fades out: no dispose here)
+    if (ok != true || !mounted) return;
+    if (amount <= 0) return showToast(context, context.tr('Enter the amount received.'), error: true); // "Save" with no amount must not look like it worked
     if (await guard(context, () => ref.read(actionsProvider).topUpCanteenCash(jStr(w, ['studentId']), amount), success: context.tr('Wallet topped up'))) {
       reload();
     }

@@ -47,7 +47,7 @@ NotificationStyle notificationStyle(String type) => switch (type.toUpperCase()) 
 /// TIMETABLE_CHANGE, alumni and library as ANNOUNCEMENT, canteen as FEE_DUE): label them by
 /// what they are (`data.kind`, and `data.event` for alumni mentorship).
 NotificationStyle notificationStyleFor(Json n) {
-  final kind = jStr(n, ['data.kind', 'kind']).toLowerCase();
+  final kind = notificationKind(n).toLowerCase();
   final event = jStr(n, ['data.event']).toLowerCase();
   if (kind == 'alumni') {
     return event.startsWith('mentorship')
@@ -58,6 +58,7 @@ NotificationStyle notificationStyleFor(Json n) {
   if (kind.startsWith('canteen')) return _style(Area.clay, Icons.restaurant_rounded, 'Canteen');
   if (kind.startsWith('live_class') || kind.startsWith('live-class')) return _style(Area.teal, Icons.videocam_rounded, 'Online classes');
   if (kind.startsWith('ptm')) return _style(Area.indigo, Icons.handshake_rounded, 'Parent meetings');
+  if (kind.startsWith('report')) return notificationStyle(NotificationTypes.reportReady);
   return notificationStyle(jStr(n, ['type']));
 }
 
@@ -89,7 +90,11 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
   @override
   void initState() {
     super.initState();
-    _sub = ref.read(notificationCenterProvider.notifier).incoming.listen((_) => _list.currentState?.reload());
+    final center = ref.read(notificationCenterProvider.notifier);
+    _sub = center.incoming.listen((_) => _list.currentState?.reload());
+    // The live count can miss notifications that came while the phone was offline or asleep:
+    // opening the list always takes the real count from the server.
+    Future.microtask(center.refresh);
   }
 
   @override
@@ -107,6 +112,7 @@ class _NotificationsListState extends ConsumerState<NotificationsList> {
       try {
         await ref.read(actionsProvider).markNotificationRead(id);
       } on ApiException catch (_) {}
+      if (mounted) await ref.read(notificationCenterProvider.notifier).refresh();
     }
     if (!mounted) return;
     if (targetForNotification(n) == NotificationTarget.notifications) {

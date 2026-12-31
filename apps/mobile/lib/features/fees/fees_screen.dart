@@ -66,6 +66,8 @@ void _showHowToPay(BuildContext context) {
   showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
+    // Three steps and the button need more than half a small screen (and more again in Urdu).
+    isScrollControlled: true,
     builder: (c) {
       final t = Theme.of(c);
       Widget step(IconData icon, String text) => Padding(
@@ -78,7 +80,7 @@ void _showHowToPay(BuildContext context) {
           );
       return SafeArea(
         top: false,
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(c.tr('How to pay'), style: t.textTheme.titleLarge),

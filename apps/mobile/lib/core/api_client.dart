@@ -36,6 +36,15 @@ class ApiException implements Exception {
   }
 }
 
+/// "maxStorageMb" / "items.0.quantity" as words a person can read ("Max storage mb", "Quantity");
+/// empty for "root" (the form as a whole).
+String fieldWords(String path) {
+  final name = path.split('.').lastWhere((p) => p.isNotEmpty && int.tryParse(p) == null, orElse: () => '');
+  if (name.isEmpty || name == 'root' || name == 'body') return '';
+  final words = name.replaceAllMapped(RegExp('([a-z0-9])([A-Z])'), (m) => '${m[1]} ${m[2]}').replaceAll('_', ' ').toLowerCase();
+  return words[0].toUpperCase() + words.substring(1);
+}
+
 int? retryAfterOf(dynamic details) {
   final v = details is Map ? details['retryAfterSeconds'] : null;
   final n = v is num ? v : num.tryParse('${v ?? ''}');
@@ -279,6 +288,17 @@ class ApiClient {
       final first = details.first;
       final m = first is Map ? jStr(first, ['message', 'msg']) : first.toString();
       if (m.isNotEmpty) return m;
+    }
+    // The API's own shape for a refused form: `{field: [messages]}` ("root" = the form as a whole).
+    if (details is Map && details.isNotEmpty) {
+      final first = details.entries.first;
+      final v = first.value;
+      final m = (v is List ? (v.isEmpty ? '' : v.first) : v ?? '').toString().trim();
+      if (m.isNotEmpty) {
+        final field = fieldWords('${first.key}');
+        // A whole sentence speaks for itself; a bare "Required" needs the name of its field.
+        return field.isEmpty || (m.length > 24 && m.contains(' ')) ? m : '$field: $m';
+      }
     }
     final m = jStr(body, ['message', 'error.message']);
     if (m.isNotEmpty) return m;

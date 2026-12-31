@@ -6,6 +6,8 @@
 ///  - Principal / administration: review alumni job posts and mentorship requests.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -500,6 +502,22 @@ class _AlumniDirectoryScreenState extends State<AlumniDirectoryScreen> {
   String _q = '';
   String _city = '';
   String _batch = '';
+  Timer? _typing;
+
+  /// The list follows the typing (after a short pause), like every other search box of the app;
+  /// before, nothing happened until the keyboard's search key was pressed.
+  void _soon(VoidCallback apply) {
+    _typing?.cancel();
+    _typing = Timer(const Duration(milliseconds: 450), () {
+      if (mounted) setState(apply);
+    });
+  }
+
+  @override
+  void dispose() {
+    _typing?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -513,6 +531,7 @@ class _AlumniDirectoryScreenState extends State<AlumniDirectoryScreen> {
               key: const Key('directory-search'),
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: context.tr('Search by name')),
+              onChanged: (v) => _soon(() => _q = v.trim()),
               onSubmitted: (v) => setState(() => _q = v.trim()),
             ),
             const SizedBox(height: 8),
@@ -521,6 +540,7 @@ class _AlumniDirectoryScreenState extends State<AlumniDirectoryScreen> {
                 child: TextField(
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(prefixIcon: const Icon(Icons.place_outlined, size: 20), hintText: context.tr('City')),
+                  onChanged: (v) => _soon(() => _city = v.trim()),
                   onSubmitted: (v) => setState(() => _city = v.trim()),
                 ),
               ),
@@ -530,6 +550,7 @@ class _AlumniDirectoryScreenState extends State<AlumniDirectoryScreen> {
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(prefixIcon: const Icon(Icons.school_outlined, size: 20), hintText: context.tr('Batch year')),
+                  onChanged: (v) => _soon(() => _batch = RegExp(r'^\d{4}$').hasMatch(v.trim()) ? v.trim() : ''),
                   onSubmitted: (v) => setState(() => _batch = RegExp(r'^\d{4}$').hasMatch(v.trim()) ? v.trim() : ''),
                 ),
               ),
@@ -880,8 +901,11 @@ class _AlumniProfileScreenState extends ConsumerState<AlumniProfileScreen> {
     if (!mounted) return;
     setState(() => _saving = false);
     if (ok) {
-      _loadedFor = '';
+      // First the fresh profile, then the refill. (Clearing `_loadedFor` before the reload let the
+      // very next frame refill the boxes and switches from the OLD profile: after every save the
+      // screen jumped back to the values from before it, and the next save sent those again.)
       await _view.currentState?.reload();
+      if (mounted) setState(() => _loadedFor = '');
     }
   }
 

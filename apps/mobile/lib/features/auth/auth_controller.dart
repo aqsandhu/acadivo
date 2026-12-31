@@ -227,8 +227,15 @@ class AuthController extends StateNotifier<AuthState> {
       api.post(ApiConstants.resetPassword,
           body: {'uniqueId': uniqueId.trim().toUpperCase(), 'otp': code.trim(), 'newPassword': password});
 
-  Future<void> changePassword(String current, String next) =>
-      api.post(ApiConstants.changePassword, body: {'currentPassword': current, 'newPassword': next});
+  /// The server ends every session of the account and answers with a new pair of tokens for this
+  /// phone: they are kept, so the person stays signed in here. (They used to be thrown away: the
+  /// next tap then said "Password was changed. Please sign in again." and the app signed out.)
+  Future<void> changePassword(String current, String next) async {
+    final r = await api.post(ApiConstants.changePassword, body: {'currentPassword': current, 'newPassword': next});
+    final access = jStr(r.data, ['tokens.accessToken', 'accessToken']);
+    final refresh = jStr(r.data, ['tokens.refreshToken', 'refreshToken']);
+    if (access.isNotEmpty && refresh.isNotEmpty) await tokens.save(accessToken: access, refreshToken: refresh);
+  }
 }
 
 final authProvider = StateNotifierProvider<AuthController, AuthState>((ref) {

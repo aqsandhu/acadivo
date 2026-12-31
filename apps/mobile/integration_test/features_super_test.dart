@@ -297,7 +297,7 @@ void superTests() {
       expect(feed.any((a) => jsonHas(a, ad)), isTrue);
     });
 
-    await step(t, _r, 'Advertisements > New ad > picture', 'picks a picture from the phone for the ad', () async {}, needsDevice: true);
+    await step(t, _r, 'Advertisements > New ad > picture', 'picks a picture from the phone for the ad', () async {}, skip: byHand);
 
     await step(t, _r, 'Platform analytics', 'opens; schools, people by role, cities and activity are drawn', () async {
       await openFeature(t, 'analytics');

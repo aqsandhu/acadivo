@@ -25,12 +25,21 @@ class Unread {
 /// Where a tapped notification should take the user.
 enum NotificationTarget { offers, chat, notifications }
 
+/// What a notice is about (`data.kind`). A report request travels as a MESSAGE with a sender and
+/// without a kind: its template name ("report.requested") says what it is, so it is not taken for
+/// a chat message.
+String notificationKind(Json n) {
+  final kind = jStr(n, ['data.kind', 'kind']);
+  if (kind.isNotEmpty) return kind;
+  return jStr(n, ['data.templateKey']).startsWith('report.') ? 'report' : '';
+}
+
 NotificationTarget targetForNotification(Json n) {
   final type = jStr(n, ['type', 'data.type']).toUpperCase();
   if (type == NotificationTypes.advertisement) return NotificationTarget.offers;
   // Only a chat message opens the chat. Q&A, report-request and AI notices are also of type
   // MESSAGE and carry a sender, but their `data.kind` says what they are (QA_ANSWERED, …).
-  final kind = jStr(n, ['data.kind', 'kind']).toUpperCase();
+  final kind = notificationKind(n).toUpperCase();
   final isChat = kind.isEmpty || kind == 'MESSAGE';
   if (type == NotificationTypes.message && isChat && jStr(n, ['senderId', 'data.senderId']).isNotEmpty) {
     return NotificationTarget.chat;
@@ -42,7 +51,7 @@ NotificationTarget targetForNotification(Json n) {
 /// is about, so its detail sheet can offer to open it. Empty = nothing to open.
 List<String> featuresForNotification(Json n) {
   final type = jStr(n, ['type', 'data.type']).toUpperCase();
-  final kind = jStr(n, ['data.kind', 'kind']).toLowerCase();
+  final kind = notificationKind(n).toLowerCase();
   if (type == NotificationTypes.transport || kind.startsWith('transport')) return const ['transport', 'my-van'];
   if (kind.startsWith('ptm')) return const ['ptm'];
   if (kind.startsWith('live_class') || kind.startsWith('live-class')) return const ['live-classes'];
@@ -91,10 +100,17 @@ class NotificationCenter extends StateNotifier<Unread> {
         final n = jNum(e, ['unreadCount']);
         if (n != null && mounted) state = state.copyWith(notifications: n.toInt());
       }));
+    // Back online after a gap: notifications sent meanwhile never came over the socket.
+    rt.connected.addListener(_onLink);
     refresh();
   }
 
+  void _onLink() {
+    if (ref.read(realtimeProvider).connected.value) refresh();
+  }
+
   void stop() {
+    ref.read(realtimeProvider).connected.removeListener(_onLink);
     for (final s in _subs) {
       s.cancel();
     }

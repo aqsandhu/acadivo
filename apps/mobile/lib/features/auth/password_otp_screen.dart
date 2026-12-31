@@ -70,6 +70,13 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
   Timer? _timer;
 
   bool get _first => widget.mode == OtpMode.firstLogin;
+
+  /// The "admission slip" hint is for a parent's first visit only: a teacher, principal or student
+  /// who came here with their own ID (or a temporary password) is not sent looking for a PRT- ID.
+  bool get _forParent {
+    final id = widget.initialId.trim().toUpperCase();
+    return _first && widget.setupToken.isEmpty && (id.isEmpty || id.startsWith('PRT-'));
+  }
   bool get _withToken => _setupToken.isNotEmpty;
 
   @override
@@ -183,9 +190,7 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
             _StepHeader(
               number: 1,
               title: context.tr('Enter your ID'),
-              subtitle: context.tr(_first
-                  ? 'Parent ID is on the admission slip (starts with PRT-).'
-                  : 'The ID you use to sign in.'),
+              subtitle: context.tr(_forParent ? 'Parent ID is on the admission slip (starts with PRT-).' : 'The ID you use to sign in.'),
               done: _codeSent,
             ),
             const SizedBox(height: 12),
@@ -199,7 +204,7 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
               textDirection: TextDirection.ltr,
               decoration: InputDecoration(
                 labelText: context.tr('Your ID'),
-                hintText: _first ? 'PRT-LHR001-0123' : 'STD-LHR001-0123',
+                hintText: _forParent ? 'PRT-LHR001-0123' : 'STD-LHR001-0123',
                 prefixIcon: const Icon(Icons.badge_outlined),
               ),
             ),

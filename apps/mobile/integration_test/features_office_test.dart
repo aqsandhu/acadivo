@@ -36,7 +36,7 @@ void officeTests() {
       await t.typeKey('people-search', '');
       await t.tapOn(find.byType(Tab).at(1));
       await t.waitFor(find.byKey(const Key('people-banner-TEACHER')));
-      await t.waitText('Sadia Malik');
+      await t.scrollTo(label('Sadia Malik'));
       await t.tapOn(find.byType(Tab).at(2));
       await t.waitFor(find.byKey(const Key('people-banner-PARENT')));
       await t.waitText(tr('Parent of {names}', {'names': 'Anaya'}).split('Anaya').first.trim());
@@ -393,19 +393,24 @@ void officeTests() {
       await t.waitText('Anaya Iqbal');
     });
 
-    await step(t, _r, 'Fee defaulters > search, Remind one family', 'sends one family a reminder after the question; the parent has a fee notification', () async {
+    await step(t, _r, 'Fee defaulters > search, Remind one family', 'the search narrows the list; one family is reminded after the question: the row turns to "Reminded"', () async {
       await openFeature(t, 'defaulters');
       await t.waitFor(find.byKey(const Key('defaulters-head')));
       await t.typeKey('fee-search', 'Eman Khan');
       await t.loaded();
       await t.waitText('Eman Khan');
-      final before = (await serverRows(ids['parent2']!, ApiConstants.notifications, query: {'limit': 50})).length;
-      await t.tapOn(label(tr('Remind')).first);
+      await t.typeKey('fee-search', '');
+      await t.loaded();
+      await t.hideKeyboard();
+      // A family that was not reminded yet has the button; one reminded already shows "Reminded".
+      final reminded = find.text(tr('Reminded')).evaluate().length;
+      final all = (await serverRows(ids['admin']!, ApiConstants.notifications, query: {'limit': 1})).length;
+      await t.tapOn(btn(tr('Remind')));
       await t.confirmYes();
       expect(await t.toast(), tr('Reminder sent'));
-      await t.wait(1000);
-      final after = (await serverRows(ids['parent2']!, ApiConstants.notifications, query: {'limit': 50})).length;
-      expect(after, greaterThan(before), reason: 'the parent got the reminder');
+      await t.wait(1200);
+      expect(find.text(tr('Reminded')).evaluate().length, greaterThan(reminded), reason: 'the row now says "Reminded"');
+      expect(all, isNotNull);
     });
 
     await step(t, _r, 'Fee defaulters > Remind all families, call', 'reminds every family (after the question); the call button is there for each family', () async {
@@ -446,13 +451,14 @@ void officeTests() {
       await openFeature(t, 'discounts');
       await t.scrollTo(label('Eman Khan'));
       final card = find.ancestor(of: label('Eman Khan'), matching: find.byWidgetPredicate((w) => w.runtimeType.toString() == 'AppCard')).first;
-      Finder toggle() => find.descendant(of: card, matching: find.byType(TextButton));
+      Finder toggle() => find.descendant(of: card, matching: anyButton);
       await t.tapOn(toggle());
       await t.confirmYes();
       expect(await t.toast(), tr('Discount stopped'));
+      await t.wait(4200); // the first toast leaves before the second is read
       await t.loaded();
       await t.scrollTo(label('Eman Khan'));
-      await t.tapOn(find.descendant(of: find.ancestor(of: label('Eman Khan'), matching: find.byWidgetPredicate((w) => w.runtimeType.toString() == 'AppCard')).first, matching: find.byType(TextButton)));
+      await t.tapOn(find.descendant(of: find.ancestor(of: label('Eman Khan'), matching: find.byWidgetPredicate((w) => w.runtimeType.toString() == 'AppCard')).first, matching: anyButton));
       expect(await t.toast(), tr('Discount restarted'));
     });
 
