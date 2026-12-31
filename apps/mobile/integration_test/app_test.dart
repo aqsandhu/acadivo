@@ -99,9 +99,9 @@ extension on WidgetTester {
   }
 
   Future<void> scrollTo(Finder f) async {
-    final list = find.descendant(of: find.byType(IndexedStack), matching: find.byType(Scrollable));
+    final list = _page();
     for (var i = 0; i < 40 && f.evaluate().isEmpty; i++) {
-      await drag(list.last, const Offset(0, -300));
+      await drag(list, const Offset(0, -300));
       await wait(120);
     }
     await waitFor(f);
@@ -109,6 +109,14 @@ extension on WidgetTester {
     await wait(250);
   }
 }
+
+/// The page of the open tab that scrolls up and down. Not a search box in it: a text field has a
+/// (sideways) scroller of its own, and dragging that one moves nothing.
+Finder _page() => find
+    .descendant(
+        of: find.byType(IndexedStack),
+        matching: find.byWidgetPredicate((w) => w is Scrollable && axisDirectionToAxis(w.axisDirection) == Axis.vertical))
+    .last;
 
 Future<void> _signIn(WidgetTester t, String role) async {
   _where = '$role: sign-in';
@@ -159,7 +167,7 @@ Future<void> _signOut(WidgetTester t) async {
 Future<int> _walkFeatures(WidgetTester t, String role) async {
   await _tab(t, more: true);
   final seen = <String>{};
-  final list = find.descendant(of: find.byType(IndexedStack), matching: find.byType(Scrollable)).last;
+  final list = _page();
   bool isFeature(Widget w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('more-feature-');
   for (var step = 0; step < 60; step++) {
     final keys = [for (final w in t.widgetList(find.byWidgetPredicate(isFeature))) (w.key! as ValueKey<String>).value];
@@ -228,10 +236,12 @@ Future<void> _notificationArrives(WidgetTester t) async {
     shown = _device ? (await plugin.getActiveNotifications()).any((n) => n.title == title) : find.text(title).evaluate().isNotEmpty;
   }
   if (_device) expect(shown, isTrue, reason: 'the notification must reach the phone\'s own notification tray');
-  final d = find.byType(NavigationDestination);
-  await t.tap(d.at(t.widgetList(d).length - 2)); // Alerts
+  // A teacher's bar holds the everyday pages; notifications are behind the bell on Home.
+  await _tab(t, more: false);
+  await t.tapOn(find.byKey(const Key('home-bell')));
   await t.wait(800);
   await t.waitFor(find.text(title));
+  await _back(t);
 }
 
 Future<void> _driverTrip(WidgetTester t) async {

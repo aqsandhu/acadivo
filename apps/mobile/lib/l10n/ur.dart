@@ -333,6 +333,8 @@ const Map<String, String> urduStrings = {
   'Progress reports': 'پروگریس رپورٹس',
   'Noticeboard': 'نوٹس بورڈ',
   'Fees': 'فیس',
+  'Notices': 'نوٹس',
+  'Analytics': 'تجزیات',
   'Reports': 'رپورٹس',
   'Message teacher': 'استاد کو پیغام',
   'Class Q&A': 'کلاس کے سوال و جواب',

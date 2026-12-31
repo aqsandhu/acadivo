@@ -14,7 +14,7 @@ All notable changes to the Acadivo platform will be documented in this file.
   working days; the open tab is kept on reload; menus, titles and tiles use one name for one thing.
 - Urdu: dates, ranges and counts that were drawn back to front read right to left, one way to write rupees, singular and plural,
   subjects, AI levels and notification titles in the reader's language.
-- App: bottom bar per role like the website, audit log, all users, school details, office staff, fee structures and grading.
+- App: bottom bar per role with the same everyday pages as the website, audit log, all users, school details, office staff, fee structures and grading.
 - Server: a blank `CRON_TIMEZONE` stopped every scheduled job and the first-owner set-up (reminders, alerts, auto-archive).
 
 ---

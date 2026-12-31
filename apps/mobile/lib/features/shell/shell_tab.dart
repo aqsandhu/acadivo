@@ -19,6 +19,9 @@ class ShellTab {
 /// same order, as the phone tab bar of the website (`mobile: true` in the web menu), so a person
 /// who knows one knows the other.
 const Map<UserRole, List<String>> shellJobs = {
+  UserRole.superAdmin: ['schools', 'analytics'],
+  UserRole.principal: ['notify', 'attendance', 'fee-collection'],
+  UserRole.admin: ['people', 'fee-collection', 'notices'],
   UserRole.teacher: ['attendance', 'homework'],
   UserRole.student: ['homework', 'qa', 'results'],
   UserRole.parent: ['attendance', 'homework', 'fees'],
@@ -34,6 +37,12 @@ const Map<String, String> shellJobLabels = {
   'qa': 'Ask',
   'results': 'Results',
   'fees': 'Fees',
+  'schools': 'Schools',
+  'analytics': 'Analytics',
+  'notify': 'Send',
+  'fee-collection': 'Fees',
+  'people': 'People',
+  'notices': 'Notices',
   'cash-collect': 'Take a fee',
   'cash-receipts': 'Receipts',
   'cash-drawer': 'Drawer',
@@ -60,6 +69,8 @@ List<int> shellBar(UserRole role) {
     for (var i = 0; i < jobs.length; i++) ShellTab.job(i),
     // A teacher talks to parents all day: Messages keeps its place (the website's bar has it too).
     if (role == UserRole.teacher) ShellTab.messages,
+    // The platform owner has only two everyday jobs: room for Alerts (as on the website).
+    if (role == UserRole.superAdmin) ShellTab.alerts,
     ShellTab.more,
   ];
 }

@@ -25,11 +25,14 @@ void main() {
       expect(shellJobs[UserRole.teacher], ['attendance', 'homework']);
       expect(shellJobs[UserRole.student], ['homework', 'qa', 'results']);
       expect(shellJobs[UserRole.parent], ['attendance', 'homework', 'fees']);
+      expect(shellJobs[UserRole.superAdmin], ['schools', 'analytics']);
+      expect(shellJobs[UserRole.principal], ['notify', 'attendance', 'fee-collection']);
+      expect(shellJobs[UserRole.admin], ['people', 'fee-collection', 'notices']);
       expect(shellJobs[UserRole.alumni], ['alumni-directory', 'alumni-jobs', 'alumni-profile']);
     });
 
-    test('staff, owner and driver keep Alerts in the bar; no Messages cell for roles without chat', () {
-      for (final role in [UserRole.principal, UserRole.admin, UserRole.superAdmin, UserRole.driver]) {
+    test('owner and driver keep Alerts in the bar; no Messages cell for roles without chat', () {
+      for (final role in [UserRole.superAdmin, UserRole.driver]) {
         expect(shellBar(role), contains(ShellTab.alerts), reason: '$role');
       }
       for (final role in [UserRole.superAdmin, UserRole.driver, UserRole.alumni]) {

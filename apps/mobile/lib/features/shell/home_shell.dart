@@ -128,12 +128,6 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
     final unread = ref.watch(notificationCenterProvider);
     // Chat is for class life: not for the platform owner, a van driver, an alumnus or a cash desk.
     final messaging = user.role.hasChat;
-    final bar = shellBar(user.role);
-    var tab = ref.watch(shellTabProvider);
-    // A tab this role's bar does not have (a notification tap, an old state): its page opens on top instead.
-    if (!bar.contains(tab)) tab = ShellTab.home;
-    _built.add(tab);
-
     // Back online: send anything that was saved while offline.
     ref.listen(onlineProvider, (prev, now) async {
       if (prev == false && now) {
@@ -147,7 +141,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
 
     // The everyday jobs of this role that sit in the bar (the website's phone bar has the same ones).
     final jobIds = shellJobs[user.role] ?? const <String>[];
-    var jobs = const <Feature>[];
+    var jobs = const <Feature?>[];
     if (jobIds.isNotEmpty) {
       Json? child;
       if (user.role == UserRole.parent) {
@@ -155,14 +149,17 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
         final sel = ref.watch(selectedChildProvider);
         if (kids.isNotEmpty) child = kids.firstWhere((c) => jId(c) == sel, orElse: () => kids.first);
       }
-      final all = featuresFor(user, child: child);
-      jobs = [
-        for (final id in jobIds)
-          for (final f in all)
-            if (f.id == id) f,
-      ];
+      final all = featuresFor(user,
+          child: child, permissions: user.role == UserRole.superAdmin ? ref.watch(superPermissionsProvider).valueOrNull : null);
+      jobs = [for (final id in jobIds) all.where((f) => f.id == id).firstOrNull];
     }
     Feature? jobOf(int t) => ShellTab.isJob(t) && t - ShellTab.job(0) < jobs.length ? jobs[t - ShellTab.job(0)] : null;
+    // A helper super admin without the permission for a job has no cell for it.
+    final bar = [for (final t in shellBar(user.role)) if (!ShellTab.isJob(t) || jobOf(t) != null) t];
+    var tab = ref.watch(shellTabProvider);
+    // A tab this role's bar does not have (a notification tap, an old state): its page opens on top instead.
+    if (!bar.contains(tab)) tab = ShellTab.home;
+    _built.add(tab);
 
     final s = Theme.of(context).colorScheme;
     // Each tab keeps the colour of its area: home pine, messages teal, alerts rose, more slate.
