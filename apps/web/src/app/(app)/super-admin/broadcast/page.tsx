@@ -27,7 +27,7 @@ import { useToast } from "@/components/ui/toaster";
 import { ChoiceCard, MoreOptions, SectionTitle, StepCard } from "../_parts";
 
 const CHANNELS = ["IN_APP", "PUSH", "SMS", "EMAIL"] as const;
-const ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"] as const;
+const ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "CASHIER", "ALUMNI"] as const;
 const TYPES = ["SCHOOL", "COLLEGE", "UNIVERSITY"] as const;
 const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"] as const;
 const CATEGORIES = ["GENERAL", "EXAM", "HOLIDAY", "EVENT"] as const;

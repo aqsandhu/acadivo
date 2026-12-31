@@ -10,7 +10,6 @@ import '../../core/providers.dart';
 import '../../core/push.dart';
 import '../../core/realtime.dart';
 import '../../core/settings.dart';
-import '../../models/user.dart';
 import '../auth/auth_controller.dart';
 
 /// Unread counters shown as badges (notifications bell + messages tab).
@@ -43,6 +42,10 @@ NotificationTarget targetForNotification(Json n) {
 List<String> featuresForNotification(Json n) {
   final type = jStr(n, ['type', 'data.type']).toUpperCase();
   final kind = jStr(n, ['data.kind', 'kind']).toLowerCase();
+  // Cash office: a closed or confirmed drawer, a take-back asked or decided. The office lands on
+  // "Cash office", a cashier on the drawer or on the receipts (whichever feature the role has).
+  if (kind == 'cash-session') return const ['cash-office', 'cash-drawer'];
+  if (kind == 'cash-reversal') return const ['cash-office', 'cash-receipts', 'plan-payments'];
   if (type == NotificationTypes.transport || kind.startsWith('transport')) return const ['transport', 'my-van'];
   if (kind.startsWith('ptm')) return const ['ptm'];
   if (kind.startsWith('live_class') || kind.startsWith('live-class')) return const ['live-classes'];
@@ -110,9 +113,9 @@ class NotificationCenter extends StateNotifier<Unread> {
       final c = _count(n);
       if (mounted) state = state.copyWith(notifications: c);
     } catch (_) {}
-    // Chat is only for school accounts (not the platform owner, a van driver or an alumnus).
+    // Chat is only for school accounts (not the platform owner, a van driver, an alumnus or a cash desk).
     final role = ref.read(currentUserProvider)?.role;
-    if (const [UserRole.superAdmin, UserRole.driver, UserRole.alumni].contains(role)) return;
+    if (role != null && !role.hasChat) return;
     try {
       final m = await api.get(ApiConstants.messagesUnread);
       final c = _count(m);

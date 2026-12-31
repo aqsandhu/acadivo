@@ -165,6 +165,15 @@ const Map<String, FeatureStyle> kFeatureStyles = {
   'payments': FeatureStyle(Area.marigold, Icons.receipt_long_rounded, FeatureGroup.money),
   'transport': FeatureStyle(Area.marigold, Icons.directions_bus_rounded, FeatureGroup.services),
   'my-van': FeatureStyle(Area.marigold, Icons.directions_bus_rounded),
+  // Cash office (school cashier, platform cashier, the office's side): marigold like all money
+  'cash-collect': FeatureStyle(Area.marigold, Icons.payments_rounded),
+  'cash-dues': FeatureStyle(Area.marigold, Icons.money_off_csred_rounded),
+  'cash-receipts': FeatureStyle(Area.marigold, Icons.receipt_long_rounded),
+  'cash-drawer': FeatureStyle(Area.marigold, Icons.point_of_sale_rounded),
+  'cash-office': FeatureStyle(Area.marigold, Icons.account_balance_rounded, FeatureGroup.money),
+  'plan-receive': FeatureStyle(Area.marigold, Icons.payments_rounded),
+  'plan-payments': FeatureStyle(Area.marigold, Icons.receipt_long_rounded),
+  'plan-schools': FeatureStyle(Area.marigold, Icons.workspace_premium_rounded),
   // Messages, online classes: teal
   'message-teacher': FeatureStyle(Area.teal, Icons.chat_bubble_rounded),
   'messages': FeatureStyle(Area.teal, Icons.chat_bubble_rounded),
@@ -192,6 +201,7 @@ const Map<String, FeatureStyle> kFeatureStyles = {
   'library': FeatureStyle(Area.clay, Icons.local_library_rounded, FeatureGroup.services),
   'canteen': FeatureStyle(Area.clay, Icons.restaurant_rounded, FeatureGroup.services),
   'alumni-jobs': FeatureStyle(Area.clay, Icons.work_rounded),
+  'cash-other': FeatureStyle(Area.clay, Icons.restaurant_rounded),
   // People, settings: slate
   'people': FeatureStyle(Area.slate, Icons.groups_rounded),
   'students': FeatureStyle(Area.slate, Icons.groups_rounded),
@@ -218,7 +228,7 @@ Area areaForNotificationType(String? type) {
   if (t.contains('ATTENDANCE')) return Area.leaf;
   if (t.contains('HOMEWORK')) return Area.sky;
   if (t.contains('RESULT') || t.contains('MARK') || t.contains('REPORT') || t.contains('EXAM')) return Area.violet;
-  if (t.contains('FEE') || t.contains('PAYMENT') || t.contains('TRANSPORT') || t.contains('VAN')) return Area.marigold;
+  if (t.contains('FEE') || t.contains('PAYMENT') || t.contains('CASH') || t.contains('TRANSPORT') || t.contains('VAN')) return Area.marigold;
   if (t.contains('MESSAGE') || t.contains('CHAT') || t.contains('LIVE')) return Area.teal;
   if (t.contains('TIMETABLE') || t.contains('MEETING') || t.contains('PTM')) return Area.indigo;
   if (t.contains('QUESTION') || t.contains('ANSWER') || t.contains('QA')) return Area.coral;

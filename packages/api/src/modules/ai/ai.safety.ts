@@ -30,7 +30,7 @@ export function redactPii(text: string, ctx: PiiContext = {}): string {
   let t = String(text ?? "");
   // Acadivo IDs: STD-LHR001-0123, PRT-…, TCH-…, SA-0001
   // (any role prefix incl. ALM / DRV, and a non-numeric serial — security review W4-11)
-  t = t.replace(/\b(?:STD|TCH|PRN|ADM|PRT|DRV|ALM)-[A-Z0-9]{2,12}-[A-Z0-9]{2,8}\b/gi, "[ID]").replace(/\bSA-\d{3,6}\b/gi, "[ID]");
+  t = t.replace(/\b(?:STD|TCH|PRN|ADM|PRT|DRV|ALM|CSH)-[A-Z0-9]{2,12}-[A-Z0-9]{2,8}\b/gi, "[ID]").replace(/\bS[AC]-\d{3,6}\b/gi, "[ID]");
   // E-mail
   t = t.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[EMAIL]");
   // CNIC: 35202-1234567-1 or 13 digits in a row

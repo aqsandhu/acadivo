@@ -156,6 +156,8 @@ export const enums = {
     PARENT: ["Parent", "والدین"],
     DRIVER: ["Van driver", "وین ڈرائیور"],
     ALUMNI: ["Alumni", "سابق طالب علم"],
+    CASHIER: ["Cashier", "کیشیئر"],
+    SUPER_CASHIER: ["Super cashier", "سپر کیشیئر"],
   },
   gender: {
     MALE: ["Male", "مرد"],

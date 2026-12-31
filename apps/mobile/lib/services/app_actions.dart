@@ -635,6 +635,106 @@ class AppActions {
   /// Principal / administration: let a student's request through to the mentor, or stop it.
   Future<void> decideMentorship(String id, bool approve, {String note = ''}) =>
       api.post(ApiConstants.alumniRequestDecide(id), body: {'decision': approve ? 'APPROVE' : 'REJECT', 'note': note.trim().isEmpty ? null : note.trim()});
+
+  // ── Cash office (docs/CASH_OFFICE_CONTRACT.md) ─────────────────────────
+  Future<Json> openCashDrawer(num openingFloat, {String note = ''}) async => (await api.post(ApiConstants.cashSessionOpen, body: {
+        'openingFloat': openingFloat,
+        if (note.trim().isNotEmpty) 'note': note.trim(),
+      }))
+          .map;
+
+  /// Closes the drawer with a note-by-note count ([denominations]: note → how many) or one counted sum.
+  Future<Json> closeCashDrawer({Map<int, int>? denominations, num? countedAmount, String note = ''}) async =>
+      (await api.post(ApiConstants.cashSessionClose, body: {
+        if (denominations != null && denominations.values.any((n) => n > 0))
+          'denominations': {for (final e in denominations.entries) if (e.value > 0) '${e.key}': e.value}
+        else
+          'countedAmount': countedAmount ?? 0,
+        if (note.trim().isNotEmpty) 'note': note.trim(),
+      }))
+          .map;
+
+  /// Office: what was really received from a closed drawer.
+  Future<Json> confirmCashDrawer(String sessionId, num receivedAmount, {String note = ''}) async =>
+      (await api.post(ApiConstants.cashSessionConfirm(sessionId), body: {
+        'receivedAmount': receivedAmount,
+        if (note.trim().isNotEmpty) 'note': note.trim(),
+      }))
+          .map;
+
+  /// Cash in or out of the open drawer. [source]: OTHER_INCOME | EXPENSE | BANK_DEPOSIT | REFUND.
+  Future<Json> addCashEntry({required String source, required num amount, required String description, String partyName = '', String reference = ''}) async =>
+      (await api.post(ApiConstants.cashEntries, body: {
+        'source': source,
+        'amount': amount,
+        'description': description.trim(),
+        if (partyName.trim().isNotEmpty) 'partyName': partyName.trim(),
+        if (reference.trim().isNotEmpty) 'reference': reference.trim(),
+      }))
+          .map;
+
+  /// A cashier asks to take a receipt back; the office does it at once.
+  Future<Json> requestReversal(String paymentId, String reason) async =>
+      (await api.post(ApiConstants.cashReversals, body: {'paymentId': paymentId, 'reason': reason.trim()})).map;
+  Future<Json> decideReversal(String id, {required bool approve, String note = ''}) async =>
+      (await api.post(approve ? ApiConstants.cashReversalApprove(id) : ApiConstants.cashReversalReject(id), body: {
+        if (note.trim().isNotEmpty) 'note': note.trim(),
+      }))
+          .map;
+
+  /// [values]: firstName, lastName?, phone, email?, password? (temporary).
+  Future<Json> createCashier(Json values) async => (await api.post(ApiConstants.cashCashiers, body: values)).map;
+  Future<Json> updateCashier(String id, Json values) async => (await api.patch(ApiConstants.cashCashier(id), body: values)).map;
+
+  /// A fee taken at the counter. Cash is dated now; other methods carry their [reference].
+  Future<Json> takeFee(String recordId, {required num amount, required String method, String reference = '', String remarks = '', DateTime? paidAt}) async =>
+      (await api.post(ApiConstants.feeRecordPayments(recordId), body: {
+        'amount': amount,
+        'method': method,
+        if (reference.trim().isNotEmpty) 'transactionId': reference.trim(),
+        if (remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+        if (paidAt != null && method != 'CASH') 'paidAt': paidAt.toUtc().toIso8601String(),
+      }))
+          .map;
+  Future<void> remindFeeRecord(String recordId) => api.post(ApiConstants.feeRecordRemind(recordId), body: const <String, dynamic>{});
+
+  Future<Json> cashTopUpWallet(String studentId, {required num amount, required String method, String reference = '', String remarks = ''}) async =>
+      (await api.post(ApiConstants.cashWalletTopup(studentId), body: {
+        'amount': amount,
+        'method': method,
+        if (reference.trim().isNotEmpty) 'reference': reference.trim(),
+        if (remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+      }))
+          .map;
+  Future<Json> payLibraryFine(String loanId) async => (await api.post(ApiConstants.cashFinePay(loanId), body: const <String, dynamic>{})).map;
+
+  Json _planPayment({required String method, required num amount, String reference = '', String note = ''}) => {
+        'method': method,
+        'amount': amount,
+        if (reference.trim().isNotEmpty) 'reference': reference.trim(),
+        if (note.trim().isNotEmpty) 'note': note.trim(),
+      };
+
+  /// A school pays for its plan: the amount must be the plan's price × [periods].
+  Future<Json> receiveSchoolPlanPayment(
+          {required String schoolId, required String planId, required String billingCycle, required int periods, required String method, required num amount, String reference = '', String note = ''}) async =>
+      (await api.post(ApiConstants.cashPlanSchoolPayments, body: {
+        'schoolId': schoolId,
+        'planId': planId,
+        'billingCycle': billingCycle,
+        'periods': periods,
+        'payment': _planPayment(method: method, amount: amount, reference: reference, note: note),
+      }))
+          .map;
+  Future<Json> lookupPlanStudent(String student) async =>
+      (await api.get(ApiConstants.cashPlanStudentLookup, query: {'student': student.trim().toUpperCase()})).map;
+  Future<Json> receiveStudentPlanPayment({required String student, required int months, required String method, required num amount, String reference = '', String note = ''}) async =>
+      (await api.post(ApiConstants.cashPlanStudentPayments, body: {
+        'student': student.trim().toUpperCase(),
+        'months': months,
+        'payment': _planPayment(method: method, amount: amount, reference: reference, note: note),
+      }))
+          .map;
 }
 
 

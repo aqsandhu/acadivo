@@ -65,3 +65,37 @@ describe("isOpenConversation", () => {
     expect(isOpenConversation({ type: "HOMEWORK", data: {} }, { pathname: "/messages", search: "?c=c-1" })).toBe(false);
   });
 });
+
+describe("notificationHref: cash office", () => {
+  const session = { type: "ANNOUNCEMENT", data: { kind: "cash-session", sessionId: "s1" } };
+  const reversal = { type: "ANNOUNCEMENT", data: { kind: "cash-reversal", reversalId: "r1" } };
+  it("a closed drawer opens the office's list of drawers to confirm", () => {
+    expect(notificationHref(session, "PRINCIPAL")).toBe("/principal/cash?tab=drawers");
+    expect(notificationHref(session, "ADMIN")).toBe("/admin/cash?tab=drawers");
+    expect(notificationHref(session, "SUPER_ADMIN")).toBe("/super-admin/cash?tab=drawers");
+  });
+  it("a confirmed drawer opens the cashier's own drawer page", () => {
+    expect(notificationHref(session, "CASHIER")).toBe("/cashier/drawer");
+    expect(notificationHref(session, "SUPER_CASHIER")).toBe("/super-cashier/drawer");
+  });
+  it("a take-back request goes to the office, its answer to the cashier", () => {
+    expect(notificationHref(reversal, "PRINCIPAL")).toBe("/principal/cash?tab=reversals");
+    expect(notificationHref(reversal, "ADMIN")).toBe("/admin/cash?tab=reversals");
+    expect(notificationHref(reversal, "SUPER_ADMIN")).toBe("/super-admin/cash?tab=reversals");
+    expect(notificationHref(reversal, "CASHIER")).toBe("/cashier/receipts?tab=asked");
+    expect(notificationHref(reversal, "SUPER_CASHIER")).toBe("/super-cashier/payments");
+  });
+  it("roles without a cash page stay on their notifications", () => {
+    expect(notificationHref(session, "TEACHER")).toBe("/notifications");
+    expect(notificationHref(reversal, "PARENT")).toBe("/notifications");
+  });
+  it("a cashier never lands on a page that does not exist for them", () => {
+    expect(notificationHref({ type: "FEE_DUE", data: {} }, "CASHIER")).toBe("/cashier/dues");
+    expect(notificationHref({ type: "HOMEWORK", data: {} }, "CASHIER")).toBe("/cashier");
+    expect(notificationHref({ type: "ATTENDANCE_ALERT", data: {} }, "SUPER_CASHIER")).toBe("/super-cashier");
+    // Narrow roles have no notices, messages or offers page.
+    expect(notificationHref({ type: "ANNOUNCEMENT", data: {} }, "CASHIER")).toBe("/notifications");
+    expect(notificationHref({ type: "MESSAGE", data: { conversationId: "c1" } }, "SUPER_CASHIER")).toBe("/notifications");
+    expect(notificationHref({ type: "ADVERTISEMENT", data: {} }, "DRIVER")).toBe("/notifications");
+  });
+});

@@ -170,6 +170,25 @@ describe("proxy routing (role cookie is only a routing hint)", () => {
     expect(routeFor("/driver", "STUDENT")).toBe("/student?denied=1");
     expect(routeFor("/teacher", "ALUMNI")).toBe("/alumni?denied=1");
   });
+  it("knows the school cashier and the platform's super cashier", () => {
+    expect(routeFor("/", "CASHIER")).toBe("/cashier");
+    expect(routeFor("/", "SUPER_CASHIER")).toBe("/super-cashier");
+    expect(routeFor("/cashier/collect", "CASHIER")).toBeNull();
+    expect(routeFor("/super-cashier/drawer", "SUPER_CASHIER")).toBeNull();
+    expect(routeFor("/notifications", "CASHIER")).toBeNull();
+    expect(routeFor("/profile", "SUPER_CASHIER")).toBeNull();
+    // Each stays out of the other's area and out of the office's.
+    expect(routeFor("/super-cashier", "CASHIER")).toBe("/cashier?denied=1");
+    expect(routeFor("/cashier/drawer", "SUPER_CASHIER")).toBe("/super-cashier?denied=1");
+    expect(routeFor("/admin/cash", "CASHIER")).toBe("/cashier?denied=1");
+    expect(routeFor("/principal/fees", "CASHIER")).toBe("/cashier?denied=1");
+    expect(routeFor("/super-admin/cash", "SUPER_CASHIER")).toBe("/super-cashier?denied=1");
+    expect(routeFor("/cashier", "ADMIN")).toBe("/admin?denied=1");
+    expect(routeFor("/super-cashier", "SUPER_ADMIN")).toBe("/super-admin?denied=1");
+    // Signed out: to the login page, and back afterwards.
+    expect(routeFor("/cashier/collect", undefined)).toBe("/login?next=%2Fcashier%2Fcollect");
+    expect(routeFor("/super-cashier", undefined)).toBe("/login?next=%2Fsuper-cashier");
+  });
   it("treats an unknown role value as signed out", () => {
     expect(routeFor("/admin", "HACKER")).toBe("/login?next=%2Fadmin");
   });

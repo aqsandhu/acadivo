@@ -14,9 +14,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers.dart';
 
-AppUser user(String role) => AppUser.fromJson(userJson(role));
-List<String> ids(String role, {Set<String>? permissions}) =>
-    featuresFor(user(role), child: const {'id': 'kid-1', 'firstName': 'Ali'}, permissions: permissions).map((f) => f.id).toList();
+AppUser user(String role, {String? uniqueId}) => AppUser.fromJson(uniqueId == null ? userJson(role) : userJson(role, uniqueId: uniqueId));
+List<String> ids(String role, {Set<String>? permissions, String? uniqueId}) =>
+    featuresFor(user(role, uniqueId: uniqueId), child: const {'id': 'kid-1', 'firstName': 'Ali'}, permissions: permissions).map((f) => f.id).toList();
 
 void main() {
   group('auth redirect', () {
@@ -52,12 +52,47 @@ void main() {
       expect(ids('ADMIN'), containsAll(['people', 'notify', 'fee-collection', 'defaulters', 'notices', 'attendance', 'timetable']));
     });
     test('super admin: owner sees everything, sub-admin only what was granted', () {
-      expect(ids('SUPER_ADMIN'), ['schools', 'announcement', 'ads', 'analytics', 'plans', 'student-ai', 'payments', 'ai-pricing', 'team']);
+      expect(ids('SUPER_ADMIN'), ['schools', 'announcement', 'ads', 'analytics', 'plans', 'student-ai', 'payments', 'ai-pricing', 'cash-office', 'team']);
       expect(ids('SUPER_ADMIN', permissions: {'ADS_MANAGE'}), ['ads']);
-      expect(ids('SUPER_ADMIN', permissions: {'SUBSCRIPTIONS_MANAGE'}), ['plans', 'student-ai', 'payments', 'ai-pricing']);
+      expect(ids('SUPER_ADMIN', permissions: {'SUBSCRIPTIONS_MANAGE'}), ['plans', 'student-ai', 'payments', 'ai-pricing', 'cash-office']);
       // Managing the super-admin team is for the owner only, whatever a sub-admin holds.
       expect(ids('SUPER_ADMIN', permissions: {'SUPER_ADMINS_MANAGE', 'ADS_MANAGE'}), ['ads']);
       expect(ids('SUPER_ADMIN', permissions: {}), isEmpty);
+    });
+    test('school cashier: the counter and the drawer, nothing else', () {
+      expect(ids('CASHIER', uniqueId: 'CSH-LHR001-0001'), ['cash-collect', 'cash-dues', 'cash-receipts', 'cash-other', 'cash-drawer']);
+      // Separation of duties: a cashier never sets fees, discounts or bills, and has no class-life tools.
+      for (final no in ['fee-structures', 'discounts', 'fee-collection', 'people', 'notify', 'notices', 'cash-office', 'messages']) {
+        expect(ids('CASHIER'), isNot(contains(no)), reason: no);
+      }
+    });
+    test('super cashier: plan money only, never a school\'s own fees', () {
+      expect(ids('SUPER_CASHIER', uniqueId: 'SC-0001'), ['plan-receive', 'plan-payments', 'plan-schools', 'cash-drawer']);
+      for (final no in ['cash-collect', 'cash-dues', 'cash-other', 'schools', 'plans', 'team', 'cash-office', 'analytics']) {
+        expect(ids('SUPER_CASHIER'), isNot(contains(no)), reason: no);
+      }
+    });
+    test('the office gets "Cash office": principal, administration, and a super admin with SUBSCRIPTIONS_MANAGE', () {
+      expect(ids('PRINCIPAL'), contains('cash-office'));
+      expect(ids('ADMIN'), contains('cash-office'));
+      expect(ids('SUPER_ADMIN', permissions: {'ADS_MANAGE', 'SUPER_ADMINS_MANAGE'}), isNot(contains('cash-office')));
+      for (final role in ['STUDENT', 'PARENT', 'TEACHER', 'DRIVER', 'ALUMNI']) {
+        expect(ids(role).where((id) => id.startsWith('cash') || id.startsWith('plan-')), isEmpty, reason: role);
+      }
+    });
+    test('both cashiers are narrow roles: no chat, no offers', () {
+      for (final r in [UserRole.cashier, UserRole.superCashier]) {
+        expect(r.hasChat, isFalse);
+        expect(r.hasOffers, isFalse);
+        expect(r.isCashier, isTrue);
+      }
+      expect(UserRole.driver.hasChat, isFalse);
+      expect(UserRole.driver.hasOffers, isTrue);
+      expect(UserRole.superAdmin.hasOffers, isFalse);
+      expect(UserRole.teacher.hasChat && UserRole.parent.hasChat && UserRole.principal.hasChat, isTrue);
+      expect(UserRole.fromApi('CASHIER'), UserRole.cashier);
+      expect(UserRole.fromApi('super-cashier'), UserRole.superCashier);
+      expect(RoleNames.narrow, containsAll(RoleNames.cashiers));
     });
     test('roles never see each other\'s tools', () {
       expect(ids('STUDENT'), isNot(contains('people')));
@@ -110,6 +145,17 @@ void main() {
       // A teacher's broadcast is not a noticeboard post: nothing to open.
       expect(featuresForNotification({'type': 'ANNOUNCEMENT', 'data': {'kind': 'BROADCAST'}}), isEmpty);
       expect(featuresForNotification({'type': 'ANNOUNCEMENT'}), isEmpty);
+      // Cash office: a closed/confirmed drawer and a take-back asked/decided. The office and the two cashiers
+      // each have one of the listed features, so the sheet always has somewhere to go.
+      final session = featuresForNotification({'type': 'ANNOUNCEMENT', 'data': {'kind': 'cash-session', 'sessionId': 's1'}});
+      final reversal = featuresForNotification({'type': 'ANNOUNCEMENT', 'data': {'kind': 'cash-reversal', 'reversalId': 'r1'}});
+      expect(session, ['cash-office', 'cash-drawer']);
+      expect(reversal, ['cash-office', 'cash-receipts', 'plan-payments']);
+      for (final (role, first) in [('PRINCIPAL', 'cash-office'), ('ADMIN', 'cash-office'), ('SUPER_ADMIN', 'cash-office'), ('CASHIER', 'cash-drawer'), ('SUPER_CASHIER', 'cash-drawer')]) {
+        expect(session.firstWhere(ids(role).contains), first, reason: role);
+      }
+      expect(reversal.firstWhere(ids('CASHIER').contains), 'cash-receipts');
+      expect(reversal.firstWhere(ids('SUPER_CASHIER').contains), 'plan-payments');
     });
   });
 
@@ -225,7 +271,42 @@ void main() {
       expect(SocketEvents.notificationNew, 'notification:new');
       expect(SocketEvents.typing, 'typing');
       expect(SocketEvents.presence, 'presence');
-      expect(RoleNames.all, ['SUPER_ADMIN', 'PRINCIPAL', 'ADMIN', 'TEACHER', 'STUDENT', 'PARENT', 'DRIVER', 'ALUMNI']);
+      expect(RoleNames.all, ['SUPER_ADMIN', 'PRINCIPAL', 'ADMIN', 'TEACHER', 'STUDENT', 'PARENT', 'DRIVER', 'ALUMNI', 'CASHIER', 'SUPER_CASHIER']);
+      // Every role the API names has a place in the app (no role lands on a blank home).
+      for (final r in RoleNames.all) {
+        expect(UserRole.fromApi(r), isNot(UserRole.unknown), reason: r);
+      }
+    });
+    test('login ID prefixes: CSH for a school cashier, SC-0001 (no school code) for the super cashier', () {
+      expect(IdPrefixes.roleOf('CSH-LHR001-0001'), 'CASHIER');
+      expect(IdPrefixes.roleOf('sc-0001'), 'SUPER_CASHIER');
+      expect(IdPrefixes.roleOf('SA-0001'), 'SUPER_ADMIN');
+      expect(IdPrefixes.wellFormed('SC-0001'), isTrue);
+      expect(IdPrefixes.wellFormed('SA-0001'), isTrue);
+      expect(IdPrefixes.wellFormed('CSH-LHR001-0001'), isTrue);
+      // The platform's IDs carry no school code; a school's always do.
+      expect(IdPrefixes.wellFormed('SC-LHR001-0001'), isFalse);
+      expect(IdPrefixes.wellFormed('CSH-0001'), isFalse);
+      expect(IdPrefixes.wellFormed('XX-0001'), isFalse);
+      expect(IdPrefixes.roleByPrefix.values.toSet(), RoleNames.all.toSet());
+    });
+    test('cash office paths follow docs/CASH_OFFICE_CONTRACT.md', () {
+      expect(ApiConstants.cashSessionCurrent, '/cash/session/current');
+      expect(ApiConstants.cashSessionOpen, '/cash/session/open');
+      expect(ApiConstants.cashSessionClose, '/cash/session/close');
+      expect(ApiConstants.cashSessionConfirm('s1'), '/cash/sessions/s1/confirm');
+      expect(ApiConstants.cashSessionReport('s1'), '/cash/sessions/s1/report.pdf');
+      expect(ApiConstants.cashReversalApprove('r1'), '/cash/reversals/r1/approve');
+      expect(ApiConstants.cashReversalReject('r1'), '/cash/reversals/r1/reject');
+      expect(ApiConstants.cashCashier('c1'), '/cash/cashiers/c1');
+      expect(ApiConstants.cashWalletTopup('st1'), '/cash/wallets/st1/topup');
+      expect(ApiConstants.cashFinePay('l1'), '/cash/fines/l1/pay');
+      expect(ApiConstants.cashPlanSchoolPayments, '/cash/plans/school-payments');
+      expect(ApiConstants.cashPlanStudentLookup, '/cash/plans/students/lookup');
+      expect(ApiConstants.cashPlanReceiptPdf('p1'), '/cash/plans/payments/p1/receipt.pdf');
+      expect(ApiConstants.feePaymentReceiptPdf('p1'), '/fee/payments/p1/receipt.pdf');
+      expect(ApiConstants.feeRecordRemind('f1'), '/fee/records/f1/remind');
+      expect(ApiConstants.feeStudent('st1'), '/fee/student/st1');
     });
   });
 }

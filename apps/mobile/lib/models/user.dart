@@ -11,6 +11,8 @@ enum UserRole {
   parent(RoleNames.parent),
   driver(RoleNames.driver),
   alumni(RoleNames.alumni),
+  cashier(RoleNames.cashier),
+  superCashier(RoleNames.superCashier),
   unknown('UNKNOWN');
 
   const UserRole(this.apiName);
@@ -29,9 +31,20 @@ enum UserRole {
       RoleNames.parent => UserRole.parent,
       RoleNames.driver => UserRole.driver,
       RoleNames.alumni => UserRole.alumni,
+      RoleNames.cashier => UserRole.cashier,
+      RoleNames.superCashier || 'SUPERCASHIER' => UserRole.superCashier,
       _ => UserRole.unknown,
     };
   }
+
+  /// A cash desk account (school or platform).
+  bool get isCashier => this == UserRole.cashier || this == UserRole.superCashier;
+
+  /// Has the Messages tab and chat: class life only, not the platform or the narrow roles.
+  bool get hasChat => !const [UserRole.superAdmin, UserRole.driver, UserRole.alumni, UserRole.cashier, UserRole.superCashier].contains(this);
+
+  /// Sees the Offers page (never the platform's own accounts or a cash desk).
+  bool get hasOffers => this != UserRole.superAdmin && !isCashier;
 
   /// English label; pass through `context.tr` for Urdu.
   String get label => switch (this) {
@@ -43,6 +56,8 @@ enum UserRole {
         UserRole.parent => 'Parent',
         UserRole.driver => 'Van driver',
         UserRole.alumni => 'Alumni',
+        UserRole.cashier => 'Cashier',
+        UserRole.superCashier => 'Super cashier',
         UserRole.unknown => 'User',
       };
 }

@@ -63,7 +63,8 @@ class SocketErrorCodes {
   static const String internal = 'INTERNAL';
 }
 
-/// Login ID prefixes: `PREFIX-SCHOOLCODE-NNNN` (e.g. STD-LHR001-0123); super admin `SA-0001`.
+/// Login ID prefixes: `PREFIX-SCHOOLCODE-NNNN` (e.g. STD-LHR001-0123); the platform's own accounts
+/// have no school code: super admin `SA-0001`, super cashier `SC-0001`.
 /// A parent's ID is the child's student ID with STD replaced by PRT.
 class IdPrefixes {
   IdPrefixes._();
@@ -76,6 +77,10 @@ class IdPrefixes {
   static const String driver = 'DRV';
   /// A former student: the student ID with STD replaced by ALM (the old ID still signs in).
   static const String alumni = 'ALM';
+  /// The school's cashier (`CSH-LHR001-0001`): that school's cash desk only.
+  static const String cashier = 'CSH';
+  /// Acadivo's own cashier (`SC-0001`, no school code): plan payments only.
+  static const String superCashier = 'SC';
 
   static const Map<String, String> roleByPrefix = {
     student: RoleNames.student,
@@ -86,7 +91,23 @@ class IdPrefixes {
     superAdmin: RoleNames.superAdmin,
     driver: RoleNames.driver,
     alumni: RoleNames.alumni,
+    cashier: RoleNames.cashier,
+    superCashier: RoleNames.superCashier,
   };
+
+  /// Prefixes of the platform's own accounts: their IDs carry no school code (`SA-0001`, `SC-0001`).
+  static const Set<String> platform = {superAdmin, superCashier};
+
+  /// True when [id] has the shape of a login ID of its prefix: `SA-0001` / `SC-0001` for the
+  /// platform, `PREFIX-SCHOOLCODE-NNNN` for everybody in a school.
+  static bool wellFormed(String id) {
+    final parts = id.trim().toUpperCase().split('-');
+    if (!roleByPrefix.containsKey(parts.first)) return false;
+    final digits = RegExp(r'^\d{4,}$');
+    return platform.contains(parts.first)
+        ? parts.length == 2 && digits.hasMatch(parts[1])
+        : parts.length == 3 && parts[1].isNotEmpty && digits.hasMatch(parts[2]);
+  }
 
   /// Role implied by a login ID, or null.
   static String? roleOf(String id) {
@@ -110,7 +131,16 @@ class RoleNames {
   static const String driver = 'DRIVER';
   /// Former student: alumni network only.
   static const String alumni = 'ALUMNI';
-  static const List<String> all = [superAdmin, principal, admin, teacher, student, parent, driver, alumni];
+  /// School cashier: that school's cash desk (fees, receipts, the cash drawer) and own account only.
+  static const String cashier = 'CASHIER';
+  /// Platform cashier: the money for plans bought from Acadivo, never a school's own fees.
+  static const String superCashier = 'SUPER_CASHIER';
+  static const List<String> all = [superAdmin, principal, admin, teacher, student, parent, driver, alumni, cashier, superCashier];
+
+  /// Roles with their own area, alerts and profile only: no chat, notices or offers.
+  static const List<String> narrow = [driver, alumni, cashier, superCashier];
+  /// The two cash desks: narrower still (no Offers page either).
+  static const List<String> cashiers = [cashier, superCashier];
 }
 
 /// Notification types (Prisma enum NotificationType).

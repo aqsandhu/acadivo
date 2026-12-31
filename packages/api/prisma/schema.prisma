@@ -46,6 +46,10 @@ enum UserRole {
   PARENT
   DRIVER
   ALUMNI
+  /// School cashier: that school's money only (cash office)
+  CASHIER
+  /// Platform cashier: only money for plans bought from Acadivo
+  SUPER_CASHIER
 }
 
 enum UserGender {
@@ -2726,8 +2730,12 @@ model BillingPayment {
   /// Bank / JazzCash / EasyPaisa transaction id, receipt or cheque number (offline payments)
   reference     String?
   note          String?
-  /// Super admin who recorded an offline payment
+  /// Super admin (or super cashier) who recorded an offline payment
   recordedBy    String?
+  /// ACD-YYMMDD-NNNN, printed on the receipt of an offline payment
+  receiptNumber String?   @unique
+  /// What the payment changed (plan period before / after), so a reversal can take it back
+  effect        Json?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -3418,4 +3426,125 @@ model MentorshipRequest {
   @@index([tenantId, status])
   @@index([tenantId, studentId])
   @@index([tenantId, mentorId])
+}
+
+// ═══════════════════════════════════════════════════
+// Cash office (roles CASHIER and SUPER_CASHIER) — docs/CASH_OFFICE_CONTRACT.md
+// Rows of the SYSTEM tenant are the platform's own drawers (plan sales); a school's rows
+// are never shown to the platform.
+// ═══════════════════════════════════════════════════
+
+enum CashSessionStatus {
+  OPEN
+  CLOSED
+  CONFIRMED
+}
+
+enum CashDirection {
+  IN
+  OUT
+}
+
+enum CashSource {
+  FEE
+  CANTEEN_TOPUP
+  LIBRARY_FINE
+  PLAN_PAYMENT
+  OTHER_INCOME
+  EXPENSE
+  BANK_DEPOSIT
+  REFUND
+  REVERSAL
+}
+
+enum PaymentReversalKind {
+  FEE
+  PLAN
+}
+
+enum PaymentReversalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// One cashier's drawer from opening to closing count to the office's confirmation.
+model CashSession {
+  id             String            @id @default(uuid())
+  tenantId       String
+  number         String            @unique
+  cashierId      String
+  /// = cashierId while the drawer is open, null afterwards: one open drawer per cashier.
+  openKey        String?           @unique
+  status         CashSessionStatus @default(OPEN)
+  openingFloat   Decimal           @db.Decimal(12, 2)
+  openingNote    String?
+  openedAt       DateTime          @default(now())
+  closedAt       DateTime?
+  expectedAmount Decimal?          @db.Decimal(12, 2)
+  countedAmount  Decimal?          @db.Decimal(12, 2)
+  denominations  Json?
+  closingNote    String?
+  receivedAmount Decimal?          @db.Decimal(12, 2)
+  confirmedAt    DateTime?
+  confirmedBy    String?
+  confirmNote    String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  entries CashEntry[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, openedAt])
+  @@index([cashierId, openedAt])
+}
+
+/// Every rupee into or out of a drawer. Never edited or deleted.
+model CashEntry {
+  id            String        @id @default(uuid())
+  tenantId      String
+  sessionId     String
+  cashierId     String
+  direction     CashDirection
+  source        CashSource
+  amount        Decimal       @db.Decimal(12, 2)
+  /// Payment / top-up / loan / reversal this entry comes from (null for expenses, deposits …)
+  sourceId      String?
+  description   String
+  partyName     String?
+  reference     String?
+  voucherNumber String?       @unique
+  createdAt     DateTime      @default(now())
+
+  session CashSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+
+  @@unique([source, sourceId])
+  @@index([tenantId, createdAt])
+  @@index([sessionId])
+  @@index([cashierId, createdAt])
+}
+
+/// A cashier's request (or an office's decision) to take back a wrong receipt.
+model PaymentReversal {
+  id             String                @id @default(uuid())
+  tenantId       String
+  kind           PaymentReversalKind
+  /// FeePayment.id (FEE) or BillingPayment.id (PLAN); one reversal that is not rejected per payment
+  paymentId      String
+  /// = paymentId unless rejected
+  activeKey      String?               @unique
+  amount         Decimal               @db.Decimal(12, 2)
+  reason         String
+  status         PaymentReversalStatus @default(PENDING)
+  requestedBy    String
+  decidedBy      String?
+  decidedAt      DateTime?
+  decisionNote   String?
+  planRolledBack Boolean?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@index([tenantId, status])
+  @@index([paymentId])
+  @@index([requestedBy])
 }

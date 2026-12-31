@@ -17,6 +17,8 @@ const AREA: Record<string, string> = {
   parent: "PARENT",
   driver: "DRIVER",
   alumni: "ALUMNI",
+  cashier: "CASHIER",
+  "super-cashier": "SUPER_CASHIER",
 };
 // Every role that can sign in (lib/auth/roles ROLE_HOME). A role missing here reads as signed
 // out: a van driver or an alumnus opening /notifications would bounce between it and /login.
@@ -29,6 +31,8 @@ const HOME: Record<string, string> = {
   PARENT: "/parent",
   DRIVER: "/driver",
   ALUMNI: "/alumni",
+  CASHIER: "/cashier",
+  SUPER_CASHIER: "/super-cashier",
 };
 const SHARED = ["notifications", "messages", "notices", "offers", "profile", "payments"];
 

@@ -9,6 +9,8 @@ export const ROLE_HOME: Record<Role, string> = {
   PARENT: "/parent",
   DRIVER: "/driver",
   ALUMNI: "/alumni",
+  CASHIER: "/cashier",
+  SUPER_CASHIER: "/super-cashier",
 };
 
 /** First path segment owned by each role. Shared pages (/messages, …) are open to all. */
@@ -21,16 +23,18 @@ export const ROLE_PREFIX: Record<string, Role> = {
   parent: "PARENT",
   driver: "DRIVER",
   alumni: "ALUMNI",
+  cashier: "CASHIER",
+  "super-cashier": "SUPER_CASHIER",
 };
 
 export const SHARED_PREFIXES = ["notifications", "messages", "notices", "offers", "profile", "payments"];
 
 /**
- * Narrow roles: a van driver and an alumnus only have their own area plus notifications and
+ * Narrow roles: a van driver, an alumnus and the two cashiers only have their own area plus notifications and
  * profile. The other shared pages (messages, notices, offers, payments) are not theirs — the API
  * refuses them too.
  */
-export const NARROW_ROLES: readonly Role[] = ["DRIVER", "ALUMNI"];
+export const NARROW_ROLES: readonly Role[] = ["DRIVER", "ALUMNI", "CASHIER", "SUPER_CASHIER"];
 export const NARROW_SHARED_PREFIXES = ["notifications", "profile"];
 
 /** True when a signed-in role may not open this pathname (it belongs to another area). */

@@ -21,7 +21,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { rich, roleArea, slot, SectionTitle, tierArea, TIERS } from "../_parts";
 
 type Period = "7d" | "30d" | "90d" | "1y";
-const ROLE_ORDER = ["STUDENT", "PARENT", "TEACHER", "PRINCIPAL", "ADMIN", "DRIVER", "ALUMNI"];
+const ROLE_ORDER = ["STUDENT", "PARENT", "TEACHER", "PRINCIPAL", "ADMIN", "CASHIER", "DRIVER", "ALUMNI"];
 
 /** One plain sentence of the summary, with its numbers standing out. */
 function Say({ icon, area, children }: { icon: ReactNode; area: Area; children: ReactNode }) {

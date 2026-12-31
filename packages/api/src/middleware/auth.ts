@@ -20,6 +20,7 @@ import { tenantStateOf, tenantBlockedError } from "../modules/super-admin/platfo
 import { continueAsUser } from "../lib/requestContext";
 import { sha256 } from "../utils/crypto";
 import { normalizeLang } from "../i18n/lang";
+import { isPlatformRole } from "../utils/roles";
 
 export interface AuthUser extends Omit<TokenPayload, "tenantId"> {
   /** Same value as userId. */
@@ -111,8 +112,8 @@ export async function authMiddleware(req: Request, _res: Response, next: NextFun
     }
 
     // School users of an INACTIVE / PENDING / SUSPENDED / deleted school lose access at once.
-    // Super admins (internal SYSTEM tenant) are exempt.
-    if (user.role !== "SUPER_ADMIN") {
+    // Platform accounts (internal SYSTEM tenant) are exempt.
+    if (!isPlatformRole(user.role)) {
       const state = tenantStateOf(user.tenant);
       if (!state.active) return next(tenantBlockedError(state));
     }

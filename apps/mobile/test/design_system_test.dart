@@ -14,7 +14,7 @@ AppUser _user(String role) => AppUser.fromJson(userJson(role));
 
 void main() {
   group('area map', () {
-    final roles = ['STUDENT', 'PARENT', 'TEACHER', 'PRINCIPAL', 'ADMIN', 'SUPER_ADMIN', 'DRIVER', 'ALUMNI'];
+    final roles = ['STUDENT', 'PARENT', 'TEACHER', 'PRINCIPAL', 'ADMIN', 'SUPER_ADMIN', 'DRIVER', 'ALUMNI', 'CASHIER', 'SUPER_CASHIER'];
 
     test('every feature of every role has its own entry in the map (no fallback colour)', () {
       for (final r in roles) {
@@ -129,6 +129,40 @@ void main() {
       expect(needs.map((n) => n.id), ['child-absent', 'child-homework', 'fee-due', 'report-ready']);
       expect(needs[0].args['name'], 'Anaya');
       expect(needs[2].text, 'Fee of {amount} is overdue');
+    });
+
+    test('money is marigold for everyone: the cashiers\' desks and the office\'s cash office', () {
+      for (final id in ['cash-collect', 'cash-dues', 'cash-receipts', 'cash-drawer', 'cash-office', 'plan-receive', 'plan-payments', 'plan-schools']) {
+        expect(featureStyle(id).area, Area.marigold, reason: id);
+      }
+      expect(featureStyle('cash-other').area, Area.clay); // canteen and library keep their own colour
+      expect(featureStyle('cash-office').group, FeatureGroup.money);
+      expect(areaForNotificationType('CASH_SESSION'), Area.marigold);
+    });
+
+    test('a cashier\'s home: five (or four) solid tiles in one block', () {
+      for (final (role, n) in [('CASHIER', 5), ('SUPER_CASHIER', 4)]) {
+        final sections = homeSections(UserRole.fromApi(role), featuresFor(_user(role)));
+        expect(sections, hasLength(1), reason: role);
+        expect(sections.single.primary, isTrue);
+        expect(sections.single.features, hasLength(n));
+      }
+    });
+
+    test('cashiers: what else waits besides the drawer', () {
+      expect(needsFor(UserRole.cashier, const {}), isEmpty);
+      expect(needsFor(UserRole.superCashier, {'pendingReversals': 0, 'unconfirmedSessions': 0}), isEmpty);
+      final school = needsFor(UserRole.cashier, {'pendingReversals': 2, 'unconfirmedSessions': 1, 'expiring': {'schools': 9}});
+      expect(school.map((n) => n.id), ['drawer-unconfirmed', 'reversals-waiting']);
+      expect(school.map((n) => n.feature), ['cash-drawer', 'cash-receipts']);
+      expect(school.last.args['n'], 2);
+      final platform = needsFor(UserRole.superCashier, {'pendingReversals': 1, 'unconfirmedSessions': 0, 'expiring': {'schools': 4}});
+      expect(platform.map((n) => n.feature), ['plan-schools', 'plan-payments']);
+      // Every row opens a feature that role really has.
+      for (final (role, list) in [('CASHIER', school), ('SUPER_CASHIER', platform)]) {
+        final has = featuresFor(_user(role)).map((f) => f.id).toSet();
+        expect(list.every((n) => has.contains(n.feature)), isTrue, reason: role);
+      }
     });
 
     test('principal, administration and super admin', () {

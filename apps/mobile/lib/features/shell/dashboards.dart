@@ -11,6 +11,10 @@ import '../../models/user.dart';
 import '../../core/school_day.dart';
 import '../attendance/mark_attendance.dart';
 import '../auth/auth_controller.dart';
+import '../cash/cash_common.dart';
+import '../cash/cash_home.dart';
+import '../cash/cash_office.dart';
+import '../cash/plan_desk.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
 import '../fees/fees_screen.dart';
@@ -71,6 +75,8 @@ class DashboardTab extends ConsumerWidget {
       // A driver's home is the trip itself; an alumnus lands on events and news.
       UserRole.driver => _DriverHome(user: user),
       UserRole.alumni => _AlumniDashboard(user: user),
+      // A cashier's home starts with the drawer: open or closed decides the whole day.
+      UserRole.cashier || UserRole.superCashier => _CashierDashboard(user: user),
       UserRole.unknown => const SizedBox.shrink(),
     };
   }
@@ -199,6 +205,78 @@ void _openFeature(BuildContext context, List<Feature> features, String id) {
   for (final f in features) {
     if (f.id == id) return f.open(context);
   }
+}
+
+/// School cashier and platform cashier: the drawer first, what waits, the daily jobs, the
+/// takings of today and this month, the latest receipts.
+class _CashierDashboard extends ConsumerWidget {
+  const _CashierDashboard({required this.user});
+  final AppUser user;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final features = featuresFor(user);
+    final sections = homeSections(user.role, features);
+    final platform = user.role == UserRole.superCashier;
+    final subtitle = platform ? context.dot([context.tr(user.role.label), context.tr('Acadivo platform')]) : null;
+    final view = GlobalKey<ResourceViewState>();
+    void reload() {
+      ref.invalidate(cashDrawerProvider);
+      view.currentState?.reload();
+    }
+
+    return ResourceView(
+      key: view,
+      path: ApiConstants.cashDashboard,
+      showSavedStrip: false,
+      loadingBuilder: (_) => HomeScroll(user: user, subtitle: subtitle, children: const [SizedBox(height: 14), SkeletonHome()]),
+      errorBuilder: (_, e, retry) => HomeScroll(user: user, subtitle: subtitle, children: [SizedBox(height: 360, child: ErrorState(error: e, onRetry: retry))]),
+      builder: (context, d, _) {
+        final data = d.map;
+        final needs = needsFor(user.role, data);
+        final dueStudents = jInt(data, ['dues.students']);
+        return HomeScroll(user: user, subtitle: subtitle, fromCache: d.fromCache, children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: DrawerStateCard(session: asJson(data['session']), onSee: () => _openFeature(context, features, 'cash-drawer'), onChanged: reload),
+          ),
+          if (needs.isNotEmpty) _needsCard(context, needs, features),
+          ..._tiles(context, sections, primary: true),
+          if (!platform && dueStudents > 0) ...[
+            const SizedBox(height: 14),
+            DuesLine(students: dueStudents, amount: jNum(data, ['dues.amount']) ?? 0, onTap: () => _openFeature(context, features, 'cash-dues')),
+          ],
+          SectionTitle(context.tr(platform ? 'Plan money received' : 'Money received')),
+          TakingsTiles(data: data, onReceipts: () => _openFeature(context, features, platform ? 'plan-payments' : 'cash-receipts')),
+          LatestReceipts(
+            receipts: jList(data['recent']),
+            onSeeAll: () => _openFeature(context, features, platform ? 'plan-payments' : 'cash-receipts'),
+            onChanged: reload,
+            emptyMessage: platform ? context.tr('No plan payment yet today. The first one you receive appears here.') : null,
+          ),
+          if (platform && jInt(data, ['expiring.schools']) > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: ListRowCard(
+                key: const Key('plans-ending-card'),
+                icon: Icons.hourglass_bottom_rounded,
+                title: context.tr('See the schools whose plan ends soon'),
+                onTap: () => push(context, const AreaScope(area: Area.marigold, icon: Icons.workspace_premium_rounded, child: SchoolPlansScreen(initialFilter: 'expiring'))),
+              ),
+            ),
+        ]);
+      },
+    );
+  }
+}
+
+/// A single tappable row in its own card.
+class ListRowCard extends StatelessWidget {
+  const ListRowCard({super.key, required this.icon, required this.title, required this.onTap});
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => RowGroup(children: [ListRow(area: Area.marigold, icon: icon, title: title, onTap: onTap)]);
 }
 
 class _AlumniDashboard extends StatelessWidget {
@@ -788,6 +866,7 @@ class _PrincipalDashboard extends StatelessWidget {
           [context.tr(user.role.label), school].where((e) => e.isNotEmpty).join(context.isUrdu ? '\n' : ' · '),
           [
             _needsCard(context, needsFor(user.role, data), features),
+            const CashOfficeWaiting(),
             ..._tiles(context, sections, primary: true),
             SectionTitle(context.tr('Attendance today')),
             AppCard(
@@ -868,6 +947,7 @@ class _AdminDashboard extends StatelessWidget {
         null,
         [
           _needsCard(context, needsFor(user.role, data), features),
+          const CashOfficeWaiting(),
           ..._tiles(context, sections, primary: true),
           SectionTitle(context.tr('School in numbers')),
           StatGrid([
@@ -954,6 +1034,8 @@ class _SuperDashboard extends ConsumerWidget {
     final subtitle = context.tr('Acadivo platform');
     List<Widget> body(Json data) => [
           if (data.isNotEmpty) _needsCard(context, needsFor(user.role, data), features),
+          if (features.any((f) => f.id == 'cash-office'))
+            CashOfficeWaiting(canManageAccounts: perms.valueOrNull == null || perms.valueOrNull!.contains('SUPER_ADMINS_MANAGE')),
           if (features.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 14),

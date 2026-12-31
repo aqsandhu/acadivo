@@ -36,6 +36,8 @@ const ROLE_SCENE: Record<string, SkyScene> = {
   PARENT: "parent",
   DRIVER: "driver",
   ALUMNI: "alumni",
+  CASHIER: "office",
+  SUPER_CASHIER: "super",
 };
 
 export function sceneForRole(role?: string | null): SkyScene | undefined {

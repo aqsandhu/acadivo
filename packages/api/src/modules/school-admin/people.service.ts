@@ -232,7 +232,7 @@ async function loadUserInTenant(tenantId: string, id: string, role?: UserRole | 
 // Generic account actions (any user in the school)
 // ────────────────────────────────────────────────
 
-const MANAGEABLE_ROLES: UserRole[] = ["TEACHER", "STUDENT", "PARENT", "ADMIN", "DRIVER", "ALUMNI"];
+const MANAGEABLE_ROLES: UserRole[] = ["TEACHER", "STUDENT", "PARENT", "ADMIN", "DRIVER", "ALUMNI", "CASHIER"];
 
 function assertCanManage(actor: Actor, target: { role: UserRole; id: string }) {
   if (target.id === actor.id) throw ApiError.badRequest("You cannot change your own account status here", "SELF_ACTION");

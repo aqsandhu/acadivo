@@ -5,7 +5,9 @@
  *   ROLE-SCHOOLCODE-NNNN   e.g. STD-LHR001-0123, TCH-LHR001-0045, PRN-LHR001-0001, ADM-LHR001-0002
  *   Parent of a student:   same number, PRT prefix  (STD-LHR001-0123 → PRT-LHR001-0123)
  *   Super admin:           SA-NNNN                  e.g. SA-0001
+ *   Super cashier:         SC-NNNN                  e.g. SC-0001
  *   Van driver:            DRV-LHR001-0003 (own counter)
+ *   School cashier:        CSH-LHR001-0001 (own counter)
  *   Alumnus:               the former student ID with ALM (STD-LHR001-0123 → ALM-LHR001-0123)
  *
  * Numbers come from a per-tenant per-role counter row (IdCounter) incremented atomically with
@@ -26,7 +28,12 @@ export const ROLE_PREFIX: Record<UserRole, string> = {
   PARENT: "PRT",
   DRIVER: "DRV",
   ALUMNI: "ALM",
+  CASHIER: "CSH",
+  SUPER_CASHIER: "SC",
 };
+
+/** Accounts of the platform itself (SYSTEM tenant): PREFIX-NNNN, no school code. */
+const PLATFORM_ROLES: readonly UserRole[] = ["SUPER_ADMIN", "SUPER_CASHIER"];
 
 export const PREFIX_ROLE: Record<string, UserRole> = Object.fromEntries(
   Object.entries(ROLE_PREFIX).map(([role, prefix]) => [prefix, role as UserRole])
@@ -47,7 +54,7 @@ export function normalizeUniqueId(id: string): string {
 
 export function formatUniqueId(role: UserRole, schoolCode: string | null, seq: number): string {
   const num = String(seq).padStart(PAD, "0");
-  if (role === "SUPER_ADMIN") return `SA-${num}`;
+  if (PLATFORM_ROLES.includes(role)) return `${ROLE_PREFIX[role]}-${num}`;
   return `${ROLE_PREFIX[role]}-${normalizeSchoolCode(schoolCode ?? "")}-${num}`;
 }
 
@@ -61,9 +68,9 @@ export interface ParsedUniqueId {
 /** Parse an ID; returns null when it is not in a valid format. */
 export function parseUniqueId(raw: string): ParsedUniqueId | null {
   const id = normalizeUniqueId(raw);
-  let m = /^SA-(\d{4,})$/.exec(id);
-  if (m) return { prefix: "SA", role: "SUPER_ADMIN", schoolCode: null, number: Number(m[1]) };
-  m = /^(STD|TCH|PRN|ADM|PRT|DRV|ALM)-([A-Z0-9]+)-(\d{4,})$/.exec(id);
+  let m = /^(SA|SC)-(\d{4,})$/.exec(id);
+  if (m) return { prefix: m[1], role: PREFIX_ROLE[m[1]], schoolCode: null, number: Number(m[2]) };
+  m = /^(STD|TCH|PRN|ADM|PRT|DRV|ALM|CSH)-([A-Z0-9]+)-(\d{4,})$/.exec(id);
   if (!m) return null;
   return { prefix: m[1], role: PREFIX_ROLE[m[1]], schoolCode: m[2], number: Number(m[3]) };
 }
@@ -132,12 +139,12 @@ export interface GenerateIdOptions {
  */
 export async function generateUniqueId(db: Db, opts: GenerateIdOptions): Promise<string> {
   const { role } = opts;
-  if (role === "SUPER_ADMIN") {
+  if (PLATFORM_ROLES.includes(role)) {
     for (let i = 0; i < 1000; i++) {
-      const id = formatUniqueId(role, null, await nextSequence(db, PLATFORM_SCOPE, "SA"));
+      const id = formatUniqueId(role, null, await nextSequence(db, PLATFORM_SCOPE, ROLE_PREFIX[role]));
       if (!(await idTaken(db, id))) return id;
     }
-    throw new Error("Could not allocate a super admin ID");
+    throw new Error("Could not allocate a platform account ID");
   }
   if (!opts.tenantId || !opts.schoolCode) {
     throw new Error("tenantId and schoolCode are required to generate a school user ID");

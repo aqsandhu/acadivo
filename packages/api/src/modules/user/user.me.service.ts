@@ -4,6 +4,7 @@
  * Never exposes password hashes, 2FA secrets or the raw CNIC (masked only).
  */
 
+import { isPlatformRole } from "../../utils/roles";
 import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { decryptNullable, maskSensitive } from "../../utils/crypto";
@@ -81,7 +82,7 @@ export async function getMe(userId: string) {
   if (!user) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
 
   const { cnic, parent, teacher, student, principal, admin, tenant, ...base } = user;
-  const isPlatform = user.role === "SUPER_ADMIN";
+  const isPlatform = isPlatformRole(user.role);
   return {
     ...base,
     fullName: `${user.firstName} ${user.lastName}`.trim(),

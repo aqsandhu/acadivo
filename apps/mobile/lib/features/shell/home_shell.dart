@@ -120,8 +120,8 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
     final user = ref.watch(currentUserProvider);
     if (user == null) return const SizedBox.shrink();
     final unread = ref.watch(notificationCenterProvider);
-    // Chat is for class life: not for the platform owner, a van driver or an alumnus.
-    final messaging = !const [UserRole.superAdmin, UserRole.driver, UserRole.alumni].contains(user.role);
+    // Chat is for class life: not for the platform owner, a van driver, an alumnus or a cash desk.
+    final messaging = user.role.hasChat;
     var tab = ref.watch(shellTabProvider);
     if (tab == ShellTab.messages && !messaging) tab = ShellTab.home;
     _built.add(tab);
@@ -351,10 +351,10 @@ class _MoreTab extends ConsumerWidget {
           ]),
         ],
       ],
-      if (user.role != UserRole.superAdmin || pending > 0) ...[
+      if (user.role.hasOffers || pending > 0) ...[
         const SizedBox(height: 22),
         RowGroup(children: [
-          if (user.role != UserRole.superAdmin)
+          if (user.role.hasOffers)
             ListRow(
                 key: const Key('more-offers'),
                 area: Area.rose,

@@ -11,13 +11,15 @@ import { logger } from "../utils/logger";
 import { DirectoryUser, InteractionPolicy, RealtimeUser } from "./types";
 
 const STAFF = new Set(["PRINCIPAL", "ADMIN"]);
-const NARROW = new Set(["DRIVER", "ALUMNI"]);
+/** Platform accounts do not chat with schools. */
+const PLATFORM = new Set(["SUPER_ADMIN", "SUPER_CASHIER"]);
+const NARROW = new Set(["DRIVER", "ALUMNI", "CASHIER"]);
 
 /** Pure role/tenant check. Symmetric. */
 export function rolesMayInteract(a: { role: string; tenantId: string; userId?: string; id?: string }, b: { role: string; tenantId: string; id?: string }): boolean {
   if (!a.tenantId || a.tenantId !== b.tenantId) return false;
   if ((a.userId ?? a.id) === b.id) return false;
-  if (a.role === "SUPER_ADMIN" || b.role === "SUPER_ADMIN") return false;
+  if (PLATFORM.has(a.role) || PLATFORM.has(b.role)) return false;
   if (STAFF.has(a.role) || STAFF.has(b.role)) return true;
   // Narrow roles (van driver, alumni) are not part of class chat: only school staff may see them.
   if (NARROW.has(a.role) || NARROW.has(b.role)) return false;
