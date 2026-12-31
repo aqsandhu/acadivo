@@ -129,7 +129,7 @@ const envSchema = z.object({
   // Background jobs
   CRON_ENABLED: bool(true),
   /** Time zone of cron schedules; defaults to SCHOOL_TIMEZONE. */
-  CRON_TIMEZONE: z.string().optional(),
+  CRON_TIMEZONE: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), z.string().optional()), // blank in .env = not set
   /** Directory for daily pg_dump backups. Backups are skipped when unset. */
   BACKUP_DIR: z.string().optional(),
   BACKUP_RETENTION_DAYS: z.coerce.number().default(14),
