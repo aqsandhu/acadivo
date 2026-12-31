@@ -636,7 +636,7 @@ export const platform = {
     thisYear: ["This year", "اس سال"],
     allTime: ["All time", "شروع سے"],
     custom: ["Choose dates", "تاریخیں چنیں"],
-    countLine: ["{n} {n|payment|payments}", "{n} ادائیگیاں"],
+    countLine: ["{n} {n|payment|payments}", "{n} {n|ادائیگی|ادائیگیاں}"],
     partialTotal: ["Total of the newest {n} {n|payment|payments}. Narrow the dates to see an exact total.", "تازہ ترین {n} ادائیگیوں کا مجموعہ۔ درست مجموعے کے لیے تاریخیں محدود کریں۔"],
     anyStatus: ["Any status", "کوئی بھی حیثیت"],
     noneFound: ["No payment matches", "کوئی ادائیگی نہیں ملی"],

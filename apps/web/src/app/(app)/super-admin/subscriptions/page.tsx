@@ -9,9 +9,9 @@ import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
-import { isNoLimit, planFeatureLines, planName, planText } from "@/lib/planText";
+import { aiLevelName, isNoLimit, planFeatureLines, planName, planText } from "@/lib/planText";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { useFormat } from "@/lib/i18n/format";
+import { dirOf, useFormat } from "@/lib/i18n/format";
 import { cn, dateInputToISO, isoToDateInput } from "@/lib/utils";
 import { Badge, toneFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -125,10 +125,10 @@ function Plans() {
                   {ai?.modelLabel ? (
                     <p className={cn("mb-3 inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold", AREA.violet.soft, AREA.violet.text)} data-testid={`plan-ai-${p.tier}`}>
                       <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                      <bdi>{t("ai.admin.planAi", { label: ai.modelLabel, n: f.number(ai.monthlyRequests) })}</bdi>
+                      <bdi>{t("ai.admin.planAi", { label: aiLevelName(ai.modelLabel, locale), n: f.number(ai.monthlyRequests) })}</bdi>
                     </p>
                   ) : null}
-                  {p.description && <p className="mb-3 text-sm text-muted-foreground" dir="auto">{planText(p.description, locale)}</p>}
+                  {p.description && <p className="mb-3 text-sm text-muted-foreground" dir={dirOf(planText(p.description, locale))}>{planText(p.description, locale)}</p>}
                   <dl className="grid grid-cols-3 gap-2 rounded-2xl bg-muted/50 p-3 text-center">
                     {[
                       { label: t("platform.schools.students"), v: p.maxStudents, open: isNoLimit("students", p.maxStudents) },
@@ -147,7 +147,7 @@ function Plans() {
                   <ul className="mt-4 flex-1 space-y-2 text-sm">
                     {planFeatureLines(asList<string>(p.features), locale).map((feat) => (
                       <li key={feat} className="flex gap-2">
-                        <Check className={cn("mt-0.5 h-4 w-4 shrink-0", AREA[a].text)} aria-hidden /> <bdi dir="auto" className="min-w-0">{feat}</bdi>
+                        <Check className={cn("mt-0.5 h-4 w-4 shrink-0", AREA[a].text)} aria-hidden /> <bdi dir={dirOf(feat)} className="min-w-0">{feat}</bdi>
                       </li>
                     ))}
                   </ul>

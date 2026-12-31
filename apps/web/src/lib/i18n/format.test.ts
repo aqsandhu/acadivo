@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { joinList, ltrIsolate, makeFormatter, urduDayPart } from "./format";
+import { dirOf, joinList, ltrIsolate, makeFormatter, urduDayPart } from "./format";
 
 const t = ((k: string) => k) as never;
 
@@ -18,6 +18,15 @@ describe("makeFormatter clock", () => {
   it("shows school times in PKT", () => {
     expect(makeFormatter("en", t).time(at)).toMatch(/^11:00\s?am$/i);
     expect(makeFormatter("en", t).date(new Date(Date.UTC(2026, 11, 31, 20, 0)))).toMatch(/1 Jan/);
+  });
+});
+
+describe("dirOf", () => {
+  it("an Urdu line that starts with an English name still reads right to left", () => {
+    expect(dirOf("\u2068Khalid Iqbal\u2069 نے مانگی")).toBe("rtl");
+    expect(dirOf("AI تدریسی معاون")).toBe("rtl");
+    expect(dirOf("Khalid Iqbal")).toBe("auto");
+    expect(dirOf(null)).toBe("auto");
   });
 });
 

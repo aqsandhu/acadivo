@@ -94,7 +94,7 @@ export function BookingRow({ b, view, actions, showDay = true }: { b: Rec; view:
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
-            <p className={cn("min-w-0 font-display text-base font-semibold leading-snug", cancelled && "line-through")} dir="auto">
+            <p className={cn("min-w-0 font-display text-base font-semibold leading-snug", cancelled && "line-through")}>
               {view === "PARENT" ? t("ptm.booking.with", { name: String(b.teacherName ?? "") }) : t("ptm.booking.about", { name: String(b.studentName ?? "") })}
               {b.studentClass && view !== "PARENT" ? (
                 <span className="block font-sans text-sm font-normal text-muted-foreground sm:inline">
@@ -108,7 +108,7 @@ export function BookingRow({ b, view, actions, showDay = true }: { b: Rec; view:
               {tx(`ptm.status.${b.status}`)}
             </Badge>
           </div>
-          <p className="mt-0.5 text-sm text-muted-foreground" dir="auto">
+          <p className="mt-0.5 text-sm text-muted-foreground">
             {view === "PARENT" ? t("ptm.booking.about", { name: String(b.studentName ?? "") }) : t("ptm.booking.parent", { name: String(b.parentName ?? "") })}
             {view === "STAFF" ? ` · ${String(b.teacherName ?? "")}` : ""}
           </p>

@@ -311,7 +311,7 @@ export const cash = {
     noFuture: ["This is today.", "یہ آج کا دن ہے۔"],
     receivedToday: ["Received today", "آج وصول ہوا"],
     received: ["Received", "وصول ہوا"],
-    receiptsN: ["{n} receipts", "{n} رسیدیں"],
+    receiptsN: ["{n} {n|receipt|receipts}", "{n} {n|رسید|رسیدیں}"],
     inCash: ["In cash", "نقد"],
     notCash: ["Bank and mobile", "بینک اور موبائل"],
     paidOut: ["Paid out of the drawers", "درازوں سے خرچ"],

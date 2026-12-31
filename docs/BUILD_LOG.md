@@ -164,6 +164,19 @@ Principal timetable, fees, exams and grading pages on web and mobile.
   period; a cashier with an open drawer could be switched off; a lost connection could record a payment twice from the app.
 - Not checked: a phone in the hand, a real printer. Until an SMS gateway is connected, give a new cashier a temporary password.
 
+## 2026-12-31 — Every screen checked against the plan
+
+All screens of every role, website and app, were compared with the 16 plan sections and `docs/DESIGN_SYSTEM.md`, on demo data and
+as the first customer of an empty platform. What was wrong and is fixed is listed in the changelog under 2.5.0; the worst were a
+new school that could not add its own teachers, table buttons cut off on laptops, "all done" on empty accounts, and scheduled
+jobs that never ran when `CRON_TIMEZONE` was blank.
+
+- Tests on the final code: API 1,171, website 570 (plus 88 + 102 against the running API), browser walks 54, app 410.
+- Not checked: a phone in the hand, real SMS and push, a running video room, a moving van on a real map. Keyboard-only use and
+  tablet width were only sampled.
+- Left to the owner, because the plan does not say: may a teacher post notices to the noticeboard, and which platform-wide
+  settings the super admin should have beyond the present ones.
+
 ## Needs the owner
 
 Everything below already works in the code with a **mock** (messages are printed in the server log,

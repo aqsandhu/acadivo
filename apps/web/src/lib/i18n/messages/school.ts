@@ -313,7 +313,7 @@ export const school = {
     removeDiscount: ["Remove", "ہٹائیں"],
     removeDiscountAsk: ["Remove this discount?", "یہ رعایت ہٹا دیں؟"],
     searchPayments: ["Search by student or receipt no.", "طالب علم یا رسید نمبر سے تلاش کریں"],
-    paymentsLine: ["{n} {n|payment|payments}, {amount} in all", "{n} ادائیگیاں، کل {amount}"],
+    paymentsLine: ["{n} {n|payment|payments}, {amount} in all", "{n} {n|ادائیگی|ادائیگیاں}، کل {amount}"],
     noPayments: ["No payments yet", "ابھی کوئی ادائیگی نہیں"],
     noPaymentsHint: ["Every payment you record appears here with its receipt.", "آپ کی درج کی ہوئی ہر ادائیگی رسید کے ساتھ یہاں آئے گی۔"],
     paymentRecorded: ["Payment recorded. Receipt {no}", "ادائیگی درج ہو گئی۔ رسید {no}"],

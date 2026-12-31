@@ -68,7 +68,7 @@ export const platformCash = {
   },
   takings: {
     thisMonth: ["Received this month", "اس ماہ کی وصولی"],
-    count: ["{n} {n|payment|payments}", "{n} ادائیگیاں"],
+    count: ["{n} {n|payment|payments}", "{n} {n|ادائیگی|ادائیگیاں}"],
     countShort: ["{n}", "{n}"],
     byMethod: ["How it was paid", "کس طریقے سے ادا ہوا"],
     none: ["Nothing received this month yet.", "اس ماہ ابھی کچھ وصول نہیں ہوا۔"],
@@ -225,7 +225,7 @@ export const platformCash = {
     tabPayments: ["Payments", "ادائیگیاں"],
     tabRequests: ["My take-back requests", "میری واپسی کی درخواستیں"],
     total: ["Received", "وصول شدہ"],
-    countLine: ["{n} {n|payment|payments}", "{n} ادائیگیاں"],
+    countLine: ["{n} {n|payment|payments}", "{n} {n|ادائیگی|ادائیگیاں}"],
     period: ["Period", "مدت"],
     today: ["Today", "آج"],
     thisMonth: ["This month", "اس ماہ"],

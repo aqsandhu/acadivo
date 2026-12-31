@@ -179,13 +179,14 @@ export function PlanSalesSummary({ schoolsHref }: { schoolsHref?: (filter: "expi
         </ul>
       </div>
       {(s?.total ?? 0) > 0 && (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className={cn("grid gap-4", (s?.byTier ?? []).length > 0 && "lg:grid-cols-2")}>
           <div className="surface p-5">
             <ShareList label={t("platformCash.takings.byMethod")} rows={(s?.byMethod ?? []).map((m) => ({ ...m, label: tx(`enums.payment.${m.key}`, m.key) }))} />
           </div>
-          <div className="surface p-5">
+          {/* Only students' plans sold: no school plan to split, so no empty card. */}
+          {(s?.byTier ?? []).length > 0 && <div className="surface p-5">
             <ShareList label={t("platformCash.sales.byPlan")} rows={(s?.byTier ?? []).map((m) => ({ ...m, label: tx(`enums.plan.${m.key}`, m.key) }))} areaOf={(k) => tierArea(k)} />
-          </div>
+          </div>}
         </div>
       )}
       {months.some((m) => m.value > 0) && (

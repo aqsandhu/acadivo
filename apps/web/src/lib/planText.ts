@@ -77,6 +77,14 @@ export function planFeatureLines(features: readonly unknown[], locale: Locale): 
   return hasCore ? [CORE_LINE[locale === "ur" ? 1 : 0], ...lines] : lines;
 }
 
+const AI_NAMES: Record<string, string> = { "Basic AI": "بنیادی اے آئی", "Standard AI": "اسٹینڈرڈ اے آئی", "Premium AI": "پریمیم اے آئی" };
+
+/** The neutral AI level a plan gives ("Standard AI"); a name the super admin typed stays as typed. */
+export function aiLevelName(label: unknown, locale: Locale): string {
+  const s = String(label ?? "");
+  return locale === "ur" ? AI_NAMES[s.trim()] ?? s : s;
+}
+
 export function planName(name: unknown, locale: Locale): string {
   const s = String(name ?? "");
   return locale === "ur" ? PLAN_NAMES[s.trim()] ?? s : s;

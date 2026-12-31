@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { dirOf } from "@/lib/i18n/format";
 import { EmptyState } from "@/components/ui/states";
 import { useClasses } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
@@ -56,7 +57,7 @@ export function Dots({ parts, className }: { parts: ReactNode[]; className?: str
       {shown.map((p, i) => (
         <span key={i}>
           {i > 0 && <span aria-hidden> · </span>}
-          <bdi className="[&>span]:align-baseline">{p}</bdi>
+          <bdi dir={dirOf(p)} className="[&>span]:align-baseline">{p}</bdi>
         </span>
       ))}
     </span>

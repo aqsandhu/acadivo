@@ -229,12 +229,17 @@
     direction: ltr;
     unicode-bidi: isolate;
   }
+  /* …but a line that also holds Urdu words ("1,000 میں سے 0", "25 دسمبر – 24 جنوری") reads right to
+     left. Plain numbers, times and IDs have no Urdu letter in them, so they stay as they are. */
+  html[lang="ur"] .ltr-nums {
+    unicode-bidi: plaintext;
+  }
 
   /* Typed text follows its own language: English typed on an Urdu screen keeps its full stop at
      the end (".Class of 2019" otherwise), Urdu typed on an English screen reads right-to-left. */
   :is(input:not([type]), input[type="text"], input[type="search"], textarea),
   /* Multi-line user text (notices, messages, questions, homework) is rendered with whitespace-pre-*. */
-  :is(.whitespace-pre-line, .whitespace-pre-wrap) {
+  :is(.whitespace-pre-line, .whitespace-pre-wrap):not([dir="rtl"]) {
     unicode-bidi: plaintext;
   }
 

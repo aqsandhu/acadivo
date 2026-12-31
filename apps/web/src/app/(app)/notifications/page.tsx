@@ -8,7 +8,7 @@ import { invalidate, useApi } from "@/lib/api/hooks";
 import { asList } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { useFormat } from "@/lib/i18n/format";
+import { dirOf, useFormat } from "@/lib/i18n/format";
 import { notifKindLabel, useNotifications } from "@/lib/realtime/NotificationsProvider";
 import { cn } from "@/lib/utils";
 import { isToday, NotificationKindIcon } from "@/components/layout/notification-kind";
@@ -113,7 +113,7 @@ export default function NotificationsPage() {
                             {isNew && <Badge tone="primary">{t("shell.newBadge")}</Badge>}
                             {(n.priority === "HIGH" || n.priority === "URGENT") && <Badge tone="danger">{tx(`enums.priority.${n.priority}`)}</Badge>}
                           </span>
-                          <span className="mt-1 block whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{String(n.body ?? "")}</span>
+                          <span dir={dirOf(n.body)} className="mt-1 block whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{String(n.body ?? "")}</span>
                           <span className="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                             {n.type && <span className="font-medium">{tx(`enums.notificationType.${notifKindLabel(n)}`)}</span>}
                             {n.type && <span aria-hidden>·</span>}

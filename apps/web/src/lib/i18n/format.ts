@@ -15,6 +15,15 @@ export function ltrIsolate(v: unknown): string {
   return s ? `\u2066${s}\u2069` : "";
 }
 
+/**
+ * Direction of a line that is ours or already translated: any Urdu letter makes it right-to-left.
+ * dir="auto" looks only at the first letter, so "Khalid Iqbal نے مانگی" or "AI تدریسی معاون" came
+ * out back to front. Use "auto" only for text a person typed.
+ */
+export function dirOf(v: unknown): "rtl" | "auto" {
+  return typeof v === "string" && /[\u0600-\u06FF]/.test(v) ? "rtl" : "auto";
+}
+
 function toDate(v: unknown): Date | null {
   if (!v) return null;
   const d = v instanceof Date ? v : new Date(String(v));

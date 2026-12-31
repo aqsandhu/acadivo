@@ -10,6 +10,7 @@ import '../../core/json.dart';
 import '../../core/repo.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
+import '../../l10n/plan_text.dart';
 import '../../services/app_actions.dart';
 import '../common/resource.dart';
 import '../common/report_charts.dart' show FactPill;
@@ -298,7 +299,7 @@ class _PlanCard extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Wrap(spacing: 8, runSpacing: 6, children: [
-              FactPill(Icons.auto_awesome_rounded, plan.modelLabel.isEmpty ? context.tr('No AI') : plan.modelLabel,
+              FactPill(Icons.auto_awesome_rounded, plan.modelLabel.isEmpty ? context.tr('No AI') : planText(plan.modelLabel, context.lang),
                   area: plan.modelLabel.isEmpty ? Area.slate : Area.violet),
               if (plan.monthlyRequests > 0)
                 FactPill(Icons.bolt_rounded, context.tr('{n} AI requests a month', {'n': fmtCount(plan.monthlyRequests)}), area: Area.violet),

@@ -4,6 +4,21 @@ All notable changes to the Acadivo platform will be documented in this file.
 
 ---
 
+## [2.5.0] - 2026-12-31 — Every screen checked against the plan
+
+- A new school is no longer stuck after onboarding: a "Set up your school" step list, the principal can add and edit teachers,
+  students and parents, and there is a new **Office staff** page. New accounts see honest empty pages instead of "all done / 0%".
+- Super admin: first steps on an empty platform, plan features in plain words, province follows the city, a person's school
+  record (`GET /super-admin/users/:id/data`, permission USERS_DATA_VIEW, audited), an activity log without repeats.
+- Tables never hide their buttons at laptop width; notices no longer cover a dialog's main button; the timetable shows only
+  working days; the open tab is kept on reload; menus, titles and tiles use one name for one thing.
+- Urdu: dates, ranges and counts that were drawn back to front read right to left, one way to write rupees, singular and plural,
+  subjects, AI levels and notification titles in the reader's language.
+- App: bottom bar per role like the website, audit log, all users, school details, office staff, fee structures and grading.
+- Server: a blank `CRON_TIMEZONE` stopped every scheduled job and the first-owner set-up (reminders, alerts, auto-archive).
+
+---
+
 ## [2.4.0] - 2026-12-31 — Cash office: cashier and super cashier
 
 - New role **Cashier** (`CSH-…`) for each school, web and app: fees with receipts, canteen top-ups, library fines, expenses,
