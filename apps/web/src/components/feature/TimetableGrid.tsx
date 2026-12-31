@@ -15,7 +15,18 @@ import { EmptyState } from "@/components/ui/states";
 import { shown } from "@/lib/i18n/names";
 import { ScrollRow } from "@/components/ui/scroll-row";
 
-const DAYS = [1, 2, 3, 4, 5, 6];
+/** The week as schools here read it: Monday first, Sunday last. */
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const MON_TO_FRI = [1, 2, 3, 4, 5];
+
+/**
+ * The days the grid shows: the school's own working days (Monday to Friday until its settings say otherwise),
+ * plus any other day that already has a period, so nothing that was entered can disappear.
+ */
+export function gridDays(entries: Rec[], workingDays: readonly number[] = MON_TO_FRI): number[] {
+  const work = workingDays.length ? workingDays : MON_TO_FRI;
+  return WEEK_ORDER.filter((d) => work.includes(d) || entries.some((e) => Number(e.dayOfWeek) === d));
+}
 /** Hues a subject can take: the area palette, so the timetable belongs to the same family as the rest of the app. */
 const SUBJECT_AREAS: Area[] = ["sky", "violet", "teal", "coral", "leaf", "indigo", "rose", "clay", "marigold", "pine"];
 
@@ -42,10 +53,13 @@ const minutes = (hhmm: unknown) => {
 export function TimetableGrid({
   entries,
   show = "teacher",
+  workingDays,
   onAdd,
   onEdit,
 }: {
   entries: Rec[];
+  /** The school's working days (0 = Sunday). Left out: Monday to Friday. Days with a period are always shown. */
+  workingDays?: readonly number[];
   /** What to print under the subject: the teacher (student/admin view) or the class (teacher view). */
   show?: "teacher" | "class";
   onAdd?: (day: number, period: number) => void;
@@ -61,15 +75,16 @@ export function TimetableGrid({
   }, []);
   const today = now ? now.getDay() : -1;
   const [picked, setPicked] = useState<number | null>(null);
+  const DAYS = useMemo(() => gridDays(entries, workingDays), [entries, workingDays]);
   // Today when it is a school day with periods; on a day off, the next day that has periods (never an empty weekend).
   const day = useMemo(() => {
     if (picked !== null) return picked;
-    const start = DAYS.includes(today) ? today : 1;
+    const start = DAYS.includes(today) ? today : DAYS[0]!;
     const busy = (d: number) => entries.some((e) => Number(e.dayOfWeek) === d);
     if (busy(start) || entries.length === 0) return start;
     const order = DAYS.map((_, i) => DAYS[(DAYS.indexOf(start) + 1 + i) % DAYS.length]!);
     return order.find(busy) ?? start;
-  }, [picked, today, entries]);
+  }, [picked, today, entries, DAYS]);
   const periods = useMemo(() => {
     const max = Math.max(onAdd ? 8 : 0, ...entries.map((e) => Number(e.periodNumber) || 0));
     return Array.from({ length: max }, (_, i) => i + 1);

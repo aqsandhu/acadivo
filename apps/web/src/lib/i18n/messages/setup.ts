@@ -59,7 +59,9 @@ export const setup = {
   noMatchBody: ["Try another name or ID, or clear the class filter.", "کوئی اور نام یا آئی ڈی آزمائیں، یا کلاس کا فلٹر ہٹا دیں۔"],
   feesNoStudents: ["No students yet, so there is no fee to collect. Add students and set the fee structure first.", "ابھی کوئی طالب علم نہیں، اس لیے لینے کو کوئی فیس نہیں۔ پہلے طلبہ شامل کریں اور فیس کا ڈھانچہ طے کریں۔"],
   feesNoStructure: ["No fee has been set yet. Set the fee structure and the fee slips are made from it.", "ابھی کوئی فیس طے نہیں ہوئی۔ فیس کا ڈھانچہ طے کریں، پرچیاں اسی سے بنیں گی۔"],
-  sendNobody: ["There is nobody to send to yet. Add teachers and students first.", "ابھی بھیجنے کے لیے کوئی نہیں۔ پہلے اساتذہ اور طلبہ شامل کریں۔"],
+  sendNobodyTitle: ["Nobody to send to yet", "ابھی بھیجنے کے لیے کوئی نہیں"],
+  sendNobody: ["Your school has no teachers or students yet. Add them first, then send your notification.", "آپ کے اسکول میں ابھی کوئی استاد یا طالب علم نہیں۔ پہلے انہیں شامل کریں، پھر اطلاع بھیجیں۔"],
+  libraryNoBooksTitle: ["No books yet", "ابھی کوئی کتاب نہیں"],
   libraryNoBooks: ["No books in the catalogue yet. Add your books first, then issue them here.", "کیٹلاگ میں ابھی کوئی کتاب نہیں۔ پہلے کتابیں شامل کریں، پھر یہاں سے جاری کریں۔"],
   goCatalogue: ["Add books", "کتابیں شامل کریں"],
   // Office staff (administration accounts)

@@ -81,3 +81,11 @@ export function planName(name: unknown, locale: Locale): string {
   const s = String(name ?? "");
   return locale === "ur" ? PLAN_NAMES[s.trim()] ?? s : s;
 }
+
+/**
+ * The API keeps a safety ceiling on every plan (100,000 students, 10,000 teachers) against abuse;
+ * it is not a plan limit: normal use of Acadivo has no student or teacher limit. A card must not
+ * print "100,000 students" beside "Unlimited students and teachers".
+ */
+export const SAFETY_CEILING = { students: 100_000, teachers: 10_000 } as const;
+export const isNoLimit = (kind: keyof typeof SAFETY_CEILING, value: unknown): boolean => Number(value) >= SAFETY_CEILING[kind];

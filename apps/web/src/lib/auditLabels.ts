@@ -62,6 +62,7 @@ const MODELS: Record<string, Pair> = {
   TeacherSubject: ["Teacher's subject", "استاد کا مضمون"],
   Tenant: ["School", "ادارہ"],
   User: ["User account", "صارف اکاؤنٹ"],
+  UserData: ["A person's school record", "کسی شخص کا تعلیمی ریکارڈ"],
   UserSearch: ["People search", "افراد کی تلاش"],
 };
 

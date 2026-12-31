@@ -28,6 +28,31 @@ export interface RequestContext {
   route?: string;
   /** 1 while inside `withoutTenantGuard`. */
   guardOff: number;
+  /** Shared by every context of one HTTP request: see `markExplicitAudit`. */
+  auditMark?: AuditMark;
+}
+
+/**
+ * One deed, one audit row. A service that writes its own, richer audit entry for a change
+ * ("Tenant SUSPEND, old → new status") marks the request; the generic audit trail
+ * (middleware/auditLog `auditTrail`) then does not add a second "PATCH /schools/:id/status" row.
+ */
+export interface AuditMark {
+  explicit: boolean;
+}
+const auditMarks = new WeakMap<object, AuditMark>();
+
+/** The mark of this request (created on first use). */
+export function auditMarkOf(req: object): AuditMark {
+  let m = auditMarks.get(req);
+  if (!m) auditMarks.set(req, (m = { explicit: false }));
+  return m;
+}
+
+/** Called by explicit audit writers for a state-changing deed. */
+export function markExplicitAudit(req?: object | null): void {
+  const m = req ? auditMarkOf(req) : storage.getStore()?.auditMark;
+  if (m) m.explicit = true;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();
@@ -46,7 +71,7 @@ const routeOf = (req: Request) => `${req.method} ${(req.originalUrl || req.url |
 /** Express middleware: one context per request. Mount before any route. */
 export function requestContextMiddleware(req: Request, _res: Response, next: NextFunction): void {
   const ua = req.headers["user-agent"];
-  storage.run({ user: null, guardOff: 0, ip: req.ip, userAgent: typeof ua === "string" ? ua : undefined, route: routeOf(req) }, next);
+  storage.run({ user: null, guardOff: 0, ip: req.ip, userAgent: typeof ua === "string" ? ua : undefined, route: routeOf(req), auditMark: auditMarkOf(req) }, next);
 }
 
 /** Record the caller in the current context (if there is one). */
@@ -62,7 +87,7 @@ export function setContextUser(user: ContextUser | null): void {
  */
 export function continueAsUser(req: Request, user: ContextUser, next: () => void): void {
   const ua = req.headers["user-agent"];
-  storage.run({ user, guardOff: 0, ip: req.ip, userAgent: typeof ua === "string" ? ua : undefined, route: routeOf(req) }, next);
+  storage.run({ user, guardOff: 0, ip: req.ip, userAgent: typeof ua === "string" ? ua : undefined, route: routeOf(req), auditMark: auditMarkOf(req) }, next);
 }
 
 /** IP / user agent of the current request (empty object outside a request). */

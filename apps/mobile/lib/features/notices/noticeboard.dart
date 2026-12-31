@@ -199,8 +199,6 @@ class _NoticeboardScreenState extends ConsumerState<NoticeboardScreen> {
               area: Area.rose,
               title: context.tr(archived ? 'The archive is empty' : 'No notices right now'),
               message: context.tr(archived ? 'Old notices are kept here.' : 'New notices from the school will be pinned up here.'),
-              actionLabel: canPost && !archived ? context.tr('New notice') : null,
-              onAction: canPost && !archived ? _create : null,
             ),
           ),
           headerBuilder: archived

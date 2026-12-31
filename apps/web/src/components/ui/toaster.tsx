@@ -38,6 +38,14 @@ export function toastBottomOffset(doc: Document = document): number | null {
   return Math.max(0, Math.round((doc.defaultView?.innerHeight ?? 0) - top)) + 12;
 }
 
+/**
+ * A dialog or bottom sheet is open: its main button sits at the bottom (the whole width on phones, the end corner
+ * on wide screens), exactly where toasts appear. Toasts then go to the top of the screen instead.
+ */
+export function toastOverDialog(doc: Document = document): boolean {
+  return Array.from(doc.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')).some((el) => el.dataset.state !== "closed" && el.getAttribute("aria-hidden") !== "true");
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const closeLabel = useI18n().t("common.close");
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -66,9 +74,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   // Lift the stack above a Save bar / tab bar while toasts are shown (measured, not guessed:
   // CSS :has() is not available on older phones' WebViews).
   const [bottom, setBottom] = useState<number | null>(null);
+  const [onTop, setOnTop] = useState(false);
   useLayoutEffect(() => {
     if (toasts.length === 0) return;
-    setBottom(toastBottomOffset());
+    const place = () => {
+      setBottom(toastBottomOffset());
+      setOnTop(toastOverDialog());
+    };
+    place();
+    // A dialog may open or close while the toast is still up ("Saved" → the next form).
+    const timer = setInterval(place, 250);
+    return () => clearInterval(timer);
   }, [toasts]);
 
   return (
@@ -76,8 +92,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        style={bottom !== null ? { bottom } : undefined}
-        className="pointer-events-none fixed inset-x-0 bottom-4 z-[100] flex flex-col items-center gap-2 px-3 sm:bottom-6 sm:end-6 sm:start-auto sm:items-end sm:px-0"
+        data-toast-place={onTop ? "top" : "bottom"}
+        style={onTop ? undefined : bottom !== null ? { bottom } : undefined}
+        className={cn(
+          "pointer-events-none fixed inset-x-0 z-[100] flex flex-col items-center gap-2 px-3 sm:end-6 sm:start-auto sm:items-end sm:px-0",
+          onTop ? "top-[calc(0.75rem+env(safe-area-inset-top))] sm:top-6" : "bottom-4 sm:bottom-6"
+        )}
       >
         {toasts.map((t) => {
           const Icon = t.kind === "success" ? Check : t.kind === "error" ? AlertTriangle : Info;
@@ -86,7 +106,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               key={t.id}
               role={t.kind === "error" ? "alert" : "status"}
               className={cn(
-                "pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-[20px] border bg-popover py-2.5 pe-2 ps-3 text-popover-foreground shadow-lift animate-in fade-in slide-in-from-bottom-3 duration-200",
+                "pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-[20px] border bg-popover py-2.5 pe-2 ps-3 text-popover-foreground shadow-lift animate-in fade-in duration-200",
+                onTop ? "slide-in-from-top-3" : "slide-in-from-bottom-3",
                 t.onClick && "cursor-pointer transition-colors hover:bg-muted/60"
               )}
               onClick={() => {

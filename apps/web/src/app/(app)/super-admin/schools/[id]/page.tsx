@@ -69,6 +69,7 @@ function SchoolDetail() {
   const { user } = useAuth();
   const canManage = hasPermission(user?.permissions, "SCHOOLS_MANAGE");
   const canBill = hasPermission(user?.permissions, "SUBSCRIPTIONS_MANAGE");
+  const canSeePeople = hasPermission(user?.permissions, "USERS_DATA_VIEW");
   const pays = useApi<Rec[]>(canBill ? E.superAdmin.payments : null, { tenantId: id, limit: 5 });
 
   if (q.initialLoading)
@@ -225,7 +226,7 @@ function SchoolDetail() {
                     )}
                   </p>
                 ) : (
-                  <p className="mt-1 text-sm text-muted-foreground">{t("platform.schools.noPlan")}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{t(tier === "FREE" ? "platform.schools.freeForever" : "platform.schools.noPlan")}</p>
                 )}
               </div>
             </div>
@@ -260,10 +261,18 @@ function SchoolDetail() {
               ) : (
                 <ul className="divide-y">
                   {accounts.map((a) => (
-                    <li key={String(a.id)} className="flex items-center gap-3 py-3">
+                    <li key={String(a.id)} className="relative flex items-center gap-3 py-3">
                       <Avatar name={fullName(a)} size={40} />
                       <div className="min-w-0 flex-1">
-                        <p className="font-medium [overflow-wrap:anywhere]">{fullName(a)}</p>
+                        <p className="font-medium [overflow-wrap:anywhere]">
+                          {canSeePeople ? (
+                            <Link href={`/super-admin/users?school=${encodeURIComponent(String(s.code ?? ""))}&open=${String(a.id)}`} className="rounded after:absolute after:inset-0 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                              {fullName(a)}
+                            </Link>
+                          ) : (
+                            fullName(a)
+                          )}
+                        </p>
                         <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
                           <span className="font-mono ltr-nums">{String(a.uniqueId)}</span>
                           {a.email ? ` · ${String(a.email)}` : ""}
@@ -276,6 +285,11 @@ function SchoolDetail() {
                     </li>
                   ))}
                 </ul>
+              )}
+              {canSeePeople && (
+                <Link href={`/super-admin/users?school=${encodeURIComponent(String(s.code ?? ""))}`} className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline" data-testid="school-people">
+                  <UsersRound className="h-4 w-4" aria-hidden /> {t("platform.schools.allPeople")}
+                </Link>
               )}
             </Panel>
 

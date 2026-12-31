@@ -99,6 +99,22 @@ describe("find a job (the words on the buttons)", () => {
   });
 });
 
+describe("links for an extra duty", () => {
+  const hrefs = (permissions?: string[] | null) => visibleGroups("TEACHER", permissions).flatMap((g) => g.items.map((i) => i.href));
+  it("hides Canteen from a teacher who does not run it", () => {
+    expect(hrefs()).not.toContain("/teacher/canteen");
+    expect(hrefs([])).not.toContain("/teacher/canteen");
+    expect(hrefs()).toContain("/teacher/library");
+  });
+  it("shows Canteen to the teacher who runs it", () => {
+    expect(hrefs(["CANTEEN_MANAGER"])).toContain("/teacher/canteen");
+  });
+  it("keeps Canteen for everyone else", () => {
+    for (const [role, base] of [["PRINCIPAL", "/principal"], ["ADMIN", "/admin"], ["STUDENT", "/student"], ["PARENT", "/parent"]] as [Role, string][])
+      expect(visibleGroups(role).flatMap((g) => g.items.map((i) => i.href))).toContain(`${base}/canteen`);
+  });
+});
+
 describe("side menu groups", () => {
   const principal = visibleGroups("PRINCIPAL");
   const labels = (set: Set<string>) => principal.filter((g) => set.has(g.label)).map((g) => g.label);

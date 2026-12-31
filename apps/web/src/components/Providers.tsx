@@ -8,6 +8,8 @@ import { AuthProvider } from "@/lib/auth/AuthProvider";
 import { RealtimeProvider } from "@/lib/realtime/RealtimeProvider";
 import { NotificationsProvider } from "@/lib/realtime/NotificationsProvider";
 import { ToastProvider } from "@/components/ui/toaster";
+// First popstate listener on the window (before the router's): see the note in that file.
+import "@/lib/hooks/quietHistory";
 
 export function Providers({ children, locale, nonce }: { children: ReactNode; locale: Locale; nonce?: string }) {
   return (

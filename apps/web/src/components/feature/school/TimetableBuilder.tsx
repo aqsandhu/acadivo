@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CalendarDays, Plus, Printer, Trash2 } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
@@ -11,7 +11,8 @@ import { useClasses, useSubjects, useTeachersList } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { currentAcademicYear } from "@/lib/utils";
 import { ClassSectionPicker } from "@/components/feature/ClassSectionPicker";
-import { normalizeEntries, TimetableGrid } from "@/components/feature/TimetableGrid";
+import { gridDays, normalizeEntries, TimetableGrid } from "@/components/feature/TimetableGrid";
+import { useSchoolDays } from "@/components/feature/school/SchoolToday";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
 import { Field, FormError, FormGrid } from "@/components/ui/field";
@@ -27,7 +28,6 @@ import { useToast } from "@/components/ui/toaster";
 import { shown } from "@/lib/i18n/names";
 
 type View = "class" | "school";
-const WEEK = [1, 2, 3, 4, 5, 6];
 
 /**
  * Timetable builder shared by administration and the principal.
@@ -39,6 +39,7 @@ export function TimetableBuilder() {
   const { classes, data: classesData } = useClasses();
   const subjectsQ = useSubjects();
   const teachersQ = useTeachersList();
+  const schoolDays = useSchoolDays();
   // A new school: say what has to exist first instead of offering an empty class picker.
   const noClasses = Boolean(classesData) && classes.length === 0;
   const noSubjects = Boolean(subjectsQ.data) && subjectsQ.subjects.length === 0;
@@ -129,6 +130,7 @@ export function TimetableBuilder() {
             ) : (
               <TimetableGrid
                 entries={entries}
+                workingDays={schoolDays}
                 onAdd={(dayOfWeek, periodNumber) => {
                   const prev = entries.filter((e) => Number(e.periodNumber) === periodNumber)[0];
                   const day = entries.filter((e) => Number(e.dayOfWeek) === dayOfWeek);
@@ -191,7 +193,11 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
   const { t, tx } = useI18n();
   const { classes, initialLoading: classesLoading } = useClasses();
   const today = new Date().getDay();
-  const [day, setDay] = useState(WEEK.includes(today) ? today : 1);
+  // Only the school's own working days are offered (a period on another day stays visible in the class view).
+  const schoolDays = useSchoolDays();
+  const WEEK = useMemo(() => gridDays([], schoolDays), [schoolDays]);
+  const [picked, setDay] = useState<number | null>(null);
+  const day = picked !== null && WEEK.includes(picked) ? picked : WEEK.includes(today) ? today : WEEK[0]!;
   const [chosen, setChosen] = useState(false);
   const [tried, setTried] = useState(0);
   const q = useApi<unknown>(E.timetable.list, { dayOfWeek: day });
@@ -200,8 +206,8 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
   useEffect(() => {
     if (chosen || q.loading || q.error || !q.data || entries.length > 0 || tried >= WEEK.length - 1) return;
     setTried((n) => n + 1);
-    setDay((d) => WEEK[(WEEK.indexOf(d) + 1) % WEEK.length]!);
-  }, [chosen, q.loading, q.error, q.data, entries.length, tried]);
+    setDay(WEEK[(WEEK.indexOf(day) + 1) % WEEK.length]!);
+  }, [chosen, q.loading, q.error, q.data, entries.length, tried, WEEK, day]);
   const rows = classes.flatMap((c) => c.sections.map((s) => ({ classId: c.id, sectionId: s.id, label: shown.clsSec(c.name, s.name) })));
   const periods = Array.from({ length: Math.max(8, ...entries.map((e) => Number(e.periodNumber) || 0)) }, (_, i) => i + 1);
   const ofSection = (sid: string) => entries.filter((e) => String(e.sectionId ?? e.section?.id) === sid);

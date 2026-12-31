@@ -9,7 +9,7 @@ import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
-import { planFeatureLines, planName, planText } from "@/lib/planText";
+import { isNoLimit, planFeatureLines, planName, planText } from "@/lib/planText";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn, dateInputToISO, isoToDateInput } from "@/lib/utils";
@@ -131,18 +131,18 @@ function Plans() {
                   {p.description && <p className="mb-3 text-sm text-muted-foreground" dir="auto">{planText(p.description, locale)}</p>}
                   <dl className="grid grid-cols-3 gap-2 rounded-2xl bg-muted/50 p-3 text-center">
                     {[
-                      { label: t("platform.schools.students"), v: p.maxStudents },
-                      { label: t("platform.schools.teachers"), v: p.maxTeachers },
-                      { label: "SMS", v: p.smsQuotaMonthly },
+                      { label: t("platform.schools.students"), v: p.maxStudents, open: isNoLimit("students", p.maxStudents) },
+                      { label: t("platform.schools.teachers"), v: p.maxTeachers, open: isNoLimit("teachers", p.maxTeachers) },
+                      { label: "SMS", v: p.smsQuotaMonthly, open: false },
                     ].map((x) => (
-                      <div key={x.label}>
-                        <dd className="font-display text-[15px] font-semibold ltr-nums">{f.number(x.v)}</dd>
+                      <div key={x.label} className="min-w-0">
+                        <dd className={cn("font-display font-semibold", x.open ? "text-[13px] leading-[22px]" : "text-[15px] ltr-nums")}>{x.open ? t("platform.plans.noLimit") : f.number(x.v)}</dd>
                         <dt className="text-[11.5px] leading-tight text-muted-foreground rtl:text-[12.5px]">{x.label}</dt>
                       </div>
                     ))}
                   </dl>
                   <p className="sr-only">
-                    {t("platform.schools.maxStudents")}: {f.number(p.maxStudents)}. {t("platform.schools.maxTeachers")}: {f.number(p.maxTeachers)}. {t("platform.plans.smsQuota")}: {f.number(p.smsQuotaMonthly)}.
+                    {t("platform.schools.maxStudents")}: {isNoLimit("students", p.maxStudents) ? t("platform.plans.noLimit") : f.number(p.maxStudents)}. {t("platform.schools.maxTeachers")}: {isNoLimit("teachers", p.maxTeachers) ? t("platform.plans.noLimit") : f.number(p.maxTeachers)}. {t("platform.plans.smsQuota")}: {f.number(p.smsQuotaMonthly)}.
                   </p>
                   <ul className="mt-4 flex-1 space-y-2 text-sm">
                     {planFeatureLines(asList<string>(p.features), locale).map((feat) => (

@@ -61,6 +61,11 @@ const Map<String, _Pair> _models = {
   'Tenant': ('School', 'ادارہ'),
   'User': ('User account', 'صارف اکاؤنٹ'),
   'UserSearch': ('People search', 'افراد کی تلاش'),
+  'UserData': ('A person\'s details', 'کسی فرد کی تفصیل'),
+  'StudentParent': ('Parent of a student', 'طالب علم کے والدین'),
+  'SchoolAdmin': ('Office account', 'دفتر کا اکاؤنٹ'),
+  'SchoolAccounts': ('School accounts', 'اسکول کے اکاؤنٹ'),
+  'Parent': ('Parent', 'والدین'),
 };
 
 /// Later path segments (what was done / to what).

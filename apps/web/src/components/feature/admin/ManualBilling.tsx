@@ -306,7 +306,12 @@ export function GrantStudentAiModal({ initialStudent, onClose, onDone, payFirst 
       },
     }
   );
-  const find = () => setLookupRef(ref.trim().toUpperCase());
+  const [refMissing, setRefMissing] = useState(false);
+  const find = () => {
+    const id = ref.trim().toUpperCase();
+    setRefMissing(id.length < 3);
+    if (id.length >= 3) setLookupRef(id);
+  };
   const done = warnings.length > 0;
   return (
     <Modal
@@ -322,9 +327,12 @@ export function GrantStudentAiModal({ initialStudent, onClose, onDone, payFirst 
             <Button variant="outline" onClick={onClose}>
               {t("common.cancel")}
             </Button>
-            <Button loading={m.pending} disabled={!student || notCurrent || !paymentReady(payment)} onClick={() => void m.run()} data-testid="grant-submit">
-              <CheckCircle2 /> {t("platform.studentAi.grant")}
-            </Button>
+            {/* Until a student is found the one thing to do is "Find": no greyed-out main button to puzzle over. */}
+            {student && (
+              <Button loading={m.pending} disabled={notCurrent || !paymentReady(payment)} onClick={() => void m.run()} data-testid="grant-submit">
+                <CheckCircle2 /> {t("platform.studentAi.grant")}
+              </Button>
+            )}
           </>
         )
       }
@@ -340,10 +348,10 @@ export function GrantStudentAiModal({ initialStudent, onClose, onDone, payFirst 
             find();
           }}
         >
-          <Field label={t("platform.studentAi.studentRef")} className="flex-1">
-            <Input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="STD-LHR001-0001" autoCapitalize="characters" spellCheck={false} className="ltr-nums" />
+          <Field label={t("platform.studentAi.studentRef")} className="flex-1" error={refMissing ? t("platform.studentAi.refMissing") : undefined}>
+            <Input value={ref} onChange={(e) => { setRef(e.target.value); setRefMissing(false); }} placeholder="STD-LHR001-0001" autoCapitalize="characters" spellCheck={false} className="ltr-nums" autoFocus={!initialStudent} />
           </Field>
-          <Button type="submit" variant="outline" disabled={ref.trim().length < 3} loading={look.loading && !!lookupRef}>
+          <Button type="submit" variant={student ? "outline" : "default"} className={refMissing ? "mb-6" : undefined} loading={look.loading && !!lookupRef}>
             <Search /> {t("platform.studentAi.find")}
           </Button>
         </form>

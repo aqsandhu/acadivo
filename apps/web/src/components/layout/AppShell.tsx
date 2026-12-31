@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Menu, Search, WifiOff } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { homeFor, isForeignPath } from "@/lib/auth/roles";
 import { useSuperAdminAccess } from "@/lib/auth/superAdminAccess";
+import { useStaffDuties } from "@/lib/auth/staffDuties";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import type { Role } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,7 @@ import { UserMenuButton } from "./UserMenuButton";
 import { useDeferredImport } from "@/lib/lazy";
 import { bottomBarItems, currentItem, isActive, visibleGroups } from "./nav";
 import { Sidebar } from "./Sidebar";
+import { linkTarget, RouteProgress } from "./RouteProgress";
 import { countLabel, rememberPage, useBadges, type Badges } from "./shell-state";
 
 function useOnline() {
@@ -142,7 +144,7 @@ function ShellSkeleton({ label }: { label: string }) {
         ))}
       </div>
       <div className="lg:ps-[272px]" aria-hidden>
-        <div className="flex h-14 items-center gap-3 border-b border-border/60 px-4 lg:h-16 lg:px-8">
+        <div className="flex h-14 items-center gap-3 border-b border-border/60 px-4 rtl:h-[62px] lg:h-16 lg:px-8 rtl:lg:h-16">
           <span className="lg:hidden">
             <LogoMark size={32} />
           </span>
@@ -174,13 +176,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { user, status, unreachable } = useAuth();
   const router = useRouter();
   const pathname = usePathname() ?? "/";
-  const { t, tx } = useI18n();
+  const { t, tx, locale } = useI18n();
   const online = useOnline();
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
   const badges = useBadges();
   // A super admin's menu depends on their permission list: complete on every page, never half a menu first.
   const accessKnown = useSuperAdminAccess();
+  // A teacher's "Canteen" link: only for the teachers who run the canteen.
+  useStaffDuties();
   const [MenuSheet, loadMenu] = useDeferredImport(() => import("./MenuSheet").then((m) => m.MenuSheet));
   const [QuickSearch, loadSearch] = useDeferredImport(() => import("./QuickSearch").then((m) => m.QuickSearch));
 
@@ -207,8 +211,23 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (wrongArea && user) router.replace(`${homeFor(user.role)}?denied=1`);
   }, [wrongArea, user, router]);
 
-  // Sent back from another role's page (proxy or the redirect above): say why, once.
   const toast = useToast();
+  // No internet: a tap on a link would end on the browser's own "no connection" page and lose this
+  // one (with anything typed on it). Stay here and say why; the page opens once they are back online.
+  useEffect(() => {
+    if (online) return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || !linkTarget(e, window.location)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      toast.info(t("shell.offlineLinkTitle"), t("shell.offlineLinkBody"));
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online]);
+
+  // Sent back from another role's page (proxy or the redirect above): say why, once.
   useEffect(() => {
     if (status !== "authenticated" || typeof window === "undefined") return;
     const url = new URL(window.location.href);
@@ -279,6 +298,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pageName = pathname === "/profile" ? t("nav.profile") : here && !atHome ? t(here.item.label) : null;
   const barTitle = pageName ?? schoolName ?? t("app.name");
   const barSub = pageName ? schoolName : tx(`enums.role.${user.role}`);
+  const latin = (s: string | null | undefined) => locale === "ur" && !!s && !/[\u0600-\u06FF]/.test(s);
+  const latinTitle = !pageName && latin(barTitle);
 
   return (
     <div className="min-h-dvh">
@@ -293,14 +314,23 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="lg:ps-[272px] print:!ps-0">
         <header className="sticky top-0 z-20 border-b border-border/60 bg-background/75 backdrop-blur-md no-print">
-          <div className="flex h-14 items-center gap-1 px-3 sm:px-6 lg:h-16 lg:px-8">
+          {/* Urdu on phones: two Nastaliq lines need a little more room, or tall words lose their tops. */}
+          <div className="flex h-14 items-center gap-1 px-3 rtl:h-[62px] sm:px-6 lg:h-16 lg:px-8 rtl:lg:h-16">
             <Link href={homeFor(user.role)} aria-label={t("shell.goHome")} className="me-1.5 shrink-0 rounded-xl lg:hidden">
               <SchoolMark logo={user.tenant?.logo} size={34} />
             </Link>
             <div className="min-w-0 flex-1 lg:hidden">
               {/* dir="auto": an English school name on an Urdu screen is cut at its end, not at its start. */}
-              {/* A long school name takes two short lines instead of being cut ("Allama Iqbal Pu…"). */}
-              <p dir="auto" className={cn("font-display line-clamp-2 font-semibold text-balance rtl:text-right", !pageName && barTitle.length > 16 ? "text-[13px] leading-[1.2]" : "text-[15px] leading-tight")}>
+              {/* A page name is one line with the school under it. On the home screen a long school name takes two short lines instead of being cut ("Allama Iqbal Pu…"). */}
+              <p
+                dir="auto"
+                className={cn(
+                  "font-display font-semibold rtl:text-right",
+                  // A Latin-script name on an Urdu screen keeps Latin line spacing (the roomy Nastaliq spacing pulled its two lines apart).
+                  latinTitle && "ltr-nums",
+                  pageName ? "truncate text-[15px] leading-tight" : cn("line-clamp-2 text-balance", barTitle.length > 16 ? "text-[13px] leading-[1.2]" : "text-[15px] leading-tight")
+                )}
+              >
                 {barTitle}
               </p>
               {/* With a two-line school name the role word goes: the home screen greets the person by name anyway. */}
@@ -323,6 +353,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               <UserMenu />
             </div>
           </div>
+          {/* useSearchParams inside: its own Suspense keeps the rest of the bar out of it. */}
+          <Suspense fallback={null}>
+            <RouteProgress />
+          </Suspense>
           {!online && (
             <div role="status" className="flex items-center justify-center gap-2 border-t border-warning/30 bg-warning/[.16] px-4 py-2 text-center text-[13px] font-medium text-[hsl(var(--warning-ink))]">
               <WifiOff className="h-4 w-4 shrink-0" aria-hidden /> {t("app.offline")}

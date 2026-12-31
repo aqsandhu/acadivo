@@ -55,8 +55,12 @@ void main() {
       expect(ids('SUPER_ADMIN'), ['schools', 'announcement', 'ads', 'analytics', 'plans', 'student-ai', 'payments', 'ai-pricing', 'all-users', 'team', 'audit']);
       expect(ids('SUPER_ADMIN', permissions: {'ADS_MANAGE'}), ['ads']);
       expect(ids('SUPER_ADMIN', permissions: {'SUBSCRIPTIONS_MANAGE'}), ['plans', 'student-ai', 'payments', 'ai-pricing']);
-      // Managing the super-admin team is for the owner only, whatever a sub-admin holds.
-      expect(ids('SUPER_ADMIN', permissions: {'SUPER_ADMINS_MANAGE', 'ADS_MANAGE'}), ['ads']);
+      // The team screen follows its own permission, as on the website and in the API (changed 31 Dec 2026:
+      // it used to be owner-only in the app alone, so a helper trusted with SUPER_ADMINS_MANAGE had to use
+      // the website). The server still keeps such a helper from the owner's account, from other managers,
+      // from their own access and from granting what they do not hold.
+      expect(ids('SUPER_ADMIN', permissions: {'SUPER_ADMINS_MANAGE', 'ADS_MANAGE'}), ['ads', 'team']);
+      expect(ids('SUPER_ADMIN', permissions: {'ADS_MANAGE', 'AUDIT_VIEW'}), ['ads', 'audit']);
       expect(ids('SUPER_ADMIN', permissions: {}), isEmpty);
     });
     test('roles never see each other\'s tools', () {

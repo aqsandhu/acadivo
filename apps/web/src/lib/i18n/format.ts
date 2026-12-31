@@ -61,7 +61,15 @@ export function makeFormatter(locale: Locale, t: (k: never, vars?: Record<string
       return d ? weekdayFmt.format(d) : "—";
     },
     number: (n: unknown) => numFmt.format(Number(n) || 0),
-    money: (n: unknown) => tt("common.currency", { amount: numFmt.format(Math.round(Number(n) || 0)) }),
+    /**
+     * One order everywhere: "Rs 4,500" in English, "4,500 روپے" in Urdu. The Urdu string is isolated
+     * as a right-to-left run with the number as a left-to-right run inside it, so the order holds in
+     * any container (`.ltr-nums` used to flip it to "روپے 4,500") and next to any neighbour.
+     */
+    money: (n: unknown) => {
+      const amount = numFmt.format(Math.round(Number(n) || 0));
+      return locale === "ur" ? `\u2067${tt("common.currency", { amount: ltrIsolate(amount) })}\u2069` : tt("common.currency", { amount });
+    },
     percent: (n: unknown) => tt("common.percentSign", { n: Math.round((Number(n) || 0) * 10) / 10 }),
     relative: (v: unknown) => {
       const d = toDate(v);

@@ -28,4 +28,12 @@ describe("phone tile grid", () => {
     // a very long single word gets smaller letters instead of crossing the edge
     expect(container.querySelector("a:nth-child(1) span.text-\\[11\\.5px\\]")?.textContent).toBe("Advertisements");
   });
+
+  it("keeps the smaller letters on wide screens too (8 tiles in a row on a 1366px laptop cut 'announcement' mid-word)", () => {
+    const cls = (label: string) => render(<ActionTile area="sky" icon={<i />} label={label} href="/x" />).container.querySelector("span.font-display")!.className;
+    expect(cls("Send an announcement")).toContain("sm:text-[12.5px]");
+    expect(cls("Advertisements")).toContain("sm:text-xs");
+    expect(cls("Add a school")).toContain("sm:text-sm");
+    for (const l of ["Send an announcement", "Advertisements"]) expect(cls(l).split(" ")).not.toContain("sm:text-sm");
+  });
 });

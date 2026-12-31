@@ -42,8 +42,10 @@ export function ActionTile({ icon, label, area, href, onClick, hint, count, test
       <span className="flex min-w-0 max-w-full flex-1 flex-col justify-center">
         <span
           className={cn(
-            "font-display block text-balance break-words font-medium leading-tight [hyphens:none] sm:text-sm",
-            long >= 14 ? "text-[11.5px]" : long >= 11 ? "text-[12.5px]" : "text-[13.5px]"
+            "font-display block text-balance break-words font-medium leading-tight [hyphens:none]",
+            // The smaller sizes must hold on wide screens too: with 8 tiles in a row on a 1366px laptop a tile
+            // has about 100px for its label, and "announcement" at 14px was cut as "announcemen/t".
+            long >= 14 ? "text-[11.5px] sm:text-xs" : long >= 11 ? "text-[12.5px] sm:text-[12.5px]" : "text-[13.5px] sm:text-sm"
           )}
         >
           {label}

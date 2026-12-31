@@ -240,8 +240,6 @@ class _StudentAiPlansScreenState extends ConsumerState<StudentAiPlansScreen> {
                   area: Area.violet,
                   title: context.tr('No Student AI plans yet'),
                   message: context.tr('When a family pays for the AI study helper, switch it on here with the student ID.'),
-                  actionLabel: _q.isEmpty && _status.isEmpty ? context.tr('Grant or extend') : null,
-                  onAction: _grant,
                 ),
               ),
               itemBuilder: (context, r, _) {
@@ -718,9 +716,6 @@ class _PaymentsLedgerScreenState extends ConsumerState<PaymentsLedgerScreen> {
                 area: Area.marigold,
                 title: context.tr('No payments yet'),
                 message: context.tr('When a school or a family pays, record it here. The plan is switched on at the same time.'),
-                actionLabel: _q.isEmpty && _kind.isEmpty ? context.tr('Record payment') : null,
-                actionIcon: Icons.add_card_rounded,
-                onAction: _record,
               ),
             ),
             itemBuilder: (context, p, _) {

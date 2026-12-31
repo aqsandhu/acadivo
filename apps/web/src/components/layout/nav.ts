@@ -56,6 +56,8 @@ export interface NavItem {
   /** Shorter label for the phone bottom bar (five narrow cells; long Urdu labels get cut). */
   short?: TKey;
   permission?: SuperAdminPermission;
+  /** Shown only to a person with this extra duty (a teacher who runs the canteen); see lib/auth/staffDuties.ts. */
+  duty?: string;
   badge?: "notifications" | "messages";
 }
 
@@ -80,11 +82,11 @@ const common = (base: string, opts: { offers?: boolean; bar?: "messages" | "noti
 });
 
 /** Phase 2 (P2-B): library + canteen (free for every school). */
-const campus = (base: string): NavGroup => ({
+const campus = (base: string, canteenDuty?: string): NavGroup => ({
   label: "library.groupCampus",
   items: [
     { href: `${base}/library`, label: "library.nav", icon: Library },
-    { href: `${base}/canteen`, label: "canteen.nav", icon: UtensilsCrossed },
+    { href: `${base}/canteen`, label: "canteen.nav", icon: UtensilsCrossed, ...(canteenDuty ? { duty: canteenDuty } : {}) },
   ],
 });
 
@@ -235,7 +237,8 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/teacher/send", label: "nav.sendNotification", icon: Send },
       ],
     },
-    campus("/teacher"),
+    // Teachers do not order from the canteen: only the ones who run it get the link.
+    campus("/teacher", "CANTEEN_MANAGER"),
     common("/teacher", { bar: "messages" }),
   ],
   STUDENT: [
@@ -326,7 +329,14 @@ export function isActive(pathname: string, href: string) {
  */
 export function visibleGroups(role: Role, permissions?: string[] | null): NavGroup[] {
   return NAV[role]
-    .map((g) => ({ ...g, items: g.items.filter((i) => !i.permission || role !== "SUPER_ADMIN" || (Array.isArray(permissions) && hasPermission(permissions, i.permission))) }))
+    .map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (i) =>
+          (!i.permission || role !== "SUPER_ADMIN" || (Array.isArray(permissions) && hasPermission(permissions, i.permission))) &&
+          (!i.duty || (Array.isArray(permissions) && permissions.includes(i.duty)))
+      ),
+    }))
     .filter((g) => g.items.length > 0);
 }
 

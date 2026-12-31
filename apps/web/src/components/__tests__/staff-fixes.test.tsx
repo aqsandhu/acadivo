@@ -105,6 +105,25 @@ describe("dialogs and the phone's back button", () => {
     expect((window.history.state as Record<string, unknown> | null)?.acadivoDialog).toBeUndefined();
   });
 
+  it("closing by hand does not look like a 'back' to the router (it would drop a page that is still loading)", async () => {
+    // Stands in for the framework's router: a plain popstate listener added before the dialog opened.
+    const router = vi.fn();
+    window.addEventListener("popstate", router);
+    try {
+      wrap(<Sheet title="Answer" />);
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await settle();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(router).not.toHaveBeenCalled();
+      // The person's own Back is still the router's business.
+      window.history.pushState(null, "", "/admin/teachers");
+      await back();
+      expect(router).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("popstate", router);
+    }
+  });
+
   it("with a dialog on top of a dialog, Back closes only the top one", async () => {
     function Nested() {
       const [ask, setAsk] = useState(false);

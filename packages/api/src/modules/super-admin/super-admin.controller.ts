@@ -10,6 +10,7 @@ import { ApiResponse } from "../../utils/ApiResponse";
 import { ApiError } from "../../utils/ApiError";
 import { SA_PERMISSION_CATALOG } from "../../middleware/superAdminPermissions";
 import * as svc from "./super-admin.service";
+import * as personData from "./person-data.service";
 import type * as V from "./super-admin.validator";
 
 const actorId = (req: Request) => req.user!.userId;
@@ -139,6 +140,10 @@ export const searchUsers = asyncHandler(async (req: Request, res: Response) => {
 
 export const getUser = asyncHandler(async (req: Request, res: Response) => {
   ApiResponse.success(res, await svc.getUserProfile(req.params.id, req), "User profile");
+});
+
+export const getUserData = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await personData.getUserData(req.params.id, req), "User data");
 });
 
 // ── Announcements ──

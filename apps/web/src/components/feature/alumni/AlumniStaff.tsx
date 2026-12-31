@@ -180,8 +180,9 @@ function MembersTab() {
             header: "",
             align: "end",
             cell: (r) => (
-              <Button size="icon-sm" variant="ghost" aria-label={t("alumni.members.revert")} title={t("alumni.members.revert")} onClick={() => void revert(r)}>
-                <Undo2 />
+              // Words, not a lone arrow: on a phone nobody can hover to learn what the icon does.
+              <Button size="sm" variant="ghost" title={t("alumni.members.revert")} onClick={() => void revert(r)}>
+                <Undo2 /> {t("alumni.members.revert")}
               </Button>
             ),
           },

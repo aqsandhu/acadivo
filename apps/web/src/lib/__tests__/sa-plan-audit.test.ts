@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { tidyAuditRows } from "@/lib/auditLabels";
 import { provinceOfCity } from "@/lib/pakistan";
-import { planFeatureLines, planText } from "@/lib/planText";
+import { isNoLimit, planFeatureLines, planText } from "@/lib/planText";
 
 const CORE = ["dashboards", "attendance", "homework", "noticeboard", "messaging", "fees", "results", "report_pdf", "qa", "timetable", "exams"];
 
@@ -44,5 +44,12 @@ describe("audit rows for people", () => {
       { id: 7, userId: "c", action: "CREATE", entityType: "super-admin/admins", createdAt: at(40) },
     ];
     expect(tidyAuditRows(rows).map((r) => r.id)).toEqual([2, 5, 6, 7]);
+  });
+});
+
+describe("plan cards: the safety ceiling is not a plan limit", () => {
+  it("100,000 students / 10,000 teachers read as 'No limit'; a real custom limit stays a number", () => {
+    expect([isNoLimit("students", 100000), isNoLimit("teachers", 10000), isNoLimit("students", "250000")]).toEqual([true, true, true]);
+    expect([isNoLimit("students", 2000), isNoLimit("teachers", 100), isNoLimit("students", undefined)]).toEqual([false, false, false]);
   });
 });

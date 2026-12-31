@@ -11,6 +11,7 @@ import '../../core/json.dart';
 import '../../core/providers.dart';
 import '../../core/settings.dart';
 import '../../l10n/l10n.dart';
+import '../../models/user.dart';
 import '../../core/theme.dart';
 import '../../services/app_actions.dart';
 import '../auth/auth_controller.dart';
@@ -237,9 +238,10 @@ class EditProfileScreen extends ConsumerWidget {
       submitLabel: 'Save',
       successMessage: context.tr('Profile saved'),
       intro: [
-        '${context.tr('Your ID')}: ${unbroken(user.uniqueId)}',
-        if (user.phone.isNotEmpty) '${context.tr('Mobile number')}: ${unbroken(user.phone)}',
-        context.tr('To change your mobile number, ask the school office.'),
+        '${context.tr('Your ID')}: ${idText(user.uniqueId)}',
+        if (user.phone.isNotEmpty) '${context.tr('Mobile number')}: ${ltrIsolate(unbroken(user.phone))}',
+        // The platform team has no school office to ask.
+        context.tr(user.role == UserRole.superAdmin ? 'The mobile number cannot be changed in the app.' : 'To change your mobile number, ask the school office.'),
       ].join('\n'),
       fields: [
         FieldSpec('firstName', 'First name', initial: user.firstName),

@@ -172,8 +172,6 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
                 area: Area.pine,
                 title: context.tr('No classes have been created yet'),
                 message: context.tr('Start with one class and its sections. Students and teachers are added to them afterwards.'),
-                actionLabel: context.tr('Add class'),
-                onAction: () => _open(const ClassFormScreen()),
               ),
             ]);
           }
@@ -319,8 +317,6 @@ class _SubjectsScreenState extends ConsumerState<SubjectsScreen> {
           area: Area.sky,
           title: context.tr('No subjects yet'),
           message: context.tr('Add the subjects your school teaches, for example English, Mathematics, Urdu.'),
-          actionLabel: context.tr('Add subject'),
-          onAction: () => _open(const SubjectFormScreen(), _subjects),
         ),
       ]);
     }
@@ -363,8 +359,6 @@ class _SubjectsScreenState extends ConsumerState<SubjectsScreen> {
           area: Area.sky,
           title: context.tr('No teacher has been given a subject yet'),
           message: context.tr('Say who teaches which subject in which class. The teacher then sees that class in the app.'),
-          actionLabel: context.tr('Assign a teacher'),
-          onAction: () => _open(const AssignTeacherScreen(), _assignments),
         ),
       ]);
     }

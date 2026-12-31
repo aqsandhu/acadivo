@@ -153,6 +153,9 @@ class ApiConstants {
   static const String adminStudents = '/school-admin/students';
   static const String adminParents = '/school-admin/parents';
   static const String adminStaff = '/school-admin/staff';
+  static String adminStaffOne(String id) => '/school-admin/staff/$id';
+  static String adminUserActivate(String id) => '/school-admin/users/$id/activate';
+  static String adminUserDeactivate(String id) => '/school-admin/users/$id/deactivate';
   static const String adminClasses = '/school-admin/classes';
   static const String adminSubjects = '/school-admin/subjects';
   /// Who teaches which subject in which class/section.
@@ -173,12 +176,14 @@ class ApiConstants {
   static const String feeSummary = '/fee/summary';
   static const String feeRemindersSend = '/fee/reminders/send';
   static const String feeStructures = '/fee/structures';
+  static String feeStructure(String id) => '/fee/structures/$id';
   static const String feeDiscounts = '/fee/discounts';
   static const String feeSiblingDiscount = '/fee/discounts/sibling';
   static String feeDiscount(String id) => '/fee/discounts/$id';
 
   // ── Results (principal + administration) ───────────────────────────────
   static const String gradingSchemes = '/result/grading-schemes';
+  static String gradingScheme(String id) => '/result/grading-schemes/$id';
   static String gradingSchemeDefault(String id) => '/result/grading-schemes/$id/default';
   static const String results = '/result';
   static const String resultsCompile = '/result/compile';
@@ -192,6 +197,7 @@ class ApiConstants {
   static const String superSchools = '/super-admin/schools';
   static String superSchoolStatus(String id) => '/super-admin/schools/$id/status';
   static String superSchool(String id) => '/super-admin/schools/$id';
+  static String superSchoolRestore(String id) => '/super-admin/schools/$id/restore';
   static String superSchoolAccounts(String id) => '/super-admin/schools/$id/accounts';
   static const String superAnnouncements = '/super-admin/announcements';
   static const String superAds = '/super-admin/advertisements';

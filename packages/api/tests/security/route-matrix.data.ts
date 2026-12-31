@@ -83,6 +83,7 @@ export const ROLE_MATRIX: Record<string, string> = {
   "PUT /api/v1/super-admin/subscriptions/:id": "SA",
   "GET /api/v1/super-admin/users": "SA",
   "GET /api/v1/super-admin/users/:id": "SA",
+  "GET /api/v1/super-admin/users/:id/data": "SA",
   "GET /api/v1/super-admin/announcements": "SA",
   "POST /api/v1/super-admin/announcements": "SA",
   "POST /api/v1/super-admin/announcements/preview": "SA",

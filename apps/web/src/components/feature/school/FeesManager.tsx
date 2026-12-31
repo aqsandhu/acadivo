@@ -239,7 +239,7 @@ function Records({ initialQuery = "", initialStatus = "" }: { initialQuery?: str
               </div>
             ),
           },
-          { key: "feeName", header: t("school.fees.feeName"), meta: true, cell: (r) => <span className="line-clamp-1">{pickStr(r, "feeStructure.name")}</span> },
+          { key: "feeName", header: t("school.fees.feeName"), meta: true, cell: (r) => <span className="block max-w-[20rem] truncate" title={pickStr(r, "feeStructure.name")}>{pickStr(r, "feeStructure.name")}</span> },
           { key: "period", header: t("school.fees.period"), meta: true, cell: (r) => (r.period ? periodLabel(r.period) : "—") },
           { key: "due", header: t("common.dueDate"), cell: (r) => f.date(r.dueDate), mobileHidden: true },
           { key: "final", header: t("school.fees.final"), cell: (r) => f.money(r.finalAmount), align: "end", mobileHidden: true },

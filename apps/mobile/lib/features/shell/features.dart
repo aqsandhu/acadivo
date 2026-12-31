@@ -171,9 +171,6 @@ Widget _needsChild(BuildContext context) => Scaffold(
 /// (`{id, firstName, lastName}`); for a super admin, [permissions] are the
 /// sub-permissions they hold (`null` = owner / everything).
 
-/// Marks a super-admin feature only the platform owner sees.
-const ownerOnly = 'OWNER_ONLY';
-
 /// Principal + administration: pick a class, see its week, tap to add or change a period.
 /// The server refuses clashes; the editor shows why.
 Feature _schoolTimetable() => Feature(
@@ -400,9 +397,11 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, 
         // The website's Platform group, in its order: all users, the team, the audit log.
         Feature('all-users', trKey('All users'), (_) => const AllUsersScreen(),
             permission: 'USERS_DATA_VIEW'),
-        // Owner only (`permissions == null`): who else is a super admin and what they may do.
+        // Who else is a super admin and what they may do: the owner, and (as on the website and in
+        // the API) a helper who holds SUPER_ADMINS_MANAGE. The server lets such a helper grant only
+        // what they hold themselves, and never touch the owner, another manager or their own account.
         Feature('team', trKey('Super admin team'), (_) => const SuperAdminsScreen(),
-            permission: ownerOnly),
+            permission: 'SUPER_ADMINS_MANAGE'),
         Feature('audit', trKey('Audit log'), (_) => const AuditLogScreen(),
             permission: 'AUDIT_VIEW'),
       ];

@@ -27,3 +27,15 @@ describe("ltrIsolate", () => {
     expect(ltrIsolate(null)).toBe("");
   });
 });
+
+describe("makeFormatter money", () => {
+  const tr = ((k: string, vars?: Record<string, string | number>) => (k === "common.currency" ? `${vars?.amount} روپے` : k)) as never;
+  const tEn = ((k: string, vars?: Record<string, string | number>) => (k === "common.currency" ? `Rs ${vars?.amount}` : k)) as never;
+  it("keeps plain 'Rs 7,220' in English", () => {
+    expect(makeFormatter("en", tEn).money(7220)).toBe("Rs 7,220");
+  });
+  it("writes Urdu money in one order, isolated from its surroundings", () => {
+    // RLI [LRI 7,220 PDI] روپے PDI: number first, then the word, even inside a left-to-right box.
+    expect(makeFormatter("ur", tr).money(7220)).toBe("\u2067\u20667,220\u2069 روپے\u2069");
+  });
+});

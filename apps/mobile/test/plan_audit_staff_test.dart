@@ -19,8 +19,8 @@ void main() {
     expect(all, containsAll(['all-users', 'team', 'audit']));
     expect(featuresFor(owner, permissions: {'AUDIT_VIEW'}).map((f) => f.id), ['audit']);
     expect(featuresFor(owner, permissions: {'USERS_DATA_VIEW'}).map((f) => f.id), ['all-users']);
-    // The team stays with the owner (decided earlier; role_routing_test protects it).
-    expect(featuresFor(owner, permissions: {'SUPER_ADMINS_MANAGE'}).map((f) => f.id), isEmpty);
+    // Round 2: the team screen follows SUPER_ADMINS_MANAGE like the website (see role_routing_test for why).
+    expect(featuresFor(owner, permissions: {'SUPER_ADMINS_MANAGE'}).map((f) => f.id), ['team']);
     expect(featuresFor(owner, permissions: {'ADS_MANAGE'}).map((f) => f.id), ['ads']);
   });
 

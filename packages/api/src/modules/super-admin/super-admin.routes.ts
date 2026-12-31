@@ -69,6 +69,8 @@ router.use(manualBillingRouter);
 // ── All users' data ──
 router.get("/users", need("USERS_DATA_VIEW"), validate(v.searchUsersQuery, "query"), c.searchUsers);
 router.get("/users/:id", need("USERS_DATA_VIEW"), id, c.getUser);
+// Read-only school record of that person (attendance, results, fees, classes, children, activity).
+router.get("/users/:id/data", need("USERS_DATA_VIEW"), id, c.getUserData);
 
 // ── System-wide announcements ──
 router.get("/announcements", need("ANNOUNCEMENTS_SEND"), validate(v.listBroadcastsQuery, "query"), c.listAnnouncements);

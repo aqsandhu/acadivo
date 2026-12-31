@@ -18,6 +18,7 @@ import { AreaIcon } from "@/components/ui/area-icon";
 import { Avatar } from "@/components/ui/avatar";
 import { isActive, searchPages, visibleGroups, type NavItem } from "./nav";
 import { countLabel, type Badges } from "./shell-state";
+import { onQuietStep, stepBackQuietly } from "@/lib/hooks/quietHistory";
 
 const HISTORY_FLAG = "acadivoMenu";
 const menuOnTop = () => !!(window.history.state as Record<string, unknown> | null)?.[HISTORY_FLAG];
@@ -91,7 +92,11 @@ export function MenuSheet({ open, onOpenChange, badges }: { open: boolean; onOpe
     if (!menuOnTop()) window.history.pushState({ ...(window.history.state as object | null), [HISTORY_FLAG]: true }, "");
     const onPop = () => closeRef.current(false);
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    const offQuiet = onQuietStep(onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      offQuiet();
+    };
   }, [open]);
 
   const groups = useMemo(() => (user ? visibleGroups(user.role, user.permissions) : []), [user]);
@@ -102,7 +107,8 @@ export function MenuSheet({ open, onOpenChange, badges }: { open: boolean; onOpe
 
   /** Closed by hand (button, Escape, outside tap): also take our step out of the browser history. */
   const dismiss = () => {
-    if (menuOnTop()) window.history.back();
+    // Quietly: the router must not take this for a navigation (a link tapped right after would be dropped).
+    if (menuOnTop()) stepBackQuietly();
     else onOpenChange(false);
   };
   const picked = () => onOpenChange(false);

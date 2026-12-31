@@ -125,7 +125,10 @@ IconData _schoolIcon(String type) => switch (type) {
       _ => Icons.school_rounded,
     };
 
-enum _SchoolAction { details, plan, activate, suspend }
+/// Filter value for schools that were deleted (not a status of the server).
+const _deletedFilter = 'DELETED';
+
+enum _SchoolAction { details, plan, activate, switchOff, suspend, restore }
 
 /// Schools on the platform: search, add, change plan, activate, suspend.
 class SchoolsScreen extends ConsumerStatefulWidget {
@@ -148,6 +151,7 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
     final status = jStr(school, ['status'], 'PENDING');
     final name = jStr(school, ['name']);
     final plan = jStr(school, ['subscriptionPlan']);
+    final deleted = jBool(school, ['isDeleted']);
     final action = await showActionSheet<_SchoolAction>(
       context,
       header: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -159,7 +163,7 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
         ),
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 6, children: [
-          StatusChip(status),
+          deleted ? const StatusChip('Deleted', tone: Tone.bad) : StatusChip(status),
           if (plan.isNotEmpty) FactPill(Icons.workspace_premium_rounded, context.tr(tierName(plan)), area: Area.marigold),
           FactPill(
               Icons.groups_rounded,
@@ -174,14 +178,22 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
       actions: [
         SheetAction(_SchoolAction.details, context.tr('Details and accounts'), Icons.badge_rounded,
             area: Area.pine, subtitle: context.tr('Contact, usage, principal and office accounts'), key: const Key('school-details')),
-        SheetAction(_SchoolAction.plan, context.tr('Change or renew plan'), Icons.workspace_premium_rounded,
-            area: Area.marigold, subtitle: context.tr('Record a payment and switch the plan on'), key: const Key('school-plan')),
-        if (status != 'ACTIVE')
-          SheetAction(_SchoolAction.activate, context.tr('Activate'), Icons.play_circle_rounded,
-              area: Area.leaf, subtitle: context.tr('Everyone at this school can sign in again'), key: const Key('school-activate')),
-        if (status == 'ACTIVE')
-          SheetAction(_SchoolAction.suspend, context.tr('Suspend'), Icons.block_rounded,
-              danger: true, subtitle: context.tr('Nobody at this school can sign in until you activate it again'), key: const Key('school-suspend')),
+        if (deleted)
+          SheetAction(_SchoolAction.restore, context.tr('Bring this school back'), Icons.restore_rounded,
+              area: Area.leaf, subtitle: context.tr('It becomes active again; nothing was lost'), key: const Key('school-restore')),
+        if (!deleted) ...[
+          SheetAction(_SchoolAction.plan, context.tr('Change or renew plan'), Icons.workspace_premium_rounded,
+              area: Area.marigold, subtitle: context.tr('Record a payment and switch the plan on'), key: const Key('school-plan')),
+          if (status != 'ACTIVE')
+            SheetAction(_SchoolAction.activate, context.tr('Activate'), Icons.play_circle_rounded,
+                area: Area.leaf, subtitle: context.tr('Everyone at this school can sign in again'), key: const Key('school-activate')),
+          if (status == 'ACTIVE')
+            SheetAction(_SchoolAction.switchOff, context.tr('Switch off for now'), Icons.power_settings_new_rounded,
+                area: Area.slate, subtitle: context.tr('Nobody can sign in; nothing is deleted'), key: const Key('school-switch-off')),
+          if (status != 'SUSPENDED')
+            SheetAction(_SchoolAction.suspend, context.tr('Suspend'), Icons.block_rounded,
+                danger: true, subtitle: context.tr('Nobody at this school can sign in until you activate it again'), key: const Key('school-suspend')),
+        ],
       ],
     );
     if (action == null || !mounted) return;
@@ -192,43 +204,17 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
         if (await push<bool>(context, AssignPlanScreen(schoolId: jId(school), schoolName: name)) == true) _list.currentState?.reload();
       case _SchoolAction.activate:
         await _setStatus(school, 'ACTIVE');
+      case _SchoolAction.switchOff:
+        await _setStatus(school, 'INACTIVE');
       case _SchoolAction.suspend:
         await _setStatus(school, 'SUSPENDED');
+      case _SchoolAction.restore:
+        if (await restoreSchool(context, ref, schoolId: jId(school), name: name)) _list.currentState?.reload();
     }
   }
 
   Future<void> _setStatus(Json school, String status) async {
-    final name = jStr(school, ['name']);
-    final suspend = status != 'ACTIVE';
-    final reason = TextEditingController();
-    final go = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(c.tr(suspend ? 'Suspend {name}?' : 'Activate {name}?', {'name': name})),
-        content: suspend
-            ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(c.tr('Nobody at this school can sign in until you activate it again')),
-                const SizedBox(height: 12),
-                TextField(controller: reason, decoration: InputDecoration(labelText: c.tr('Reason')), minLines: 1, maxLines: 3),
-              ])
-            : null,
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(c.tr('Cancel'))),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(88, 44), backgroundColor: suspend ? AppTheme.danger : null),
-            onPressed: () => Navigator.pop(c, true),
-            child: Text(c.tr(suspend ? 'Suspend' : 'Activate')),
-          ),
-        ],
-      ),
-    );
-    if (go != true || !mounted) return;
-    final ok = await guard(
-      context,
-      () => ref.read(actionsProvider).setSchoolStatus(jId(school), status, reason: reason.text),
-      success: context.tr('School updated'),
-    );
-    if (ok) _list.currentState?.reload();
+    if (await changeSchoolStatus(context, ref, schoolId: jId(school), name: jStr(school, ['name']), status: status)) _list.currentState?.reload();
   }
 
   @override
@@ -249,7 +235,7 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: FilterBar<String>(
-            options: const [('', 'All'), ('ACTIVE', 'Active'), ('PENDING', 'Pending'), ('SUSPENDED', 'Suspended')],
+            options: const [('', 'All'), ('ACTIVE', 'Active'), ('PENDING', 'Pending'), ('INACTIVE', 'Switched off'), ('SUSPENDED', 'Suspended'), (_deletedFilter, 'Deleted schools')],
             value: _status,
             onChanged: (v) => setState(() => _status = v),
           ),
@@ -258,10 +244,15 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
           child: PagedList(
             key: _list,
             path: ApiConstants.superSchools,
-            query: {'search': _search},
+            // Deleted schools are asked for only on the "Deleted" filter (as the website's "Show deleted").
+            query: {'search': _search, if (_status == _deletedFilter) 'includeDeleted': true},
             hints: const ['schools', 'tenants'],
             padding: underFab(context, const EdgeInsets.fromLTRB(16, 6, 16, 0)),
-            filter: _status.isEmpty ? null : (s) => jStr(s, ['status'], 'PENDING') == _status,
+            filter: _status.isEmpty
+                ? null
+                : _status == _deletedFilter
+                    ? (s) => jBool(s, ['isDeleted'])
+                    : (s) => jStr(s, ['status'], 'PENDING') == _status,
             headerBuilder: _search.isNotEmpty || _status.isNotEmpty
                 ? null
                 : (context, total) => ScreenBanner(
@@ -274,14 +265,11 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
             emptyBuilder: (context) => Padding(
               padding: const EdgeInsets.only(top: 24),
               child: _search.isNotEmpty || _status.isNotEmpty
-                  ? FriendlyEmpty(area: Area.pine, message: context.tr('No schools found'))
+                  ? FriendlyEmpty(area: Area.pine, message: context.tr(_status == _deletedFilter && _search.isEmpty ? 'No deleted school' : 'No schools found'))
                   : FriendlyEmpty(
                       area: Area.pine,
                       title: context.tr('No schools yet'),
                       message: context.tr('Add the first school with its principal: three short steps.'),
-                      actionLabel: context.tr('Add school'),
-                      actionIcon: Icons.add_business_rounded,
-                      onAction: _add,
                     ),
             ),
             itemBuilder: (context, s, _) {
@@ -301,7 +289,7 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
                       const SizedBox(height: 6),
                       Wrap(spacing: 6, runSpacing: 4, children: [
-                        StatusChip(status),
+                        jBool(s, ['isDeleted']) ? const StatusChip('Deleted', tone: Tone.bad) : StatusChip(status),
                         if (plan.isNotEmpty)
                           FactPill(Icons.workspace_premium_rounded, context.tr(tierName(plan)), area: plan == 'FREE' ? Area.slate : Area.marigold),
                       ]),
@@ -411,8 +399,6 @@ class _AdsAdminScreenState extends ConsumerState<AdsAdminScreen> {
             area: Area.rose,
             title: context.tr('No advertisements yet'),
             message: context.tr('Make the first ad and choose who sees it.'),
-            actionLabel: context.tr('New ad'),
-            onAction: _new,
           ),
         ),
         itemBuilder: (context, ad, _) {

@@ -183,8 +183,6 @@ class _TeacherPtmScreenState extends ConsumerState<TeacherPtmScreen> {
             message: context.tr(when == 'upcoming'
                 ? 'Add the times when you are free. Parents book one, and the meeting appears here.'
                 : 'Meetings that are over will appear here.'),
-            actionLabel: when == 'upcoming' ? context.tr('Add available times') : null,
-            onAction: when == 'upcoming' ? _publish : null,
           ),
           padding: underFab(context, const EdgeInsets.fromLTRB(16, 12, 16, 0)),
           itemBuilder: (context, b, reload) => BookingCard(b: b, viewer: 'TEACHER', onChanged: _reload),
@@ -215,8 +213,6 @@ class _TeacherPtmScreenState extends ConsumerState<TeacherPtmScreen> {
               area: Area.indigo,
               title: context.tr('No times published yet'),
               message: context.tr('Parents of your students can book these times.'),
-              actionLabel: context.tr('Add available times'),
-              onAction: _publish,
             ),
             padding: underFab(context, const EdgeInsets.fromLTRB(16, 12, 16, 0)),
             groupHeader: (context, prev, s) {
@@ -682,10 +678,6 @@ class _StaffPtmScreenState extends ConsumerState<StaffPtmScreen> {
           area: Area.indigo,
           title: context.tr('No PTM days planned'),
           message: context.tr('Slots are made for every teacher. Parents and teachers are told.'),
-          actionLabel: context.tr('Create PTM day'),
-          onAction: () async {
-            if (await push<bool>(context, const CreatePtmDayScreen()) == true) _list.currentState?.reload();
-          },
         ),
         padding: underFab(context, const EdgeInsets.fromLTRB(16, 12, 16, 0)),
         itemBuilder: (context, ev, reload) {

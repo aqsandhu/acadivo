@@ -60,7 +60,8 @@ export function PlanPill({ tier, className, children, unlessNamed }: { tier: unk
 /** Quiet heading above a block of a page. */
 export function SectionTitle({ children, action, className, id }: { children: ReactNode; action?: ReactNode; className?: string; id?: string }) {
   return (
-    <div className={cn("mb-3 flex items-center justify-between gap-3", className)}>
+    <div className={cn("mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1", className)}>
+      {/* A long link beside the heading drops to its own line on a phone instead of squeezing the heading into a column. */}
       <h2 id={id} className="font-display text-base font-semibold sm:text-[17px]">
         {children}
       </h2>

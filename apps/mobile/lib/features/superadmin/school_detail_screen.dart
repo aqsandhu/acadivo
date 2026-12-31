@@ -12,6 +12,7 @@ import '../../core/json.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
+import '../../services/app_actions.dart';
 import '../ai/billing_screens.dart' show tierName;
 import '../common/form_page.dart';
 import '../common/report_charts.dart' show FactPill;
@@ -37,6 +38,56 @@ const kProvinces = [
   Choice('Gilgit-Baltistan', 'Gilgit-Baltistan'),
   Choice('Azad Jammu and Kashmir', 'Azad Jammu and Kashmir'),
 ];
+
+/// Asks (with a reason where it helps) and then activates, switches off or suspends a school.
+/// True when the status was changed. Same three states as the website's school page.
+Future<bool> changeSchoolStatus(BuildContext context, WidgetRef ref, {required String schoolId, required String name, required String status}) async {
+  final activate = status == 'ACTIVE';
+  final off = status == 'INACTIVE';
+  final reason = TextEditingController();
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(c.tr(activate ? 'Activate {name}?' : (off ? 'Switch off {name}?' : 'Suspend {name}?'), {'name': name})),
+      content: activate
+          ? Text(c.tr('The school works again and all its people can sign in.'))
+          : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(c.tr(off
+                  ? 'The school is switched off for now. Nobody from it can sign in; nothing is deleted. You can activate it again any time.'
+                  : 'Blocks the school, for example for unpaid fees or misuse. Its people see that the school is suspended; nothing is deleted.')),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('school-status-reason'),
+                controller: reason,
+                decoration: InputDecoration(labelText: '${c.tr('Reason')} (${c.tr('optional')})'),
+                minLines: 1,
+                maxLines: 3,
+              ),
+            ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: Text(c.tr('Cancel'))),
+        FilledButton(
+          key: const Key('school-status-yes'),
+          style: FilledButton.styleFrom(minimumSize: const Size(88, 44), backgroundColor: activate || off ? null : AppTheme.danger),
+          onPressed: () => Navigator.pop(c, true),
+          child: Text(c.tr(activate ? 'Activate' : (off ? 'Switch off' : 'Suspend'))),
+        ),
+      ],
+    ),
+  );
+  if (go != true || !context.mounted) return false;
+  return guard(context, () => ref.read(actionsProvider).setSchoolStatus(schoolId, status, reason: reason.text), success: context.tr('School updated'));
+}
+
+/// Brings a deleted school back (it becomes active again). True when done.
+Future<bool> restoreSchool(BuildContext context, WidgetRef ref, {required String schoolId, required String name}) async {
+  if (!await confirm(context, context.tr('Bring {name} back?', {'name': name}),
+      message: context.tr('The school becomes active again and its people can sign in. Nothing was lost.'), yes: context.tr('Bring back'))) {
+    return false;
+  }
+  if (!context.mounted) return false;
+  return guard(context, () => ref.read(apiProvider).post(ApiConstants.superSchoolRestore(schoolId)), success: context.tr('School brought back'));
+}
 
 class SchoolDetailScreen extends ConsumerStatefulWidget {
   const SchoolDetailScreen({super.key, required this.schoolId, this.name = ''});
@@ -136,7 +187,7 @@ class _SchoolDetailScreenState extends ConsumerState<SchoolDetailScreen> {
     final go = await confirm(
       context,
       context.tr('Delete {name}?', {'name': name}),
-      message: context.tr('Nobody at this school can sign in any more. Its data is kept, and the school can be brought back from the website.'),
+      message: context.tr('Nobody at this school can sign in any more. Its data is kept. You can bring the school back later from the Deleted list.'),
       yes: context.tr('Delete school'),
       danger: true,
     );
@@ -166,6 +217,11 @@ class _SchoolDetailScreenState extends ConsumerState<SchoolDetailScreen> {
             final expiry = jDate(s, ['subscriptionExpiry', 'limits.expiresAt']);
             final accounts = jList(s['accounts']);
             final offline = d.fromCache;
+            final deleted = jBool(s, ['isDeleted']);
+            final name = jStr(s, ['name'], widget.name);
+            Future<void> setStatus(String to) async {
+              if (await changeSchoolStatus(context, ref, schoolId: widget.schoolId, name: name, status: to)) _reload();
+            }
             String outOf(String used, String limit) => context.tr('{n} of {total}', {'n': fmtCount(jInt(s, [used])), 'total': fmtCount(jInt(s, [limit]))});
             return ListView(padding: kPagePadding, children: [
               ScreenBanner(
@@ -181,9 +237,45 @@ class _SchoolDetailScreenState extends ConsumerState<SchoolDetailScreen> {
                 ],
                 warning: jStr(s, ['statusReason']).isEmpty ? null : '${context.tr('Reason')}: ${bidiIsolate(jStr(s, ['statusReason']))}',
               ),
+              // What is unusual about this school comes first, with the way out beside it.
+              if (deleted || status != 'ACTIVE') ...[
+                const SizedBox(height: 10),
+                AppCard(
+                  key: const Key('school-state'),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    IconWords(
+                      deleted ? Icons.delete_rounded : (status == 'SUSPENDED' ? Icons.block_rounded : (status == 'PENDING' ? Icons.hourglass_top_rounded : Icons.power_settings_new_rounded)),
+                      context.tr(deleted
+                          ? 'This school was deleted'
+                          : status == 'SUSPENDED'
+                              ? 'This school is suspended'
+                              : status == 'PENDING'
+                                  ? 'This school is not active yet'
+                                  : 'This school is switched off'),
+                      color: (deleted || status == 'SUSPENDED' ? Tone.bad : Tone.warn).color(t.colorScheme),
+                      bold: true,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(context.tr(deleted ? 'Nobody from it can sign in. Its data is kept, so you can bring it back.' : 'Its people cannot sign in until you activate it.'), style: t.textTheme.bodyMedium),
+                    if (!offline) ...[
+                      const SizedBox(height: 10),
+                      FilledButton.icon(
+                        key: Key(deleted ? 'school-restore' : 'school-activate'),
+                        onPressed: deleted
+                            ? () async {
+                                if (await restoreSchool(context, ref, schoolId: widget.schoolId, name: name)) _reload();
+                              }
+                            : () => setStatus('ACTIVE'),
+                        icon: Icon(deleted ? Icons.restore_rounded : Icons.play_circle_rounded, size: 20),
+                        label: Text(context.tr(deleted ? 'Bring this school back' : 'Activate')),
+                      ),
+                    ],
+                  ]),
+                ),
+              ],
               const SizedBox(height: 10),
               Wrap(spacing: 8, runSpacing: 6, children: [
-                StatusChip(status),
+                deleted ? const StatusChip('Deleted', tone: Tone.bad) : StatusChip(status),
                 if (plan.isNotEmpty) FactPill(Icons.workspace_premium_rounded, context.tr(tierName(plan)), area: plan == 'FREE' ? Area.slate : Area.marigold),
                 if (expiry != null && plan != 'FREE') FactPill(Icons.event_rounded, context.tr('Until {date}', {'date': fmtDate(expiry, lang)}), area: Area.slate),
               ]),
@@ -207,6 +299,7 @@ class _SchoolDetailScreenState extends ConsumerState<SchoolDetailScreen> {
                     ),
                 ]),
               const SizedBox(height: 10),
+              if (!deleted)
               RowGroup(children: [
                 ListRow(
                   key: const Key('school-add-account'),
@@ -260,8 +353,26 @@ class _SchoolDetailScreenState extends ConsumerState<SchoolDetailScreen> {
                   InfoRow(context.tr('Joined'), fmtDate(jDate(s, ['createdAt']), lang)),
                 ]),
               ),
-              if (!offline)
+              if (!offline && !deleted)
                 CarefulZone(children: [
+                  if (status == 'ACTIVE')
+                    ListRow(
+                      key: const Key('school-switch-off'),
+                      icon: Icons.power_settings_new_rounded,
+                      area: Area.slate,
+                      title: context.tr('Switch off for now'),
+                      subtitle: context.tr('Nobody can sign in; nothing is deleted'),
+                      onTap: () => setStatus('INACTIVE'),
+                    ),
+                  if (status != 'SUSPENDED')
+                    ListRow(
+                      key: const Key('school-suspend-row'),
+                      icon: Icons.block_rounded,
+                      danger: true,
+                      title: context.tr('Suspend'),
+                      subtitle: context.tr('For unpaid fees or misuse; its people see why'),
+                      onTap: () => setStatus('SUSPENDED'),
+                    ),
                   ListRow(
                     key: const Key('school-delete'),
                     icon: Icons.delete_rounded,
