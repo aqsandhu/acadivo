@@ -1,10 +1,14 @@
 "use client";
-/** Read-only directory for the principal: teachers, students or parents, with search and class filter. */
+/**
+ * The principal's directory of teachers, students and parents, with search and class filter.
+ * The principal runs the school together with the office (same API), so new people can be added and
+ * edited here too: a school whose first login is the principal must not be stuck with empty lists.
+ */
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { GraduationCap, MessageCircle, Pencil, Phone, Plus, UserCog, UsersRound } from "lucide-react";
+import { GraduationCap, MessageCircle, Phone, Plus, UserCog, UsersRound } from "lucide-react";
 import { E } from "@/lib/api/endpoints";
-import { useApi } from "@/lib/api/hooks";
+import { invalidate, useApi } from "@/lib/api/hooks";
 import { asList, classLabel, fullName, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useClasses } from "@/lib/hooks/school";
@@ -15,8 +19,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { PageHeader } from "@/components/ui/page-header";
-import { PendingPasswords, PersonSheet, usePendingFilter } from "@/components/feature/admin/People";
-import { PeopleExport } from "@/components/feature/admin/PeopleImportExport";
+import { PendingPasswords, PeopleEmpty, PersonSheet, usePendingFilter, usePeopleEditor } from "@/components/feature/admin/People";
+import { PeopleExport, PeopleImport } from "@/components/feature/admin/PeopleImportExport";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
 import { shown } from "@/lib/i18n/names";
@@ -41,6 +45,14 @@ export function PeopleDirectory({ role }: { role: Role }) {
   const path = role === "TEACHER" ? E.principal.teachers : role === "STUDENT" ? E.principal.students : E.principal.parents;
   const q = useApi<unknown>(path, { page, limit: 25, search: search || undefined, classId: classId || undefined, sectionId: sectionId || undefined });
   const rows = asList<Rec>(q.data, "teachers", "students", "parents");
+  // The forms save through the office's API; this list (and the home screen's numbers) reload afterwards.
+  const editor = usePeopleEditor(role, () => invalidate(path, E.principal.dashboard, E.schoolAdmin.dashboard));
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("add") === "1") editor.open(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const addLabel = role === "TEACHER" ? t("school.people.addTeacher") : role === "STUDENT" ? t("school.people.addStudent") : t("school.people.addParent");
+  const entity = role === "TEACHER" ? "teachers" : role === "STUDENT" ? "students" : "parents";
   const meta = {
     TEACHER: { title: t("school.people.teachersTitle"), sub: t("school.people.teachersSub"), icon: <UserCog /> },
     STUDENT: { title: t("school.people.studentsTitle"), sub: t("school.people.studentsSub"), icon: <GraduationCap /> },
@@ -129,16 +141,14 @@ export function PeopleDirectory({ role }: { role: Role }) {
         facts={pending || !q.meta ? undefined : [t(`school.people.fact${role}`, { n: q.meta.total }), role === "STUDENT" && !search && !classId && classOptions.length > 0 && t("school.people.factClasses", { n: classOptions.length })]}
         actions={
           <div className="flex flex-wrap gap-2">
-            <PeopleExport entity={role === "TEACHER" ? "teachers" : role === "STUDENT" ? "students" : "parents"} classId={role !== "TEACHER" ? classId || undefined : undefined} />
-            {/* Plain links (full load): the page then opens the same add / edit screen the administration uses. */}
-            <Button asChild variant="outline">
-              <a href="?manage=1" data-testid="people-manage"><Pencil /> {t("school.people.manage")}</a>
-            </Button>
-            <Button asChild>
-              <a href="?add=1" data-testid="people-add"><Plus /> {t(role === "TEACHER" ? "school.people.addTeacher" : role === "STUDENT" ? "school.people.addStudent" : "school.people.addParent")}</a>
+            <PeopleImport entity={entity} />
+            <PeopleExport entity={entity} classId={role !== "TEACHER" ? classId || undefined : undefined} />
+            <Button onClick={() => editor.open(null)} data-testid="add-person">
+              <Plus /> {addLabel}
             </Button>
           </div>
-        } />
+        }
+      />
       {pending ? (
         <PendingPasswords onShowAll={showAll} />
       ) : (
@@ -154,6 +164,7 @@ export function PeopleDirectory({ role }: { role: Role }) {
       </div>
       <DataTable rows={q.data ? rows : undefined} loading={q.loading} error={q.error} onRetry={() => void q.reload()} meta={q.meta} onPage={setPage} onRowClick={setView} rowKey={(r) => String(r.id)} columns={columns}
         caption={tx(`enums.role.${role}`)}
+        empty={<PeopleEmpty kind={role} filtered={Boolean(search || classId || sectionId)} hasClasses={classOptions.length > 0} base="/principal" onAdd={() => editor.open(null)} />}
         lead={(r) => <Avatar name={fullName(r)} src={r.avatar as string | undefined} size={44} />}
         quick={(r) => {
           // Like a contacts list: one tap to call (a child's parent first) or to write. The principal reads, never edits.
@@ -175,12 +186,13 @@ export function PeopleDirectory({ role }: { role: Role }) {
       />
       </>
       )}
-      {view && role === "STUDENT" && <StudentSheet student={view} onClose={() => setView(null)} />}
+      {view && role === "STUDENT" && <StudentSheet student={view} onClose={() => setView(null)} onEdit={(r) => { setView(null); editor.open(r); }} />}
       {view && role !== "STUDENT" && (
         <PersonSheet
           kind={role}
           person={view}
           onClose={() => setView(null)}
+          onEdit={(r) => { setView(null); editor.open(r); }}
           feesHref="/principal/fees"
           extraFacts={[
             ...(role === "TEACHER" && pickStr(view, "teacher.assignedClass.name") ? [[t("school.people.classTeacherOf"), shown.clsSec(pickStr(view, "teacher.assignedClass.name"), pickStr(view, "teacher.assignedSection.name"))] as [string, string]] : []),
@@ -188,6 +200,7 @@ export function PeopleDirectory({ role }: { role: Role }) {
           ]}
         />
       )}
+      {editor.node}
     </div>
   );
 }
@@ -196,7 +209,7 @@ export function PeopleDirectory({ role }: { role: Role }) {
  * A student, as the principal needs to see one: whom to ring (the parent), who the class teacher is,
  * this month's attendance and what is still to pay. The list row opens at once; the rest fills in.
  */
-function StudentSheet({ student, onClose }: { student: Rec; onClose: () => void }) {
+function StudentSheet({ student, onClose, onEdit }: { student: Rec; onClose: () => void; onEdit?: (r: Rec) => void }) {
   const { t } = useI18n();
   const f = useFormat();
   const id = String(student.id);
@@ -229,5 +242,5 @@ function StudentSheet({ student, onClose }: { student: Rec; onClose: () => void 
       ),
     ]);
   }
-  return <PersonSheet kind="STUDENT" person={{ ...student, ...(detail.data ?? {}), parents: asList<Rec>(detail.data?.parents) }} onClose={onClose} feesHref="/principal/fees" extraFacts={facts} />;
+  return <PersonSheet kind="STUDENT" person={{ ...student, ...(detail.data ?? {}), parents: asList<Rec>(detail.data?.parents) }} onClose={onClose} onEdit={onEdit} feesHref="/principal/fees" extraFacts={facts} />;
 }

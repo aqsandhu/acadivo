@@ -12,6 +12,7 @@ import '../../core/repo.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
+import '../auth/auth_controller.dart';
 import '../common/form_page.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
@@ -89,13 +90,15 @@ class _SuperAdminsScreenState extends ConsumerState<SuperAdminsScreen> {
                 child: Builder(builder: (context) {
                   final owner = jBool(a, ['isOwner']);
                   final blocked = !jBool(a, ['isActive'], true);
+                  // Nobody changes their own access (the server refuses it): the own card is not a button.
+                  final me = jId(a) == ref.watch(currentUserProvider)?.id;
                   final perms = [for (final p in (jAt(a, 'permissions') is List ? jAt(a, 'permissions') as List : const [])) '$p'];
                   return Opacity(
                     opacity: blocked ? 0.7 : 1,
                     child: AppCard(
                       key: Key('team-${jId(a)}'),
                       padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 10, 12),
-                      onTap: owner || d.fromCache ? null : () => _open(a),
+                      onTap: owner || me || d.fromCache ? null : () => _open(a),
                       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Avatar(name: jName(a), radius: 24),
                         const SizedBox(width: 12),
@@ -121,6 +124,8 @@ class _SuperAdminsScreenState extends ConsumerState<SuperAdminsScreen> {
                           const StatusChip('Owner', tone: Tone.info)
                         else if (blocked)
                           const StatusChip('Blocked', tone: Tone.bad)
+                        else if (me)
+                          const StatusChip('You', tone: Tone.info)
                         else
                           const Chevron(),
                       ]),

@@ -62,7 +62,7 @@ query filters by it in the service layer and the tenant guard checks bulk querie
 | Model | Purpose / key fields |
 |---|---|
 | `Tenant` | A school, college, university, institute or academy: `name`, `code` (e.g. `LHR001`, used in IDs), `type` (SCHOOL/COLLEGE/UNIVERSITY/INSTITUTE/ACADEMY), `city`, `province`, `status` (ACTIVE/SUSPENDED/PENDING/INACTIVE), `subscriptionPlan` (FREE/BASIC/STANDARD/PREMIUM), `subscriptionExpiry`, safety ceilings (`maxStudents`, `maxTeachers` — normal use is unlimited), `maxStorageMb`, `smsQuotaMonthly` and usage counters. |
-| `User` | Every account. `uniqueId` (login ID, unique), `role` (SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI), `tenantId`, names, `phone`, `email`, `passwordHash`, `passwordSetupRequired` (true until first-login OTP), `mustChangePassword` (temporary password), `loginAttempts`, 2FA fields, preferences (`language`, `darkMode`, `soundEnabled`). |
+| `User` | Every account. `uniqueId` (login ID, unique), `role` (SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER), `tenantId`, names, `phone`, `email`, `passwordHash`, `passwordSetupRequired` (true until first-login OTP), `mustChangePassword` (temporary password), `loginAttempts`, 2FA fields, preferences (`language`, `darkMode`, `soundEnabled`). |
 | `Principal`, `SchoolAdmin`, `Teacher`, `Student`, `Parent` | Role profiles. `Student`: `rollNumber`, `admissionNumber`, `classId`, `sectionId`, `status`. `Teacher`: `employeeId`, class-teacher assignment, `status`. `SchoolAdmin.permissions` (JSON). |
 | `SuperAdminProfile` | `isOwner` and granular `permissions[]` for super-admin sub-accounts. |
 | `StudentParent` | Links a student to one or more parents (`relation`, `isPrimary`). Siblings share a parent. |
@@ -160,6 +160,17 @@ query filters by it in the service layer and the tenant guard checks bulk querie
 | `CanteenItem`, `CanteenMenuDay` | Menu items (EN/UR names, price, category, weekdays, daily stock, tags) and per-date menus. |
 | `CanteenWallet`, `CanteenWalletTxn` | Per-student balance and daily limit; transactions TOPUP/ORDER/REFUND/ADJUSTMENT. |
 | `CanteenOrder`, `CanteenOrderItem` | Orders for a date: PLACED → PREPARING → READY → COLLECTED or CANCELLED (refunded). |
+
+### Cash office
+
+| Model | Purpose |
+|---|---|
+| `CashSession` | One opened drawer of one cashier: number (`CD-LHR001-261231-01`), opening float, expected / counted / received amounts, notes, OPEN → CLOSED → CONFIRMED. `openKey` (unique) allows one open drawer per cashier. |
+| `CashEntry` | One movement of cash in a drawer (IN/OUT, source, amount, voucher number). Unique (`source`, `sourceId`): a payment enters a drawer once. |
+| `PaymentReversal` | A request to take a receipt back (FEE or PLAN): reason, PENDING/APPROVED/REJECTED, who decided. `activeKey` (unique) allows one running request per payment. |
+
+`FeePayment` and `BillingPayment` get status `REVERSED`; `BillingPayment` also keeps `receiptNumber` (`ACD-261231-0001`) and
+`effect` (what the sale changed, so it can be undone).
 
 ### Transport
 

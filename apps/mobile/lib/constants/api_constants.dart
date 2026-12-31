@@ -152,6 +152,10 @@ class ApiConstants {
   static const String adminTeachers = '/school-admin/teachers';
   static const String adminStudents = '/school-admin/students';
   static const String adminParents = '/school-admin/parents';
+  static const String adminStaff = '/school-admin/staff';
+  static String adminStaffOne(String id) => '/school-admin/staff/$id';
+  static String adminUserActivate(String id) => '/school-admin/users/$id/activate';
+  static String adminUserDeactivate(String id) => '/school-admin/users/$id/deactivate';
   static const String adminClasses = '/school-admin/classes';
   static const String adminSubjects = '/school-admin/subjects';
   /// Who teaches which subject in which class/section.
@@ -172,12 +176,14 @@ class ApiConstants {
   static const String feeSummary = '/fee/summary';
   static const String feeRemindersSend = '/fee/reminders/send';
   static const String feeStructures = '/fee/structures';
+  static String feeStructure(String id) => '/fee/structures/$id';
   static const String feeDiscounts = '/fee/discounts';
   static const String feeSiblingDiscount = '/fee/discounts/sibling';
   static String feeDiscount(String id) => '/fee/discounts/$id';
 
   // ── Results (principal + administration) ───────────────────────────────
   static const String gradingSchemes = '/result/grading-schemes';
+  static String gradingScheme(String id) => '/result/grading-schemes/$id';
   static String gradingSchemeDefault(String id) => '/result/grading-schemes/$id/default';
   static const String results = '/result';
   static const String resultsCompile = '/result/compile';
@@ -190,6 +196,9 @@ class ApiConstants {
   static const String superAnalytics = '/super-admin/analytics';
   static const String superSchools = '/super-admin/schools';
   static String superSchoolStatus(String id) => '/super-admin/schools/$id/status';
+  static String superSchool(String id) => '/super-admin/schools/$id';
+  static String superSchoolRestore(String id) => '/super-admin/schools/$id/restore';
+  static String superSchoolAccounts(String id) => '/super-admin/schools/$id/accounts';
   static const String superAnnouncements = '/super-admin/announcements';
   static const String superAds = '/super-admin/advertisements';
   static String superAdPublish(String id) => '/super-admin/advertisements/$id/publish';
@@ -209,6 +218,10 @@ class ApiConstants {
   static const String superAdmins = '/super-admin/admins';
   static String superAdminPermissions(String id) => '/super-admin/admins/$id/permissions';
   static String superAdminStatus(String id) => '/super-admin/admins/$id/status';
+  static const String superUsers = '/super-admin/users';
+  static String superUser(String id) => '/super-admin/users/$id';
+  static String superUserData(String id) => '/super-admin/users/$id/data';
+  static const String superAuditLogs = '/super-admin/audit-logs';
 
   // ── AI + billing (wave 4: docs/AI_AND_BILLING_CONTRACT.md) ─────────────
   static const String billingPlans = '/billing/plans';
@@ -299,4 +312,41 @@ class ApiConstants {
   static String alumniRequestDecide(String id) => '/alumni/mentorship/requests/$id/decide';
   static String alumniRequestRespond(String id) => '/alumni/mentorship/requests/$id/respond';
   static String alumniRequestCancel(String id) => '/alumni/mentorship/requests/$id/cancel';
+
+  // ── Cash office (docs/CASH_OFFICE_CONTRACT.md): CASHIER, SUPER_CASHIER and the office ──
+  static const String cashDashboard = '/cash/dashboard';
+  static const String cashSessionCurrent = '/cash/session/current';
+  static const String cashSessionOpen = '/cash/session/open';
+  static const String cashSessionClose = '/cash/session/close';
+  static const String cashSessions = '/cash/sessions';
+  static String cashSession(String id) => '/cash/sessions/$id';
+  static String cashSessionReport(String id) => '/cash/sessions/$id/report.pdf';
+  static String cashSessionConfirm(String id) => '/cash/sessions/$id/confirm';
+  static const String cashEntries = '/cash/entries';
+  static const String cashDaybook = '/cash/daybook';
+  static const String cashReversals = '/cash/reversals';
+  static String cashReversalApprove(String id) => '/cash/reversals/$id/approve';
+  static String cashReversalReject(String id) => '/cash/reversals/$id/reject';
+  static const String cashCashiers = '/cash/cashiers';
+  static String cashCashier(String id) => '/cash/cashiers/$id';
+  static const String cashStudents = '/cash/students';
+  static const String cashWallets = '/cash/wallets';
+  static String cashWalletTopup(String studentId) => '/cash/wallets/$studentId/topup';
+  static const String cashFines = '/cash/fines';
+  static String cashFinePay(String loanId) => '/cash/fines/$loanId/pay';
+  static const String cashPlanCatalog = '/cash/plans/catalog';
+  static const String cashPlanSchools = '/cash/plans/schools';
+  static const String cashPlanSchoolPayments = '/cash/plans/school-payments';
+  static const String cashPlanStudentLookup = '/cash/plans/students/lookup';
+  static const String cashPlanStudentPayments = '/cash/plans/student-payments';
+  static const String cashPlanPayments = '/cash/plans/payments';
+  static String cashPlanReceipt(String id) => '/cash/plans/payments/$id/receipt';
+  static String cashPlanReceiptPdf(String id) => '/cash/plans/payments/$id/receipt.pdf';
+  static const String cashPlanSummary = '/cash/plans/summary';
+  // Fees opened to the cashier.
+  static String feeStudent(String studentId) => '/fee/student/$studentId';
+  static const String feePayments = '/fee/payments';
+  static String feePaymentReceipt(String id) => '/fee/payments/$id/receipt';
+  static String feePaymentReceiptPdf(String id) => '/fee/payments/$id/receipt.pdf';
+  static String feeRecordRemind(String id) => '/fee/records/$id/remind';
 }

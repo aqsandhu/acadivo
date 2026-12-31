@@ -322,8 +322,11 @@ class _ContactPickerScreenState extends ConsumerState<ContactPickerScreen> {
               padding: const EdgeInsets.only(top: 32),
               child: FriendlyEmpty(
                 area: Area.teal,
-                title: context.tr('No one found'),
-                message: context.tr('Check the spelling, or search by the ID written on the school card.'),
+                // Nothing typed and still nobody: the school has not linked anyone yet (a new account).
+                title: context.tr(_search.isEmpty ? 'No one to message yet' : 'No one found'),
+                message: context.tr(_search.isEmpty
+                    ? 'When the school sets up your class, the people you can message appear here.'
+                    : 'Check the spelling, or search by the ID written on the school card.'),
               ),
             ),
             // The class teacher first, then by group; the API's name order stays inside a group.

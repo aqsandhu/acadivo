@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Building2, ChevronRight, Mail, Phone, Users } from "lucide-react";
 import { E } from "@/lib/api/endpoints";
@@ -24,8 +24,9 @@ import { Pagination } from "@/components/ui/pagination";
 import { SearchInput } from "@/components/ui/search-input";
 import { EmptyState, ErrorState, ListSkeleton, Spinner } from "@/components/ui/states";
 import { MoreOptions, RolePill } from "../_parts";
+import { PersonData } from "./PersonData";
 
-const ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI", "SUPER_ADMIN"];
+const ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "CASHIER", "ALUMNI", "SUPER_ADMIN", "SUPER_CASHIER"];
 
 export default function AllUsersPage() {
   const { t, tx } = useI18n();
@@ -35,6 +36,17 @@ export default function AllUsersPage() {
   const [school, setSchool] = useState("");
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<string | null>(null);
+  // A school's page links here: ?school=LHR001 lists that school's people, &open=<id> opens one of them.
+  const [fromSchool, setFromSchool] = useState(false);
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const code = (p.get("school") ?? "").toUpperCase();
+    if (code) {
+      setSchool(code);
+      setFromSchool(true);
+    }
+    if (p.get("open")) setOpen(p.get("open"));
+  }, []);
   const q = useApi<unknown>(E.superAdmin.users, { page, limit: 25, q: search || undefined, role: role || undefined, schoolCode: school || undefined });
   const rows = asList<Rec>(q.data, "users");
   const filtered = Boolean(search || role || school);
@@ -57,7 +69,7 @@ export default function AllUsersPage() {
           options={[{ value: "", label: t("platform.users.everyone") }, ...ROLES.map((r) => ({ value: r, label: tx(`enums.role.${r}`) }))]}
           className="flex-nowrap overflow-x-auto pb-1 [scrollbar-width:none] sm:flex-wrap [&>button]:shrink-0"
         />
-        <MoreOptions label={t("platform.ui.moreFilters")} icon="filter" count={school ? 1 : 0} testId="users-more-filters">
+        <MoreOptions label={t("platform.ui.moreFilters")} icon="filter" count={school ? 1 : 0} forceOpen={fromSchool && Boolean(school)} testId="users-more-filters">
           <div className="surface max-w-sm p-4">
             <Field label={t("platform.users.schoolCode")} hint={t("platform.users.schoolCodeHint")}>
               <Input placeholder="LHR001" value={school} onChange={(e) => { setSchool(e.target.value.toUpperCase()); setPage(1); }} className="ltr-nums" />
@@ -130,12 +142,12 @@ export default function AllUsersPage() {
           {q.meta && q.meta.totalPages > 1 && <Pagination page={page} totalPages={q.meta.totalPages} onPage={setPage} />}
         </div>
       )}
-      {open && <UserProfile id={open} onClose={() => setOpen(null)} />}
+      {open && <UserProfile key={open} id={open} onClose={() => setOpen(null)} onOpenPerson={setOpen} />}
     </div>
   );
 }
 
-function UserProfile({ id, onClose }: { id: string; onClose: () => void }) {
+function UserProfile({ id, onClose, onOpenPerson }: { id: string; onClose: () => void; onOpenPerson: (id: string) => void }) {
   const { t, tx } = useI18n();
   const f = useFormat();
   const { user } = useAuth();
@@ -151,7 +163,7 @@ function UserProfile({ id, onClose }: { id: string; onClose: () => void }) {
         [t("common.email"), String(u.email ?? "—")],
         [t("common.phone"), String(u.phone ?? "—")],
         [t("common.city"), String(u.city ?? pickStr(u, "tenant.city") ?? "—")],
-        [t("common.class"), u.student ? classLabel(u.student as Rec) : "—"],
+        ...(u.student ? [[t("common.class"), classLabel(u.student as Rec)] as [string, string]] : []),
         [t("platform.users.lastLogin"), u.lastLoginAt ? f.dateTime(u.lastLoginAt) : t("platform.users.never")],
         [t("platform.schools.joined"), f.date(u.createdAt)],
       ]
@@ -216,7 +228,8 @@ function UserProfile({ id, onClose }: { id: string; onClose: () => void }) {
               </Link>
             </Button>
           )}
-          {links.length > 0 && (
+          <PersonData id={id} onOpenPerson={onOpenPerson} />
+          {links.length > 0 && !u.student && !u.parent && (
             <div>
               <h3 className="mb-2 font-display text-[15px] font-semibold">{t("platform.users.linked")}</h3>
               <ul className="divide-y rounded-2xl border">

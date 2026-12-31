@@ -21,6 +21,9 @@ import { addMonths } from "./subscriptions.service";
 import { deliverNotifications } from "./platform.delivery";
 import { tpl } from "../../i18n/notificationTemplates";
 import { NOT_PLATFORM, writeAudit } from "./platform.helpers";
+import { pkDateKey } from "../academic-common/dates";
+import { activeReversals } from "../cash/reversal.lookup";
+import type { PlanEffect } from "../cash/plan-undo";
 
 export const OFFLINE_GATEWAY = "OFFLINE";
 export const OFFLINE_METHODS = ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA", "CASH", "CHEQUE", "OTHER"] as const;
@@ -28,22 +31,24 @@ export type OfflineMethod = (typeof OFFLINE_METHODS)[number];
 
 export interface OfflinePaymentInput {
   method: OfflineMethod;
-  reference: string;
+  /** Bank / wallet / cheque number. Cash may have none: its receipt number is used. */
+  reference?: string;
   amount: number;
   paidAt?: Date;
   note?: string;
 }
 
 type Db = Prisma.TransactionClient | typeof prisma;
+type PaymentRow = Prisma.BillingPaymentGetPayload<object>;
 
 const userBrief = { id: true, uniqueId: true, firstName: true, lastName: true } as const;
 
 // ── Payments ─────────────────────────────────────
 
 /** 409 when the same method + reference was already recorded (unless explicitly allowed). */
-export async function assertReferenceUnused(payment: OfflinePaymentInput, allowDuplicate?: boolean): Promise<void> {
-  if (allowDuplicate) return;
-  const existing = await prisma.billingPayment.findFirst({
+export async function assertReferenceUnused(payment: OfflinePaymentInput, allowDuplicate?: boolean, db: Db = prisma): Promise<void> {
+  if (allowDuplicate || !payment.reference) return;
+  const existing = await db.billingPayment.findFirst({
     where: { gateway: OFFLINE_GATEWAY, method: payment.method, reference: { equals: payment.reference.trim(), mode: "insensitive" }, status: "COMPLETED" },
     select: { id: true, tenantId: true, kind: true, createdAt: true },
   });
@@ -58,12 +63,28 @@ export async function assertReferenceUnused(payment: OfflinePaymentInput, allowD
   }
 }
 
+/** ACD-YYMMDD-NNNN, numbered per Pakistan day inside the payment's transaction. */
+async function nextPlanReceipt(db: Db): Promise<string> {
+  const ymd = pkDateKey().replace(/-/g, "").slice(2);
+  const c = await db.idCounter.upsert({
+    where: { scope_prefix: { scope: "RCP:PLATFORM", prefix: ymd } },
+    create: { scope: "RCP:PLATFORM", prefix: ymd, lastValue: 1 },
+    update: { lastValue: { increment: 1 } },
+  });
+  return `ACD-${ymd}-${String(c.lastValue).padStart(4, "0")}`;
+}
+
+/** Runs inside the sale's transaction once the payment is on record (the super cashier's drawer). */
+export type OnPaymentRecorded = (tx: Prisma.TransactionClient, payment: PaymentRow) => Promise<void>;
+
 /** Insert the COMPLETED offline payment row (inside the grant's transaction). */
 export async function recordOfflinePayment(
   db: Db,
   p: OfflinePaymentInput,
-  ctx: { tenantId: string; kind: "INSTITUTION" | "STUDENT_AI"; tier?: string | null; studentId?: string | null; actorId: string }
+  ctx: { tenantId: string; kind: "INSTITUTION" | "STUDENT_AI"; tier?: string | null; studentId?: string | null; actorId: string; effect?: PlanEffect }
 ) {
+  const receiptNumber = await nextPlanReceipt(db);
+  const reference = p.reference?.trim() || receiptNumber;
   return db.billingPayment.create({
     data: {
       tenantId: ctx.tenantId,
@@ -77,27 +98,30 @@ export async function recordOfflinePayment(
       status: "COMPLETED",
       gateway: OFFLINE_GATEWAY,
       method: p.method,
-      reference: p.reference.trim(),
-      transactionId: p.reference.trim(),
+      reference,
+      transactionId: reference,
+      receiptNumber,
+      effect: ctx.effect ? (ctx.effect as unknown as Prisma.InputJsonValue) : undefined,
       note: p.note?.trim() || null,
       paidAt: p.paidAt ?? new Date(),
     },
   });
 }
 
-type PaymentRow = Prisma.BillingPaymentGetPayload<object>;
-
-async function presentPayments(rows: PaymentRow[]) {
+export async function presentPayments(rows: PaymentRow[]) {
   const tenantIds = [...new Set(rows.map((r) => r.tenantId))];
   const userIds = [...new Set(rows.flatMap((r) => [r.studentId, r.recordedBy]).filter((x): x is string => !!x))];
-  const [tenants, users] = await Promise.all([
+  const [tenants, users, reversals] = await Promise.all([
     tenantIds.length ? prisma.tenant.findMany({ where: { id: { in: tenantIds } }, select: { id: true, name: true, code: true } }) : [],
     userIds.length ? prisma.user.findMany({ where: { id: { in: userIds } }, select: userBrief }) : [],
+    activeReversals(rows.map((r) => r.id)),
   ]);
   const t = new Map(tenants.map((x) => [x.id, x]));
   const u = new Map(users.map((x) => [x.id, x]));
   return rows.map((r) => ({
     id: r.id,
+    receiptNumber: r.receiptNumber,
+    reversal: reversals.get(r.id) ?? null,
     kind: r.kind,
     tenantId: r.tenantId,
     school: t.get(r.tenantId) ?? null,
@@ -128,7 +152,7 @@ export interface ListPaymentsQuery {
   kind?: "INSTITUTION" | "STUDENT_AI";
   gateway?: string;
   method?: OfflineMethod;
-  status?: "PENDING" | "COMPLETED" | "FAILED";
+  status?: "PENDING" | "COMPLETED" | "FAILED" | "REVERSED";
   tenantId?: string;
   q?: string;
   from?: Date;
@@ -155,7 +179,7 @@ export async function listPayments(q: ListPaymentsQuery) {
       select: { id: true },
       take: 200,
     });
-    where.OR = [{ reference: { contains: term, mode: "insensitive" } }, { transactionId: { contains: term, mode: "insensitive" } }, { tenantId: { in: tenants.map((x) => x.id) } }];
+    where.OR = [{ reference: { contains: term, mode: "insensitive" } }, { receiptNumber: { contains: term, mode: "insensitive" } }, { transactionId: { contains: term, mode: "insensitive" } }, { tenantId: { in: tenants.map((x) => x.id) } }];
   }
   const [total, rows] = await Promise.all([
     prisma.billingPayment.count({ where }),
@@ -169,7 +193,7 @@ export async function listPayments(q: ListPaymentsQuery) {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Find a student account by student ID (STD-…) or user id, in any school (never the platform tenant). */
-async function findStudent(ref: string) {
+export async function findStudent(ref: string) {
   const key = ref.trim();
   const user = await prisma.user.findFirst({
     where: { ...(UUID_RE.test(key) ? { id: key } : { uniqueId: { equals: key, mode: "insensitive" } }), role: { in: ["STUDENT", "ALUMNI"] }, isDeleted: false, tenant: NOT_PLATFORM },
@@ -303,7 +327,7 @@ export interface GrantStudentAiInput {
   note?: string;
 }
 
-export async function grantStudentAi(input: GrantStudentAiInput, actorId: string, req?: Request) {
+export async function grantStudentAi(input: GrantStudentAiInput, actorId: string, req?: Request, sale: { onPayment?: OnPaymentRecorded } = {}) {
   const { user, isCurrent, parents } = await findStudent(input.student);
   if (!isCurrent) throw ApiError.badRequest("The Student AI plan is only for current students", "STUDENT_NOT_ACTIVE");
   const settings = await getAiSettings();
@@ -319,6 +343,9 @@ export async function grantStudentAi(input: GrantStudentAiInput, actorId: string
   const now = new Date();
 
   const outcome = await prisma.$transaction(async (tx) => {
+    // One sale per student at a time: two receipts at once must give two periods, not one.
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR NO KEY UPDATE`;
+    if (input.payment) await assertReferenceUnused(input.payment, input.allowDuplicateReference, tx);
     const existing = await tx.studentAiSubscription.findUnique({ where: { studentId: user.id } });
     const running = !!existing && existing.tenantId === user.tenantId && existing.status === "ACTIVE" && existing.periodEnd > now;
     const data = {
@@ -332,8 +359,15 @@ export async function grantStudentAi(input: GrantStudentAiInput, actorId: string
     };
     const sub = await tx.studentAiSubscription.upsert({ where: { studentId: user.id }, create: { studentId: user.id, ...data }, update: data });
     const payment = input.payment
-      ? await recordOfflinePayment(tx, input.payment, { tenantId: user.tenantId, kind: "STUDENT_AI", studentId: user.id, actorId })
+      ? await recordOfflinePayment(tx, input.payment, {
+          tenantId: user.tenantId,
+          kind: "STUDENT_AI",
+          studentId: user.id,
+          actorId,
+          effect: { type: "STUDENT", periodEnd: sub.periodEnd.toISOString(), previousEnd: running ? existing!.periodEnd.toISOString() : null, sold: { unit: "MONTH", count: input.months } },
+        })
       : null;
+    if (payment) await sale.onPayment?.(tx, payment);
     return { sub, payment, extended: running, before: existing ? { status: existing.status, periodEnd: existing.periodEnd } : null };
   });
 

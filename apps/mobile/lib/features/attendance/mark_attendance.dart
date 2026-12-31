@@ -56,8 +56,9 @@ class ClassPickerScreen extends StatelessWidget {
               const SizedBox(height: 80),
               FriendlyEmpty(
                 area: Area.pine,
+                title: schoolTree ? context.tr('No classes have been created yet') : null,
                 message: context.tr(schoolTree
-                    ? 'No classes have been created yet'
+                    ? 'First add your classes under Classes & sections. Then come back here.'
                     : 'No class has been assigned to you yet. Please ask the school office.'),
               ),
             ]);

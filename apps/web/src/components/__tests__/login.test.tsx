@@ -58,7 +58,7 @@ describe("LoginForm", () => {
     expect(replace).toHaveBeenCalledWith("/principal");
   });
 
-  it("a wrong 2FA code says the code is wrong, not the ID or password", async () => {
+  it("at the code step a wrong code is called a wrong code, not a wrong password", async () => {
     login.mockResolvedValue({ kind: "2fa", twoFactorToken: "tmp" });
     verifyTwoFactor.mockRejectedValue(new ApiError("Invalid authentication code", 401, "2FA_INVALID_CODE"));
     renderForm();
@@ -66,8 +66,22 @@ describe("LoginForm", () => {
     const code = await screen.findByLabelText(/code/i, { selector: "input" });
     fireEvent.change(code, { target: { value: "000000" } });
     fireEvent.submit(code.closest("form")!);
-    expect(await screen.findByText(/that code is not correct/i)).toBeInTheDocument();
-    expect(screen.queryByText(/ID or password is not correct/i)).toBeNull();
+    expect(await screen.findByText(/That code is not correct/i)).toBeInTheDocument();
+    expect(screen.queryByText(/ID or password/i)).toBeNull();
+    // Still at the code step, with an empty box for the next try.
+    expect(screen.getByLabelText(/code/i, { selector: "input" })).toHaveValue("");
+  });
+
+  it("goes back to the first step when the code step has expired", async () => {
+    login.mockResolvedValue({ kind: "2fa", twoFactorToken: "tmp" });
+    verifyTwoFactor.mockRejectedValue(new ApiError("Two-factor session expired. Please log in again.", 401, "INVALID_2FA_TOKEN"));
+    renderForm();
+    fill("P-SCH1-0001", "secret123");
+    const code = await screen.findByLabelText(/code/i, { selector: "input" });
+    fireEvent.change(code, { target: { value: "123456" } });
+    fireEvent.submit(code.closest("form")!);
+    expect(await screen.findByText(/waited too long/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /log in/i })).toBeInTheDocument();
   });
 
   it("explains wrong credentials", async () => {

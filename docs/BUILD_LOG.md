@@ -153,6 +153,30 @@ Principal timetable, fees, exams and grading pages on web and mobile.
 - Tests: API 1,071, web 399 + 88 staff-flow + 102 live, browser 80, app 296 + the 374 above, shared 83, socket 6.
 - Not checked: a phone in the hand, real SMS (needs the gateway account), push while the app is closed (needs Firebase).
 
+## 2026-12-31 — Cash office: CASHIER and SUPER_CASHIER
+
+- Contract [CASH_OFFICE_CONTRACT.md](./CASH_OFFICE_CONTRACT.md); migration `20261231130000_cash_office`; API module `modules/cash`,
+  collecting side of `/fee` opened to the cashier; web `/cashier`, `/super-cashier`, cash office pages for principal, administration
+  and super admin; the same in the app.
+- Checked: API tests in `tests/cash` with exact sums, races and access limits; every flow in a real browser and through the
+  app's screens against the running API; an independent review of money and access.
+- Fixed on the way: a school lost its earlier paid plan when a renewal's receipt was taken back; two sales at once gave one
+  period; a cashier with an open drawer could be switched off; a lost connection could record a payment twice from the app.
+- Not checked: a phone in the hand, a real printer. Until an SMS gateway is connected, give a new cashier a temporary password.
+
+## 2026-12-31 — Every screen checked against the plan
+
+All screens of every role, website and app, were compared with the 16 plan sections and `docs/DESIGN_SYSTEM.md`, on demo data and
+as the first customer of an empty platform. What was wrong and is fixed is listed in the changelog under 2.5.0; the worst were a
+new school that could not add its own teachers, table buttons cut off on laptops, "all done" on empty accounts, and scheduled
+jobs that never ran when `CRON_TIMEZONE` was blank.
+
+- Tests on the final code: API 1,171, website 570 (plus 88 + 102 against the running API), browser walks 54, app 410.
+- Not checked: a phone in the hand, real SMS and push, a running video room, a moving van on a real map. Keyboard-only use and
+  tablet width were only sampled.
+- Left to the owner, because the plan does not say: may a teacher post notices to the noticeboard, and which platform-wide
+  settings the super admin should have beyond the present ones.
+
 ## Needs the owner
 
 Everything below already works in the code with a **mock** (messages are printed in the server log,

@@ -54,6 +54,8 @@ NotificationStyle notificationStyleFor(Json n) {
         ? _style(Area.coral, Icons.volunteer_activism_rounded, 'Mentorship')
         : _style(Area.indigo, Icons.diversity_3_rounded, 'Alumni');
   }
+  if (kind == 'cash-session') return _style(Area.marigold, Icons.point_of_sale_rounded, 'Cash drawer');
+  if (kind == 'cash-reversal') return _style(Area.marigold, Icons.undo_rounded, 'Receipt taken back');
   if (kind.startsWith('library')) return _style(Area.clay, Icons.local_library_rounded, 'Library');
   if (kind.startsWith('canteen')) return _style(Area.clay, Icons.restaurant_rounded, 'Canteen');
   if (kind.startsWith('live_class') || kind.startsWith('live-class')) return _style(Area.teal, Icons.videocam_rounded, 'Online classes');

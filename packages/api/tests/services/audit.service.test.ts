@@ -1,4 +1,5 @@
 import { app, request, prisma, loginAs, createTenant } from "../helpers";
+import { trailSkips } from "../../src/middleware/auditLog";
 import { createAuditLog, getAuditLogs, normalizeAuditAction, recordAudit, redactForAudit } from "../../src/services/audit.service";
 
 const settle = () => new Promise((r) => setTimeout(r, 150));
@@ -54,5 +55,21 @@ describe("audit trail middleware", () => {
     await request(app).patch("/api/v1/notifications/read-all").set(s.auth);
     await settle();
     expect(await prisma.auditLog.count({ where: { userId: s.user.id } })).toBe(0);
+  });
+
+  it("writes one row for one deed: no echo of a change the service recorded itself, nothing for previews and ad views", async () => {
+    const owner = await loginAs("SUPER_ADMIN");
+    const school = await createTenant();
+    const sa = "/api/v1/super-admin";
+    expect((await request(app).post(`${sa}/announcements/preview`).set(owner.auth).send({ filters: {} })).status).toBe(200);
+    expect((await request(app).patch(`${sa}/schools/${school.id}/status`).set(owner.auth).send({ status: "SUSPENDED", reason: "test", notify: false })).status).toBe(200);
+    await settle();
+
+    const logs = await prisma.auditLog.findMany({ where: { userId: owner.user.id } });
+    expect(logs.map((l) => [l.action, l.entityType])).toEqual([["SUSPEND", "Tenant"]]);
+    expect(logs[0]).toMatchObject({ tenantId: school.id, severity: "HIGH", newValues: { status: "SUSPENDED" } });
+
+    expect(["/api/v1/advertisement/abc/impression", "/api/v1/super-admin/advertisements/audience-preview", "/api/v1/advertisement/abc/click", "/api/v1/users/me/preferences"].map(trailSkips)).toEqual([true, true, true, true]);
+    expect(["/api/v1/super-admin/schools", "/api/v1/super-admin/advertisements", "/api/v1/users/me"].map(trailSkips)).toEqual([false, false, false]);
   });
 });

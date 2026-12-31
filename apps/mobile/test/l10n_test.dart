@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:acadivo/constants/shared_contract.dart';
+import 'package:acadivo/features/cash/cash_common.dart';
 import 'package:acadivo/features/common/widgets.dart';
 import 'package:acadivo/features/notifications/notifications_screen.dart';
 import 'package:acadivo/l10n/l10n.dart';
@@ -105,6 +106,21 @@ void main() {
       'Use at least 8 characters', 'Add at least one letter', 'Add a number (0-9)',
       'No internet connection.', 'The connection is too slow. Please try again.', 'Please sign in again.',
       'Student ID', 'Parent ID', 'Teacher ID',
+      // Cash office: words that reach the screen through a function or a table.
+      for (final m in [...feePayMethods, ...planPayMethods]) m.$2,
+      for (final m in ['CASH', 'BANK_TRANSFER', 'JAZZCASH', 'EASYPAYSA', 'EASYPAISA', 'CHEQUE', 'CARD', 'ONLINE', 'OTHER']) payMethodLabel(m),
+      for (final s in ['FEE', 'CANTEEN_TOPUP', 'LIBRARY_FINE', 'PLAN_PAYMENT', 'OTHER_INCOME', 'EXPENSE', 'BANK_DEPOSIT', 'REFUND', 'REVERSAL']) cashSourceLabel(s),
+      for (final s in ['OPEN', 'CLOSED', 'CONFIRMED']) drawerStatus(s).$1,
+      for (final s in ['PENDING', 'APPROVED', 'REJECTED']) reversalStatus(s).$1,
+      for (final d in [-5, -1, 0, 1, 12, null]) planEndWords(d).$1,
+      for (final d in [-50, 0, 50]) differenceWords(d).$1,
+      counterPaymentProblem(method: 'CASH', reference: '', drawerOpen: false)!,
+      counterPaymentProblem(method: 'CHEQUE', reference: '', drawerOpen: true)!,
+      notificationStyleFor({'data': {'kind': 'cash-session'}}).label,
+      notificationStyleFor({'data': {'kind': 'cash-reversal'}}).label,
+      'Cashiers', 'Super cashiers', 'Free', 'Basic', 'Standard', 'Premium',
+      'All', 'Schools', 'Students', 'Ending soon', 'Ended', 'Paid', 'Expense', 'Bank deposit', 'Refund', 'Monthly', 'Yearly',
+      'First name', 'Last name', 'Mobile number', 'Email', 'Temporary password', 'Create account', 'Waiting for you to confirm', 'Open now', 'Confirmed',
     };
     final missing = dynamicKeys.where((k) => !urduStrings.containsKey(k)).toList()..sort();
     expect(missing, isEmpty, reason: 'Add these to lib/l10n/ur.dart:\n${missing.join('\n')}');

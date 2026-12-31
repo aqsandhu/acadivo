@@ -1,17 +1,21 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { BarChart3, Bell, Building2, LogIn, MapPin, MessageCircle, Sparkles, TrendingUp, UserCheck, UserX, Users } from "lucide-react";
+import Link from "next/link";
+import { BarChart3, Bell, Building2, LogIn, MapPin, MessageCircle, Plus, Sparkles, TrendingUp, UserCheck, UserX, Users } from "lucide-react";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
 import { asList, pickNum } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { useAuth } from "@/lib/auth/AuthProvider";
+import { hasPermission } from "@/lib/auth/roles";
 import { AREA, areaColor, type Area } from "@/lib/areas";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { provinceKey } from "@/lib/pakistan";
 import { cn } from "@/lib/utils";
 import { AreaChart, BarChart, ChartEmpty, DonutChart, ProgressBar } from "@/components/charts/charts";
+import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -21,7 +25,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { rich, roleArea, slot, SectionTitle, tierArea, TIERS } from "../_parts";
 
 type Period = "7d" | "30d" | "90d" | "1y";
-const ROLE_ORDER = ["STUDENT", "PARENT", "TEACHER", "PRINCIPAL", "ADMIN", "DRIVER", "ALUMNI"];
+const ROLE_ORDER = ["STUDENT", "PARENT", "TEACHER", "PRINCIPAL", "ADMIN", "CASHIER", "DRIVER", "ALUMNI"];
 
 /** One plain sentence of the summary, with its numbers standing out. */
 function Say({ icon, area, children }: { icon: ReactNode; area: Area; children: ReactNode }) {
@@ -39,6 +43,7 @@ const Num = ({ children }: { children: ReactNode }) => <strong className="font-d
 export default function AnalyticsPage() {
   const { t, tx } = useI18n();
   const f = useFormat();
+  const { user } = useAuth();
   const [period, setPeriod] = useState<Period>("30d");
   const q = useApi<Rec>(E.superAdmin.analytics, { period });
   const d = q.data;
@@ -95,6 +100,24 @@ export default function AnalyticsPage() {
       {q.error && !d ? (
         <div className="surface">
           <ErrorState error={q.error} onRetry={() => void q.reload()} />
+        </div>
+      ) : d && !loading && pickNum(d, "schools.total") === 0 ? (
+        // A platform without schools has nothing to chart: one calm card instead of ten empty panels.
+        <div className="surface" data-testid="analytics-fresh">
+          <EmptyState
+            area="indigo"
+            title={t("platform.analytics.freshTitle")}
+            description={t("platform.analytics.freshBody")}
+            action={
+              hasPermission(user?.permissions, "SCHOOLS_MANAGE") ? (
+                <Button asChild>
+                  <Link href="/super-admin/schools?onboard=1">
+                    <Plus /> {t("platform.schools.onboard")}
+                  </Link>
+                </Button>
+              ) : undefined
+            }
+          />
         </div>
       ) : (
         <div className={cn("space-y-8 transition-opacity", q.loading && !loading && "opacity-70")}>

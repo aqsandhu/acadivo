@@ -11,6 +11,8 @@ export enum UserRole {
   PARENT = "PARENT",
   DRIVER = "DRIVER",
   ALUMNI = "ALUMNI",
+  CASHIER = "CASHIER",
+  SUPER_CASHIER = "SUPER_CASHIER",
 }
 
 export interface User {

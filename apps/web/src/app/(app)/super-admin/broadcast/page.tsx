@@ -27,13 +27,13 @@ import { useToast } from "@/components/ui/toaster";
 import { ChoiceCard, MoreOptions, SectionTitle, StepCard } from "../_parts";
 
 const CHANNELS = ["IN_APP", "PUSH", "SMS", "EMAIL"] as const;
-const ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"] as const;
+const ROLES = ["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "CASHIER", "ALUMNI"] as const;
 const TYPES = ["SCHOOL", "COLLEGE", "UNIVERSITY"] as const;
 const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"] as const;
 const CATEGORIES = ["GENERAL", "EXAM", "HOLIDAY", "EVENT"] as const;
 
 export default function BroadcastPage() {
-  const { t, tx } = useI18n();
+  const { t, tx, locale } = useI18n();
   const f = useFormat();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
@@ -127,6 +127,10 @@ export default function BroadcastPage() {
       body: (
         <>
           <strong className="block font-semibold text-foreground">{title}</strong>
+          {/* SMS and email reach people outside the app (and SMS costs money): name the ways before the last tap. */}
+          <span className="block" data-testid="bc-confirm-channels">
+            {t("platform.broadcast.confirmBy", { ways: channels.map((c) => t(`platform.broadcast.${c}` as "platform.broadcast.IN_APP")).join(locale === "ur" ? "، " : ", ") })}
+          </span>
           {t("platform.broadcast.confirmBody")}
         </>
       ),

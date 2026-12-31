@@ -80,6 +80,10 @@ export default function StudentDashboard() {
   const nextIdx = today.findIndex((c) => nowMin < toMin(c.startTime));
   const hwLate = pickNum(d, "homework.overdue");
   const hwTodo = pickNum(d, "homework.pending");
+  // "Well done!" is praise for finished work; a new student with no homework at all gets a plain fact instead.
+  const hwEver = hwTodo + hwLate + pickNum(d, "homework.submitted") > 0;
+  const noBills = pickNum(d, "fees.totalBilled") === 0 && pickNum(d, "fees.outstanding") === 0;
+  const attDays = pickNum(d, "attendance.total");
   const attToday = (d?.attendance as Rec | undefined)?.today as Rec | null | undefined;
   const restDay = restDayToday(d);
   const attStatus = attToday ? String(attToday.status) : "";
@@ -135,7 +139,7 @@ export default function StudentDashboard() {
         </div>
       ) : (
         <div className="space-y-6">
-          <NeedsYou items={needs} loading={loading} allDone={hwTodo > 0 ? t("family.home.myNothingUrgent") : t("family.home.myAllDone")} />
+          <NeedsYou items={needs} loading={loading} allDone={hwTodo > 0 ? t("family.home.myNothingUrgent") : hwEver ? t("family.home.myAllDone") : t("family.home.myNoHomeworkYet")} />
 
           <section aria-labelledby="today-lessons" data-testid="today-lessons">
             <div className="mb-3 flex items-center justify-between gap-3">
@@ -231,7 +235,7 @@ export default function StudentDashboard() {
                   <ListSkeleton rows={2} />
                 </div>
               ) : upcoming.length === 0 ? (
-                <Tick>{t("family.home.myAllDone")}</Tick>
+                hwEver ? <Tick>{t("family.home.myAllDone")}</Tick> : <p className="px-3 pb-3 text-sm text-muted-foreground">{t("family.home.myNoHomeworkYet")}</p>
               ) : (
                 <ul>
                   {upcoming.map((h) => {
@@ -303,7 +307,7 @@ export default function StudentDashboard() {
               area="leaf"
               icon={<CalendarCheck />}
               label={t("family.sdash.attendanceMonth")}
-              value={f.percent(pickNum(d, "attendance.percentage"))}
+              value={attDays > 0 ? f.percent(pickNum(d, "attendance.percentage")) : "–"}
               hint={attStatus in TODAY_SAYS ? t(TODAY_SAYS[attStatus as keyof typeof TODAY_SAYS]) : attToday ? undefined : restDay ? (restDay.holidayName ? t("family.home.holidayToday", { name: shown.holiday(restDay.holidayName) }) : t("family.home.noSchoolToday")) : t("family.home.todayNotMarked")}
               href="/student/attendance"
             />
@@ -316,7 +320,7 @@ export default function StudentDashboard() {
               hint={`${t("family.sdash.answered", { n: f.number(pickNum(d, "questions.answered")) })} · ${t("family.sdash.waiting", { n: f.number(pickNum(d, "questions.open")) })}`}
               href="/student/questions"
             />
-            <StatCard loading={loading} area="marigold" icon={<Wallet />} label={t("family.sdash.feesDue")} value={f.money(pickNum(d, "fees.outstanding"))} hint={pickNum(d, "fees.outstanding") > 0 ? t("family.home.tellParents") : t("family.home.feePaid")} href="/student/fees" />
+            <StatCard loading={loading} area="marigold" icon={<Wallet />} label={t("family.sdash.feesDue")} value={f.money(pickNum(d, "fees.outstanding"))} hint={pickNum(d, "fees.outstanding") > 0 ? t("family.home.tellParents") : noBills ? t("family.home.noBillsYet") : t("family.home.feePaid")} href="/student/fees" />
           </StatGrid>
 
           {reports.length > 0 && (

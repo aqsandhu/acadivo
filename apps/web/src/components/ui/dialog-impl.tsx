@@ -5,6 +5,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import { onQuietStep, stepBackQuietly } from "@/lib/hooks/quietHistory";
 
 import type { ModalProps } from "./dialog";
 
@@ -15,7 +16,9 @@ import type { ModalProps } from "./dialog";
  *  - closing by hand (X, Escape, outside tap) walks that step back first, then closes, so a page that
  *    tidies its address on close never races with the history;
  *  - a dialog taken away by its page (after Save) has its left-over step removed a moment later, unless
- *    the page has already moved on; a left-over step met later is skipped.
+ *    the page has already moved on; a left-over step met later is skipped;
+ *  - a step back that we ask for ourselves (closing by hand, tidying) is a "quiet" one: the framework's
+ *    router does not hear of it and so cannot drop a page that is still loading (lib/hooks/quietHistory.ts).
  */
 const HISTORY_FLAG = "acadivoDialog";
 type LiveDialog = { id: string; close: () => void };
@@ -35,7 +38,7 @@ function settle() {
   const flag = topFlag();
   if (flag && !isLive(flag)) {
     tidying = true;
-    window.history.back();
+    stepBackQuietly();
   }
 }
 
@@ -81,6 +84,8 @@ function useBackCloses(open: boolean, onOpenChange: (open: boolean) => void) {
     if (!open) return;
     if (!listening) {
       window.addEventListener("popstate", onPopState);
+      // Our own steps back are kept from the router (lib/hooks/quietHistory.ts) and arrive here.
+      onQuietStep(onPopState);
       listening = true;
     }
     const me: LiveDialog = { id, close: () => closeRef.current(false) };
@@ -95,7 +100,7 @@ function useBackCloses(open: boolean, onOpenChange: (open: boolean) => void) {
   }, [open, id]);
   /** Closed by hand: first step back in the history; the popstate handler then closes the dialog. */
   return React.useCallback(() => {
-    if (topFlag() === id) window.history.back();
+    if (topFlag() === id) stepBackQuietly();
     else closeRef.current(false);
   }, [id]);
 }
@@ -117,13 +122,28 @@ const sizes = { sm: "sm:max-w-md", md: "sm:max-w-lg", lg: "sm:max-w-2xl", xl: "s
 export function RadixModal({ open, onOpenChange, title, description, children, footer, size = "md" }: ModalProps) {
   const { t, dir } = useI18n();
   const dismiss = useBackCloses(open, onOpenChange);
+  // What had the focus when the dialog opened (the button that opened it). Radix only hands the focus
+  // back to its own <Trigger>, which these dialogs do not use: without this a keyboard user was left
+  // at the top of the page after Esc.
+  const opener = React.useRef<HTMLElement | null>(null);
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(o) => (o ? onOpenChange(true) : dismiss())}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[hsl(var(--shadow-color)/0.45)] backdrop-blur-[3px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
           dir={dir}
-          onOpenAutoFocus={focusFirstField}
+          onOpenAutoFocus={(e) => {
+            const el = document.activeElement;
+            opener.current = el instanceof HTMLElement && el !== document.body ? el : null;
+            focusFirstField(e);
+          }}
+          onCloseAutoFocus={(e) => {
+            const el = opener.current;
+            opener.current = null;
+            if (!el?.isConnected) return;
+            e.preventDefault();
+            el.focus({ preventScroll: true });
+          }}
           className={cn(
             "fixed inset-x-0 bottom-0 z-50 flex max-h-[92vh] supports-[height:100dvh]:max-h-[92dvh] w-full flex-col rounded-t-3xl border bg-card text-card-foreground shadow-lift outline-none",
             "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-bottom-8 data-[state=closed]:fade-out-0",

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Activity, BadgeCheck, Ban, Bot, Building2, CalendarClock, ChevronRight, CreditCard, Hourglass, Megaphone, MessageCircle, Plus, Receipt, Search, Send, ShieldAlert, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { E } from "@/lib/api/endpoints";
@@ -23,7 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { PlanPill, roleArea, SchoolMark, SectionTitle, TIERS, tierArea } from "./_parts";
 
-const ROLE_ORDER = ["STUDENT", "PARENT", "TEACHER", "ADMIN", "PRINCIPAL", "DRIVER", "ALUMNI"];
+const ROLE_ORDER = ["STUDENT", "PARENT", "TEACHER", "ADMIN", "PRINCIPAL", "CASHIER", "DRIVER", "ALUMNI"];
 const roleRank = (role: string) => {
   const i = ROLE_ORDER.indexOf(role);
   return i < 0 ? ROLE_ORDER.length : i;
@@ -88,13 +89,21 @@ export default function SuperAdminDashboard() {
   const series = asList<Rec>(growth.data?.growth?.users).map((p) => ({ label: f.dayMonth(p.date), value: Number(p.count) || 0 }));
   const newUsers = pickNum(growth.data, "users.newInRange");
   const recent = asList<Rec>(d?.recentSchools);
+  // A brand-new platform: no school yet. Zeros and "all in order" say nothing; show the way in instead.
+  const fresh = canView && !loading && Boolean(d) && totalSchools === 0;
+  const firstSteps: { key: string; need: SuperAdminPermission; area: "pine" | "marigold" | "slate"; icon: ReactNode; title: string; hint: string; href: string }[] = [
+    { key: "school", need: "SCHOOLS_MANAGE", area: "pine", icon: <Building2 />, title: t("platform.dash.step1"), hint: t("platform.dash.step1Hint"), href: "/super-admin/schools?onboard=1" },
+    { key: "plans", need: "SUBSCRIPTIONS_MANAGE", area: "marigold", icon: <CreditCard />, title: t("platform.dash.step2"), hint: t("platform.dash.step2Hint"), href: "/super-admin/subscriptions" },
+    { key: "team", need: "SUPER_ADMINS_MANAGE", area: "slate", icon: <ShieldCheck />, title: t("platform.dash.step3"), hint: t("platform.dash.step3Hint"), href: "/super-admin/team" },
+  ];
+  const steps = firstSteps.filter((x) => can(x.need));
 
   return (
     <div className="page-container">
       <Hero
-        subtitle={t("platform.dash.subtitle")}
+        subtitle={canView ? t("platform.dash.subtitle") : t("platform.dash.subtitleLimited")}
         context={
-          canView && d ? (
+          canView && d && !fresh ? (
             <>
               <Building2 className="h-3.5 w-3.5" aria-hidden />
               <span>{t("platform.dash.heroContext", { schools: f.number(totalSchools), users: f.number(totalUsers) })}</span>
@@ -112,7 +121,48 @@ export default function SuperAdminDashboard() {
         }
       />
       <div className="space-y-6">
-        {canView && (q.error && !d ? null : <NeedsYou items={needs} loading={loading} allDone={t("platform.dash.allDone")} />)}
+        {fresh && steps.length > 0 ? (
+          <section className="surface overflow-hidden" data-testid="sa-first-steps" aria-labelledby="sa-first-title">
+            <div className={cn("flex items-start gap-3.5 p-5 pb-4", AREA.pine.wash)}>
+              <AreaIcon area="pine" solid size={48}>
+                <Sparkles />
+              </AreaIcon>
+              <div className="min-w-0">
+                <h2 id="sa-first-title" className="font-display text-lg font-semibold leading-snug">
+                  {t("platform.dash.firstTitle")}
+                </h2>
+                <p className="mt-0.5 text-sm text-muted-foreground">{t("platform.dash.firstBody")}</p>
+              </div>
+            </div>
+            <ol className="divide-y border-t">
+              {steps.map((st, i) => (
+                <li key={st.key}>
+                  <Link href={st.href} className="group flex min-h-[72px] items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-muted/50 sm:px-5">
+                    <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted font-display text-sm font-semibold ltr-nums">
+                      {f.number(i + 1)}
+                    </span>
+                    <span className="hidden sm:block">
+                      <AreaIcon area={st.area} size={42}>
+                        {st.icon}
+                      </AreaIcon>
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium leading-snug">{st.title}</span>
+                      <span className="mt-0.5 block text-[13px] text-muted-foreground">{st.hint}</span>
+                    </span>
+                    {i === 0 ? (
+                      <span className="shrink-0 rounded-full bg-primary px-3.5 py-1.5 text-[13px] font-semibold text-primary-foreground transition-transform group-active:scale-95">{t("platform.dash.startHere")}</span>
+                    ) : (
+                      <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden />
+                    )}
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ) : (
+          canView && (q.error && !d ? null : <NeedsYou items={needs} loading={loading} allDone={t("platform.dash.allDone")} />)
+        )}
 
         {jobs.length > 0 && (
           <section aria-labelledby="sa-jobs">
@@ -126,9 +176,20 @@ export default function SuperAdminDashboard() {
         )}
 
         {!canView ? (
-          <div className="surface">
-            <EmptyState icon={<ShieldAlert className="h-7 w-7" />} title={t("platform.dash.limitedAccess")} description={t("platform.dash.limitedAccessBody")} />
-          </div>
+          jobs.length > 0 ? (
+            <p className="flex items-start gap-2.5 rounded-2xl border bg-card px-4 py-3 text-sm text-muted-foreground" data-testid="sa-limited">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+              <span>{t("platform.dash.limitedNote")}</span>
+            </p>
+          ) : (
+            <div className="surface">
+              <EmptyState icon={<ShieldAlert className="h-7 w-7" />} title={t("platform.dash.limitedAccess")} description={t("platform.dash.limitedNone")} />
+            </div>
+          )
+        ) : fresh ? (
+          <p className="px-1 text-sm text-muted-foreground" data-testid="sa-fresh-note">
+            {t("platform.dash.freshNote")}
+          </p>
         ) : q.error && !d ? (
           <div className="surface">
             <ErrorState error={q.error} onRetry={() => void q.reload()} />
@@ -231,7 +292,7 @@ export default function SuperAdminDashboard() {
                 </Link>
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {pending + suspended + inactive === 0 ? (
-                    !loading && (
+                    !loading && totalSchools > 0 && (
                       <Badge tone="success">
                         <BadgeCheck className="h-3.5 w-3.5" aria-hidden /> {t("platform.dash.allActive")}
                       </Badge>

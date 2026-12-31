@@ -81,6 +81,8 @@ export async function sendPasswordResetLink(to: string, token: string, name: str
     record("email", to, `reset-token:${token}`);
     return true;
   }
+  // Development only, like the texted codes above: the mock mailer prints the subject, not the link.
+  if (isDevLike()) logger.info(`[Reset link dev] ${to} → /reset-password?token=${token}`);
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const email = require("../../utils/email");

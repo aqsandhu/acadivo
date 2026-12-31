@@ -17,6 +17,10 @@ import '../ai/billing_screens.dart';
 import '../alumni/alumni_screens.dart';
 import '../transport/transport_screens.dart';
 import '../canteen/canteen_screens.dart';
+import '../cash/cash_desk.dart';
+import '../cash/cash_drawer.dart';
+import '../cash/cash_office.dart';
+import '../cash/plan_desk.dart';
 import '../library/library_screens.dart';
 import '../live/live_class_screens.dart';
 import '../ptm/ptm_screens.dart';
@@ -39,6 +43,7 @@ import '../results/results_admin.dart';
 import '../results/results_screen.dart';
 import '../school/school_setup.dart';
 import '../superadmin/manual_billing_screens.dart';
+import '../superadmin/oversight_screens.dart';
 import '../superadmin/plans_screens.dart';
 import '../superadmin/super_screens.dart';
 import '../superadmin/team_screens.dart';
@@ -169,8 +174,6 @@ Widget _needsChild(BuildContext context) => Scaffold(
 /// Features for [user]. For a parent, [child] is the selected child
 /// (`{id, firstName, lastName}`); for a super admin, [permissions] are the
 /// sub-permissions they hold (`null` = owner / everything).
-/// Marks a super-admin feature only the platform owner sees.
-const ownerOnly = 'OWNER_ONLY';
 
 /// Principal + administration: pick a class, see its week, tap to add or change a period.
 /// The server refuses clashes; the editor shows why.
@@ -228,6 +231,10 @@ Feature _staffPtm() =>
 /// Phase 2 (P2-C): school van tracking + alumni network (free for every school).
 Feature _fleetFeature() =>
     Feature('transport', trKey('School vans'), (_) => const FleetScreen());
+
+/// The office's side of the cash office (principal, administration): the day book, drawers to
+/// confirm, take-back requests and the cashier accounts.
+Feature _cashOffice() => Feature('cash-office', trKey('Cash office'), (_) => const CashOfficeScreen());
 Feature _alumniReview() =>
     Feature('alumni', trKey('Alumni network'), (_) => const AlumniReviewScreen());
 
@@ -313,10 +320,12 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, 
         Feature(
             'people',
             trKey('People'),
-            (_) => const DirectoryScreen(tabs: [
+            // The principal adds teachers, students and office staff here, as on the website.
+            (_) => const DirectoryScreen(canCreate: true, canCreateStaff: true, tabs: [
                   (label: 'Teachers', path: ApiConstants.principalTeachers, role: RoleNames.teacher),
                   (label: 'Students', path: ApiConstants.principalStudents, role: RoleNames.student),
                   (label: 'Parents', path: ApiConstants.principalParents, role: RoleNames.parent),
+                  (label: 'Office', path: ApiConstants.adminStaff, role: RoleNames.admin),
                 ])),
         Feature('notices', trKey('Noticeboard'), (_) => const NoticeboardScreen()),
         Feature('attendance', trKey('School attendance'), (c) => ReportPage(title: c.tr('School attendance'), path: ApiConstants.principalAttendanceReport)),
@@ -338,6 +347,7 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, 
         _staffPtm(),
         _fleetFeature(),
         _alumniReview(),
+        _cashOffice(),
       ];
 
     case UserRole.admin:
@@ -349,6 +359,7 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, 
                   (label: 'Students', path: ApiConstants.adminStudents, role: RoleNames.student),
                   (label: 'Teachers', path: ApiConstants.adminTeachers, role: RoleNames.teacher),
                   (label: 'Parents', path: ApiConstants.adminParents, role: RoleNames.parent),
+                  (label: 'Office', path: ApiConstants.adminStaff, role: RoleNames.admin),
                 ])),
         // "New admission": short enough for a tile in Urdu («نیا داخلہ»); the form itself is titled "Add student".
         Feature('new-student', trKey('New admission'), (_) => const CreateStudentScreen()),
@@ -372,6 +383,7 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, 
         _staffPtm(),
         _fleetFeature(),
         _alumniReview(),
+        _cashOffice(),
       ];
 
     case UserRole.superAdmin:
@@ -392,9 +404,20 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, 
             permission: 'SUBSCRIPTIONS_MANAGE'),
         Feature('ai-pricing', trKey('AI models & pricing'), (_) => const SuperAiSettingsScreen(),
             permission: 'SUBSCRIPTIONS_MANAGE'),
-        // Owner only (`permissions == null`): who else is a super admin and what they may do.
+        // The platform's cash office: plan payments only. The cashier accounts need SUPER_ADMINS_MANAGE.
+        Feature('cash-office', trKey('Cash office'),
+            (_) => CashOfficeScreen(canManageAccounts: permissions == null || permissions.contains('SUPER_ADMINS_MANAGE')),
+            permission: 'SUBSCRIPTIONS_MANAGE'),
+        // The website's Platform group, in its order: all users, the team, the audit log.
+        Feature('all-users', trKey('All users'), (_) => const AllUsersScreen(),
+            permission: 'USERS_DATA_VIEW'),
+        // Who else is a super admin and what they may do: the owner, and (as on the website and in
+        // the API) a helper who holds SUPER_ADMINS_MANAGE. The server lets such a helper grant only
+        // what they hold themselves, and never touch the owner, another manager or their own account.
         Feature('team', trKey('Super admin team'), (_) => const SuperAdminsScreen(),
-            permission: ownerOnly),
+            permission: 'SUPER_ADMINS_MANAGE'),
+        Feature('audit', trKey('Audit log'), (_) => const AuditLogScreen(),
+            permission: 'AUDIT_VIEW'),
       ];
       return permissions == null ? all : all.where((f) => permissions.contains(f.permission)).toList();
 
@@ -411,6 +434,25 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, 
         Feature('alumni-jobs', trKey('Jobs & internships'), (_) => const AlumniJobsScreen(canPost: true)),
         Feature('alumni-mentorship', trKey('Mentorship'), (_) => const MentorInboxScreen()),
         Feature('alumni-profile', trKey('My alumni profile'), (_) => const AlumniProfileScreen()),
+      ];
+
+    // The school's cash desk: takes and records money, never changes what is owed.
+    case UserRole.cashier:
+      return [
+        Feature('cash-collect', trKey('Take a fee'), (_) => const TakeFeeScreen()),
+        Feature('cash-dues', trKey('Unpaid fees'), (_) => const CashDuesScreen()),
+        Feature('cash-receipts', trKey('Receipts'), (_) => const CashReceiptsScreen()),
+        Feature('cash-other', trKey('Canteen and library'), (_) => const CashOtherScreen()),
+        Feature('cash-drawer', trKey('Cash drawer'), (_) => const CashDrawerScreen()),
+      ];
+
+    // Acadivo's own cash desk: plans bought from Acadivo only, never a school's fees.
+    case UserRole.superCashier:
+      return [
+        Feature('plan-receive', trKey('Receive payment'), (_) => const PlanReceiveScreen()),
+        Feature('plan-payments', trKey('Plan payments'), (_) => const PlanPaymentsScreen()),
+        Feature('plan-schools', trKey("Schools' plans"), (_) => const SchoolPlansScreen()),
+        Feature('cash-drawer', trKey('Cash drawer'), (_) => const CashDrawerScreen()),
       ];
 
     case UserRole.unknown:

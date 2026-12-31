@@ -258,6 +258,11 @@ export async function seedPhase2(ctx: Phase2Context): Promise<Phase2Summary> {
     }
   }
 
+
+  // ── Cash office (last, so the phone numbers of the accounts above never move) ──
+  const cashier = await ctx.mkUser("CASHIER", { firstName: karachi ? "Shabana" : "Asad", lastName: karachi ? "Soomro" : "Mehmood", gender: karachi ? "FEMALE" : "MALE", email: `cash@${ctx.domain}` });
+  ctx.accounts.push({ role: "CASHIER", school: code, uniqueId: cashier.uniqueId, name: `${cashier.firstName} ${cashier.lastName}`, phone: cashier.phone, email: cashier.email });
+
   return { driver: driver.uniqueId, alumni: alumni.map((a) => a.uniqueId), books: BOOKS.length, loans: loanSpec.length + 2, canteenItems: items.length, canteenOrders: orders, wallets: walletStudents.length, ptmSlots: slots.length, liveClasses, riders: riders.length };
 }
 

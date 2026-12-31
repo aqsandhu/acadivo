@@ -7,7 +7,7 @@
  * works. The mobile app does the same with background GPS.
  */
 import { useMemo, useState } from "react";
-import { AlertTriangle, Bus, Check, Clock, Loader2, LocateFixed, LogIn, LogOut, MapPin, Navigation, RotateCcw, School, Smartphone, StopCircle, Sunrise, User, UserX } from "lucide-react";
+import { AlertTriangle, Bus, Check, Clock, Loader2, LocateFixed, LogIn, LogOut, MapPin, Navigation, RotateCcw, Route as RouteIcon, School, Smartphone, StopCircle, Sunrise, User, UserX } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
@@ -147,6 +147,11 @@ export function DriverHome() {
                       </p>
                     </div>
                   </div>
+                  {v.routes.length === 0 && (
+                    <div data-testid="van-no-route" className="rounded-2xl border border-dashed border-border bg-card p-4">
+                      <EmptyState compact area="marigold" icon={<RouteIcon className="h-6 w-6" aria-hidden />} title={t("transport.driverHome.noRoute")} description={t("transport.driverHome.noRouteHint")} />
+                    </div>
+                  )}
                   {v.routes.map((r) => (
                     <RouteCard key={r.id} vehicleId={v.id} route={r} reload={home.reload} onStarted={() => setSummary(null)} />
                   ))}
@@ -386,7 +391,7 @@ function TripConsole({ trip, intervalSeconds, reload, onEnded }: { trip: ActiveT
         </div>
         <div className="mt-4">
           <div className="flex items-baseline justify-between gap-3 text-sm font-medium">
-            <span>{left > 0 ? t(left === 1 ? "transport.driverHome.leftOne" : "transport.driverHome.left", { n: left }) : t("transport.driverHome.allMarked")}</span>
+            <span>{left > 0 ? t("transport.driverHome.left", { n: left }) : t("transport.driverHome.allMarked")}</span>
             <span className="opacity-90">{t("transport.driverHome.progress", { done: marked, total })}</span>
           </div>
           <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-white/25" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={marked} aria-label={t("transport.driverHome.progress", { done: marked, total })}>
@@ -478,7 +483,7 @@ function EndDialog({ open, onOpenChange, pickup, waiting, boarded, busy, endLabe
           <span aria-hidden className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px]", safe ? "bg-success/[.14] text-[hsl(var(--success-ink))]" : "bg-warning/20 text-[hsl(var(--warning-ink))]")}>
             {safe ? <Check className="h-5 w-5" strokeWidth={2.5} /> : <AlertTriangle className="h-5 w-5" />}
           </span>
-          <span className="min-w-0">{safe ? t(`transport.driverHome.endTitle.${pickup ? "PICKUP" : "DROP"}`) : t(unmarked === 1 ? "transport.driverHome.endUnmarkedTitleOne" : "transport.driverHome.endUnmarkedTitle", { n: unmarked })}</span>
+          <span className="min-w-0">{safe ? t(`transport.driverHome.endTitle.${pickup ? "PICKUP" : "DROP"}`) : t("transport.driverHome.endUnmarkedTitle", { n: unmarked })}</span>
         </span>
       }
       footer={
@@ -504,8 +509,8 @@ function EndDialog({ open, onOpenChange, pickup, waiting, boarded, busy, endLabe
       }
     >
       <div className="space-y-2 text-[15px] leading-relaxed">
-        {!safe && <p className="rounded-2xl bg-warning/10 px-4 py-3">{pickup ? t(waiting === 1 ? "transport.driverHome.endPickupWaitingOne" : "transport.driverHome.endPickupWaiting", { n: waiting }) : t(unmarked === 1 ? "transport.driverHome.endDropUnmarkedOne" : "transport.driverHome.endDropUnmarked", { n: unmarked })}</p>}
-        {pickup && boarded > 0 && <p className="rounded-2xl bg-muted/60 px-4 py-3">{t(boarded === 1 ? "transport.driverHome.endPickupBoardedOne" : "transport.driverHome.endPickupBoarded", { n: boarded })}</p>}
+        {!safe && <p className="rounded-2xl bg-warning/10 px-4 py-3">{pickup ? t("transport.driverHome.endPickupWaiting", { n: waiting }) : t("transport.driverHome.endDropUnmarked", { n: unmarked })}</p>}
+        {pickup && boarded > 0 && <p className="rounded-2xl bg-muted/60 px-4 py-3">{t("transport.driverHome.endPickupBoarded", { n: boarded })}</p>}
         <p className="px-1 text-sm text-muted-foreground">{t("transport.driverHome.endStopsSeeing")}</p>
       </div>
     </Modal>

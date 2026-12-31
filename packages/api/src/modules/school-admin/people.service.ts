@@ -232,7 +232,7 @@ async function loadUserInTenant(tenantId: string, id: string, role?: UserRole | 
 // Generic account actions (any user in the school)
 // ────────────────────────────────────────────────
 
-const MANAGEABLE_ROLES: UserRole[] = ["TEACHER", "STUDENT", "PARENT", "ADMIN", "DRIVER", "ALUMNI"];
+const MANAGEABLE_ROLES: UserRole[] = ["TEACHER", "STUDENT", "PARENT", "ADMIN", "DRIVER", "ALUMNI", "CASHIER"];
 
 function assertCanManage(actor: Actor, target: { role: UserRole; id: string }) {
   if (target.id === actor.id) throw ApiError.badRequest("You cannot change your own account status here", "SELF_ACTION");
@@ -247,6 +247,10 @@ function assertCanManage(actor: Actor, target: { role: UserRole; id: string }) {
 export async function setUserActive(actor: Actor, userId: string, active: boolean) {
   const user = await loadUserInTenant(actor.tenantId, userId);
   assertCanManage(actor, user);
+  // Same rule as the cash office's own account page: cash in an open drawer is counted first.
+  if (!active && user.role === "CASHIER" && (await prisma.cashSession.findUnique({ where: { openKey: user.id }, select: { id: true } }))) {
+    throw ApiError.conflict("This cashier's drawer is still open. It has to be counted and closed first.", "DRAWER_STILL_OPEN");
+  }
   await prisma.user.update({ where: { id: user.id }, data: { isActive: active, updatedBy: actor.id } });
   if (!active) await revokeAllForUser(user.id, "deactivated");
   await audit({

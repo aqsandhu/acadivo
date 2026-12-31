@@ -55,7 +55,7 @@ export async function sendPasswordResetEmail(to: string, resetToken: string, nam
         <h2>Hello ${escapeHtml(name)},</h2>
         <p>You requested a password reset for your Acadivo account.</p>
         <p>Click the link below to reset your password (valid for 1 hour):</p>
-        <a href="${resetUrl}" style="display:inline-block;padding:12px 24px;background:#4F46E5;color:#fff;text-decoration:none;border-radius:6px;">Reset Password</a>
+        <a href="${resetUrl}" style="display:inline-block;padding:12px 24px;background:#106A52;color:#fff;text-decoration:none;border-radius:6px;">Reset Password</a>
         <p>If you didn't request this, please ignore this email.</p>
         <hr/>
         <small>Acadivo Team</small>
@@ -76,7 +76,7 @@ export async function sendWelcomeEmail(to: string, name: string, loginUrl: strin
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
         <h2>Welcome, ${escapeHtml(name)}!</h2>
         <p>Your Acadivo account is ready.</p>
-        <a href="${loginUrl}" style="display:inline-block;padding:12px 24px;background:#4F46E5;color:#fff;text-decoration:none;border-radius:6px;">Log In</a>
+        <a href="${loginUrl}" style="display:inline-block;padding:12px 24px;background:#106A52;color:#fff;text-decoration:none;border-radius:6px;">Log In</a>
         <hr/>
         <small>Acadivo Team</small>
       </div>
@@ -105,7 +105,7 @@ export async function sendFeeReminderEmail(to: string, name: string, studentName
           <tr><td style="border: 1px solid #ddd; padding: 8px;"><strong>Due Date</strong></td><td style="border: 1px solid #ddd; padding: 8px;">${dueDate}</td></tr>
         </table>
         <p>Please make the payment before the due date to avoid late charges.</p>
-        <a href="${env.WEB_URL}/fee" style="display:inline-block;padding:12px 24px;background:#4F46E5;color:#fff;text-decoration:none;border-radius:6px;">Pay Now</a>
+        <a href="${env.WEB_URL}/fee" style="display:inline-block;padding:12px 24px;background:#106A52;color:#fff;text-decoration:none;border-radius:6px;">Pay Now</a>
         <hr/>
         <small>Acadivo Team</small>
       </div>
@@ -158,7 +158,7 @@ export async function sendWelcomeEmailToUser(to: string, name: string, role: str
         <h2>Welcome, ${escapeHtml(name)}!</h2>
         <p>Your <strong>${role}</strong> account on Acadivo has been created successfully.</p>
         <p>${roleMessages[role] || "Login to explore your dashboard."}</p>
-        <a href="${loginUrl}" style="display:inline-block;padding:12px 24px;background:#4F46E5;color:#fff;text-decoration:none;border-radius:6px;">Get Started</a>
+        <a href="${loginUrl}" style="display:inline-block;padding:12px 24px;background:#106A52;color:#fff;text-decoration:none;border-radius:6px;">Get Started</a>
         <p style="margin-top: 16px; font-size: 12px; color: #666;">If the button doesn't work, copy and paste this link: ${loginUrl}</p>
         <hr/>
         <small>Acadivo Team</small>
@@ -204,7 +204,7 @@ export async function sendAnnouncementEmail(to: string, name: string, title: str
         <div style="background: #f9fafb; padding: 16px; border-radius: 8px; margin: 16px 0;">
           <p>${escapeHtml(message).replace(/\n/g, "<br/>")}</p>
         </div>
-        <a href="${env.WEB_URL}/announcements" style="display:inline-block;padding:12px 24px;background:#4F46E5;color:#fff;text-decoration:none;border-radius:6px;">View All Announcements</a>
+        <a href="${env.WEB_URL}/announcements" style="display:inline-block;padding:12px 24px;background:#106A52;color:#fff;text-decoration:none;border-radius:6px;">View All Announcements</a>
         <hr/>
         <small>Acadivo Team</small>
       </div>

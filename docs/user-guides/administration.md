@@ -88,6 +88,17 @@ mark it; you can see and correct it. Parents get an automatic alert after 3 abse
 6. **Waive** a bill with a reason; **Remind** one family; **Defaulters** lists everyone overdue.
    Automatic reminders go out before the due date and while overdue.
 
+## Cash office and cashiers
+
+- **Cash office** → **Cashiers** → **Add a cashier**: name, mobile number and a temporary password. Give the cashier the ID
+  (`CSH-…`) and the password; at the first sign-in they choose their own.
+- **Drawers to confirm:** the cashier counts and closes the drawer in the evening and brings you the cash. Count it,
+  type what you received and confirm. A difference needs a note.
+- **Take-back requests:** a cashier cannot delete a receipt, only ask. Approve and the fee is owed again; reject with a
+  reason. On the **Fees** page you can also take a receipt back yourself.
+- **Today:** what came in, by method and by person.
+- The cashier can take money but cannot change what a student owes, give discounts or waive.
+
 ## Notifications and noticeboard
 
 - **Send notification**: to teachers, students, parents, a class/section, the whole school, or

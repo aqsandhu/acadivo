@@ -27,6 +27,8 @@ model — no monthly count). All prices and limits are editable by the super adm
 | **Student** | Dashboard, ask teachers questions any time, **AI check & explanation of the teacher's answer (own plan)**, homework view and online submission, timetable, attendance history, results and marks, fees, **online classes**, **library**, **canteen orders**, **school van live location**, **alumni mentors and jobs**, notices and notifications. |
 | **Parent** | One account per child-ID (brothers and sisters share it): attendance, homework status, results, timetable, fees with reminders and receipts, message teachers, request a progress report and download the PDF; automatic alert after 3 days' absence; **book parent-teacher meetings**, **the child's online classes**, **school van on a live map with "approaching" alerts**, **canteen orders, wallet and daily limit**, **library books**, **AI study helper for the child**. |
 | **Van driver** (`DRV-…`) | Mobile app: my van, route and students; start the morning pickup / afternoon drop, share live location only during the trip, mark each child boarded / dropped / absent, report a delay, end the trip. |
+| **Cashier** (`CSH-…`) | The school's cash desk on the web and in the app: take fees (cash, bank, JazzCash, EasyPaisa) with a printed receipt, unpaid fees and reminders, canteen top-ups, library fines, small expenses and bank deposits, open the drawer in the morning, count and close it in the evening. Cannot change what is owed; a wrong receipt is taken back only with the office's approval. |
+| **Super cashier** (`SC-…`, appointed by the super admin) | Money for plans that schools and students buy from Acadivo: sales, receipts, plans about to end, own drawer. Never sees a school's own fees. |
 | **Alumni** (`ALM-…`, former students) | Events and news with RSVP, directory with opt-in privacy, jobs and internships (posts reviewed by the institution), mentoring current students, own profile. |
 
 Everyone: realtime chat with seen/unseen receipts, notification history, push notifications, Urdu
@@ -85,10 +87,12 @@ Password for every demo account: **`Acadivo@123`** (demo data only; `SEED_PASSWO
 | Student | `STD-LHR001-0001` … `STD-LHR001-0030` | `STD-KHI001-0001` … `STD-KHI001-0020` |
 | Parent | `PRT-LHR001-0001` (parent of `STD-LHR001-0001`), … | `PRT-KHI001-0001`, … |
 | Van driver | `DRV-LHR001-0001` | `DRV-KHI001-0001` |
+| Cashier | `CSH-LHR001-0001` | `CSH-KHI001-0001` |
+| Super cashier | `SC-0001` (platform) | |
 | Alumni | `ALM-LHR001-0031` … `ALM-LHR001-0033` | `ALM-KHI001-0021` … `ALM-KHI001-0023` |
 
 **ID format**: `ROLE-SCHOOLCODE-NNNN` — `PRN` principal, `ADM` administration, `TCH` teacher, `STD`
-student, `PRT` parent, `DRV` van driver, `ALM` alumni. A parent's ID is the child's student ID with `PRT`
+student, `PRT` parent, `DRV` van driver, `CSH` cashier, `ALM` alumni; the platform's own are `SA` and `SC`. A parent's ID is the child's student ID with `PRT`
 instead of `STD`; siblings share one parent account, so a few `PRT` numbers do not exist. An alumnus keeps
 the student number (`STD-LHR001-0031` → `ALM-LHR001-0031`). `PRT-LHR001-0003` shows a 3-day absence alert.
 

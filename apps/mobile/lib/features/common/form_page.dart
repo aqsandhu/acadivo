@@ -51,7 +51,12 @@ class FieldSpec {
     this.visibleWhen,
     this.autoValue,
     this.optionLabel,
+    this.problem,
   });
+
+  /// An extra check on what was typed (a text / number field that is not empty): the English
+  /// sentence that says what is wrong ("Use a day from 1 to 28"), or null when it is fine.
+  final String? Function(String text)? problem;
 
   /// The field is shown, checked and sent only while this says true for the values chosen so far
   /// (e.g. the payment fields only while "Payment received" is picked).
@@ -443,6 +448,8 @@ class _FormPageState extends ConsumerState<FormPage> {
         final p = passwordProblem(v ?? '');
         if (p != null) return context.tr(p);
       }
+      final own = f.problem?.call(t);
+      if (own != null) return context.tr(own);
       return null;
     }
 

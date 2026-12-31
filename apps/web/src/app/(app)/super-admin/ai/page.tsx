@@ -1,5 +1,6 @@
 "use client";
 
+import { useUrlTab } from "@/lib/hooks/useUrlTab";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Bot, Check, Coins, FlaskConical, GraduationCap, Radio, RotateCcw, Save, Sparkles, Zap } from "lucide-react";
@@ -11,6 +12,7 @@ import type { Rec } from "@/lib/api/types";
 import { PREMIUM_FEATURES, type PremiumFeature } from "@/lib/api/billing";
 import { INSTITUTION_FEATURES, PAID, toBody, toForm, usageByTier, usageRows, type AiSettingsForm as Form, type TierCfg } from "@/lib/api/aiSettings";
 import { AREA } from "@/lib/areas";
+import { aiLevelName } from "@/lib/planText";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
@@ -33,7 +35,7 @@ import { MoreOptions, PlanPill, rich, SectionTitle, slot, tierArea } from "../_p
 
 export default function AiPricingPage() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<"settings" | "usage">("settings");
+  const [tab, setTab] = useUrlTab<"settings" | "usage">("settings", ["settings", "usage"]);
   return (
     <div className="page-container">
       <PageHeader icon={<Bot />} title={t("ai.admin.title")} description={t("ai.admin.subtitle")} />
@@ -53,7 +55,7 @@ export default function AiPricingPage() {
 }
 
 function Settings() {
-  const { t, tx } = useI18n();
+  const { t, tx, locale } = useI18n();
   const f = useFormat();
   const toast = useToast();
   const q = useApi<unknown>(E.aiAdmin.settings);
@@ -159,7 +161,7 @@ function Settings() {
                   <span aria-hidden className={cn("mb-3 block h-1 w-10 rounded-full", AREA[a].bar)} />
                   <PlanPill tier={tier} />
                   <p className="mt-2.5 font-display text-xl font-semibold leading-tight" dir="auto">
-                    {c.label || tx(`enums.plan.${tier}`)}
+                    {aiLevelName(c.label, locale) || tx(`enums.plan.${tier}`)}
                   </p>
                   <p className="mt-1 text-sm text-muted-foreground">{rich(t("platform.aiPage.planSays", { n: slot("n") }), { n: <strong className="font-semibold text-foreground ltr-nums">{f.number(c.monthlyRequests)}</strong> })}</p>
                 </div>

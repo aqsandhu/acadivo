@@ -13,7 +13,8 @@ import { NOT_PLATFORM, getTenantLimits, writeAudit } from "./platform.helpers";
 import { deliverNotifications } from "./platform.delivery";
 import { tpl } from "../../i18n/notificationTemplates";
 import { invalidateEntitlements } from "../billing/entitlements";
-import { assertReferenceUnused, presentPayment, recordOfflinePayment } from "./manual-billing.service";
+import { assertReferenceUnused, OnPaymentRecorded, presentPayment, recordOfflinePayment } from "./manual-billing.service";
+import type { SoldPeriod } from "../cash/plan-undo";
 import type { AssignSubscriptionInput, CreatePlanInput, ListSubscriptionsQuery, UpdatePlanInput, UpdateSubscriptionInput } from "./super-admin.validator";
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -256,7 +257,14 @@ export async function startSubscription(db: Db, tenantId: string, plan: Platform
   return { ...sub, amountPaid: sub.amountPaid === null ? null : Number(sub.amountPaid) };
 }
 
-export async function assignSubscription(tenantId: string, input: AssignSubscriptionInput, actorId: string, req?: Request) {
+/** The period on the receipt: whole years when sold by the year, otherwise months; none for custom dates. */
+function soldPeriod(input: AssignSubscriptionInput): SoldPeriod | undefined {
+  if (input.startDate || input.endDate) return undefined;
+  if (!input.durationMonths) return { unit: input.billingCycle === "MONTHLY" ? "MONTH" : "YEAR", count: 1 };
+  return input.billingCycle === "YEARLY" && input.durationMonths % 12 === 0 ? { unit: "YEAR", count: input.durationMonths / 12 } : { unit: "MONTH", count: input.durationMonths };
+}
+
+export async function assignSubscription(tenantId: string, input: AssignSubscriptionInput, actorId: string, req?: Request, sale: { onPayment?: OnPaymentRecorded; check?: (school: { subscriptionPlan: SubscriptionPlan; subscriptionExpiry: Date | null }) => void } = {}) {
   const tenant = await prisma.tenant.findFirst({ where: { id: tenantId, isDeleted: false, ...NOT_PLATFORM } });
   if (!tenant) throw ApiError.notFound("School not found", "SCHOOL_NOT_FOUND");
   const plan = await resolvePlan({ planId: input.planId, tier: input.plan });
@@ -276,23 +284,22 @@ export async function assignSubscription(tenantId: string, input: AssignSubscrip
     );
   }
 
-  const prevTier = tenant.subscriptionPlan;
-  const change =
-    TIER_ORDER[plan.tier] > TIER_ORDER[prevTier] ? "UPGRADE" : TIER_ORDER[plan.tier] < TIER_ORDER[prevTier] ? "DOWNGRADE" : "RENEWAL";
-
   if (input.payment) await assertReferenceUnused(input.payment, input.allowDuplicateReference);
 
   // extend=true on the same tier that is still running: the new period starts where the current one
   // ends, so days already paid for are kept (a renewal sold by bank transfer).
   const now = new Date();
-  const extending =
-    !!input.extend && !input.startDate && !input.endDate && prevTier === plan.tier && !!tenant.subscriptionExpiry && tenant.subscriptionExpiry > now;
-  let endDate = input.endDate;
-  if (extending) {
-    endDate = addMonths(tenant.subscriptionExpiry!, input.durationMonths ?? (input.billingCycle === "MONTHLY" ? 1 : 12));
-  }
 
-  const { subscription, payment } = await prisma.$transaction(async (tx) => {
+  const { subscription, payment, prevTier, extending } = await prisma.$transaction(async (tx) => {
+    // One sale per school at a time: two receipts at once must give two periods, not one.
+    await tx.$queryRaw`SELECT "id" FROM "Tenant" WHERE "id" = ${tenantId} FOR NO KEY UPDATE`;
+    const before = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { subscriptionPlan: true, subscriptionExpiry: true } });
+    sale.check?.(before);
+    if (input.payment) await assertReferenceUnused(input.payment, input.allowDuplicateReference, tx);
+    const extending =
+      !!input.extend && !input.startDate && !input.endDate && before.subscriptionPlan === plan.tier && !!before.subscriptionExpiry && before.subscriptionExpiry > now;
+    const endDate = extending ? addMonths(before.subscriptionExpiry!, input.durationMonths ?? (input.billingCycle === "MONTHLY" ? 1 : 12)) : input.endDate;
+    const previous = await tx.schoolSubscription.findFirst({ where: { tenantId, isDeleted: false, status: { in: ["ACTIVE", "TRIAL"] }, endDate: { gt: now } }, orderBy: { createdAt: "desc" }, select: { id: true, status: true } });
     const sub = await startSubscription(tx, tenantId, plan, {
       billingCycle: input.billingCycle,
       durationMonths: input.durationMonths,
@@ -303,13 +310,22 @@ export async function assignSubscription(tenantId: string, input: AssignSubscrip
       paymentMethod: input.paymentMethod ?? input.payment?.method,
       autoRenew: input.autoRenew,
       actorId,
-      paymentReference: input.payment?.reference.trim() ?? null,
+      paymentReference: input.payment?.reference?.trim() || null,
     });
     const pay = input.payment
-      ? await recordOfflinePayment(tx, input.payment, { tenantId, kind: "INSTITUTION", tier: plan.tier, actorId })
+      ? await recordOfflinePayment(tx, input.payment, {
+          tenantId,
+          kind: "INSTITUTION",
+          tier: plan.tier,
+          actorId,
+          effect: { type: "SCHOOL", subscriptionId: sub.id, previousId: previous?.id ?? null, previousStatus: previous?.status ?? null, sold: soldPeriod(input) },
+        })
       : null;
-    return { subscription: sub, payment: pay };
+    if (pay) await sale.onPayment?.(tx, pay);
+    return { subscription: sub, payment: pay, prevTier: before.subscriptionPlan, extending };
   });
+  const change =
+    TIER_ORDER[plan.tier] > TIER_ORDER[prevTier] ? "UPGRADE" : TIER_ORDER[plan.tier] < TIER_ORDER[prevTier] ? "DOWNGRADE" : "RENEWAL";
   invalidateEntitlements(tenantId);
 
   await writeAudit({

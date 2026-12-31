@@ -3,7 +3,7 @@ export const data = {
   chartEmpty: ["Nothing to show yet. Numbers appear here as soon as there is some activity.", "ابھی دکھانے کو کچھ نہیں۔ جیسے ہی کام شروع ہوگا، اعداد یہاں نظر آئیں گے۔"],
   total: ["Total", "کل"],
   picker: {
-    students: ["{count} {count|student|students}", "{count} طلبہ"],
+    students: ["{count} {count|student|students}", "{count} {count|طالب علم|طلبہ}"],
     done: ["Done", "ہو گیا"],
     yourClass: ["Your own class", "آپ کی اپنی کلاس"],
     search: ["Find a class…", "کلاس تلاش کریں…"],

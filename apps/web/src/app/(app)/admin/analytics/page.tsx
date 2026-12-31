@@ -1,5 +1,6 @@
 "use client";
 
+import { useUrlTab } from "@/lib/hooks/useUrlTab";
 import { useState } from "react";
 import { BarChart3, BookCheck, LogIn, MessageCircle, BellRing } from "lucide-react";
 import { E } from "@/lib/api/endpoints";
@@ -21,7 +22,7 @@ type Tab = "performance" | "attendance" | "engagement" | "enrollment";
 
 export default function AdminAnalytics() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<Tab>("performance");
+  const [tab, setTab] = useUrlTab<Tab>("performance", ["performance", "attendance", "engagement", "enrollment"]);
   return (
     <div className="page-container">
       <PageHeader icon={<BarChart3 />} title={t("nav.analytics")} description={t("school.reports.subtitle")} />

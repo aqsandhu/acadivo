@@ -538,8 +538,6 @@ class _TeacherHomeworkScreenState extends State<TeacherHomeworkScreen> {
                 area: Area.sky,
                 title: context.tr('You have not given any homework yet'),
                 message: context.tr('Give the first one: choose the class, write what to do, send.'),
-                actionLabel: context.tr('Give homework'),
-                onAction: _give,
               ),
             ]);
           }

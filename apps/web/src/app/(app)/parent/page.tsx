@@ -347,7 +347,7 @@ function ChildCard({ kid, go, nextHw, booking, studentAiOn, familyDue, feeInNeed
           icon={<Wallet />}
           label={t("family.pdash.fees")}
           testId="child-fees"
-          value={feeDue > 0 ? t("family.home.feeDue", { amount: f.money(feeDue) }) : t("family.home.feePaid")}
+          value={feeDue > 0 ? t("family.home.feeDue", { amount: f.money(feeDue) }) : pickNum(s, "fees.totalBilled") === 0 ? t("family.home.noBillsYet") : t("family.home.feePaid")}
           hint={
             feeDue > 0 ? (
               feeLate > 0 ? (

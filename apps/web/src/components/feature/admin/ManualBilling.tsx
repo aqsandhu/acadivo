@@ -6,12 +6,13 @@
  *  - PaymentFields: the offline payment (method, reference, amount, date, note) shared by the
  *    school-plan grant and the Student AI grant
  *  - StudentAiPlans: list / grant / extend / end Student AI plans
- *  - PaymentsLedger: every payment for Acadivo plans (offline and online)
+ *  - PaymentsLedger: every payment for Acadivo plans (offline and online), with its receipt number, the
+ *    receipt as PDF and "Take back" for a wrong one (docs/CASH_OFFICE_CONTRACT.md → Reversals)
  */
 import { useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Banknote, Building2, CheckCircle2, ChevronRight, Plus, Receipt, Search, Sparkles, XCircle } from "lucide-react";
-import { ApiError, api } from "@/lib/api/client";
+import { Banknote, Building2, CheckCircle2, ChevronRight, Download, Plus, Receipt, Search, Sparkles, Undo2, XCircle } from "lucide-react";
+import { ApiError, api, downloadFile } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, fullName, pickNum, pickStr } from "@/lib/api/normalize";
@@ -41,6 +42,8 @@ import { useToast } from "@/components/ui/toaster";
 import { MoreOptions, SchoolMark } from "@/app/(app)/super-admin/_parts";
 import { shown } from "@/lib/i18n/names";
 import { DateField } from "@/components/ui/date-field";
+import { PC, canAskReversal, type PlanPayment } from "@/lib/hooks/platformCash";
+import { TakeBackModal } from "@/components/feature/platform-cash/PlanParts";
 
 export const PAYMENT_METHODS = ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA", "CASH", "CHEQUE", "OTHER"] as const;
 
@@ -306,7 +309,12 @@ export function GrantStudentAiModal({ initialStudent, onClose, onDone, payFirst 
       },
     }
   );
-  const find = () => setLookupRef(ref.trim().toUpperCase());
+  const [refMissing, setRefMissing] = useState(false);
+  const find = () => {
+    const id = ref.trim().toUpperCase();
+    setRefMissing(id.length < 3);
+    if (id.length >= 3) setLookupRef(id);
+  };
   const done = warnings.length > 0;
   return (
     <Modal
@@ -322,9 +330,12 @@ export function GrantStudentAiModal({ initialStudent, onClose, onDone, payFirst 
             <Button variant="outline" onClick={onClose}>
               {t("common.cancel")}
             </Button>
-            <Button loading={m.pending} disabled={!student || notCurrent || !paymentReady(payment)} onClick={() => void m.run()} data-testid="grant-submit">
-              <CheckCircle2 /> {t("platform.studentAi.grant")}
-            </Button>
+            {/* Until a student is found the one thing to do is "Find": no greyed-out main button to puzzle over. */}
+            {student && (
+              <Button loading={m.pending} disabled={notCurrent || !paymentReady(payment)} onClick={() => void m.run()} data-testid="grant-submit">
+                <CheckCircle2 /> {t("platform.studentAi.grant")}
+              </Button>
+            )}
           </>
         )
       }
@@ -340,10 +351,10 @@ export function GrantStudentAiModal({ initialStudent, onClose, onDone, payFirst 
             find();
           }}
         >
-          <Field label={t("platform.studentAi.studentRef")} className="flex-1">
-            <Input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="STD-LHR001-0001" autoCapitalize="characters" spellCheck={false} className="ltr-nums" />
+          <Field label={t("platform.studentAi.studentRef")} className="flex-1" error={refMissing ? t("platform.studentAi.refMissing") : undefined}>
+            <Input value={ref} onChange={(e) => { setRef(e.target.value); setRefMissing(false); }} placeholder="STD-LHR001-0001" autoCapitalize="characters" spellCheck={false} className="ltr-nums" autoFocus={!initialStudent} />
           </Field>
-          <Button type="submit" variant="outline" disabled={ref.trim().length < 3} loading={look.loading && !!lookupRef}>
+          <Button type="submit" variant={student ? "outline" : "default"} className={refMissing ? "mb-6" : undefined} loading={look.loading && !!lookupRef}>
             <Search /> {t("platform.studentAi.find")}
           </Button>
         </form>
@@ -469,13 +480,29 @@ export function PaymentsLedger() {
   const [qText, setQ] = useState(params?.get("q") ?? "");
   const [kind, setKind] = useState("");
   const [method, setMethod] = useState("");
-  const [status, setStatus] = useState(["PENDING", "COMPLETED", "FAILED"].includes(urlStatus) ? urlStatus : "");
+  const [status, setStatus] = useState(["PENDING", "COMPLETED", "FAILED", "REVERSED"].includes(urlStatus) ? urlStatus : "");
   // Opened from a "payments waiting" reminder or a school's page: show every date, not only this month.
   const [period, setPeriod] = useState<Period>(urlStatus || params?.get("q") ? "all" : "month");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
   const [record, setRecord] = useState(params?.get("record") === "1");
+  /** The payment a super admin is taking back (a wrong receipt is never deleted). */
+  const [takeBack, setTakeBack] = useState<Rec | null>(null);
+  const [pdfBusy, setPdfBusy] = useState("");
+  /** "Taken back" is worded by the cash desk; the other states keep their words. */
+  const statusLabel = (v: unknown) => (v === "REVERSED" ? t("platformCash.status.REVERSED") : tx(`platform.payments.status.${String(v)}`, String(v)));
+  const receiptPdf = async (r: Rec) => {
+    if (pdfBusy) return;
+    setPdfBusy(String(r.id));
+    try {
+      await downloadFile(PC.receiptPdf(String(r.id)), `receipt-${pickStr(r, "receiptNumber") || String(r.id)}.pdf`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setPdfBusy("");
+    }
+  };
   // "From" typed after "To": read the two dates the other way round instead of showing an error.
   const range = period === "custom" ? (from && to && from > to ? { from: to, to: from } : { from, to }) : periodRange(period);
   const filters = {
@@ -604,7 +631,7 @@ export function PaymentsLedger() {
                 value={status}
                 onChange={(e) => reset(setStatus)(e.target.value)}
                 placeholder={t("platform.payments.anyStatus")}
-                options={["COMPLETED", "PENDING", "FAILED"].map((x) => ({ value: x, label: tx(`platform.payments.status.${x}`) }))}
+                options={["COMPLETED", "PENDING", "FAILED", "REVERSED"].map((x) => ({ value: x, label: statusLabel(x) }))}
                 className="h-11"
               />
             </div>
@@ -644,7 +671,8 @@ export function PaymentsLedger() {
             header: t("platform.payments.for"),
             primary: true,
             cell: (r) => (
-              <div className="flex items-center gap-3">
+              // A floor for the name: "break anywhere" otherwise lets a narrow table squeeze it to one word a line.
+              <div className="flex items-center gap-3 md:min-w-[230px]">
                 <AreaIcon area={r.kind === "STUDENT_AI" ? "violet" : "marigold"} size={38}>
                   {r.kind === "STUDENT_AI" ? <Sparkles /> : <Building2 />}
                 </AreaIcon>
@@ -666,7 +694,22 @@ export function PaymentsLedger() {
             meta: true,
             cell: (r) => (r.gateway === "OFFLINE" ? tx(`enums.payment.${r.method}`) : <Badge tone="info">{t("platform.payments.online")}</Badge>),
           },
-          { key: "ref", header: t("platform.grants.reference"), cell: (r) => <span className="font-mono text-xs ltr-nums">{pickStr(r, "reference") || "—"}</span>, mobileHidden: true },
+          {
+            key: "ref",
+            header: t("platform.grants.reference"),
+            mobileHidden: true,
+            // The receipt number sits over the reference: one narrow column for both, so the name keeps its room.
+            cell: (r) => (
+              <span className="block font-mono text-xs ltr-nums">
+                {pickStr(r, "receiptNumber") && (
+                  <bdi className="block whitespace-nowrap font-semibold" title={t("platformCash.receipt.number")} data-testid="receipt-no">
+                    {pickStr(r, "receiptNumber")}
+                  </bdi>
+                )}
+                <bdi className="block text-muted-foreground [overflow-wrap:anywhere]">{pickStr(r, "reference") || (pickStr(r, "receiptNumber") ? "" : "—")}</bdi>
+              </span>
+            ),
+          },
           { key: "by", header: t("platform.payments.recordedBy"), cell: (r) => (r.recordedBy ? fullName(r.recordedBy as Rec) : "—"), mobileHidden: true },
           {
             key: "amount",
@@ -675,15 +718,52 @@ export function PaymentsLedger() {
             align: "end",
             cell: (r) => (
               <span className="inline-flex flex-col items-end gap-0.5">
-                <b className="font-display ltr-nums">{f.money(pickNum(r, "amount"))}</b>
-                {r.status !== "COMPLETED" && <Badge tone={r.status === "FAILED" ? "danger" : "warning"}>{tx(`platform.payments.status.${r.status}`, String(r.status))}</Badge>}
+                <b className={cn("font-display ltr-nums", r.status === "REVERSED" && "font-medium text-muted-foreground line-through")}>{f.money(pickNum(r, "amount"))}</b>
+                {r.status !== "COMPLETED" && (
+                  <Badge tone={r.status === "FAILED" || r.status === "REVERSED" ? "danger" : "warning"} data-testid={r.status === "REVERSED" ? "badge-reversed" : undefined}>
+                    {statusLabel(r.status)}
+                  </Badge>
+                )}
               </span>
             ),
           },
           // Shown on its own only on wide screens: the everyday state stays a quiet tick.
           { key: "status", header: t("common.status"), mobileHidden: true, cell: (r) => (r.status === "COMPLETED" ? <Badge tone="quiet">{tx("platform.payments.status.COMPLETED")}</Badge> : <span className="text-muted-foreground">—</span>) },
+          {
+            key: "actions",
+            header: "",
+            align: "end",
+            cell: (r) =>
+              r.status === "COMPLETED" || r.status === "REVERSED" ? (
+                <div className="flex flex-nowrap justify-end gap-1">
+                  <Button size="icon-sm" variant="ghost" loading={pdfBusy === String(r.id)} onClick={() => void receiptPdf(r)} aria-label={t("platformCash.receipt.pdf")} title={t("platformCash.receipt.pdf")} data-testid="receipt-pdf">
+                    {pdfBusy === String(r.id) ? null : <Download />}
+                  </Button>
+                  {canAskReversal(r as unknown as PlanPayment) && (
+                    <Button size="icon-sm" variant="ghost" className="text-[hsl(var(--destructive-ink))] hover:bg-destructive/10 hover:text-[hsl(var(--destructive-ink))]" onClick={() => setTakeBack(r)} aria-label={t("platformCash.reversal.takeBack")} title={t("platformCash.reversal.takeBack")} data-testid="take-back">
+                      <Undo2 />
+                    </Button>
+                  )}
+                </div>
+              ) : null,
+          },
         ]}
       />
+      {takeBack && (
+        <TakeBackModal
+          mode="now"
+          payment={{
+            id: String(takeBack.id),
+            amount: pickNum(takeBack, "amount"),
+            receiptNumber: pickStr(takeBack, "receiptNumber") || null,
+            kind: takeBack.kind === "STUDENT_AI" ? "STUDENT_AI" : "INSTITUTION",
+            school: takeBack.school ? { id: pickStr(takeBack, "school.id"), name: pickStr(takeBack, "school.name"), code: pickStr(takeBack, "school.code") } : null,
+            student: takeBack.student ? { uniqueId: pickStr(takeBack, "student.uniqueId"), name: pickStr(takeBack, "student.name") || fullName(takeBack.student as Rec) } : null,
+          }}
+          also={[E.superAdmin.payments, E.superAdmin.studentAi, E.superAdmin.subscriptions, E.superAdmin.schools]}
+          onClose={() => setTakeBack(null)}
+        />
+      )}
       {record && (
         <RecordPaymentModal
           onClose={() => setRecord(false)}

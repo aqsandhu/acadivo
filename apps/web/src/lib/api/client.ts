@@ -16,6 +16,9 @@ import { tokenStore } from "./tokens";
 import type { ApiEnvelope, ApiResult, PageMeta, Tokens } from "./types";
 import { documentLocale, knownErrorMessage } from "./errors";
 
+/** The request never got an answer: say so in the reader's language (the API cannot). */
+const offlineMessage = (code: "NETWORK_ERROR" | "REQUEST_TIMEOUT") => knownErrorMessage(code, null, documentLocale()) || "Could not reach Acadivo.";
+
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1").replace(/\/+$/, "");
 
 /**
@@ -209,7 +212,7 @@ async function rawRequest(method: Method, path: string, opts: RequestOptions): P
   } catch (err) {
     if (opts.signal?.aborted) throw err;
     throw new ApiError(
-      (err as Error)?.name === "AbortError" ? "Request timed out" : "Network error — please check your internet connection",
+      (err as Error)?.name === "AbortError" ? offlineMessage("REQUEST_TIMEOUT") : offlineMessage("NETWORK_ERROR"),
       0,
       "NETWORK_ERROR"
     );
@@ -262,7 +265,7 @@ async function send(method: Method, path: string, opts: RequestOptions): Promise
     endSession("expired");
     return res;
   }
-  throw new ApiError("Network error — please check your internet connection", 0, "NETWORK_ERROR");
+  throw new ApiError(offlineMessage("NETWORK_ERROR"), 0, "NETWORK_ERROR");
 }
 
 export async function request<T>(method: Method, path: string, opts: RequestOptions = {}): Promise<ApiResult<T>> {

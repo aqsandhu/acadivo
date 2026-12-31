@@ -11,11 +11,17 @@ import '../../models/user.dart';
 import '../../core/school_day.dart';
 import '../attendance/mark_attendance.dart';
 import '../auth/auth_controller.dart';
+import '../cash/cash_common.dart';
+import '../cash/cash_home.dart';
+import '../cash/cash_office.dart';
+import '../cash/plan_desk.dart';
 import '../common/resource.dart';
 import '../common/widgets.dart';
 import '../fees/fees_screen.dart';
 import '../homework/homework_screens.dart';
 import '../notices/noticeboard.dart';
+import '../notifications/notification_center.dart';
+import '../notifications/notifications_screen.dart';
 import '../qa/qa_screens.dart';
 import '../reports/report_screens.dart';
 import '../timetable/timetable_screen.dart';
@@ -71,6 +77,8 @@ class DashboardTab extends ConsumerWidget {
       // A driver's home is the trip itself; an alumnus lands on events and news.
       UserRole.driver => _DriverHome(user: user),
       UserRole.alumni => _AlumniDashboard(user: user),
+      // A cashier's home starts with the drawer: open or closed decides the whole day.
+      UserRole.cashier || UserRole.superCashier => _CashierDashboard(user: user),
       UserRole.unknown => const SizedBox.shrink(),
     };
   }
@@ -100,19 +108,23 @@ class HomeScroll extends ConsumerWidget {
           greeting: context.tr(homeGreeting()),
           title: user.fullName,
           subtitle: line,
-          trailing: Semantics(
-            button: true,
-            label: context.tr('My profile and settings'),
-            child: GestureDetector(
-              key: const Key('home-avatar'),
-              onTap: () => ref.read(shellTabProvider.notifier).state = ShellTab.more,
-              child: Container(
-                padding: const EdgeInsets.all(2.5),
-                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), shape: BoxShape.circle),
-                child: Avatar(name: user.fullName, url: user.avatar, radius: 21),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            // No Alerts cell in this role's bottom bar: the bell lives here, like on the website.
+            if (!shellBar(user.role).contains(ShellTab.alerts)) ...[const HomeBell(), const SizedBox(width: 10)],
+            Semantics(
+              button: true,
+              label: context.tr('My profile and settings'),
+              child: GestureDetector(
+                key: const Key('home-avatar'),
+                onTap: () => ref.read(shellTabProvider.notifier).state = ShellTab.more,
+                child: Container(
+                  padding: const EdgeInsets.all(2.5),
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), shape: BoxShape.circle),
+                  child: Avatar(name: user.fullName, url: user.avatar, radius: 21),
+                ),
               ),
             ),
-          ),
+          ]),
         ),
         if (fromCache) const SliverToBoxAdapter(child: SavedDataStrip()),
         SliverPadding(
@@ -120,6 +132,34 @@ class HomeScroll extends ConsumerWidget {
           sliver: SliverList.list(children: staggered(children)),
         ),
       ],
+    );
+  }
+}
+
+/// The bell on a home screen, with the number of unread notifications. Opens the notifications page.
+class HomeBell extends ConsumerWidget {
+  const HomeBell({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final n = ref.watch(notificationCenterProvider).notifications;
+    return Semantics(
+      button: true,
+      label: n > 0 ? '${context.tr('Notifications')}, $n' : context.tr('Notifications'),
+      child: GestureDetector(
+        key: const Key('home-bell'),
+        onTap: () => push(context, const AreaScope(area: Area.rose, child: NotificationsScreen())),
+        child: Badge(
+          key: const Key('alerts-badge'),
+          isLabelVisible: n > 0,
+          label: Text(n > 99 ? '99+' : '$n'),
+          child: Container(
+            width: 47,
+            height: 47,
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), shape: BoxShape.circle),
+            child: const Icon(Icons.notifications_rounded, size: 24, color: Colors.black87),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -199,6 +239,78 @@ void _openFeature(BuildContext context, List<Feature> features, String id) {
   for (final f in features) {
     if (f.id == id) return f.open(context);
   }
+}
+
+/// School cashier and platform cashier: the drawer first, what waits, the daily jobs, the
+/// takings of today and this month, the latest receipts.
+class _CashierDashboard extends ConsumerWidget {
+  const _CashierDashboard({required this.user});
+  final AppUser user;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final features = featuresFor(user);
+    final sections = homeSections(user.role, features);
+    final platform = user.role == UserRole.superCashier;
+    final subtitle = platform ? context.dot([context.tr(user.role.label), context.tr('Acadivo platform')]) : null;
+    final view = GlobalKey<ResourceViewState>();
+    void reload() {
+      ref.invalidate(cashDrawerProvider);
+      view.currentState?.reload();
+    }
+
+    return ResourceView(
+      key: view,
+      path: ApiConstants.cashDashboard,
+      showSavedStrip: false,
+      loadingBuilder: (_) => HomeScroll(user: user, subtitle: subtitle, children: const [SizedBox(height: 14), SkeletonHome()]),
+      errorBuilder: (_, e, retry) => HomeScroll(user: user, subtitle: subtitle, children: [SizedBox(height: 360, child: ErrorState(error: e, onRetry: retry))]),
+      builder: (context, d, _) {
+        final data = d.map;
+        final needs = needsFor(user.role, data);
+        final dueStudents = jInt(data, ['dues.students']);
+        return HomeScroll(user: user, subtitle: subtitle, fromCache: d.fromCache, children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: DrawerStateCard(session: asJson(data['session']), onSee: () => _openFeature(context, features, 'cash-drawer'), onChanged: reload),
+          ),
+          if (needs.isNotEmpty) _needsCard(context, needs, features),
+          ..._tiles(context, sections, primary: true),
+          if (!platform && dueStudents > 0) ...[
+            const SizedBox(height: 14),
+            DuesLine(students: dueStudents, amount: jNum(data, ['dues.amount']) ?? 0, onTap: () => _openFeature(context, features, 'cash-dues')),
+          ],
+          SectionTitle(context.tr(platform ? 'Plan money received' : 'Money received')),
+          TakingsTiles(data: data, onReceipts: () => _openFeature(context, features, platform ? 'plan-payments' : 'cash-receipts')),
+          LatestReceipts(
+            receipts: jList(data['recent']),
+            onSeeAll: () => _openFeature(context, features, platform ? 'plan-payments' : 'cash-receipts'),
+            onChanged: reload,
+            emptyMessage: platform ? context.tr('No plan payment yet today. The first one you receive appears here.') : null,
+          ),
+          if (platform && jInt(data, ['expiring.schools']) > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: ListRowCard(
+                key: const Key('plans-ending-card'),
+                icon: Icons.hourglass_bottom_rounded,
+                title: context.tr('See the schools whose plan ends soon'),
+                onTap: () => push(context, const AreaScope(area: Area.marigold, icon: Icons.workspace_premium_rounded, child: SchoolPlansScreen(initialFilter: 'expiring'))),
+              ),
+            ),
+        ]);
+      },
+    );
+  }
+}
+
+/// A single tappable row in its own card.
+class ListRowCard extends StatelessWidget {
+  const ListRowCard({super.key, required this.icon, required this.title, required this.onTap});
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => RowGroup(children: [ListRow(area: Area.marigold, icon: icon, title: title, onTap: onTap)]);
 }
 
 class _AlumniDashboard extends StatelessWidget {
@@ -444,7 +556,8 @@ class _StudentDashboard extends StatelessWidget {
             StatGrid([
               StatTile(
                   label: context.tr('Attendance'),
-                  value: fmtPercent(jNum(data, ['attendance.percentage'])),
+                  // No day marked yet this month: a dash, never a discouraging "0%".
+                  value: fmtPercent(jAt(data, 'attendance.total') == 0 ? null : jNum(data, ['attendance.percentage'])),
                   icon: Icons.event_available_rounded,
                   area: Area.leaf,
                   onTap: () => _openFeature(context, features, 'attendance')),
@@ -583,7 +696,8 @@ class ChildCard extends StatelessWidget {
     final s = t.colorScheme;
     final stats = asJson(child['stats']);
     final today = jStr(stats, ['attendance.today.status']).toUpperCase();
-    final pct = jNum(stats, ['attendance.percentage']);
+    // No day marked yet this month: a dash, never "0%".
+    final pct = jAt(stats, 'attendance.total') == 0 ? null : jNum(stats, ['attendance.percentage']);
     final hw = jInt(stats, ['homework.pending']) + jInt(stats, ['homework.overdue']);
     final due = jNum(stats, ['fees.outstanding']) ?? 0;
     final hasResult = jAt(stats, 'latestResult') is Map;
@@ -708,7 +822,15 @@ class _TeacherDashboard extends ConsumerWidget {
         return (
           null,
           [
-            _needsCard(context, needsFor(user.role, data), features),
+            // A new teacher without a class has nothing to do yet: say why, not "All caught up".
+            if (jInt(data, ['stats.classes']) == 0)
+              Padding(
+                key: const Key('teacher-no-class'),
+                padding: const EdgeInsets.only(top: 14),
+                child: HintStrip(context.tr('No class has been assigned to you yet. Please ask the school office.'), tone: Tone.info),
+              )
+            else
+              _needsCard(context, needsFor(user.role, data), features),
             ..._tiles(context, sections, primary: true, badges: badges),
             TodayCards(key: const ValueKey('today-cards'), features: features, role: 'TEACHER'),
             if (classes.isNotEmpty) ...[
@@ -788,7 +910,9 @@ class _PrincipalDashboard extends StatelessWidget {
           [context.tr(user.role.label), school].where((e) => e.isNotEmpty).join(context.isUrdu ? '\n' : ' · '),
           [
             _needsCard(context, needsFor(user.role, data), features),
+            const CashOfficeWaiting(),
             ..._tiles(context, sections, primary: true),
+            if (data['counts'] is! Map || jInt(data, ['counts.students']) > 0) ...[
             SectionTitle(context.tr('Attendance today')),
             AppCard(
               key: const Key('attendance-today'),
@@ -808,6 +932,7 @@ class _PrincipalDashboard extends StatelessWidget {
                 ),
               ]),
             ),
+            ],
             SectionTitle(context.tr('School in numbers')),
             StatGrid([
               StatTile(
@@ -868,6 +993,7 @@ class _AdminDashboard extends StatelessWidget {
         null,
         [
           _needsCard(context, needsFor(user.role, data), features),
+          const CashOfficeWaiting(),
           ..._tiles(context, sections, primary: true),
           SectionTitle(context.tr('School in numbers')),
           StatGrid([
@@ -954,6 +1080,8 @@ class _SuperDashboard extends ConsumerWidget {
     final subtitle = context.tr('Acadivo platform');
     List<Widget> body(Json data) => [
           if (data.isNotEmpty) _needsCard(context, needsFor(user.role, data), features),
+          if (features.any((f) => f.id == 'cash-office'))
+            CashOfficeWaiting(canManageAccounts: perms.valueOrNull == null || perms.valueOrNull!.contains('SUPER_ADMINS_MANAGE')),
           if (features.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 14),

@@ -100,6 +100,10 @@ export const common = {
   selectStudent: ["Select student", "طالب علم منتخب کریں"],
   selectTeacher: ["Select teacher", "استاد منتخب کریں"],
   noResults: ["Nothing found", "کچھ نہیں ملا"],
+  noMatchTitle: ["Nothing matches", "اس تلاش سے کچھ نہیں ملا"],
+  noMatchBody: ["Try other words, or show everything again.", "کوئی اور لفظ آزمائیں، یا سب کچھ دوبارہ دکھائیں۔"],
+  noMatchFilterBody: ["Nothing fits this choice. Pick another, or show everything again.", "اس انتخاب میں کچھ نہیں آتا۔ کوئی اور چنیں، یا سب کچھ دوبارہ دکھائیں۔"],
+  showEverything: ["Show everything", "سب کچھ دکھائیں"],
   noData: ["No data yet", "ابھی کوئی معلومات نہیں"],
   errorTitle: ["Something went wrong", "کچھ غلط ہو گیا"],
   errorBody: ["We could not load this. Check your connection and try again.", "یہ لوڈ نہیں ہو سکا۔ انٹرنیٹ چیک کریں اور دوبارہ کوشش کریں۔"],
@@ -156,6 +160,8 @@ export const enums = {
     PARENT: ["Parent", "والدین"],
     DRIVER: ["Van driver", "وین ڈرائیور"],
     ALUMNI: ["Alumni", "سابق طالب علم"],
+    CASHIER: ["Cashier", "کیشیئر"],
+    SUPER_CASHIER: ["Super cashier", "سپر کیشیئر"],
   },
   gender: {
     MALE: ["Male", "مرد"],
@@ -316,6 +322,7 @@ export const enums = {
     MENTORSHIP: ["Mentorship", "رہنمائی"],
     LIBRARY: ["Library", "لائبریری"],
     CANTEEN: ["Canteen", "کینٹین"],
+    CASH: ["Cash", "کیش"],
   },
   noticeCategory: {
     GENERAL: ["General", "عام"],

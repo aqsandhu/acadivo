@@ -35,6 +35,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
+import { aiLevelName } from "@/lib/planText";
 import { cn } from "@/lib/utils";
 
 const TIER_ACCENT: Record<Tier, string> = {
@@ -67,7 +68,7 @@ export function UsageBar({ value, max, label }: { value: number; max: number; la
 
 /** "Normal use of Acadivo is free" — shown at the top of every pricing screen. */
 export function FreeBanner({ className }: { className?: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <div
       data-testid="free-banner"
@@ -89,7 +90,7 @@ export function FreeBanner({ className }: { className?: string }) {
 
 /** Principal / administration: current plan, AI usage, compare tiers, upgrade, cancel. */
 export function PlanBilling() {
-  const { t, tx } = useI18n();
+  const { t, tx, locale } = useI18n();
   const f = useFormat();
   const toast = useToast();
   const pathname = usePathname() ?? "/";
@@ -227,7 +228,7 @@ export function PlanBilling() {
                 )}
                 {currentPlan?.ai.modelLabel && (
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {t("ai.teacher.model", { model: currentPlan.ai.modelLabel })}
+                    {t("ai.teacher.model", { model: aiLevelName(currentPlan.ai.modelLabel, locale) })}
                   </p>
                 )}
               </>
@@ -290,7 +291,7 @@ export function PlanBilling() {
                   <div className="flex justify-between gap-2">
                     <dt className="text-muted-foreground">{t("ai.billing.aiQuality")}</dt>
                     <dd className="text-end font-medium">
-                      {p.ai.modelLabel || t("ai.billing.noAi")}
+                      {aiLevelName(p.ai.modelLabel, locale) || t("ai.billing.noAi")}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-2">

@@ -62,6 +62,7 @@ const MODELS: Record<string, Pair> = {
   TeacherSubject: ["Teacher's subject", "استاد کا مضمون"],
   Tenant: ["School", "ادارہ"],
   User: ["User account", "صارف اکاؤنٹ"],
+  UserData: ["A person's school record", "کسی شخص کا تعلیمی ریکارڈ"],
   UserSearch: ["People search", "افراد کی تلاش"],
 };
 
@@ -81,7 +82,17 @@ const WORDS: Record<string, Pair> = {
   confirm: ["confirm", "تصدیق"],
   conversations: ["conversations", "گفتگو"],
   deactivate: ["deactivate", "غیر فعال"],
+  days: ["days", "دن"],
   discounts: ["discounts", "رعایت"],
+  events: ["meeting days", "ملاقات کے دن"],
+  holds: ["reservations", "ریزرویشن"],
+  loans: ["loans", "جاری کتابیں"],
+  orders: ["orders", "آرڈر"],
+  posts: ["posts", "پوسٹس"],
+  routes: ["routes", "روٹ"],
+  slots: ["meeting times", "ملاقات کے اوقات"],
+  vehicles: ["vehicles", "گاڑیاں"],
+  wallets: ["wallets", "والٹ"],
   file: ["file", "فائل"],
   grade: ["grade", "گریڈ"],
   image: ["image", "تصویر"],
@@ -139,4 +150,42 @@ export function auditItemLabel(entityType: unknown, locale: Locale): string {
   const head = pick(AREAS[area!], locale) ?? humanise(area!);
   const tail = rest.map((w) => pick(WORDS[w], locale) ?? humanise(w).toLowerCase()).join(" · ");
   return tail ? `${head}: ${tail}` : head;
+}
+
+/**
+ * Route rows end in what was done ("ptm/events/cancel"). Read with the method's verb they gave
+ * half sentences such as "added Parent meetings: events · cancel". The last word is the deed:
+ * the page says "{who} cancelled {item}" with the rest of the path as the item.
+ */
+const DEEDS = ["cancel", "publish", "deactivate", "send", "complete", "confirm", "archive", "approve", "reject", "activate"] as const;
+export type AuditDeed = (typeof DEEDS)[number];
+
+export function auditDeed(entityType: unknown): { deed: AuditDeed; item: string } | null {
+  const parts = String(entityType ?? "").trim().split("/").filter(Boolean);
+  if (parts.length < 2) return null;
+  const last = parts[parts.length - 1] as AuditDeed;
+  return DEEDS.includes(last) ? { deed: last, item: parts.slice(0, -1).join("/") } : null;
+}
+
+type AuditRow = { entityType?: unknown; action?: unknown; userId?: unknown; createdAt?: unknown };
+const isPath = (r: AuditRow) => String(r.entityType ?? "").includes("/");
+
+/**
+ * The API writes two rows for one deed: the request ("super-admin/schools") and the thing itself
+ * ("Tenant"). It also logs "preview" requests, where nothing was added or changed. For a person
+ * reading the timeline both are noise: keep the row that names the thing, drop the echo and the previews.
+ */
+export function tidyAuditRows<T extends AuditRow>(rows: readonly T[]): T[] {
+  return rows.filter((r, i) => {
+    if (!isPath(r)) return true;
+    // Previews change nothing; an advertisement being seen is counted in that ad's statistics.
+    if (/(^|[/-])preview$|\/impression$/.test(String(r.entityType))) return false;
+    const at = new Date(String(r.createdAt)).getTime();
+    for (const j of [i - 2, i - 1, i + 1, i + 2]) {
+      const o = rows[j];
+      if (!o || isPath(o) || o.userId !== r.userId || o.action !== r.action) continue;
+      if (Math.abs(new Date(String(o.createdAt)).getTime() - at) <= 3000) return false;
+    }
+    return true;
+  });
 }

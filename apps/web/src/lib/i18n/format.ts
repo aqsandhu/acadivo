@@ -15,10 +15,38 @@ export function ltrIsolate(v: unknown): string {
   return s ? `\u2066${s}\u2069` : "";
 }
 
+/**
+ * Direction of a line that is ours or already translated: any Urdu letter makes it right-to-left.
+ * dir="auto" looks only at the first letter, so "Khalid Iqbal نے مانگی" or "AI تدریسی معاون" came
+ * out back to front. Use "auto" only for text a person typed.
+ */
+export function dirOf(v: unknown): "rtl" | "auto" {
+  return typeof v === "string" && /[\u0600-\u06FF]/.test(v) ? "rtl" : "auto";
+}
+
 function toDate(v: unknown): Date | null {
   if (!v) return null;
   const d = v instanceof Date ? v : new Date(String(v));
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * A list in words: "Teachers, Students, Parents and Administration" / «اساتذہ، طلبہ، والدین اور انتظامیہ».
+ * Never "A and B and C". `comma` and `and` come from the messages, with their own spaces.
+ */
+export function joinList(items: readonly string[], comma: string, and: string): string {
+  const list = items.filter(Boolean);
+  if (list.length <= 1) return list[0] ?? "";
+  return `${list.slice(0, -1).join(comma)}${and}${list[list.length - 1]}`;
+}
+
+/** The everyday Urdu word for a part of the day, by the hour on a 24-hour clock. */
+export function urduDayPart(hour: number): string {
+  if (hour < 4) return "رات";
+  if (hour < 12) return "صبح";
+  if (hour < 16) return "دوپہر";
+  if (hour < 20) return "شام";
+  return "رات";
 }
 
 export function makeFormatter(locale: Locale, t: (k: never, vars?: Record<string, string | number>) => string) {
@@ -33,6 +61,16 @@ export function makeFormatter(locale: Locale, t: (k: never, vars?: Record<string
   const clock: Intl.DateTimeFormatOptions = locale === "ur" ? { hour: "numeric", minute: "2-digit", dayPeriod: "short" } : { hour: "numeric", minute: "2-digit" };
   const dateTimeFmt = new Intl.DateTimeFormat(tag, { ...zone, day: "numeric", month: "short", ...clock });
   const timeFmt = new Intl.DateTimeFormat(tag, { ...zone, ...clock });
+  const hour24Fmt = new Intl.DateTimeFormat("en-GB", { ...zone, hour: "numeric", hourCycle: "h23" });
+  /**
+   * CLDR calls everything from 4 pm to 6 pm «سہ پہر», which nobody says for 5:30: people say «شام».
+   * The part of the day is therefore ours: صبح until noon, دوپہر until 4, شام until 8, then رات.
+   */
+  const withUrduDayPart = (fmt: Intl.DateTimeFormat, d: Date): string => {
+    if (locale !== "ur") return fmt.format(d);
+    const part = urduDayPart(Number(hour24Fmt.format(d)));
+    return fmt.formatToParts(d).map((p) => (p.type === "dayPeriod" ? part : p.value)).join("");
+  };
   const weekdayFmt = new Intl.DateTimeFormat(tag, { ...zone, weekday: "long", day: "numeric", month: "long" });
   const dayMonthFmt = new Intl.DateTimeFormat(tag, { ...zone, day: "numeric", month: "short" });
   const numFmt = new Intl.NumberFormat("en-PK");
@@ -46,11 +84,11 @@ export function makeFormatter(locale: Locale, t: (k: never, vars?: Record<string
     },
     dateTime: (v: unknown) => {
       const d = toDate(v);
-      return d ? dateTimeFmt.format(d) : "—";
+      return d ? withUrduDayPart(dateTimeFmt, d) : "—";
     },
     time: (v: unknown) => {
       const d = toDate(v);
-      return d ? timeFmt.format(d) : "—";
+      return d ? withUrduDayPart(timeFmt, d) : "—";
     },
     /** "12 Dec" — compact labels for charts. */
     dayMonth: (v: unknown) => {
@@ -62,11 +100,16 @@ export function makeFormatter(locale: Locale, t: (k: never, vars?: Record<string
       return d ? weekdayFmt.format(d) : "—";
     },
     number: (n: unknown) => numFmt.format(Number(n) || 0),
-    // Whole rupees as "Rs 3,000"; an amount with paisa keeps them ("Rs 800.50") instead of being
-    // rounded to a figure nobody paid.
+    /**
+     * One order everywhere: "Rs 4,500" in English, "4,500 روپے" in Urdu. The Urdu string is isolated
+     * as a right-to-left run with the number as a left-to-right run inside it, so the order holds in
+     * any container (`.ltr-nums` used to flip it to "روپے 4,500") and next to any neighbour.
+     */
     money: (n: unknown) => {
+      // Paisa are kept ("Rs 800.50"), never rounded to a figure nobody paid.
       const v = Math.round((Number(n) || 0) * 100) / 100;
-      return tt("common.currency", { amount: Number.isInteger(v) ? numFmt.format(v) : paisaFmt.format(v) });
+      const amount = Number.isInteger(v) ? numFmt.format(v) : paisaFmt.format(v);
+      return locale === "ur" ? `\u2067${tt("common.currency", { amount: ltrIsolate(amount) })}\u2069` : tt("common.currency", { amount });
     },
     percent: (n: unknown) => tt("common.percentSign", { n: Math.round((Number(n) || 0) * 10) / 10 }),
     relative: (v: unknown) => {

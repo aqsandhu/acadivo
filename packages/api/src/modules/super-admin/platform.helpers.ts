@@ -7,7 +7,7 @@
  *   - suggestSchoolCode                                            (LHR001, KHI004, …)
  */
 
-import { getRequestContext } from "../../lib/requestContext";
+import { getRequestContext, markExplicitAudit } from "../../lib/requestContext";
 import { NextFunction, Request, Response } from "express";
 import { AuditAction, AuditSeverity, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
@@ -286,6 +286,8 @@ export async function writeAudit(a: AuditInput): Promise<void> {
     const ctx = getRequestContext();
     const tenantId = a.tenantId ?? a.req?.user?.tenantId ?? ctx?.user?.tenantId;
     if (!tenantId) return;
+    // This row names the deed itself; the generic request trail must not echo it (reads are never echoed anyway).
+    if (a.action !== "READ") markExplicitAudit(a.req);
     await prisma.auditLog.create({
       data: {
         tenantId,

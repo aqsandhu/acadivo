@@ -32,6 +32,25 @@ class Need {
 
 String _n(int n, String one, String many) => n == 1 ? one : many;
 
+/// A brand-new school: the first steps, in the order they have to be done (classes before
+/// teachers and students, who are placed in them). Only for a count the dashboard really
+/// sends as 0, so an answer without it never shows a step.
+List<Need> _setupNeeds(Json data, {required bool office}) {
+  final counts = asJson(data['counts']);
+  bool none(String key) => counts.containsKey(key) && jInt(counts, [key]) == 0;
+  final out = <Need>[];
+  if (none('classes')) {
+    out.add(Need('setup-classes', 'classes', trKey('Start here: add your classes and sections'), trKey('Add')));
+  }
+  if (none('teachers')) {
+    out.add(Need('setup-teachers', 'people', trKey('No teachers yet. Add your teachers.'), trKey('Add')));
+  }
+  if (none('students')) {
+    out.add(Need('setup-students', office ? 'new-student' : 'people', trKey('No students yet. Admit your first student.'), trKey('Add')));
+  }
+  return out;
+}
+
 /// The waiting things for [role], most urgent first. [data] is the role's
 /// dashboard answer; for a parent pass the selected [child] (with its `stats`)
 /// and the number of [readyReports] for that child.
@@ -110,6 +129,7 @@ List<Need> needsFor(UserRole role, Json data, {Json? child, int readyReports = 0
       }
 
     case UserRole.principal:
+      out.addAll(_setupNeeds(data, office: false));
       final notMarked = jInt(data, ['attendanceToday.notMarked']);
       if (notMarked > 0 && schoolDay) {
         out.add(Need('attendance-unmarked', 'attendance',
@@ -127,6 +147,7 @@ List<Need> needsFor(UserRole role, Json data, {Json? child, int readyReports = 0
       }
 
     case UserRole.admin:
+      out.addAll(_setupNeeds(data, office: true));
       final notMarked = jInt(data, ['today.sectionsNotMarked']);
       if (notMarked > 0 && schoolDay) {
         out.add(Need('attendance-unmarked', 'attendance', trKey('{n} sections have not marked attendance today'), trKey('See'), {'n': notMarked}));
@@ -141,6 +162,10 @@ List<Need> needsFor(UserRole role, Json data, {Json? child, int readyReports = 0
       }
 
     case UserRole.superAdmin:
+      // A brand-new platform: the first job is the first school.
+      if (asJson(data['schools']).containsKey('total') && jInt(data, ['schools.total']) == 0) {
+        out.add(Need('first-school', 'schools', trKey('No school yet. Add the first one with its principal.'), trKey('Add')));
+      }
       final pending = jInt(data, ['schools.pending']);
       if (pending > 0) {
         out.add(Need('schools-pending', 'schools',
@@ -150,6 +175,24 @@ List<Need> needsFor(UserRole role, Json data, {Json? child, int readyReports = 0
       if (ending > 0) {
         out.add(Need('plans-ending', 'plans',
             _n(ending, trKey('1 school plan ends within 30 days'), trKey('{n} school plans end within 30 days')), trKey('See'), {'n': ending}));
+      }
+
+    case UserRole.cashier || UserRole.superCashier:
+      // The drawer itself is the first card of the home screen; these are what else waits.
+      final ending = jInt(data, ['expiring.schools']);
+      if (role == UserRole.superCashier && ending > 0) {
+        out.add(Need('plans-ending', 'plan-schools',
+            _n(ending, trKey('1 school plan ends soon'), trKey('{n} school plans end soon')), trKey('See'), {'n': ending}));
+      }
+      final unconfirmed = jInt(data, ['unconfirmedSessions']);
+      if (unconfirmed > 0) {
+        out.add(Need('drawer-unconfirmed', 'cash-drawer',
+            _n(unconfirmed, trKey('1 closed drawer: hand its cash to the office'), trKey('{n} closed drawers: hand their cash to the office')), trKey('See'), {'n': unconfirmed}));
+      }
+      final asked = jInt(data, ['pendingReversals']);
+      if (asked > 0) {
+        out.add(Need('reversals-waiting', role == UserRole.cashier ? 'cash-receipts' : 'plan-payments',
+            _n(asked, trKey('1 take-back request is with the office'), trKey('{n} take-back requests are with the office')), trKey('See'), {'n': asked}));
       }
 
     case UserRole.driver || UserRole.alumni || UserRole.unknown:

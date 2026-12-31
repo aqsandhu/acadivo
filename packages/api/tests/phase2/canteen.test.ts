@@ -66,6 +66,8 @@ describe("canteen", () => {
 
     it("today's menu follows the weekday plan with remaining stock; a per-date menu overrides it", async () => {
       const m = await as(S.parent1).get(`/menu?date=${tomorrow()}`);
+      // The family page uses this to tell "no dishes this day" from "this school has no canteen here yet".
+      expect(m.body.data.hasItems).toBe(true);
       expect(m.status).toBe(200);
       expect(m.body.data.orderingOpen).toBe(true);
       const ids = m.body.data.items.map((i: any) => i.id);
@@ -134,15 +136,17 @@ describe("canteen", () => {
     });
 
     it("answers 501 when no payment gateway is configured", async () => {
-      const prev = { env: process.env.NODE_ENV };
+      const prev = { env: process.env.NODE_ENV, allow: process.env.ALLOW_MOCK_PAYMENTS };
       setPaymentGateway(null);
       process.env.NODE_ENV = "production";
+      delete process.env.ALLOW_MOCK_PAYMENTS; // a developer's .env may opt in to the simulated checkout
       try {
         const res = await as(S.parent1).post(`/wallets/${S.s1.id}/topup-online`, { amount: 300, method: "JAZZCASH" });
         expect(res.status).toBe(501);
         expect(res.body.error.code).toBe("GATEWAY_NOT_CONFIGURED");
       } finally {
         process.env.NODE_ENV = prev.env;
+        if (prev.allow !== undefined) process.env.ALLOW_MOCK_PAYMENTS = prev.allow;
         setPaymentGateway(null);
       }
     });

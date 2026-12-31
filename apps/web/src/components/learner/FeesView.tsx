@@ -326,7 +326,7 @@ function PayModal({ record, onClose }: { record: Rec; onClose: () => void }) {
       open
       onOpenChange={(o) => !o && onClose()}
       title={t("family.fees.payTitle")}
-      description={`${String(record.remarks || pickStr(record, "feeStructure.name"))} · ${t("family.fees.balance")} ${f.money(balance)}`}
+      description={`${shown.fee(record.remarks || pickStr(record, "feeStructure.name"))} · ${t("family.fees.balance")} ${f.money(balance)}`}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>

@@ -365,7 +365,7 @@ class _FeeBillListState extends ConsumerState<_FeeBillList> {
                     message: searching
                         ? context.tr('Check the spelling, or try the student ID or roll number.')
                         : open
-                            ? context.tr('Every bill in this list is paid. Well done!')
+                            ? context.tr('No bill is waiting to be paid.')
                             : context.tr('Bills appear here when the school makes them.'),
                   ),
                 );
@@ -802,8 +802,8 @@ class _FeeDefaultersScreenState extends ConsumerState<FeeDefaultersScreen> {
                 return ListView(padding: const EdgeInsets.only(top: 40), children: [
                   FriendlyEmpty(
                     area: Area.leaf,
-                    title: context.tr(_search.isEmpty ? 'No unpaid fees. Well done!' : 'No one found'),
-                    message: context.tr(_search.isEmpty ? 'Every family has paid what was due.' : 'Check the spelling, or try the student ID or roll number.'),
+                    title: context.tr(_search.isEmpty ? 'No unpaid fees' : 'No one found'),
+                    message: context.tr(_search.isEmpty ? 'No family owes a fee that is past its date.' : 'Check the spelling, or try the student ID or roll number.'),
                   ),
                 ]);
               }

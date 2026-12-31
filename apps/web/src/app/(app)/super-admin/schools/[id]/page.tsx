@@ -18,7 +18,7 @@ import { PK_PROVINCES, provinceKey } from "@/lib/pakistan";
 import { planName } from "@/lib/planText";
 import { cn, compact, dateInputToISO } from "@/lib/utils";
 import { ProgressBar } from "@/components/charts/charts";
-import { CredentialsCard } from "@/components/feature/CredentialsCard";
+import { CredentialsCard, type SlipSchool } from "@/components/feature/CredentialsCard";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { AreaIcon } from "@/components/ui/area-icon";
 import { Avatar } from "@/components/ui/avatar";
@@ -70,6 +70,7 @@ function SchoolDetail() {
   const { user } = useAuth();
   const canManage = hasPermission(user?.permissions, "SCHOOLS_MANAGE");
   const canBill = hasPermission(user?.permissions, "SUBSCRIPTIONS_MANAGE");
+  const canSeePeople = hasPermission(user?.permissions, "USERS_DATA_VIEW");
   const pays = useApi<Rec[]>(canBill ? E.superAdmin.payments : null, { tenantId: id, limit: 5 });
 
   if (q.initialLoading)
@@ -217,7 +218,7 @@ function SchoolDetail() {
                 {current ? (
                   <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
                     <span className={cn(endingSoon && "font-medium text-[hsl(var(--warning-ink))]", expired && "font-medium text-[hsl(var(--destructive-ink))]")}>
-                      {expired ? t("platform.schools.endedOn", { date: f.date(current.endDate) }) : t("platform.schools.endsOn", { date: f.date(current.endDate) })}
+                      {expired ? t("platform.schools.endedOn", { date: f.date(current.endDate) }) : tier === "FREE" && !endingSoon ? t("platform.schools.freeForever") : t("platform.schools.endsOn", { date: f.date(current.endDate) })}
                       {!expired && daysLeft !== null && daysLeft <= 60 ? ` · ${t("platform.schools.daysLeft", { n: f.number(Math.max(0, daysLeft)) })}` : ""}
                     </span>
                     {current.amountPaid != null && (
@@ -227,7 +228,7 @@ function SchoolDetail() {
                     )}
                   </p>
                 ) : (
-                  <p className="mt-1 text-sm text-muted-foreground">{t("platform.schools.noPlan")}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{t(tier === "FREE" ? "platform.schools.freeForever" : "platform.schools.noPlan")}</p>
                 )}
               </div>
             </div>
@@ -262,10 +263,18 @@ function SchoolDetail() {
               ) : (
                 <ul className="divide-y">
                   {accounts.map((a) => (
-                    <li key={String(a.id)} className="flex items-center gap-3 py-3">
+                    <li key={String(a.id)} className="relative flex items-center gap-3 py-3">
                       <Avatar name={fullName(a)} size={40} />
                       <div className="min-w-0 flex-1">
-                        <p className="font-medium [overflow-wrap:anywhere]">{fullName(a)}</p>
+                        <p className="font-medium [overflow-wrap:anywhere]">
+                          {canSeePeople ? (
+                            <Link href={`/super-admin/users?school=${encodeURIComponent(String(s.code ?? ""))}&open=${String(a.id)}`} className="rounded after:absolute after:inset-0 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                              {fullName(a)}
+                            </Link>
+                          ) : (
+                            fullName(a)
+                          )}
+                        </p>
                         <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
                           <span className="font-mono ltr-nums">{String(a.uniqueId)}</span>
                           {a.email ? ` · ${String(a.email)}` : ""}
@@ -278,6 +287,11 @@ function SchoolDetail() {
                     </li>
                   ))}
                 </ul>
+              )}
+              {canSeePeople && (
+                <Link href={`/super-admin/users?school=${encodeURIComponent(String(s.code ?? ""))}`} className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline" data-testid="school-people">
+                  <UsersRound className="h-4 w-4" aria-hidden /> {t("platform.schools.allPeople")}
+                </Link>
               )}
             </Panel>
 
@@ -448,7 +462,7 @@ function SchoolDetail() {
       </div>
 
       {statusAction && <StatusModal schoolId={id} schoolName={String(s.name)} people={pickNum(s, "_count.students") + pickNum(s, "_count.teachers") + pickNum(s, "_count.parents")} action={statusAction} onClose={() => setStatusAction(null)} />}
-      {addAccount && <AccountModal schoolId={id} onClose={() => setAddAccount(false)} />}
+      {addAccount && <AccountModal schoolId={id} school={{ name: String(s.name ?? ""), logo: (s.logoUrl as string | null) ?? null }} onClose={() => setAddAccount(false)} />}
       {planMode && canBill && !deleted && <PlanModal schoolId={id} mode={planMode} current={current} currentTier={tier} onClose={closePlan} />}
       {editing && <EditSchoolModal school={s} onClose={() => setEditing(false)} />}
     </div>
@@ -542,7 +556,7 @@ function StatusModal({ schoolId, schoolName, people, action, onClose }: { school
   );
 }
 
-function AccountModal({ schoolId, onClose }: { schoolId: string; onClose: () => void }) {
+function AccountModal({ schoolId, school, onClose }: { schoolId: string; school: SlipSchool; onClose: () => void }) {
   const { t, tx } = useI18n();
   const toast = useToast();
   const [created, setCreated] = useState<Rec | null>(null);
@@ -561,7 +575,7 @@ function AccountModal({ schoolId, onClose }: { schoolId: string; onClose: () => 
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} title={t("platform.schools.addAccount")} footer={<Button onClick={onClose}>{t("common.close")}</Button>}>
         {/* A password the owner typed is not sent back by the server: show the typed one, so the slip never talks of an SMS code. */}
-        <CredentialsCard phone={String(u.phone ?? form.phone)} items={[{ label: `${tx(`enums.role.${u.role ?? form.role}`)} — ${fullName(u)}`, uniqueId: String(u.uniqueId ?? ""), password: (created.temporaryPassword as string) || form.password || null }]} />
+        <CredentialsCard school={school} phone={String(u.phone ?? form.phone)} items={[{ label: `${tx(`enums.role.${u.role ?? form.role}`)} — ${fullName(u)}`, uniqueId: String(u.uniqueId ?? ""), password: (created.temporaryPassword as string) || form.password || null }]} />
       </Modal>
     );
   }

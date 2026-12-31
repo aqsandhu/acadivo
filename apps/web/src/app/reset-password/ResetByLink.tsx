@@ -47,7 +47,6 @@ export function ResetByLink() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    // An expired link keeps the button off (the red note above says why and offers a new link).
     setFieldErrors({});
     if (!pw) {
       pwRef.current?.focus();
@@ -82,21 +81,27 @@ export function ResetByLink() {
             <Link href="/login">{t("auth.loginButton")}</Link>
           </Button>
         </div>
+      ) : linkBad ? (
+        // A dead link cannot set a password: no boxes to fill in for nothing, one way forward.
+        <div className="space-y-5">
+          <FormError message={t("auth.resetLinkInvalid")} />
+          <Button asChild size="lg" className="w-full">
+            <Link href="/forgot-password">{t("auth.requestNewLink")}</Link>
+          </Button>
+          <Link href="/login" className="flex min-h-11 items-center justify-center text-center text-sm font-medium text-muted-foreground hover:text-foreground">
+            {t("auth.backToLogin")}
+          </Link>
+        </div>
       ) : (
         <form onSubmit={submit} className="space-y-5" noValidate>
-          <FormError message={error ?? (linkBad ? t("auth.resetLinkInvalid") : null)} />
-          {linkBad && (
-            <Button asChild variant="outline" size="lg" className="w-full">
-              <Link href="/forgot-password">{t("auth.requestNewLink")}</Link>
-            </Button>
-          )}
+          <FormError message={error} />
           <Field label={t("auth.newPassword")} hint={t("auth.passwordRules")} error={fieldErrors.pw}>
             <PasswordInput ref={pwRef} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} className="h-[52px] text-base" />
           </Field>
           <Field label={t("auth.confirmPassword")} error={fieldErrors.pw2}>
             <PasswordInput ref={pw2Ref} autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} className="h-[52px] text-base" />
           </Field>
-          <Button type="submit" size="lg" className={cn("w-full", !ready && "disabled:opacity-100")} loading={busy} disabled={linkBad || !ready}>
+          <Button type="submit" size="lg" className={cn("w-full", !ready && "disabled:opacity-100")} loading={busy} disabled={!ready}>
             {t("auth.setPasswordButton")}
           </Button>
           <Link href="/login" className="flex min-h-11 items-center justify-center text-center text-sm font-medium text-muted-foreground hover:text-foreground">

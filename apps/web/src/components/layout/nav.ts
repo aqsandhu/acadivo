@@ -7,7 +7,9 @@ import {
   Bot,
   Receipt,
   Sparkles,
+  Banknote,
   Bell,
+  HandCoins,
   BookOpen,
   BookOpenCheck,
   Building2,
@@ -35,6 +37,7 @@ import {
   Sigma,
   Trophy,
   UserCog,
+  UserRoundCog,
   UtensilsCrossed,
   Users,
   UsersRound,
@@ -55,6 +58,8 @@ export interface NavItem {
   /** Shorter label for the phone bottom bar (five narrow cells; long Urdu labels get cut). */
   short?: TKey;
   permission?: SuperAdminPermission;
+  /** Shown only to a person with this extra duty (a teacher who runs the canteen); see lib/auth/staffDuties.ts. */
+  duty?: string;
   badge?: "notifications" | "messages";
 }
 
@@ -79,11 +84,11 @@ const common = (base: string, opts: { offers?: boolean; bar?: "messages" | "noti
 });
 
 /** Phase 2 (P2-B): library + canteen (free for every school). */
-const campus = (base: string): NavGroup => ({
+const campus = (base: string, canteenDuty?: string): NavGroup => ({
   label: "library.groupCampus",
   items: [
     { href: `${base}/library`, label: "library.nav", icon: Library },
-    { href: `${base}/canteen`, label: "canteen.nav", icon: UtensilsCrossed },
+    { href: `${base}/canteen`, label: "canteen.nav", icon: UtensilsCrossed, ...(canteenDuty ? { duty: canteenDuty } : {}) },
   ],
 });
 
@@ -109,6 +114,7 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/super-admin/subscriptions", label: "nav.subscriptions", icon: CreditCard, permission: "SUBSCRIPTIONS_MANAGE" },
         { href: "/super-admin/student-ai", label: "nav.studentAiPlans", icon: Sparkles, permission: "SUBSCRIPTIONS_MANAGE" },
         { href: "/super-admin/payments", label: "nav.payments", icon: Receipt, permission: "SUBSCRIPTIONS_MANAGE" },
+        { href: "/super-admin/cash", label: "platformCash.nav.office", icon: Banknote, permission: "SUBSCRIPTIONS_MANAGE" },
         { href: "/super-admin/ai", label: "ai.nav.aiPricing", icon: Bot, permission: "SUBSCRIPTIONS_MANAGE" },
         { href: "/super-admin/analytics", label: "nav.analytics", icon: BarChart3, mobile: true, permission: "ANALYTICS_VIEW" },
       ],
@@ -143,6 +149,7 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/principal/teachers", label: "nav.teachers", icon: UserCog },
         { href: "/principal/students", label: "nav.students", icon: GraduationCap },
         { href: "/principal/parents", label: "nav.parents", icon: UsersRound },
+        { href: "/principal/staff", label: "setup.staffNav", icon: UserRoundCog },
       ],
     },
     {
@@ -162,13 +169,14 @@ export const NAV: Record<Role, NavGroup[]> = {
       daily: true,
       items: [
         { href: "/principal/fees", label: "nav.fees", icon: Wallet, mobile: true },
+        { href: "/principal/cash", label: "cash.nav.office", icon: Banknote },
         { href: "/principal/billing", label: "ai.nav.billing", icon: Sparkles },
       ],
     },
     campus("/principal"),
     community("/principal", "STAFF"),
     common("/principal"),
-    { label: "nav.groupAccount", items: [{ href: "/principal/settings", label: "nav.settings", icon: Settings }] },
+    { label: "nav.groupAccount", items: [{ href: "/principal/settings", label: "school.settings.title", icon: Settings }] },
   ],
   ADMIN: [
     {
@@ -189,6 +197,7 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/admin/students", label: "nav.students", icon: GraduationCap, mobile: true },
         { href: "/admin/teachers", label: "nav.teachers", icon: UserCog },
         { href: "/admin/parents", label: "nav.parents", icon: UsersRound },
+        { href: "/admin/staff", label: "setup.staffNav", icon: UserRoundCog },
       ],
     },
     {
@@ -208,31 +217,33 @@ export const NAV: Record<Role, NavGroup[]> = {
       daily: true,
       items: [
         { href: "/admin/fees", label: "nav.fees", icon: Wallet, mobile: true },
+        { href: "/admin/cash", label: "cash.nav.office", icon: Banknote },
         { href: "/admin/billing", label: "ai.nav.billing", icon: Sparkles },
       ],
     },
     campus("/admin"),
     community("/admin", "STAFF"),
     common("/admin", { bar: "notices" }),
-    { label: "nav.groupAccount", items: [{ href: "/admin/settings", label: "nav.settings", icon: Settings }] },
+    { label: "nav.groupAccount", items: [{ href: "/admin/settings", label: "school.settings.title", icon: Settings }] },
   ],
   TEACHER: [
     {
       label: "nav.groupClassroom",
       items: [
         { href: "/teacher", label: "nav.dashboard", short: "nav.home", icon: LayoutDashboard, mobile: true },
-        { href: "/teacher/attendance", label: "nav.attendance", icon: CalendarCheck, mobile: true },
+        { href: "/teacher/attendance", label: "classroom.attendance.title", short: "nav.attendance", icon: CalendarCheck, mobile: true },
         { href: "/teacher/homework", label: "nav.homework", icon: PenSquare, mobile: true },
-        { href: "/teacher/marks", label: "nav.marks", icon: Trophy },
-        { href: "/teacher/questions", label: "nav.qa", icon: MessagesSquare },
-        { href: "/teacher/reports", label: "nav.reports", icon: FileText },
+        { href: "/teacher/marks", label: "classroom.marks.title", icon: Trophy },
+        { href: "/teacher/questions", label: "classroom.qa.title", icon: MessagesSquare },
+        { href: "/teacher/reports", label: "classroom.reports.title", icon: FileText },
         { href: "/teacher/timetable", label: "nav.timetable", icon: CalendarDays },
         { href: "/teacher/live-classes", label: "live.nav", icon: Video },
         { href: "/teacher/meetings", label: "ptm.nav", icon: Handshake },
         { href: "/teacher/send", label: "nav.sendNotification", icon: Send },
       ],
     },
-    campus("/teacher"),
+    // Teachers do not order from the canteen: only the ones who run it get the link.
+    campus("/teacher", "CANTEEN_MANAGER"),
     common("/teacher", { bar: "messages" }),
   ],
   STUDENT: [
@@ -241,7 +252,7 @@ export const NAV: Record<Role, NavGroup[]> = {
       items: [
         { href: "/student", label: "nav.dashboard", short: "nav.home", icon: LayoutDashboard, mobile: true },
         { href: "/student/homework", label: "nav.homework", icon: BookOpenCheck, mobile: true },
-        { href: "/student/questions", label: "nav.qa", icon: MessagesSquare, mobile: true },
+        { href: "/student/questions", label: "classroom.qa.studentTitle", short: "nav.qa", icon: MessagesSquare, mobile: true },
         { href: "/student/attendance", label: "nav.attendance", icon: CalendarCheck },
         { href: "/student/results", label: "nav.results", icon: Trophy, mobile: true },
         { href: "/student/timetable", label: "nav.timetable", icon: CalendarDays },
@@ -298,13 +309,40 @@ export const NAV: Record<Role, NavGroup[]> = {
       ],
     },
   ],
+  CASHIER: [
+    {
+      label: "cash.nav.group",
+      items: [
+        { href: "/cashier", label: "cash.nav.home", short: "cash.nav.homeShort", icon: LayoutDashboard, mobile: true },
+        { href: "/cashier/collect", label: "cash.nav.collect", icon: HandCoins, mobile: true },
+        { href: "/cashier/receipts", label: "cash.nav.receipts", icon: Receipt, mobile: true },
+        { href: "/cashier/drawer", label: "cash.nav.drawer", short: "cash.nav.drawerShort", icon: Banknote, mobile: true },
+        { href: "/cashier/dues", label: "cash.nav.dues", icon: ClipboardList },
+        { href: "/cashier/other", label: "cash.nav.other", short: "cash.nav.otherShort", icon: UtensilsCrossed },
+        { href: "/notifications", label: "nav.notifications", icon: Bell, badge: "notifications" },
+      ],
+    },
+  ],
+  SUPER_CASHIER: [
+    {
+      label: "platformCash.nav.group",
+      items: [
+        { href: "/super-cashier", label: "platformCash.nav.home", short: "platformCash.nav.homeShort", icon: LayoutDashboard, mobile: true },
+        { href: "/super-cashier/receive", label: "platformCash.nav.receive", short: "platformCash.nav.receiveShort", icon: HandCoins, mobile: true },
+        { href: "/super-cashier/payments", label: "platformCash.nav.payments", short: "platformCash.nav.paymentsShort", icon: Receipt, mobile: true },
+        { href: "/super-cashier/schools", label: "platformCash.nav.schools", short: "platformCash.nav.schoolsShort", icon: Building2, mobile: true },
+        { href: "/super-cashier/drawer", label: "platformCash.nav.drawer", icon: Banknote },
+        { href: "/notifications", label: "nav.notifications", icon: Bell, badge: "notifications" },
+      ],
+    },
+  ],
 };
 
 export function mobileNav(role: Role): NavItem[] {
   return NAV[role].flatMap((g) => g.items).filter((i) => i.mobile).slice(0, 4);
 }
 
-const ROLE_ROOTS = ["/super-admin", "/principal", "/admin", "/teacher", "/student", "/parent", "/driver", "/alumni"];
+const ROLE_ROOTS = ["/super-admin", "/principal", "/admin", "/teacher", "/student", "/parent", "/driver", "/alumni", "/cashier", "/super-cashier"];
 
 /** Is this nav link the current page? Role homes ("/alumni") match only themselves, not their sub-pages. */
 export function isActive(pathname: string, href: string) {
@@ -323,7 +361,14 @@ export function isActive(pathname: string, href: string) {
  */
 export function visibleGroups(role: Role, permissions?: string[] | null): NavGroup[] {
   return NAV[role]
-    .map((g) => ({ ...g, items: g.items.filter((i) => !i.permission || role !== "SUPER_ADMIN" || (Array.isArray(permissions) && hasPermission(permissions, i.permission))) }))
+    .map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (i) =>
+          (!i.permission || role !== "SUPER_ADMIN" || (Array.isArray(permissions) && hasPermission(permissions, i.permission))) &&
+          (!i.duty || (Array.isArray(permissions) && permissions.includes(i.duty)))
+      ),
+    }))
     .filter((g) => g.items.length > 0);
 }
 
@@ -392,6 +437,7 @@ export const NAV_SYNONYMS: Record<string, string> = {
   broadcast: "broadcast send everyone all schools announce message سب کو پیغام اعلان بھیجیں",
   students: "student students pupil child children admission admit new student enroll bachay bachchay talib طالب علم طلبہ بچے داخلہ نیا طالب علم",
   teachers: "teacher teachers staff faculty sir miss ustad usaatza استاد اساتذہ ٹیچر عملہ",
+  staff: "staff office staff clerk accountant admin admins office worker employee amla daftar عملہ دفتر دفتری عملہ کلرک اکاؤنٹنٹ ایڈمن ملازم",
   parents: "parent parents guardian father mother family walid walidain والد والدہ والدین سرپرست",
   classes: "class classes section sections grade room jamaat کلاس کلاسیں سیکشن جماعت",
   subjects: "subject subjects course courses book mazmoon مضمون مضامین کورس",
@@ -419,6 +465,13 @@ export const NAV_SYNONYMS: Record<string, string> = {
   jobs: "job jobs work career vacancy hiring nokri نوکری ملازمت روزگار",
   mentorship: "mentor mentorship guide guidance help advice rehnumai رہنمائی مشورہ",
   profile: "profile my details password photo account پروفائل پاس ورڈ تصویر اکاؤنٹ",
+  cash: "cash office cashier cashiers drawer daily cash count confirm money naqdi کیش آفس کیشیئر دراز نقدی روزانہ حساب",
+  collect: "take collect fee receive payment pay student counter fees lo فیس لیں وصول ادائیگی",
+  receive: "receive take payment plan school student ai money وصول ادائیگی پلان اسکول",
+  receipts: "receipt receipts payment payments print رسید رسیدیں پرنٹ ادائیگی",
+  drawer: "cash drawer open close count expense deposit bank kharcha دراز کھولیں بند گنتی خرچ بینک جمع",
+  dues: "unpaid dues defaulters who has not paid baqaya remind بقایا نادہندہ یاد دہانی",
+  other: "canteen top up library fine jurmana کینٹین لائبریری جرمانہ",
   driver: "trip van route start trip students board سفر وین روٹ",
 };
 

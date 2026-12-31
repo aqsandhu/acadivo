@@ -11,7 +11,7 @@ import { useClasses, useSubjects, useTeachersList } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { currentAcademicYear } from "@/lib/utils";
 import { ClassSectionPicker } from "@/components/feature/ClassSectionPicker";
-import { normalizeEntries, TimetableGrid, weekColumns } from "@/components/feature/TimetableGrid";
+import { gridDays, normalizeEntries, TimetableGrid } from "@/components/feature/TimetableGrid";
 import { useSchoolDays } from "@/components/feature/school/SchoolToday";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
@@ -21,13 +21,13 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
 import { ChipGroup } from "@/components/ui/chips";
 import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
+import { NeedFirst } from "@/components/feature/school/SchoolSetup";
 import { useConfirm } from "@/components/ui/confirm";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toaster";
 import { shown } from "@/lib/i18n/names";
 
 type View = "class" | "school";
-const DEFAULT_WEEK = [1, 2, 3, 4, 5, 6];
 
 /**
  * Timetable builder shared by administration and the principal.
@@ -35,9 +35,15 @@ const DEFAULT_WEEK = [1, 2, 3, 4, 5, 6];
  * Saving is refused by the API on a clash; the clash lines are shown in the form.
  */
 export function TimetableBuilder() {
-  const schoolDays = useSchoolDays();
   const { t } = useI18n();
-  const { classes } = useClasses();
+  const { classes, data: classesData } = useClasses();
+  const subjectsQ = useSubjects();
+  const teachersQ = useTeachersList();
+  const schoolDays = useSchoolDays();
+  // A new school: say what has to exist first instead of offering an empty class picker.
+  const noClasses = Boolean(classesData) && classes.length === 0;
+  const noSubjects = Boolean(subjectsQ.data) && subjectsQ.subjects.length === 0;
+  const noTeachers = Boolean(teachersQ.data) && teachersQ.teachers.length === 0;
   const [view, setView] = useState<View>("class");
   const [classId, setClassId] = useState("");
   const [sectionId, setSectionId] = useState("");
@@ -91,9 +97,21 @@ export function TimetableBuilder() {
       )}
       {view === "class" ? (
         <>
-          <div className="mb-4 grid gap-3 no-print sm:grid-cols-2">
-            <ClassSectionPicker compact autoSelect={false} value={{ classId, sectionId }} onChange={(v) => { setClassId(v.classId); setSectionId(v.sectionId); }} />
-          </div>
+          {!noClasses && (
+            <div className="mb-4 grid gap-3 no-print sm:grid-cols-2">
+              <ClassSectionPicker compact autoSelect={false} value={{ classId, sectionId }} onChange={(v) => { setClassId(v.classId); setSectionId(v.sectionId); }} />
+            </div>
+          )}
+          {!noClasses && (noSubjects || noTeachers) && (
+            <div className="surface mb-4 p-2 no-print" data-testid="timetable-needs">
+              <NeedFirst
+                compact
+                title={t("setup.needSubjectsTitle")}
+                body={t("setup.needSubjectsTimetable", { s: subjectsQ.subjects.length, t: teachersQ.teachers.length })}
+                links={[...(noSubjects ? [{ to: "subjects", label: t("setup.goSubjects") }] : []), ...(noTeachers ? [{ to: "teachers?add=1", label: t("setup.goTeachers") }] : [])]}
+              />
+            </div>
+          )}
           {pickedLabel && sectionId && !q.initialLoading && (
             <p className="mb-3 flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground" data-testid="timetable-summary">
               <span className="font-display text-base font-semibold text-foreground">{pickedLabel}</span>
@@ -101,7 +119,9 @@ export function TimetableBuilder() {
             </p>
           )}
           <div className="surface p-3 sm:p-5">
-            {!classId || !sectionId ? (
+            {noClasses ? (
+              <NeedFirst body={t("setup.needClassTimetable")} links={[{ to: "classes", label: t("setup.goClasses") }]} />
+            ) : !classId || !sectionId ? (
               <EmptyState icon={<CalendarDays className="h-7 w-7" />} title={t("classroom.timetable.pickClass")} />
             ) : q.initialLoading ? (
               <Spinner />
@@ -109,8 +129,8 @@ export function TimetableBuilder() {
               <ErrorState error={q.error} onRetry={() => void q.reload()} />
             ) : (
               <TimetableGrid
-                days={schoolDays}
                 entries={entries}
+                workingDays={schoolDays}
                 onAdd={(dayOfWeek, periodNumber) => {
                   const prev = entries.filter((e) => Number(e.periodNumber) === periodNumber)[0];
                   const day = entries.filter((e) => Number(e.dayOfWeek) === dayOfWeek);
@@ -173,10 +193,11 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
   const { t, tx } = useI18n();
   const { classes, initialLoading: classesLoading } = useClasses();
   const today = new Date().getDay();
-  // The school's own working days (Settings), not a fixed Monday to Saturday.
+  // Only the school's own working days are offered (a period on another day stays visible in the class view).
   const schoolDays = useSchoolDays();
-  const WEEK = useMemo(() => weekColumns(schoolDays, []), [schoolDays]);
-  const [day, setDay] = useState(DEFAULT_WEEK.includes(today) ? today : 1);
+  const WEEK = useMemo(() => gridDays([], schoolDays), [schoolDays]);
+  const [picked, setDay] = useState<number | null>(null);
+  const day = picked !== null && WEEK.includes(picked) ? picked : WEEK.includes(today) ? today : WEEK[0]!;
   const [chosen, setChosen] = useState(false);
   const [tried, setTried] = useState(0);
   const q = useApi<unknown>(E.timetable.list, { dayOfWeek: day });
@@ -185,8 +206,8 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
   useEffect(() => {
     if (chosen || q.loading || q.error || !q.data || entries.length > 0 || tried >= WEEK.length - 1) return;
     setTried((n) => n + 1);
-    setDay((d) => WEEK[(WEEK.indexOf(d) + 1) % WEEK.length]!);
-  }, [chosen, q.loading, q.error, q.data, entries.length, tried, WEEK]);
+    setDay(WEEK[(WEEK.indexOf(day) + 1) % WEEK.length]!);
+  }, [chosen, q.loading, q.error, q.data, entries.length, tried, WEEK, day]);
   const rows = classes.flatMap((c) => c.sections.map((s) => ({ classId: c.id, sectionId: s.id, label: shown.clsSec(c.name, s.name) })));
   const periods = Array.from({ length: Math.max(8, ...entries.map((e) => Number(e.periodNumber) || 0)) }, (_, i) => i + 1);
   const ofSection = (sid: string) => entries.filter((e) => String(e.sectionId ?? e.section?.id) === sid);
@@ -210,7 +231,7 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
       ) : q.error && !q.data ? (
         <ErrorState error={q.error} onRetry={() => void q.reload()} />
       ) : rows.length === 0 ? (
-        <EmptyState icon={<CalendarDays className="h-7 w-7" />} title={t("classroom.timetable.noSections")} />
+        <NeedFirst body={t("setup.needClassTimetable")} links={[{ to: "classes", label: t("setup.goClasses") }]} />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] border-separate border-spacing-1 text-sm" aria-label={`${t("classroom.timetable.wholeSchool")} — ${tx(`enums.day.${day}`)}`}>

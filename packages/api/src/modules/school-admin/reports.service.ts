@@ -56,7 +56,7 @@ export async function dashboard(actor: Actor) {
   const tenantId = actor.tenantId;
   const today = startOfToday();
   const activeUser = { user: { isActive: true } };
-  const [teachers, students, parents, classes, sections, subjects, todayAtt, feeDue, pinned, lockedUsers, pendingSetup] = await Promise.all([
+  const [teachers, students, parents, classes, sections, subjects, todayAtt, feeDue, pinned, lockedUsers, pendingSetup, staff, periods, feeStructures, gradingSchemes] = await Promise.all([
     prisma.teacher.count({ where: { tenantId, ...activeUser } }),
     prisma.student.count({ where: { tenantId, ...ON_ROLL } }),
     prisma.parent.count({ where: { tenantId, ...activeUser } }),
@@ -68,6 +68,11 @@ export async function dashboard(actor: Actor) {
     prisma.announcement.count({ where: { tenantId, isPinned: true, isArchived: false } }),
     prisma.user.count({ where: { tenantId, lockUntil: { gt: new Date() } } }),
     prisma.user.count({ where: { tenantId, isActive: true, passwordSetupRequired: true } }),
+    // What a new school has set up so far (the home screen's "Set up your school" list reads these).
+    prisma.schoolAdmin.count({ where: { tenantId, ...activeUser } }),
+    prisma.classSchedule.count({ where: { tenantId, isActive: true, isDeleted: false } }),
+    prisma.feeStructure.count({ where: { tenantId, isActive: true, isDeleted: false } }),
+    prisma.gradingScheme.count({ where: { tenantId, isDeleted: false } }),
   ]);
   const marked = todayAtt.reduce((a, r) => a + r._count._all, 0);
   const attended = todayAtt.filter((r) => ATTENDED.has(r.status)).reduce((a, r) => a + r._count._all, 0);
@@ -93,6 +98,7 @@ export async function dashboard(actor: Actor) {
     },
     noticeboard: { pinned },
     accounts: { locked: lockedUsers, awaitingPasswordSetup: pendingSetup },
+    setup: { staff, timetablePeriods: periods, feeStructures, gradingSchemes },
   };
 }
 

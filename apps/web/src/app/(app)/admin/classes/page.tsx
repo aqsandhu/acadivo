@@ -10,9 +10,8 @@ import type { Rec } from "@/lib/api/types";
 import { useTeachersList } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { compact, currentAcademicYear } from "@/lib/utils";
+import { classBadge, compact, currentAcademicYear } from "@/lib/utils";
 import { AreaIcon } from "@/components/ui/area-icon";
-import { shortClassLabel } from "@/components/feature/ClassSectionPicker";
 import { MenuItem, MenuSeparator, RowMenu } from "@/components/feature/school/RowMenu";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
@@ -23,6 +22,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
+import { NeedFirst } from "@/components/feature/school/SchoolSetup";
 import { useToast } from "@/components/ui/toaster";
 import { shown } from "@/lib/i18n/names";
 
@@ -87,7 +87,7 @@ export default function ClassesPage() {
               <article key={String(c.id)} className="surface flex flex-col overflow-hidden" data-testid="class-card">
                 <header className="flex items-center gap-3 border-b bg-area-pine/[.06] px-4 py-3.5 sm:px-5">
                   <AreaIcon area="pine" solid size={44}>
-                    <span className="font-display text-base font-semibold ltr-nums">{shortClassLabel(String(c.name)).slice(0, 3)}</span>
+                    {classBadge(String(c.name), c.grade as string | number | null) ? <span className="font-display text-base font-semibold ltr-nums">{classBadge(String(c.name), c.grade as string | number | null)}</span> : <School aria-hidden />}
                   </AreaIcon>
                   <div className="min-w-0 flex-1">
                     <h2 className="truncate text-lg font-semibold leading-tight">{shown.cls(c.name)}</h2>
@@ -283,7 +283,7 @@ function SectionForm({ cls, onClose }: { cls: Rec; onClose: () => void }) {
 function ClassTeacherForm({ section, onClose }: { section: Rec; onClose: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
-  const { teacherOptions } = useTeachersList();
+  const { teacherOptions, data: teachersLoaded } = useTeachersList();
   const [teacherId, setTeacherId] = useState(pickStr(section, "classTeacher.id"));
   const m = useMutation(() => api.put(E.schoolAdmin.sectionClassTeacher(String(section.id)), { teacherId: teacherId || null }), {
     onSuccess: () => {
@@ -311,9 +311,14 @@ function ClassTeacherForm({ section, onClose }: { section: Rec; onClose: () => v
     >
       <div className="space-y-3">
         <FormError message={m.error?.message} />
-        <Field label={t("school.structure.classTeacher")}>
-          <Select value={teacherId} onChange={(e) => setTeacherId(e.target.value)} options={teacherOptions} placeholder={t("school.structure.noClassTeacher")} />
-        </Field>
+        {teachersLoaded && teacherOptions.length === 0 ? (
+          // A new school: an empty list of teachers would be a dead end.
+          <NeedFirst compact title={t("setup.noTeachersTitle")} body={t("setup.needTeacherClass")} links={[{ to: "teachers?add=1", label: t("setup.goTeachers") }]} />
+        ) : (
+          <Field label={t("school.structure.classTeacher")}>
+            <Select value={teacherId} onChange={(e) => setTeacherId(e.target.value)} options={teacherOptions} placeholder={t("school.structure.noClassTeacher")} />
+          </Field>
+        )}
       </div>
     </Modal>
   );

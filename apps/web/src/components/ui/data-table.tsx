@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { isValidElement, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -28,6 +28,8 @@ export interface Column<T> {
   desktopOnly?: boolean;
   /** Keep on one line on wide screens. IDs, classes, dates, phones and amounts do this by themselves. */
   nowrap?: boolean;
+  /** Narrow screens (a laptop): never fold this column under the name, however little room there is. */
+  keep?: boolean;
   align?: "start" | "end" | "center";
 }
 
@@ -41,22 +43,89 @@ const INTERACTIVE = "a,button,input,select,textarea,label,summary,[role=menuitem
 const isActions = <T,>(c: Column<T>) => c.key === "actions";
 const alignCls = (a?: string) => (a === "end" ? "text-end" : a === "center" ? "text-center" : "text-start");
 
-/** True while the table is no wider than its box: then nothing needs to scroll sideways and the header can stick to the page. */
-function useFits() {
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+/** Nothing to show: empty, a dash, or an element that only wraps a dash (`<span>—</span>`). */
+const blank = (v: ReactNode): boolean =>
+  v === null || v === undefined || v === false || v === "" || v === "—" || (isValidElement<{ children?: ReactNode }>(v) && typeof v.type === "string" && "children" in v.props && blank(v.props.children));
+
+/**
+ * Which columns give way first when the table is wider than its box (a 1366px laptop with the menu open):
+ * from the last column backwards. The name, the row's buttons and the status or amount never fold.
+ */
+export function foldOrder<T>(columns: Column<T>[]): string[] {
+  const primary = columns.find((c) => c.primary) ?? columns[0];
+  return columns
+    .filter((c) => c !== primary && !isActions(c) && !c.keep && !c.trailing && !TRAILING_KEYS.includes(c.key))
+    .map((c) => c.key)
+    .reverse();
+}
+
+/**
+ * Makes the table fit its box: `fold` says how many of the least important columns are shown as a quiet line
+ * under the name instead of as a column. `fits` is false only when even that is not enough: then the table
+ * scrolls sideways and the row's buttons stay pinned at the end, so "Edit" and "⋯" are never cut off.
+ */
+function useFold(max: number, resetKey: string) {
   const box = useRef<HTMLDivElement | null>(null);
+  const [fold, setFold] = useState(0);
   const [fits, setFits] = useState(true);
+  const [tick, setTick] = useState(0);
+  const width = useRef(0);
+  const drawn = resetKey !== "";
+
+  // Other rows (search, next page) or other columns: start again from the full table.
+  useIsoLayoutEffect(() => {
+    setFold(0);
+    setTick((n) => n + 1);
+  }, [resetKey, max]);
+
+  useIsoLayoutEffect(() => {
+    const el = box.current;
+    const table = el?.querySelector("table");
+    if (!el || !table || el.clientWidth === 0) return;
+    const over = table.scrollWidth > el.clientWidth + 1;
+    if (over && fold < max) setFold(fold + 1);
+    else setFits(!over);
+  }, [fold, tick, max]);
+
   useEffect(() => {
     const el = box.current;
     const table = el?.querySelector("table");
     if (!el || !table || typeof ResizeObserver === "undefined") return;
-    const read = () => setFits(table.scrollWidth <= el.clientWidth + 1);
-    read();
-    const ro = new ResizeObserver(read);
-    ro.observe(el);
-    ro.observe(table);
-    return () => ro.disconnect();
-  }, []);
-  return [box, fits] as const;
+    width.current = el.clientWidth;
+    const onBox = new ResizeObserver(() => {
+      if (Math.abs(el.clientWidth - width.current) < 2) return;
+      width.current = el.clientWidth;
+      setFold(0);
+      setTick((n) => n + 1);
+    });
+    // The table itself changed (late font, a badge arrived): only ever fold more, so this cannot loop.
+    const onTable = new ResizeObserver(() => setTick((n) => n + 1));
+    onBox.observe(el);
+    onTable.observe(table);
+    return () => {
+      onBox.disconnect();
+      onTable.disconnect();
+    };
+    // The table is not there while loading or empty: watch it from the moment it is.
+  }, [drawn]);
+  return { box, fold, fits };
+}
+
+/** The columns that gave way on a narrow screen, as one quiet line under the name: "Phone 0300… · CNIC 35202…". */
+function Folded<T>({ columns, row, index }: { columns: Column<T>[]; row: T; index: number }) {
+  const parts = columns.map((c) => ({ c, v: c.cell(row, index) })).filter((p) => !blank(p.v));
+  if (parts.length === 0) return null;
+  return (
+    <dl data-folded className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[13px] font-normal text-muted-foreground">
+      {parts.map(({ c, v }) => (
+        <div key={c.key} className="flex min-w-0 max-w-full items-baseline gap-1.5">
+          {c.header ? <dt className="shrink-0 text-muted-foreground/80">{c.header}</dt> : null}
+          <dd className="min-w-0 text-foreground/80 [overflow-wrap:anywhere]">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 /**
@@ -105,7 +174,10 @@ export function DataTable<T>({
   quick?: (row: T) => ReactNode;
 }) {
   const { t } = useI18n();
-  const [box, fits] = useFits();
+  const order = foldOrder(columns);
+  // A stable word for "these rows": a new array on every render must not start the measuring again.
+  const rowsKey = rows ? rows.map(rowKey).join("|") : "";
+  const { box, fold, fits } = useFold(order.length, rowsKey);
 
   if (loading && !rows) {
     return (
@@ -166,6 +238,14 @@ export function DataTable<T>({
   const flagged = visible.filter((c) => c.meta && c !== trailing);
   const rest = visible.filter((c) => c !== trailing && !c.meta);
   const pages = meta?.totalPages ?? 1;
+  // Wide table: the columns that do not fit move under the name, with their heading.
+  const foldedKeys = new Set(order.slice(0, fold));
+  const folded = columns.filter((c) => foldedKeys.has(c.key));
+  const shown = columns.filter((c) => !foldedKeys.has(c.key));
+  const firstKey = shown[0]?.key;
+  // Still too wide after folding: the row's buttons stay in view while the rest scrolls.
+  const pin = <C extends Column<T>>(c: C, head?: boolean) =>
+    !fits && isActions(c) && shown[shown.length - 1] === c && cn("sticky end-0 z-[1] shadow-[-10px_0_12px_-12px_hsl(var(--foreground)/0.35)] rtl:shadow-[10px_0_12px_-12px_hsl(var(--foreground)/0.35)]", !head && "bg-card");
 
   return (
     <div className={cn("surface overflow-clip", loading && "opacity-70 transition-opacity", className)}>
@@ -175,13 +255,14 @@ export function DataTable<T>({
           {caption && <caption className="sr-only">{caption}</caption>}
           <thead>
             <tr>
-              {columns.map((c) => (
+              {shown.map((c) => (
                 <th
                   key={c.key}
                   scope="col"
                   className={cn(
                     "h-11 whitespace-nowrap border-b bg-[hsl(var(--muted))] px-4 text-[13px] font-semibold text-muted-foreground first:rounded-ss-[15px] last:rounded-se-[15px] first:ps-5 last:pe-5",
                     fits && "sticky top-16 z-10 print:static",
+                    pin(c, true),
                     alignCls(c.align),
                     c.className
                   )}
@@ -200,23 +281,26 @@ export function DataTable<T>({
                 onKeyDown={clickable ? onRowKey(row) : undefined}
                 tabIndex={clickable ? 0 : undefined}
               >
-                {columns.map((c, ci) => (
+                {shown.map((c, ci) => (
                   <td
                     key={c.key}
                     className={cn(
                       "h-[60px] px-4 py-2 align-middle first:ps-5 last:pe-5 group-[:not(:last-child)]/row:border-b",
                       ci === 0 && "font-medium",
                       (c.nowrap ?? NOWRAP_KEYS.test(c.key)) && "whitespace-nowrap",
-                      isActions(c) && "w-px whitespace-nowrap",
+                      // The row's buttons stay side by side: in a shrink-to-fit cell a wrapping row of buttons would stack them.
+                      isActions(c) && "w-px whitespace-nowrap [&>*]:flex-nowrap",
                       // A row that opens on click has everything inside it: its buttons stay quiet until the row is
                       // pointed at or focused, so thirty rows do not shout "Edit" thirty times. Touch screens and rows that do not open keep them in full ink.
                       isActions(c) && clickable && "[&>*]:transition-opacity [@media(hover:hover)]:[&>*]:opacity-70 [@media(hover:hover)]:group-focus-within/row:[&>*]:opacity-100 [@media(hover:hover)]:group-hover/row:[&>*]:opacity-100 [@media(hover:hover)]:has-[[data-state=open]]:[&>*]:opacity-100",
+                      pin(c),
                       alignCls(c.align),
                       c.className
                     )}
                   >
                     {ci === 0 && rowLink(row)}
                     {c.cell(row, i)}
+                    {c.key === firstKey && folded.length > 0 && <Folded columns={folded} row={row} index={i} />}
                   </td>
                 ))}
               </tr>
@@ -248,7 +332,7 @@ export function DataTable<T>({
                   <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm text-muted-foreground [&>*+*]:before:me-1.5 [&>*+*]:before:text-muted-foreground/50 [&>*+*]:before:content-['·']">
                     {flagged.map((c) => {
                       const v = c.cell(row, i);
-                      return v === null || v === undefined || v === false || v === "" || v === "—" ? null : (
+                      return blank(v) ? null : (
                         <span key={c.key} className="inline-flex min-w-0 max-w-full items-center [overflow-wrap:anywhere]">
                           {v}
                         </span>

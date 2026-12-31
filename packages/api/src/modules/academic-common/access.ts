@@ -6,6 +6,7 @@
 //   PARENT   → only own linked children
 //   TEACHER  → only classes/sections they are assigned to (class teacher or subject teacher)
 //   PRINCIPAL / ADMIN → whole school (own tenant)
+//   CASHIER → whole school, in the fee module only (their routes admit them nowhere else)
 //   SUPER_ADMIN → any tenant (must pass ?tenantId= for tenant-scoped data)
 // ─────────────────────────────────────────────
 
@@ -13,7 +14,7 @@ import { Request } from "express";
 import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
 
-export type Role = "SUPER_ADMIN" | "PRINCIPAL" | "ADMIN" | "TEACHER" | "STUDENT" | "PARENT";
+export type Role = "SUPER_ADMIN" | "PRINCIPAL" | "ADMIN" | "TEACHER" | "STUDENT" | "PARENT" | "CASHIER";
 
 export interface Actor {
   userId: string;
@@ -181,7 +182,7 @@ export async function assertStudentAccess(actor: Actor, studentId: string): Prom
       break;
     }
     default:
-      break; // staff
+      break; // staff, cashier
   }
   return student;
 }

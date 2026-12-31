@@ -26,6 +26,7 @@ import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
+import { NeedFirst } from "@/components/feature/school/SchoolSetup";
 import { useToast } from "@/components/ui/toaster";
 import { shown } from "@/lib/i18n/names";
 import { DateField } from "@/components/ui/date-field";
@@ -76,6 +77,7 @@ export function payerOfRecord(r: Rec): Payer {
 /** The "Collect fee" tab. */
 export function CollectFee({ initialQuery = "" }: { initialQuery?: string }) {
   const { t, locale } = useI18n();
+  const setupData = useApi<Rec>(E.schoolAdmin.dashboard).data;
   const f = useFormat();
   const [search, setSearch] = useState(initialQuery);
   const [sheet, setSheet] = useState<Payer | null>(null);
@@ -133,7 +135,14 @@ export function CollectFee({ initialQuery = "" }: { initialQuery?: string }) {
           {searching ? (
             <EmptyState illustration="search" title={t("school.fees.collectNoMatch", { q: term })} description={t("school.fees.collectNoMatchHint")} />
           ) : (
-            <EmptyState illustration="done" title={t("school.fees.collectNobodyOwes")} description={t("school.fees.collectNobodyOwesHint")} />
+            setupData && pickNum(setupData, "counts.students") === 0 ? (
+              // A new school: "nobody owes" would be true but useless. Say what comes first.
+              <NeedFirst title={t("setup.noStudentsTitle")} body={t("setup.feesNoStudents")} links={[{ to: "students", label: t("setup.goStudents") }, ...(pickNum(setupData, "setup.feeStructures") === 0 ? [{ to: "fees?tab=structures", label: t("setup.goStructure") }] : [])]} />
+            ) : setupData && pickNum(setupData, "setup.feeStructures") === 0 ? (
+              <NeedFirst title={t("school.fees.noStructures")} body={t("setup.feesNoStructure")} links={[{ to: "fees?tab=structures", label: t("setup.goStructure") }]} />
+            ) : (
+              <EmptyState illustration="done" title={t("school.fees.collectNobodyOwes")} description={t("school.fees.collectNobodyOwesHint")} />
+            )
           )}
         </div>
       ) : (

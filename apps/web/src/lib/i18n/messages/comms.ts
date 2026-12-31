@@ -133,7 +133,7 @@ export const comms = {
     sponsored: ["Sponsored", "اشتہار"],
   },
   compose: {
-    title: ["Send a notification", "اطلاع بھیجیں"],
+    title: ["Send notification", "اطلاع بھیجیں"],
     subtitle: ["Reach one person, a whole class, or everyone at once. It arrives on their phone and on the website.", "کسی ایک فرد، پوری کلاس یا سب کو ایک ساتھ۔ اطلاع ان کے فون اور ویب سائٹ دونوں پر پہنچے گی۔"],
     step1: ["Who should receive it?", "کسے بھیجنی ہے؟"],
     step2: ["Write your message", "اپنا پیغام لکھیں"],
@@ -155,7 +155,7 @@ export const comms = {
     notifBodyPh: ["Write the details here…", "تفصیل یہاں لکھیں…"],
     priority: ["Importance", "اہمیت"],
     sendNow: ["Send now", "ابھی بھیجیں"],
-    sentTo: ["Sent to {n} {n|person|people}", "{n} افراد کو بھیج دیا گیا"],
+    sentTo: ["Sent to {n} {n|person|people}", "{n} {n|فرد|افراد} کو بھیج دیا گیا"],
     parentOf: ["Parent of {names}", "{names} کے والدین"],
     preview: ["Preview", "پیش منظر"],
     recent: ["Recently sent", "حال ہی میں بھیجی گئی"],

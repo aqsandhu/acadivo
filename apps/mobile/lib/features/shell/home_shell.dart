@@ -26,7 +26,8 @@ import 'dashboards.dart';
 import 'features.dart';
 import 'shell_tab.dart';
 
-/// The signed-in app: Home (role dashboard) · Messages · Alerts · More.
+/// The signed-in app: Home (role dashboard) · the role's everyday jobs or Messages and Alerts · More
+/// (see [shellBar]).
 class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
   @override
@@ -89,7 +90,12 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
       case NotificationTarget.chat:
         context.push(Routes.chat(jStr(n, ['senderId', 'data.senderId'])));
       case NotificationTarget.notifications:
-        _select(ShellTab.alerts);
+        final role = ref.read(currentUserProvider)?.role ?? UserRole.unknown;
+        if (shellBar(role).contains(ShellTab.alerts)) {
+          _select(ShellTab.alerts);
+        } else {
+          push(context, const AreaScope(area: Area.rose, child: NotificationsScreen()));
+        }
     }
   }
 
@@ -120,12 +126,8 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
     final user = ref.watch(currentUserProvider);
     if (user == null) return const SizedBox.shrink();
     final unread = ref.watch(notificationCenterProvider);
-    // Chat is for class life: not for the platform owner, a van driver or an alumnus.
-    final messaging = !const [UserRole.superAdmin, UserRole.driver, UserRole.alumni].contains(user.role);
-    var tab = ref.watch(shellTabProvider);
-    if (tab == ShellTab.messages && !messaging) tab = ShellTab.home;
-    _built.add(tab);
-
+    // Chat is for class life: not for the platform owner, a van driver, an alumnus or a cash desk.
+    final messaging = user.role.hasChat;
     // Back online: send anything that was saved while offline.
     ref.listen(onlineProvider, (prev, now) async {
       if (prev == false && now) {
@@ -137,25 +139,99 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
       }
     });
 
+    // The everyday jobs of this role that sit in the bar (the website's phone bar has the same ones).
+    final jobIds = shellJobs[user.role] ?? const <String>[];
+    var jobs = const <Feature?>[];
+    if (jobIds.isNotEmpty) {
+      Json? child;
+      if (user.role == UserRole.parent) {
+        final kids = jList(jAt(ref.watch(repoProvider).peek(ApiConstants.parentDashboard)?.data, 'children'));
+        final sel = ref.watch(selectedChildProvider);
+        if (kids.isNotEmpty) child = kids.firstWhere((c) => jId(c) == sel, orElse: () => kids.first);
+      }
+      final all = featuresFor(user,
+          child: child, permissions: user.role == UserRole.superAdmin ? ref.watch(superPermissionsProvider).valueOrNull : null);
+      jobs = [for (final id in jobIds) all.where((f) => f.id == id).firstOrNull];
+    }
+    Feature? jobOf(int t) => ShellTab.isJob(t) && t - ShellTab.job(0) < jobs.length ? jobs[t - ShellTab.job(0)] : null;
+    // A helper super admin without the permission for a job has no cell for it.
+    final bar = [for (final t in shellBar(user.role)) if (!ShellTab.isJob(t) || jobOf(t) != null) t];
+    var tab = ref.watch(shellTabProvider);
+    // A tab this role's bar does not have (a notification tap, an old state): its page opens on top instead.
+    if (!bar.contains(tab)) tab = ShellTab.home;
+    _built.add(tab);
+
     final s = Theme.of(context).colorScheme;
-    final titles = ['Acadivo', context.tr('Messages'), context.tr('Notifications'), context.tr('More')];
     // Each tab keeps the colour of its area: home pine, messages teal, alerts rose, more slate.
-    const tabAreas = [Area.pine, Area.teal, Area.rose, Area.slate];
-    final tone = context.area(tabAreas[tab]);
-    final pages = <Widget>[
-      const DashboardTab(),
-      messaging ? const ConversationsList() : EmptyState(message: context.tr('Messages are for school accounts'), icon: Icons.forum_outlined, area: Area.teal),
-      const NotificationsList(),
-      const _MoreTab(),
-    ];
-    Widget icon(IconData i, {int count = 0, Key? badgeKey}) => Badge(
-        key: badgeKey, isLabelVisible: count > 0, label: Text(count > 99 ? '99+' : '$count'), child: Icon(i));
+    final area = jobOf(tab)?.area ??
+        switch (tab) { ShellTab.messages => Area.teal, ShellTab.alerts => Area.rose, ShellTab.more => Area.slate, _ => Area.pine };
+    final tone = context.area(area);
+    final title = switch (tab) {
+      ShellTab.messages => context.tr('Messages'),
+      ShellTab.alerts => context.tr('Notifications'),
+      ShellTab.more => context.tr('More'),
+      _ => 'Acadivo',
+    };
+    Widget page(int t) {
+      final job = jobOf(t);
+      if (job != null) {
+        // The feature's own screen (with its own app bar and buttons), in its colour. A parent's
+        // page belongs to the chosen child: another child, another page.
+        return KeyedSubtree(
+            key: ValueKey('tab-${job.id}-${ref.watch(selectedChildProvider) ?? ''}'),
+            child: AreaScope(area: job.area, icon: job.icon, child: Builder(builder: job.builder)));
+      }
+      return switch (t) {
+        ShellTab.messages => const ConversationsList(),
+        ShellTab.alerts => const NotificationsList(),
+        ShellTab.more => const _MoreTab(),
+        _ => const DashboardTab(),
+      };
+    }
+
+    Widget icon(IconData i, {int count = 0, Key? badgeKey, bool silent = false}) => Badge(
+        key: badgeKey,
+        isLabelVisible: count > 0,
+        label: ExcludeSemantics(excluding: silent, child: Text(count > 99 ? '99+' : '$count')),
+        child: Icon(i));
+    // What waits behind More when Messages / Notifications have no cell of their own.
+    final behindMore = (bar.contains(ShellTab.alerts) ? 0 : unread.notifications) + (messaging && !bar.contains(ShellTab.messages) ? unread.messages : 0);
+    NavigationDestination cell(int t) {
+      final job = jobOf(t);
+      if (job != null) {
+        return NavigationDestination(
+            key: Key('tab-${job.id}'),
+            icon: Icon(job.icon),
+            label: context.tr(shellJobLabels[job.id] ?? job.title),
+            tooltip: context.tr(job.title));
+      }
+      return switch (t) {
+        ShellTab.messages => NavigationDestination(
+            icon: icon(Icons.chat_bubble_outline_rounded, count: unread.messages),
+            selectedIcon: icon(Icons.chat_bubble_rounded, count: unread.messages),
+            label: context.tr('Messages'),
+          ),
+        ShellTab.alerts => NavigationDestination(
+            icon: icon(Icons.notifications_none_rounded, count: unread.notifications, badgeKey: const Key('alerts-badge')),
+            selectedIcon: icon(Icons.notifications_rounded, count: unread.notifications),
+            label: context.tr('Alerts'),
+          ),
+        ShellTab.more => NavigationDestination(
+            // The dot is a hint for the eye; the rows inside More say the numbers aloud.
+            icon: icon(Icons.menu_rounded, count: behindMore, silent: true),
+            selectedIcon: icon(Icons.menu_open_rounded, count: behindMore, silent: true),
+            label: context.tr('More')),
+        _ => NavigationDestination(
+            icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home_rounded), label: context.tr('Home')),
+      };
+    }
+
     return Scaffold(
-      // Home has no app bar: the sky header is the top of the page.
-      appBar: tab == ShellTab.home ? null : AreaAppBar(title: Text(titles[tab])),
+      // Home has no app bar: the sky header is the top of the page. A job tab brings its own.
+      appBar: tab == ShellTab.home || ShellTab.isJob(tab) ? null : AreaAppBar(title: Text(title)),
       body: IndexedStack(
-        index: tab,
-        children: [for (var i = 0; i < pages.length; i++) _built.contains(i) ? pages[i] : const SizedBox.shrink()],
+        index: bar.indexOf(tab),
+        children: [for (final t in bar) _built.contains(t) ? page(t) : const SizedBox.shrink()],
       ),
       floatingActionButton: tab == ShellTab.messages && messaging
           ? FloatingActionButton.extended(
@@ -176,31 +252,47 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
                 IconThemeData(size: 24, color: st.contains(WidgetState.selected) ? tone.solid : s.onSurfaceVariant)),
           ),
           child: NavigationBar(
-            // Roles without chat get no Messages tab (it would only be a dead end).
-            selectedIndex: messaging ? tab : (tab == 0 ? 0 : tab - 1),
-            onDestinationSelected: (i) => _select(messaging || i == 0 ? i : i + 1),
-            destinations: [
-              NavigationDestination(
-                  icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home_rounded), label: context.tr('Home')),
-              if (messaging)
-                NavigationDestination(
-                  icon: icon(Icons.chat_bubble_outline_rounded, count: unread.messages),
-                  selectedIcon: icon(Icons.chat_bubble_rounded, count: unread.messages),
-                  label: context.tr('Messages'),
-                ),
-              NavigationDestination(
-                icon: icon(Icons.notifications_none_rounded, count: unread.notifications, badgeKey: const Key('alerts-badge')),
-                selectedIcon: icon(Icons.notifications_rounded, count: unread.notifications),
-                label: context.tr('Alerts'),
-              ),
-              NavigationDestination(
-                  icon: const Icon(Icons.menu_rounded), selectedIcon: const Icon(Icons.menu_open_rounded), label: context.tr('More')),
-            ],
+            selectedIndex: bar.indexOf(tab),
+            onDestinationSelected: (i) => _select(bar[i]),
+            destinations: [for (final t in bar) cell(t)],
           ),
         ),
       ),
     );
   }
+}
+
+/// Messages on a page of their own, for roles whose bottom bar has no Messages cell.
+class MessagesScreen extends StatelessWidget {
+  const MessagesScreen({super.key});
+  @override
+  Widget build(BuildContext context) => AreaScope(
+        area: Area.teal,
+        child: Scaffold(
+          appBar: AreaAppBar(title: Text(context.tr('Messages'))),
+          body: const ConversationsList(),
+          floatingActionButton: FloatingActionButton.extended(
+            key: const Key('new-message'),
+            backgroundColor: context.area(Area.teal).solid,
+            foregroundColor: context.area(Area.teal).on,
+            onPressed: () => push(context, const ContactPickerScreen()),
+            icon: const Icon(Icons.edit_rounded),
+            label: Text(context.tr('New message')),
+          ),
+        ),
+      );
+}
+
+final _featureQueryProvider = StateProvider.autoDispose<String>((ref) => '');
+
+/// The features whose name (English, or as shown in the app's language) or id holds every word typed.
+List<Feature> findFeatures(List<Feature> features, String query, String Function(String english) shown) {
+  final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (words.isEmpty) return features;
+  return [
+    for (final f in features)
+      if (words.every((w) => '${f.title} ${shown(f.title)} ${f.id}'.toLowerCase().contains(w))) f,
+  ];
 }
 
 /// Profile first, then settings (language, theme, sound, security), then every
@@ -216,6 +308,9 @@ class _MoreTab extends ConsumerWidget {
     final t = Theme.of(context);
     final s = t.colorScheme;
     final pending = ref.watch(repoProvider).pendingWrites.length;
+    final bar = shellBar(user.role);
+    final unread = ref.watch(notificationCenterProvider);
+    // Offers are for the school's families and staff: not the platform owner, a van driver or an alumnus (as on the website).
 
     // Parent: features act on the selected child (first child by default).
     Json? child;
@@ -227,6 +322,8 @@ class _MoreTab extends ConsumerWidget {
     final features = featuresFor(user,
         child: child, permissions: ref.watch(superPermissionsProvider).valueOrNull, canteenManager: ref.watch(canteenManagerProvider).valueOrNull ?? false);
     final sections = homeSections(user.role, features);
+    final query = ref.watch(_featureQueryProvider).trim();
+    final found = query.isEmpty ? null : findFeatures(features, query, (en) => context.tr(en));
 
     Widget choice<T>({required Key key, required T value, required List<(T, String, bool)> options, required ValueChanged<T> onChanged}) =>
         Padding(
@@ -256,10 +353,12 @@ class _MoreTab extends ConsumerWidget {
           ),
         );
 
-    return ListView(padding: kPagePadding, children: [
+    return ListView(key: const Key('more-list'), padding: kPagePadding, children: [
       AppCard(
         key: const Key('profile-card'),
         padding: const EdgeInsets.all(16),
+        // The website's "My profile": the person's own name and email.
+        onTap: () => push(context, const EditProfileScreen()),
         child: Row(children: [
           Container(
             padding: const EdgeInsets.all(3),
@@ -282,8 +381,30 @@ class _MoreTab extends ConsumerWidget {
                 Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: writtenStyle(context, t.textTheme.bodySmall, line)),
             ]),
           ),
+          Semantics(label: context.tr('My profile'), child: Icon(Icons.edit_rounded, size: 20, color: s.onSurfaceVariant)),
         ]),
       ),
+      if (!bar.contains(ShellTab.alerts) || (user.role.hasChat && !bar.contains(ShellTab.messages))) ...[
+        const SizedBox(height: 12),
+        RowGroup(children: [
+          if (user.role.hasChat && !bar.contains(ShellTab.messages))
+            ListRow(
+                key: const Key('more-messages'),
+                area: Area.teal,
+                icon: Icons.chat_bubble_rounded,
+                title: context.tr('Messages'),
+                count: unread.messages,
+                onTap: () => push(context, const MessagesScreen())),
+          if (!bar.contains(ShellTab.alerts))
+            ListRow(
+                key: const Key('more-notifications'),
+                area: Area.rose,
+                icon: Icons.notifications_rounded,
+                title: context.tr('Notifications'),
+                count: unread.notifications,
+                onTap: () => push(context, const AreaScope(area: Area.rose, child: NotificationsScreen()))),
+        ]),
+      ],
       SectionTitle(context.tr('Settings')),
       AppCard(
         padding: const EdgeInsets.symmetric(vertical: 4),
@@ -331,7 +452,35 @@ class _MoreTab extends ConsumerWidget {
       ),
       if (features.isNotEmpty) ...[
         SectionTitle(context.tr('All features')),
-        for (final (i, sec) in sections.indexed) ...[
+        // A long list gets a finder (the website's "find a page"): type a word, English or Urdu.
+        if (features.length > 6)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: TextField(
+              key: const Key('feature-search'),
+              onChanged: (v) => ref.read(_featureQueryProvider.notifier).state = v,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(hintText: context.tr('Find a feature'), prefixIcon: const Icon(Icons.search_rounded)),
+            ),
+          ),
+        if (found != null)
+          found.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(context.tr('Nothing matches "{q}"', {'q': query}),
+                      textAlign: TextAlign.center, style: t.textTheme.bodyMedium?.copyWith(color: s.onSurfaceVariant)),
+                )
+              : RowGroup(children: [
+                  for (final f in found)
+                    ListRow(
+                      key: Key('more-feature-${f.id}'),
+                      area: f.area,
+                      icon: f.icon,
+                      title: context.tr(f.title),
+                      onTap: () => f.open(context),
+                    ),
+                ]),
+        for (final (i, sec) in found != null ? const <(int, FeatureSection)>[] : sections.indexed) ...[
           if (sections.length > 1 && sec.title != 'What would you like to do?')
             Padding(
               padding: EdgeInsetsDirectional.fromSTEB(4, i == 0 ? 0 : 14, 4, 8),
@@ -351,10 +500,10 @@ class _MoreTab extends ConsumerWidget {
           ]),
         ],
       ],
-      if (user.role != UserRole.superAdmin || pending > 0) ...[
+      if (user.role.hasOffers || pending > 0) ...[
         const SizedBox(height: 22),
         RowGroup(children: [
-          if (user.role != UserRole.superAdmin)
+          if (user.role.hasOffers)
             ListRow(
                 key: const Key('more-offers'),
                 area: Area.rose,

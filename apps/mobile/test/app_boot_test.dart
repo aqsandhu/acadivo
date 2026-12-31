@@ -63,7 +63,8 @@ void main() {
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
     // Ads live here, not on the dashboard: under the settings and the feature list.
-    final moreList = find.descendant(of: find.byType(IndexedStack), matching: find.byType(Scrollable)).last;
+    // (The list itself: the "Find a feature" box inside it is a scrollable too.)
+    final moreList = find.descendant(of: find.byKey(const Key('more-list')), matching: find.byType(Scrollable)).first;
     await tester.scrollUntilVisible(find.byKey(const Key('more-offers')), 400, scrollable: moreList);
     expect(find.byKey(const Key('more-offers')), findsOneWidget);
     await tester.drag(moreList, const Offset(0, 5000)); // back to the top: the language switch
@@ -75,7 +76,7 @@ void main() {
 
     // Sign out → back to the sign-in screen, tokens gone.
     // The More list is long (every feature of the role); scroll it until Sign out is built and on screen.
-    await tester.scrollUntilVisible(find.byKey(const Key('sign-out')), 400, scrollable: find.byType(Scrollable).last);
+    await tester.scrollUntilVisible(find.byKey(const Key('sign-out')), 400, scrollable: moreList);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('sign-out')));
     await tester.pumpAndSettle();

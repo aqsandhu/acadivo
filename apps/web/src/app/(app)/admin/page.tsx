@@ -12,6 +12,7 @@ import { BarChart } from "@/components/charts/charts";
 import { cn } from "@/lib/utils";
 import { Hero } from "@/components/feature/Hero";
 import { NeedsYou, type NeedItem } from "@/components/feature/dashboard/NeedsYou";
+import { SchoolSetup, setupOpen, setupSteps } from "@/components/feature/school/SchoolSetup";
 import { SchoolToday, useTodayAttendance } from "@/components/feature/school/SchoolToday";
 import { ActionTile, TileGrid } from "@/components/ui/action-tile";
 import { Button } from "@/components/ui/button";
@@ -104,7 +105,9 @@ export default function AdminDashboard() {
         </div>
       ) : (
         <div className="space-y-6">
-          <NeedsYou items={needs} loading={loading || att.loading} />
+          {/* A new school gets its set-up list here; "All done" would be wrong while nothing is set up. */}
+          <SchoolSetup data={d} base="/admin" />
+          {(needs.length > 0 || loading || att.loading || !setupOpen(setupSteps(d, "/admin"))) && <NeedsYou items={needs} loading={loading || att.loading} />}
           <section aria-labelledby="daily-jobs">
             <h2 id="daily-jobs" className="mb-3 text-base font-semibold">
               {t("dash.dailyJobs")}

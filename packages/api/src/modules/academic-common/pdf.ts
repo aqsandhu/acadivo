@@ -4,7 +4,7 @@
 // ─────────────────────────────────────────────
 
 import PDFDocument from "pdfkit";
-import { schoolDateKey } from "./dates";
+import { SCHOOL_TIMEZONE, schoolDateKey } from "./dates";
 import { contactLine, PDF_BRAND, type SchoolInfo } from "./branding";
 
 type Doc = InstanceType<typeof PDFDocument>;
@@ -164,6 +164,106 @@ export interface ReceiptData {
   balance: number;
   status: string;
   receivedBy?: string | null;
+}
+
+const rupees = (n: number) => `Rs. ${n.toLocaleString("en-PK", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+const pkDateTime = new Intl.DateTimeFormat("en-GB", { timeZone: SCHOOL_TIMEZONE, day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+const CASH_SOURCE_LABEL: Record<string, string> = {
+  FEE: "Fees", CANTEEN_TOPUP: "Canteen top-ups", LIBRARY_FINE: "Library fines", PLAN_PAYMENT: "Plan payments", OTHER_INCOME: "Other income",
+  EXPENSE: "Expense", BANK_DEPOSIT: "Bank deposit", REFUND: "Refund", REVERSAL: "Receipt taken back",
+};
+
+export interface CashClosingData {
+  school: SchoolInfo;
+  session: {
+    number: string; status: string; cashier: { name: string; uniqueId: string }; openedAt: Date; closedAt: Date | null;
+    openingFloat: number; cashIn: number; cashOut: number; expected: number; counted: number | null; difference: number | null;
+    denominations: Record<string, number> | null; closingNote: string | null; receivedAmount: number | null; confirmedAt: Date | null; confirmedBy: { name: string } | null; confirmNote: string | null;
+    bySource: Array<{ source: string; direction: string; amount: number; count: number }>;
+    entries: Array<{ createdAt: Date; direction: string; source: string; amount: number; description: string; partyName: string | null; voucherNumber: string | null; reference: string | null }>;
+  };
+}
+
+/** Closing slip of a cashier's drawer: sums, note count, every line, two signature lines. */
+export function renderCashClosingPdf({ school, session: d }: CashClosingData, logo?: Buffer | null): Promise<Buffer> {
+  return toBuffer((doc) => {
+    header(doc, school, d.closedAt ? "Cash Closing Slip" : "Cash Drawer (still open)", logo);
+    kv(doc, [
+      ["Drawer", d.number],
+      ["Status", d.status],
+      ["Cashier", d.cashier.name],
+      ["ID", d.cashier.uniqueId],
+      ["Opened", pkDateTime.format(d.openedAt)],
+      ["Closed", d.closedAt ? pkDateTime.format(d.closedAt) : "-"],
+    ]);
+    const sums: string[][] = [["Opening float", rupees(d.openingFloat)]];
+    for (const s of d.bySource) sums.push([`${s.direction === "IN" ? "+" : "-"} ${CASH_SOURCE_LABEL[s.source] ?? s.source} (${s.count})`, rupees(s.amount)]);
+    sums.push(["Expected in drawer", rupees(d.expected)]);
+    if (d.counted != null) {
+      sums.push(["Counted", rupees(d.counted)]);
+      sums.push([!d.difference ? "Difference" : d.difference < 0 ? "Short" : "Over", rupees(Math.abs(d.difference ?? 0))]);
+    }
+    if (d.receivedAmount != null) sums.push(["Received by the office", rupees(d.receivedAmount)]);
+    table(doc, ["Summary", "Amount"], [355, 160], sums);
+    const notes = Object.entries(d.denominations ?? {}).filter(([, n]) => n > 0).sort((a, b) => Number(b[0]) - Number(a[0]));
+    if (notes.length) table(doc, ["Note / coin", "Pieces", "Amount"], [215, 140, 160], notes.map(([note, n]) => [`Rs. ${note}`, String(n), rupees(Number(note) * n)]));
+    if (d.entries.length) {
+      const time = new Intl.DateTimeFormat("en-GB", { timeZone: SCHOOL_TIMEZONE, hour: "2-digit", minute: "2-digit" });
+      table(
+        doc,
+        ["Time", "Kind", "Receipt / voucher", "For", "In", "Out"],
+        [40, 90, 130, 115, 70, 70],
+        d.entries.map((e) => [time.format(e.createdAt), CASH_SOURCE_LABEL[e.source] ?? e.source, e.voucherNumber ?? (e.source === "FEE" || e.source === "PLAN_PAYMENT" || e.source === "REVERSAL" ? e.description : e.reference ?? "-"), latin(e.partyName ?? e.description), e.direction === "IN" ? rupees(e.amount) : "", e.direction === "OUT" ? rupees(e.amount) : ""])
+      );
+    }
+    if (d.closingNote) doc.text(`Cashier's note: ${latin(d.closingNote)}`);
+    if (d.confirmNote) doc.text(`Office note: ${latin(d.confirmNote)}`);
+    if (doc.y > 720) doc.addPage();
+    doc.moveDown(3);
+    const y = doc.y;
+    for (const [x, label] of [[40, `Cashier: ${d.cashier.name}`], [340, `Received by: ${d.confirmedBy?.name ?? ""}`]] as Array<[number, string]>) {
+      doc.moveTo(x, y).lineTo(x + 215, y).strokeColor("#94a3b8").lineWidth(0.7).stroke();
+      doc.fontSize(9).fillColor("#475569").text(label, x, y + 5, { width: 215 });
+    }
+  });
+}
+
+/** Standard PDF fonts draw Latin letters only: other scripts print as a pointer to the screen. */
+const latin = (v: string) => (/[^\u0000-\u024f\u2010-\u2026]/.test(v) ? "(see the app)" : v);
+
+export interface PlanReceiptData {
+  receiptNumber: string;
+  paidAt: Date;
+  buyer: string;
+  buyerId: string;
+  school: string;
+  item: string;
+  period: string | null;
+  method: string;
+  reference: string | null;
+  amount: number;
+  receivedBy: string | null;
+  reversed: boolean;
+}
+
+/** Receipt for a plan bought from Acadivo. */
+export function renderPlanReceiptPdf(r: PlanReceiptData): Promise<Buffer> {
+  return toBuffer((doc) => {
+    header(doc, { name: "Acadivo" }, r.reversed ? "Payment Receipt (TAKEN BACK, NOT VALID)" : "Payment Receipt");
+    kv(doc, [
+      ["Receipt No", r.receiptNumber],
+      ["Date", schoolDateKey(r.paidAt)],
+      ["Received from", r.buyer],
+      ["ID", r.buyerId],
+      ["School", r.school],
+      ["Payment method", r.method],
+      ["Reference", r.reference ?? "-"],
+    ]);
+    table(doc, ["Description", "Amount"], [355, 160], [[[r.item, r.period].filter(Boolean).join(", "), rupees(r.amount)], ["Amount received", rupees(r.amount)]]);
+    if (r.receivedBy) doc.text(`Received by: ${r.receivedBy}`);
+    doc.moveDown(1).fontSize(8).fillColor("#64748b").text("This is a computer-generated receipt from Acadivo.", { align: "center" });
+  });
 }
 
 export function renderReceiptPdf(r: ReceiptData, logo?: Buffer | null): Promise<Buffer> {

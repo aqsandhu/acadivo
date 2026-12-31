@@ -11,6 +11,9 @@ import { library, canteen } from "./p2b";
 import { live, ptm } from "./p2a";
 import { transport, alumni } from "./p2c";
 import { data } from "./data";
+import { setup } from "./setup";
+import { cash } from "./cash";
+import { platformCash } from "./platformCash";
 
-export const messages = { app, common, enums, nav, shell, auth, comms, dash, platform, school, classroom, family, ai, library, canteen, live, ptm, transport, alumni, data } as const;
+export const messages = { app, common, enums, nav, shell, auth, comms, dash, platform, school, classroom, family, ai, library, canteen, live, ptm, transport, alumni, data, setup, cash, platformCash } as const;
 export type Messages = typeof messages;

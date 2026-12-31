@@ -50,7 +50,9 @@ export function TodayStrip({ entries, show }: { entries: Rec[]; show: "teacher" 
   const who = (e: Rec) =>
     show === "teacher"
       ? pickStr(e, "teacher.name") || [e.teacher?.user?.firstName ?? e.teacher?.firstName, e.teacher?.user?.lastName ?? e.teacher?.lastName].filter(Boolean).join(" ")
-      : (pickStr(e, "class.name") ? shown.clsSec(pickStr(e, "class.name"), pickStr(e, "section.name")) : "");
+      : pickStr(e, "class.name")
+        ? shown.clsSec(pickStr(e, "class.name"), pickStr(e, "section.name") || undefined)
+        : pickStr(e, "section.name");
   const label = current ? t("classroom.timetable.now") : next ? t("classroom.timetable.next") : t("classroom.timetable.startsWith", { day: tx(`enums.day.${later}`) });
   const lead = !current && !next ? (todays.length ? t("classroom.timetable.doneToday") : t("classroom.timetable.noneToday")) : null;
   return (

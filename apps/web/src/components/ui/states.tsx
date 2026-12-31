@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { Loader2, RotateCw } from "lucide-react";
+import { Loader2, RotateCw, SearchX } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import type { ApiError } from "@/lib/api/client";
@@ -52,6 +52,31 @@ export function EmptyState({
       </div>
       {action}
     </div>
+  );
+}
+
+/**
+ * "Nothing matches" for a list that HAS things but none fit the search or filter. Never show
+ * the first-time text ("No drivers yet. Add the driver first") here: that would say the list is empty.
+ */
+export function NoMatchState({ onClear, filterOnly, area, compact, className }: { onClear?: () => void; filterOnly?: boolean; area?: Area; compact?: boolean; className?: string }) {
+  const { t } = useI18n();
+  return (
+    <EmptyState
+      area={area}
+      compact={compact}
+      className={className}
+      icon={<SearchX className="h-7 w-7" aria-hidden />}
+      title={t("common.noMatchTitle")}
+      description={t(filterOnly ? "common.noMatchFilterBody" : "common.noMatchBody")}
+      action={
+        onClear ? (
+          <Button variant="outline" onClick={onClear}>
+            {t("common.showEverything")}
+          </Button>
+        ) : undefined
+      }
+    />
   );
 }
 

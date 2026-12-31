@@ -10,6 +10,7 @@ const KIND: Record<string, { area: Area; icon: LucideIcon }> = {
   MESSAGE: { area: "teal", icon: MessageCircle },
   REPORT_READY: { area: "violet", icon: FileCheck2 },
   FEE_DUE: { area: "marigold", icon: Wallet },
+  CASH: { area: "marigold", icon: Wallet },
   ATTENDANCE_ALERT: { area: "leaf", icon: CalendarCheck },
   HOMEWORK: { area: "sky", icon: ClipboardList },
   RESULT: { area: "violet", icon: Trophy },

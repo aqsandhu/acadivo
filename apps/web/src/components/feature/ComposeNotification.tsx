@@ -15,6 +15,7 @@ import { useAuth } from "@/lib/auth/AuthProvider";
 import { useClasses } from "@/lib/hooks/school";
 import { billingPathFor, useEntitlements } from "@/lib/hooks/billing";
 import Link from "next/link";
+import { joinList } from "@/lib/i18n/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
@@ -32,6 +33,7 @@ import { Select } from "@/components/ui/select";
 import { EmptyState, ListSkeleton } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { NeedFirst } from "@/components/feature/school/SchoolSetup";
 
 type Mode = "group" | "individual";
 const CLASS_CHIPS_MAX = 8;
@@ -78,6 +80,9 @@ export function ComposeNotification({ initial }: { initial?: { userIds?: Rec[]; 
   const [missing, setMissing] = useState<"who" | "title" | "body" | null>(null);
   const [sent, setSent] = useState<number | null>(null);
   const { classOptions, sectionsOf } = useClasses();
+  // A new school: say that there is nobody to send to yet, instead of a form that reaches no one.
+  const dash = useApi<Rec>(isTeacher ? null : isPrincipal ? E.principal.dashboard : E.schoolAdmin.dashboard);
+  const nobodyYet = Boolean(dash.data) && pickNum(dash.data, "counts.teachers") + pickNum(dash.data, "counts.students") === 0;
 
   const principalAudience = () => ({ roles: roles.filter((r) => r !== "PRINCIPAL"), classIds: classId && !sectionId ? [classId] : [], sectionIds: sectionId ? [sectionId] : [] });
 
@@ -116,7 +121,7 @@ export function ComposeNotification({ initial }: { initial?: { userIds?: Rec[]; 
   });
 
   // ── The audience in words, and (where the API can tell) how many people that is ──
-  const roleLabel = (r: string) => (isTeacher ? (r === "STUDENT" ? t("comms.compose.myClassStudents") : t("comms.compose.myClassParents")) : tx(`enums.audience.${r === "ADMIN" ? "ADMIN" : r === "PRINCIPAL" ? "PRINCIPALS" : `${r}S`}`));
+  const roleLabel = (r: string) => (isTeacher ? (r === "STUDENT" ? t("comms.compose.myClassStudents") : t("comms.compose.myClassParents")) : r === "PRINCIPAL" ? tx("enums.role.PRINCIPAL") : tx(`enums.audience.${r === "ADMIN" ? "ADMIN" : `${r}S`}`));
   const chosen = mode === "group" ? roles.length > 0 : people.length > 0;
   const className = classOptions.find((c) => c.value === classId)?.label;
   const sectionName = sectionsOf(classId).find((x) => x.value === sectionId)?.label;
@@ -126,7 +131,7 @@ export function ComposeNotification({ initial }: { initial?: { userIds?: Rec[]; 
     ? ""
     : mode === "individual"
       ? `${names.join(t("classroom.send.comma"))}${people.length > 3 ? t("classroom.send.andMore", { n: people.length - 3 }) : ""}`
-      : `${groupRoles.filter((r) => roles.includes(r)).map(roleLabel).join(t("classroom.send.and"))} · ${scope}`;
+      : `${joinList(groupRoles.filter((r) => roles.includes(r)).map(roleLabel), t("classroom.send.comma"), t("classroom.send.and"))} · ${scope}`;
 
   const previewKey = isPrincipal && mode === "group" && roles.length > 0 ? JSON.stringify(principalAudience()) : "";
   const [counted, setCounted] = useState<{ key: string; n: number } | null>(null);
@@ -183,6 +188,7 @@ export function ComposeNotification({ initial }: { initial?: { userIds?: Rec[]; 
   return (
     <div className="page-container max-w-5xl">
       <PageHeader icon={<BellRing />} title={t("comms.compose.title")} description={t("comms.compose.subtitle")} />
+      {nobodyYet && <NeedFirst compact className="surface mb-4" title={t("setup.sendNobodyTitle")} body={t("setup.sendNobody")} links={[{ to: "teachers", label: t("setup.goTeachers") }, { to: "students", label: t("setup.goStudents") }]} />}
       <form onSubmit={(e) => void submit(e)} className="grid items-start gap-4 sm:gap-5 lg:grid-cols-5" noValidate>
         <div className="space-y-4 sm:space-y-5 lg:col-span-3">
           <Step n={1} id="send-step-who" title={t("comms.compose.step1")}>

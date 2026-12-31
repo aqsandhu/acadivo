@@ -121,7 +121,7 @@ export const paymentQuery = z.object({
   studentId: uuid.optional(),
   feeRecordId: uuid.optional(),
   method: paymentMethod.optional(),
-  status: z.enum(["PENDING", "COMPLETED", "FAILED", "CANCELLED"]).optional(),
+  status: z.enum(["PENDING", "COMPLETED", "FAILED", "CANCELLED", "REVERSED"]).optional(),
   from: dateInput.optional(),
   to: dateInput.optional(),
   ...page,

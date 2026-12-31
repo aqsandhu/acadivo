@@ -30,7 +30,7 @@ export function CanteenHub({ role }: { role: "PRINCIPAL" | "ADMIN" | "TEACHER" |
         <CanteenStaffTabs canAdminister={!!access.data?.canAdminister} />
       ) : (
         <div className="surface">
-          <EmptyState icon={<UtensilsCrossed className="h-7 w-7" />} title={t("canteen.notManager")} />
+          <EmptyState icon={<UtensilsCrossed className="h-7 w-7" />} title={t("canteen.notManager")} description={t("canteen.notManagerSub")} />
         </div>
       )}
     </div>

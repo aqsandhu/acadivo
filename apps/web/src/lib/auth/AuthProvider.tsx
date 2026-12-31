@@ -289,4 +289,9 @@ export function useAuth(): AuthValue {
   return ctx;
 }
 
+/** The signed-in person, or null outside <AuthProvider> (shared parts that also render in previews and tests). */
+export function useAuthOptional(): AuthValue | null {
+  return useContext(AuthContext);
+}
+
 export { homeFor };

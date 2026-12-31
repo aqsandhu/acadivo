@@ -71,6 +71,8 @@ export function ResultsView({ resultsPath, resultPath, marksPath }: { resultsPat
   const termLabel = (r: Rec) => `${r.term ? tx(`classroom.terms.${r.term}`) : ""} ${ltrIsolate(r.academicYear)}`.trim();
   const trend = [...list].reverse().map((r) => ({ label: termLabel(r), value: pickNum(r, "percentage") }));
 
+  const nothingAtAll = !!results.data && !!marks.data && list.length === 0 && markRows.length === 0 && page === 1;
+
   // Test marks under one heading per kind of test ("Mid-term"), newest first as the API sends them.
   const groups: { key: string; rows: Rec[] }[] = [];
   for (const m of markRows) {
@@ -92,7 +94,7 @@ export function ResultsView({ resultsPath, resultPath, marksPath }: { resultsPat
         </div>
       ) : list.length === 0 || !open ? (
         <div className="surface">
-          <EmptyState icon={<Trophy className="h-7 w-7" />} title={t("family.results.noResults")} description={markRows.length > 0 ? t("family.res.noResultsHint") : undefined} />
+          <EmptyState icon={<Trophy className="h-7 w-7" />} title={t("family.results.noResults")} description={markRows.length > 0 ? t("family.res.noResultsHint") : nothingAtAll ? t("family.res.nothingYetHint") : undefined} />
         </div>
       ) : (
         <>
@@ -108,7 +110,8 @@ export function ResultsView({ resultsPath, resultPath, marksPath }: { resultsPat
         </>
       )}
 
-      <Panel title={t("family.results.marksTitle")} className="no-print" bodyClassName="p-0">
+      {/* One calm "nothing yet" card for a new student, not two empty boxes on top of each other. */}
+      {!nothingAtAll && <Panel title={t("family.results.marksTitle")} className="no-print" bodyClassName="p-0">
         {marks.initialLoading ? (
           <div className="p-5 pt-0">
             <ListSkeleton rows={4} />
@@ -135,7 +138,7 @@ export function ResultsView({ resultsPath, resultPath, marksPath }: { resultsPat
           </div>
         )}
         {marks.meta && marks.meta.totalPages > 1 && <Pagination page={marks.meta.page} totalPages={marks.meta.totalPages} total={marks.meta.total} onPage={setPage} />}
-      </Panel>
+      </Panel>}
     </div>
   );
 }

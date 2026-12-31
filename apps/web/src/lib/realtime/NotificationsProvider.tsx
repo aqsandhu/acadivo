@@ -8,7 +8,7 @@ import { invalidate } from "@/lib/api/hooks";
 import { asList, pickNum } from "@/lib/api/normalize";
 import type { Rec, Role } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
-import { ROLE_HOME } from "@/lib/auth/roles";
+import { NARROW_ROLES, ROLE_HOME, isForeignPath } from "@/lib/auth/roles";
 import { useToast } from "@/components/ui/toaster";
 import { playChime, setCategorySounds, setSoundEnabled } from "@/lib/sound";
 import { useI18n } from "@/lib/i18n/I18nProvider";
@@ -16,10 +16,15 @@ import { SOCKET_EVENTS, useSocketEvent } from "./RealtimeProvider";
 
 /** Sections that exist for staff roles; anything else falls back to their home. */
 const STAFF_SECTIONS: Partial<Record<Role, string[]>> = {
-  PRINCIPAL: ["alumni", "billing", "canteen", "exams", "fees", "grading", "library", "live-classes", "meetings", "parents", "reports", "send", "students", "teachers", "timetable", "transport"],
-  ADMIN: ["alumni", "analytics", "attendance", "billing", "canteen", "classes", "exams", "fees", "grading", "library", "live-classes", "meetings", "parents", "send", "settings", "students", "subjects", "teacher-activity", "teachers", "timetable", "transport"],
-  SUPER_ADMIN: ["ads", "analytics", "audit", "broadcast", "schools", "subscriptions", "team", "users"],
+  PRINCIPAL: ["alumni", "billing", "canteen", "cash", "exams", "fees", "grading", "library", "live-classes", "meetings", "parents", "reports", "send", "students", "teachers", "timetable", "transport"],
+  ADMIN: ["alumni", "analytics", "attendance", "billing", "canteen", "cash", "classes", "exams", "fees", "grading", "library", "live-classes", "meetings", "parents", "send", "settings", "students", "subjects", "teacher-activity", "teachers", "timetable", "transport"],
+  SUPER_ADMIN: ["ads", "analytics", "audit", "broadcast", "cash", "schools", "subscriptions", "team", "users"],
+  CASHIER: ["collect", "receipts", "dues", "other", "drawer"],
+  SUPER_CASHIER: ["receive", "payments", "schools", "drawer"],
 };
+
+/** The office side of the cash: the school office's page, or the super admin's for the platform. */
+const CASH_OFFICE: Partial<Record<Role, string>> = { PRINCIPAL: "/principal/cash", ADMIN: "/admin/cash", SUPER_ADMIN: "/super-admin/cash" };
 
 /** Where tapping a notification should take the user. */
 /**
@@ -34,6 +39,7 @@ export function notifKindLabel(n: Rec): string {
   if (kind === "alumni") return String(data.event ?? "").startsWith("mentorship") ? "MENTORSHIP" : "ALUMNI";
   if (kind.startsWith("library")) return "LIBRARY";
   if (kind.startsWith("canteen")) return "CANTEEN";
+  if (kind.startsWith("cash")) return "CASH";
   return String(n.type);
 }
 
@@ -46,6 +52,8 @@ export function isOpenConversation(n: Rec, loc: { pathname: string; search: stri
 
 export function notificationHref(n: Rec, role: Role | undefined): string {
   const href = rawHref(n, role);
+  // Narrow roles (driver, alumni, the cashiers) have no notices, messages or offers: stay on the list.
+  if (role && NARROW_ROLES.includes(role) && isForeignPath(role, href.split("?")[0]!)) return "/notifications";
   const known = role ? STAFF_SECTIONS[role] : undefined;
   if (known && role) {
     const base = ROLE_HOME[role];
@@ -104,6 +112,15 @@ function rawHref(n: Rec, role: Role | undefined): string {
       return role === "STUDENT" ? "/notifications" : withChild(`${base}/meetings`);
     case "live_class":
       return withChild(`${base}/live-classes`);
+    // A drawer was closed (→ the office confirms it) or confirmed (→ the cashier sees it).
+    case "cash-session":
+      if (role === "CASHIER" || role === "SUPER_CASHIER") return `${base}/drawer`;
+      return role && CASH_OFFICE[role] ? `${CASH_OFFICE[role]}?tab=drawers` : "/notifications";
+    // A receipt take-back was asked for (→ the office decides) or decided (→ the cashier sees the answer).
+    case "cash-reversal":
+      if (role === "CASHIER") return "/cashier/receipts?tab=asked";
+      if (role === "SUPER_CASHIER") return "/super-cashier/payments";
+      return role && CASH_OFFICE[role] ? `${CASH_OFFICE[role]}?tab=reversals` : "/notifications";
     case "MESSAGE":
       if (data.conversationId) return `/messages?c=${encodeURIComponent(String(data.conversationId))}`;
       break;
@@ -121,6 +138,7 @@ function rawHref(n: Rec, role: Role | undefined): string {
     case "REPORT_READY":
       return role === "TEACHER" ? `${base}/reports` : role === "PARENT" ? withChild(`${base}/reports`) : `${base}`;
     case "FEE_DUE":
+      if (role === "CASHIER") return "/cashier/dues";
       return role === "PARENT" || role === "STUDENT" ? withChild(`${base}/fees`) : `${base}/fees`;
     case "ATTENDANCE_ALERT":
       return withChild(`${base}/attendance`);

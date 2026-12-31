@@ -209,6 +209,27 @@ export const NOTIFICATION_TEMPLATES = {
       body: `${s(p.fee)} کے لیے ${f.amount(p.amount)} موصول ہو گئے۔ رسید نمبر ${s(p.receipt)}۔ ${Number(p.balance) > 0 ? `باقی رقم ${f.amount(p.balance)}۔` : "مکمل ادائیگی ہو گئی — شکریہ!"}`,
     })
   ),
+  "fee.paymentReversed": t(
+    (p, f) => ({ title: "Fee receipt corrected", body: `Receipt ${s(p.receipt)} for ${f.amount(p.amount)} no longer counts.${Number(p.balance) > 0 ? ` ${f.amount(p.balance)} is due on this fee.` : ""} Please contact the school office if you have a question.` }),
+    (p, f) => ({ title: "فیس کی رسید درست کی گئی", body: `${f.amount(p.amount)} کی رسید نمبر ${s(p.receipt)} اب شمار نہیں ہوگی۔${Number(p.balance) > 0 ? ` اس فیس کے ${f.amount(p.balance)} واجب الادا ہیں۔` : ""} کوئی سوال ہو تو براہِ کرم اسکول کے دفتر سے رابطہ کریں۔` })
+  ),
+  // ═══ Cash office ═══
+  "cash.drawerClosed": t(
+    (p, f) => ({ title: Number(p.difference) ? "Cash drawer closed with a difference" : "Cash drawer closed", body: `${s(p.cashier)} counted ${f.amount(p.counted)} (${s(p.number)}).${Number(p.difference) ? ` ${f.amount(Math.abs(Number(p.difference)))} ${Number(p.difference) < 0 ? "short" : "over"}.` : ""} Please confirm the cash you receive.` }),
+    (p, f) => ({ title: Number(p.difference) ? "کیش دراز فرق کے ساتھ بند ہوئی" : "کیش دراز بند ہو گئی", body: `${s(p.cashier)} کی گنتی ${f.amount(p.counted)} ہے (${s(p.number)})۔${Number(p.difference) ? ` ${f.amount(Math.abs(Number(p.difference)))} ${Number(p.difference) < 0 ? "کم" : "زیادہ"} ہیں۔` : ""} رقم وصول کر کے تصدیق کریں۔` })
+  ),
+  "cash.drawerConfirmed": t(
+    (p, f) => ({ title: "Your cash is confirmed", body: `${f.amount(p.received)} received for drawer ${s(p.number)}.${Number(p.difference) ? ` This is ${f.amount(Math.abs(Number(p.difference)))} ${Number(p.difference) < 0 ? "less" : "more"} than your count.` : ""}` }),
+    (p, f) => ({ title: "آپ کے کیش کی تصدیق ہو گئی", body: `دراز ${s(p.number)} کے ${f.amount(p.received)} وصول ہو گئے۔${Number(p.difference) ? ` یہ آپ کی گنتی سے ${f.amount(Math.abs(Number(p.difference)))} ${Number(p.difference) < 0 ? "کم" : "زیادہ"} ہیں۔` : ""}` })
+  ),
+  "cash.reversalAsked": t(
+    (p, f) => ({ title: "Request to take back a receipt", body: `${s(p.cashier)}: receipt ${s(p.receipt)}, ${f.amount(p.amount)}${colon(p.reason)}` }),
+    (p, f) => ({ title: "رسید واپس لینے کی درخواست", body: `${s(p.cashier)}: رسید نمبر ${s(p.receipt)}، ${f.amount(p.amount)}${colon(p.reason)}` })
+  ),
+  "cash.reversalDecided": t(
+    (p) => ({ title: p.approved ? "Receipt taken back" : "Receipt stays", body: `Receipt ${s(p.receipt)}: your request was ${p.approved ? "approved" : "not approved"}${colon(p.note)}` }),
+    (p) => ({ title: p.approved ? "رسید واپس لے لی گئی" : "رسید برقرار ہے", body: `رسید نمبر ${s(p.receipt)}: آپ کی درخواست ${p.approved ? "منظور ہو گئی" : "منظور نہیں ہوئی"}${colon(p.note)}` })
+  ),
   "fee.onlinePaymentStaff": t(
     (p, f) => ({ title: "Online fee payment received", body: `${f.amount(p.amount)} from ${s(p.name)} (${s(p.uniqueId)}). Receipt ${s(p.receipt)}.` }),
     (p, f) => ({ title: "آن لائن فیس موصول ہوئی", body: `${s(p.name)} (${s(p.uniqueId)}) کی جانب سے ${f.amount(p.amount)}۔ رسید نمبر ${s(p.receipt)}۔` })
@@ -629,4 +650,60 @@ export function renderTemplate(ref: TemplateRef, lang: Lang): RenderedText {
   const tmpl: NotificationTemplate = NOTIFICATION_TEMPLATES[ref.key];
   const out = (lang === "ur" ? tmpl.ur : tmpl.en)(toJsonParams(ref.params), formatterFor(lang));
   return { title: out.title.trim(), body: out.body.trim() };
+}
+
+// ── Reading a stored notification in the reader's language ───────────────
+
+const ANY = "\u0000";
+let fixedTitles: { en: Map<string, string>; ur: Map<string, string> } | null = null;
+
+/**
+ * Titles that are the same for every notification of a template ("Your question was answered"),
+ * English ↔ Urdu. Built once by rendering each template with empty params and with a stand-in
+ * for every param; a title that contains a param is not fixed and is left out.
+ */
+function fixedTitleMaps() {
+  if (fixedTitles) return fixedTitles;
+  const en = new Map<string, string>();
+  const ur = new Map<string, string>();
+  const anyParams = () => new Proxy({}, { get: (_t, k) => (typeof k === "string" ? ANY : undefined) });
+  for (const tmpl of Object.values(NOTIFICATION_TEMPLATES) as NotificationTemplate[]) {
+    for (const params of [{}, anyParams()]) {
+      try {
+        const e = tmpl.en(params, formatterFor("en")).title.trim();
+        const u = tmpl.ur(params, formatterFor("ur")).title.trim();
+        if (!e || !u || e.includes(ANY) || u.includes(ANY)) continue;
+        if (!en.has(e)) en.set(e, u);
+        if (!ur.has(u)) ur.set(u, e);
+      } catch {
+        /* this template needs real params: its title is not a fixed one */
+      }
+    }
+  }
+  fixedTitles = { en, ur };
+  return fixedTitles;
+}
+
+/**
+ * A stored notification's title and body in `lang`. The row was written in the language the
+ * person had at that moment; someone who reads in Urdu today must not see English titles.
+ *  1. Rows that kept their template (`data.templateKey` + `data.templateParams`) are rendered again.
+ *  2. Older rows: a known fixed title is swapped for the same title in the other language.
+ *  3. Anything else (text a person typed) stays exactly as stored.
+ */
+export function localizeStoredNotification<T extends { title: string; body: string; data?: unknown }>(row: T, lang: Lang): T {
+  const data = row.data && typeof row.data === "object" ? (row.data as Record<string, unknown>) : null;
+  if (data && isTemplateKey(data.templateKey)) {
+    try {
+      const params = data.templateParams && typeof data.templateParams === "object" ? (data.templateParams as TemplateParams) : {};
+      const out = renderTemplate({ key: data.templateKey, params }, lang);
+      if (out.title) return { ...row, title: out.title, body: out.body || row.body };
+    } catch {
+      /* fall through to the stored text */
+    }
+  }
+  const maps = fixedTitleMaps();
+  const title = row.title.trim();
+  const other = lang === "ur" ? maps.en.get(title) : maps.ur.get(title);
+  return other ? { ...row, title: other } : row;
 }

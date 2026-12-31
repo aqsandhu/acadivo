@@ -25,7 +25,7 @@ process.env.JWT_RESET_SECRET = process.env.JWT_RESET_SECRET || "openapi-generato
 import YAML from "yaml";
 import { z } from "zod";
 import { installRouteTags, collectRoutes, RouteInfo } from "./route-inspector";
-import { schemas, responseRules, deprecatedPaths, tagInfo, ROLES } from "./components";
+import { schemas, responseRules, deprecatedPaths, tagInfo, summaries, ROLES } from "./components";
 
 export const SPEC_PATH = path.resolve(__dirname, "../../../../docs/openapi.yaml");
 const API_V1 = "/api/v1";
@@ -240,7 +240,7 @@ export function buildSpec(routes: RouteInfo[]): any {
 
     const op: any = {
       tags: [tag],
-      summary: summary(route.method, rel),
+      summary: summaries[`${route.method} ${rel}`] ?? summary(route.method, rel),
       operationId: operationId(route.method, route.path, usedIds),
     };
     const roles = route.auth ? route.roles ?? [...ROLES] : [];
@@ -301,7 +301,7 @@ export function buildSpec(routes: RouteInfo[]): any {
         "",
         "**Auth** — `POST /api/v1/auth/login` with `{ identifier, password }` (identifier = login ID such as `STD-LHR001-0001`, or email/phone). Send the access token as `Authorization: Bearer <token>`; renew with `POST /api/v1/auth/refresh`. New accounts have no password: they call `/auth/first-login/request-otp` then `/auth/first-login/set-password` (OTP to the phone on record).",
         "",
-        "**Roles** — `x-roles` on each operation lists who may call it: SUPER_ADMIN, PRINCIPAL, ADMIN (school/college administration), TEACHER, STUDENT, PARENT. Super-admin sub-accounts also need the permission in `x-permissions`.",
+        "**Roles** — `x-roles` on each operation lists who may call it: SUPER_ADMIN, PRINCIPAL, ADMIN (school/college administration), TEACHER, STUDENT, PARENT, and the narrow roles DRIVER, ALUMNI, CASHIER (a school's cash desk) and SUPER_CASHIER (the platform's plan sales). Super-admin sub-accounts also need the permission in `x-permissions`.",
         "",
         "**Tenancy** — every non-super-admin request is limited to the caller's own school. Students see only themselves, parents only their linked children, teachers only their assigned classes.",
         "",

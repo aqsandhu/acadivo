@@ -1,4 +1,5 @@
 "use client";
+import { shown } from "@/lib/i18n/names";
 import { Check } from "lucide-react";
 import { asList, fullName } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
@@ -15,7 +16,7 @@ export function sortTeachers(list: Rec[]): Rec[] {
 
 export const subjectsOf = (tr?: Rec | null) =>
   asList<Rec>(tr?.subjects)
-    .map((s) => String(s.name))
+    .map((s) => shown.subject(s.name))
     .join(", ");
 
 /**

@@ -46,7 +46,7 @@ export function LibraryHub({ role }: { role: "PRINCIPAL" | "ADMIN" | "TEACHER" |
         <div className="space-y-6">
           <Tabs label={t("library.title")} value={current} onChange={setTab} items={items} />
           {current === "mine" && <ReaderSummary path={E.library.me} canRenew />}
-          {current === "desk" && <LibraryDesk canAdminister={canAdminister} />}
+          {current === "desk" && <LibraryDesk canAdminister={canAdminister} onCatalogue={() => setTab("catalogue")} />}
           {current === "catalogue" && (canManage ? <LibraryCatalogueManager /> : <CatalogueBrowser reserveFor="self" />)}
           {current === "holds" && <LibraryHoldsManager />}
           {current === "reports" && <LibraryReports canAdminister={canAdminister} />}

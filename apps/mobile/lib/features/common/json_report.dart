@@ -545,7 +545,7 @@ class _TeacherCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         PersonRow(
           name: name,
-          subtitle: classOf.isEmpty ? null : context.tr('Class teacher of {name}', {'name': classOf}),
+          subtitle: classOf.isEmpty ? null : context.tr('Class teacher of {name}', {'name': context.cls(classOf)}),
           uniqueId: classOf.isEmpty ? jStr(r, ['uniqueId']) : null,
           avatar: Avatar(name: name, url: jStr(r, ['avatar']), radius: 20),
           trailing: StatusChip(label, tone: tone),
@@ -691,6 +691,8 @@ List<Widget> _platform(BuildContext context, Json d) {
     'ADMIN': 'Administration',
     'DRIVER': 'Drivers',
     'ALUMNI': 'Alumni',
+    'CASHIER': 'Cashiers',
+    'SUPER_CASHIER': 'Super cashiers',
     'SUPER_ADMIN': 'Super admins',
   };
   final mixed = status.values.where((v) => v is num && v > 0).length > 1;

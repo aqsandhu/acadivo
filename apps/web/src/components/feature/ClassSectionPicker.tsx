@@ -11,6 +11,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { Check, Search } from "lucide-react";
 import { asList } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { useAuth } from "@/lib/auth/AuthProvider";
 import { useClasses } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { className as classNameIn, displayLocale, sectionName as sectionNameIn, shown as names, subjectName } from "@/lib/i18n/names";
@@ -69,7 +70,8 @@ export function ClassSectionPicker({
   autoSelect?: boolean;
 }) {
   const { t, locale } = useI18n();
-  const { classes, classOptions, loading, data } = useClasses();
+  const { classes, classOptions, loading, data, error } = useClasses();
+  const { user } = useAuth();
   const [search, setSearch] = useState("");
   const uid = useId();
   const cls = useMemo(() => classes.find((c) => c.id === value.classId), [classes, value.classId]);
@@ -161,6 +163,15 @@ export function ClassSectionPicker({
           ))}
         </div>
       </div>
+    );
+  }
+
+  if (!chips && !loading && !error && data !== undefined && user?.role === "TEACHER") {
+    // A teacher cannot give themselves a class: two empty drop-downs would be a dead end, so say who adds classes.
+    return (
+      <p className="col-span-full rounded-2xl bg-muted px-4 py-3 text-sm text-muted-foreground" role="status" data-testid="picker-no-classes">
+        {t("classroom.tdash.noClassesYet")}
+      </p>
     );
   }
 

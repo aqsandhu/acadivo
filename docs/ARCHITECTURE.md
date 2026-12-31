@@ -103,8 +103,9 @@ flowchart LR
    | `/api/v1/alumni` | staff, **ALUMNI**, STUDENT (mentors, jobs, mentorship requests) |
    | `/api/v1/billing` | SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT (plans, entitlements, checkout) |
    | `/api/v1/ai` | TEACHER (draft), STUDENT (verify), PARENT/TEACHER (history) |
+   | `/api/v1/cash` | **CASHIER**, **SUPER_CASHIER**, PRINCIPAL, ADMIN, SUPER_ADMIN; role per route, always the caller's own tenant (`?tenantId=` is ignored); `/cash/plans/*` only for the platform's two roles |
    | `/api/v1/upload` | the six core roles |
-   | `/api/v1/notifications`, `/users` | any signed-in user (DRIVER and ALUMNI included) |
+   | `/api/v1/notifications`, `/users` | any signed-in user (DRIVER, ALUMNI and the cashiers included) |
    | `/api/v1/export`, `/import` | ADMIN, PRINCIPAL, SUPER_ADMIN |
 
 6. Validation: `validate(zodSchema, "body" | "query" | "params")` → 400 with per-field details.
@@ -117,10 +118,11 @@ The full endpoint list with roles is in [`openapi.yaml`](./openapi.yaml) (see [A
 
 ## Authentication and identity
 
-- **Roles** (`UserRole`): SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, plus two narrow roles:
-  **DRIVER** (school van driver: transport driver endpoints, notifications, own account) and **ALUMNI**
-  (former student: alumni network, notifications, own account). Narrow roles get nothing else.
-- **Login ID**: `ROLE-SCHOOLCODE-NNNN` (`PRN`, `ADM`, `TCH`, `STD`, `PRT`, `DRV`, `ALM`), super admins `SA-0001`;
+- **Roles** (`UserRole`): SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, plus four narrow roles:
+  **DRIVER** (school van driver: transport driver endpoints, notifications, own account), **ALUMNI**
+  (former student: alumni network, notifications, own account), **CASHIER** (one school's cash desk) and
+  **SUPER_CASHIER** (the platform's plan sales). Narrow roles get nothing else.
+- **Login ID**: `ROLE-SCHOOLCODE-NNNN` (`PRN`, `ADM`, `TCH`, `STD`, `PRT`, `DRV`, `ALM`, `CSH`), super admins `SA-0001`, super cashiers `SC-0001`;
   the platform owner may have a chosen name instead (`OWNER_LOGIN_NAME`). Any letter case signs in.
   A student moved to alumni keeps the number (`STD-LHR001-0123` → `ALM-LHR001-0123`); the old ID still signs in.
   A parent's ID is the child's student ID with `STD` → `PRT`; brothers and sisters share one parent account.
@@ -254,6 +256,7 @@ premium features. Contract: [AI_AND_BILLING_CONTRACT.md](./AI_AND_BILLING_CONTRA
 | Library | `modules/library` | catalogue + numbered copies (accession/barcode), CSV/XLSX import, issue/return/renew with per-role limits, fines (optionally charged to the fee record), holds queue, reminders, reports; LIBRARIAN duty (`StaffModuleGrant`) |
 | Canteen | `modules/canteen` | menu (EN/UR names, days, stock), per-date menus, pre-orders before a cutoff, per-student wallet (staff top-ups, online top-up through the gateway, parent daily limit), order states, refunds, reports; CANTEEN_MANAGER duty |
 | Transport | `modules/transport` | vehicles, DRIVER accounts (`Driver`), routes with ordered stops, one assignment per student; trips (PICKUP/DROP) with GPS positions, rider marks, delay reports, approach alerts; positions readable only while a trip is ACTIVE and only by staff + that route's families; track kept 30 days |
+| Cash office | `modules/cash` | drawers with a ledger: every cash payment (fee, top-up, fine, plan) writes its `CashEntry` in the payment's own transaction; closing needs a count and a note for a difference; the office confirms; a wrong receipt is reversed (never deleted) after approval, which puts the fee back or takes the plan period back. One sale per school or student at a time (row lock). Contract: [CASH_OFFICE_CONTRACT.md](./CASH_OFFICE_CONTRACT.md) |
 | Alumni | `modules/alumni` | STUDENT → ALUMNI switch (`AlumniProfile`, revertible), opt-in directory privacy per field, institution events/news with comments + RSVP, moderated job/internship posts, mentorship (student → school approval → mentor accepts/declines) |
 
 ## Advertisements

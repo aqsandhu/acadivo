@@ -54,6 +54,11 @@ export function HomeworkView({ path, canSubmit }: { path: string; canSubmit?: bo
   const done = useApi<unknown>(view === "todo" ? null : path, { status: view, page, limit: 12 });
   const todoCount = (useApi<unknown>(path, { status: "pending", page: 1, limit: 1 }).meta?.total ?? 0) + (useApi<unknown>(path, { status: "overdue", page: 1, limit: 1 }).meta?.total ?? 0);
 
+  // "Well done!" is for finished work. A child who has never been given homework gets a plain "none yet".
+  const everSubmitted = useApi<unknown>(path, { status: "submitted", page: 1, limit: 1 });
+  const everChecked = useApi<unknown>(path, { status: "graded", page: 1, limit: 1 });
+  const neverAny = !!everSubmitted.data && !!everChecked.data && (everSubmitted.meta?.total ?? asList<Rec>(everSubmitted.data).length) + (everChecked.meta?.total ?? asList<Rec>(everChecked.data).length) === 0;
+
   const q = view === "todo" ? pending : done;
   const loading = view === "todo" ? late.initialLoading || pending.initialLoading : done.initialLoading;
   const error = view === "todo" ? (late.error && !late.data ? late.error : pending.error && !pending.data ? pending.error : undefined) : done.error && !done.data ? done.error : undefined;
@@ -107,7 +112,9 @@ export function HomeworkView({ path, canSubmit }: { path: string; canSubmit?: bo
         </div>
       ) : empty ? (
         <div className="surface">
-          {view === "todo" ? (
+          {view === "todo" && neverAny ? (
+            <EmptyState illustration="books" area="sky" title={t("family.hw.noneYet")} description={t("family.hw.noneYetHint")} />
+          ) : view === "todo" ? (
             <div className="flex flex-col items-center gap-3 px-4 py-12 text-center" data-testid="empty-state">
               <DrawnTick size={72} />
               <div>

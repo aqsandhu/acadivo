@@ -32,7 +32,7 @@ import { DateField } from "@/components/ui/date-field";
 
 // ═════════ Issue & return ═════════
 
-export function LibraryDesk({ canAdminister }: { canAdminister: boolean }) {
+export function LibraryDesk({ canAdminister, onCatalogue }: { canAdminister: boolean; onCatalogue?: () => void }) {
   const { t } = useI18n();
   const f = useFormat();
   const toast = useToast();
@@ -72,6 +72,9 @@ export function LibraryDesk({ canAdminister }: { canAdminister: boolean }) {
   });
 
   const rows = asList<Rec>(loans.data);
+  // An empty catalogue: there is nothing to issue yet, so the desk says what comes first.
+  const anyBook = useApi<Rec[]>(E.library.books, { page: 1, limit: 1 });
+  const noBooks = Boolean(anyBook.data) && asList<Rec>(anyBook.data).length === 0 && num(anyBook.meta?.total) === 0;
   // Late books first: the desk says how many are late and opens them in one tap.
   const late = useApi<Rec[]>(E.library.loans, { status: "OVERDUE", page: 1, limit: 1 });
   const lateCount = num(late.meta?.total);
@@ -86,6 +89,9 @@ export function LibraryDesk({ canAdminister }: { canAdminister: boolean }) {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(320px,380px)_1fr] lg:items-start">
       <Panel title={t("library.desk.issueTitle")} className="lg:sticky lg:top-24">
+        {noBooks ? (
+          <EmptyState compact area="clay" title={t("setup.libraryNoBooksTitle")} description={t("setup.libraryNoBooks")} action={onCatalogue ? <Button onClick={onCatalogue}>{t("setup.goCatalogue")}</Button> : undefined} />
+        ) : (
         <form
           className="space-y-4"
           noValidate
@@ -139,6 +145,7 @@ export function LibraryDesk({ canAdminister }: { canAdminister: boolean }) {
             <BookPlus /> {t("library.desk.issue")}
           </Button>
         </form>
+        )}
       </Panel>
 
       <div className="min-w-0 space-y-4">

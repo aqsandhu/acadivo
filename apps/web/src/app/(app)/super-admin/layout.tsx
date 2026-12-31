@@ -4,11 +4,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
-import { api } from "@/lib/api/client";
-import { E } from "@/lib/api/endpoints";
-import type { Rec } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
-import { SUPER_ADMIN_PERMISSIONS } from "@/lib/auth/roles";
+import { loadSuperAdminAccess } from "@/lib/auth/superAdminAccess";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { canOpenSuperAdminPath } from "./_access";
 import { Button } from "@/components/ui/button";
@@ -26,12 +23,9 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
   const [lookupFailed, setLookupFailed] = useState(false);
   useEffect(() => {
     if (user?.role !== "SUPER_ADMIN") return;
-    void api
-      .get<Rec>(E.superAdmin.me)
-      .then(({ data }) => {
-        const perms = data?.isOwner ? [...SUPER_ADMIN_PERMISSIONS] : Array.isArray(data?.permissions) ? (data.permissions as string[]) : [];
-        updateUser({ permissions: perms, isOwner: Boolean(data?.isOwner) });
-      })
+    // The shell asks too (for the menu on every page): the two share one request.
+    void loadSuperAdminAccess(user.id)
+      .then((access) => updateUser(access))
       .catch(() => setLookupFailed(true));
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 

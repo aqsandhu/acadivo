@@ -10,7 +10,7 @@ export default function StudentAttendance() {
   const { t } = useI18n();
   return (
     <div className="page-container">
-      <PageHeader icon={<CalendarCheck />} title={t("classroom.attendance.myAttendance")} description={t("classroom.attendance.monthSub")} />
+      <PageHeader icon={<CalendarCheck />} title={t("nav.attendance")} description={t("classroom.attendance.monthSub")} />
       <AttendanceView path={E.student.attendance} />
     </div>
   );

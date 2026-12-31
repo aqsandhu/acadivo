@@ -3,6 +3,7 @@
  * Parent-teacher meetings (Phase 2, free): teacher agenda + availability, parent booking per
  * child, and the principal/admin PTM day with its bookings report.
  */
+import { useUrlTab } from "@/lib/hooks/useUrlTab";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, CalendarPlus, Check, ChevronDown, Clock, MapPin, MessageCircle, NotebookPen, Phone, Plus, Trash2, UserRound, Users, Video, XCircle } from "lucide-react";
@@ -12,6 +13,7 @@ import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, num } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useTeachersList } from "@/lib/hooks/school";
+import { shown } from "@/lib/i18n/names";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn, isoToDateInput, pktToISO, todayISODate } from "@/lib/utils";
@@ -92,12 +94,12 @@ export function BookingRow({ b, view, actions, showDay = true }: { b: Rec; view:
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
-            <p className={cn("min-w-0 font-display text-base font-semibold leading-snug", cancelled && "line-through")} dir="auto">
+            <p className={cn("min-w-0 font-display text-base font-semibold leading-snug", cancelled && "line-through")}>
               {view === "PARENT" ? t("ptm.booking.with", { name: String(b.teacherName ?? "") }) : t("ptm.booking.about", { name: String(b.studentName ?? "") })}
               {b.studentClass && view !== "PARENT" ? (
-                <span className="font-sans text-sm font-normal text-muted-foreground">
-                  {" · "}
-                  <bdi className="whitespace-nowrap">{String(b.studentClass)}</bdi>
+                <span className="block font-sans text-sm font-normal text-muted-foreground sm:inline">
+                  <span className="max-sm:hidden">{" · "}</span>
+                  <bdi className="whitespace-nowrap">{b.studentClassName ? shown.clsSec(b.studentClassName, b.studentSectionName) : String(b.studentClass)}</bdi>
                 </span>
               ) : null}
             </p>
@@ -106,7 +108,7 @@ export function BookingRow({ b, view, actions, showDay = true }: { b: Rec; view:
               {tx(`ptm.status.${b.status}`)}
             </Badge>
           </div>
-          <p className="mt-0.5 text-sm text-muted-foreground" dir="auto">
+          <p className="mt-0.5 text-sm text-muted-foreground">
             {view === "PARENT" ? t("ptm.booking.about", { name: String(b.studentName ?? "") }) : t("ptm.booking.parent", { name: String(b.parentName ?? "") })}
             {view === "STAFF" ? ` · ${String(b.teacherName ?? "")}` : ""}
           </p>
@@ -419,7 +421,7 @@ export function TeacherMeetings() {
   const toast = useToast();
   const heading = useDayHeading();
   const { confirm, dialog } = useConfirm();
-  const [tab, setTab] = useState<"agenda" | "slots" | "past">("agenda");
+  const [tab, setTab] = useUrlTab<"agenda" | "slots" | "past">("agenda", ["agenda", "slots", "past"]);
   const [notesFor, setNotesFor] = useState<Rec | null>(null);
   const [publish, setPublish] = useState(false);
   const bookings = useApi<Rec[]>(tab === "slots" ? null : E.ptm.bookings, { when: tab === "past" ? "past" : "upcoming", limit: 100 });
@@ -671,7 +673,7 @@ function SlotPicker({ studentId, teacher, booking, onClose }: { studentId: strin
 export function ParentMeetings({ studentId }: { studentId: string }) {
   const { t } = useI18n();
   const f = useFormat();
-  const [tab, setTab] = useState<"book" | "mine" | "past">("book");
+  const [tab, setTab] = useUrlTab<"book" | "mine" | "past">("book", ["book", "mine", "past"]);
   const [picker, setPicker] = useState<{ teacher: Rec; booking?: Rec | null } | null>(null);
   const teachers = useApi<Rec[]>(tab === "book" ? E.ptm.teachers : null, { studentId });
   const bookings = useApi<Rec[]>(tab === "book" ? null : E.ptm.bookings, { studentId, when: tab === "past" ? "past" : "upcoming", limit: 100 });
@@ -685,7 +687,7 @@ export function ParentMeetings({ studentId }: { studentId: string }) {
   const noTimes = tl.filter((r) => !r.activeBooking && num(r.openSlots) === 0);
   const bl = asList<Rec>(bookings.data);
   const nextEvent = asList<Rec>(events.data)[0];
-  const who = (tr: Rec) => [tr.isClassTeacher ? t("ptm.book.classTeacher") : null, ...asList<Rec>(tr.subjects).map((s) => String(s.name))].filter(Boolean).join(" · ");
+  const who = (tr: Rec) => [tr.isClassTeacher ? t("ptm.book.classTeacher") : null, ...asList<Rec>(tr.subjects).map((s) => shown.subject(s.name))].filter(Boolean).join(" · ");
   return (
     <div className="space-y-4">
       {nextEvent && (
@@ -1027,7 +1029,7 @@ export function StaffMeetings() {
   const f = useFormat();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
-  const [tab, setTab] = useState<"days" | "past">("days");
+  const [tab, setTab] = useUrlTab<"days" | "past">("days", ["days", "past"]);
   const [create, setCreate] = useState(false);
   const [report, setReport] = useState<Rec | null>(null);
   const q = useApi<Rec[]>(E.ptm.events, { when: tab === "past" ? "past" : "upcoming", limit: 50 });

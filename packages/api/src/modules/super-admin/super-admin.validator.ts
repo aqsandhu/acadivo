@@ -15,7 +15,7 @@ const phone = z
   .string()
   .trim()
   .regex(/^\+?[0-9\-\s]{7,20}$/, "Invalid phone number");
-const password = z
+export const password = z
   .string()
   .min(8, "Password must be at least 8 characters")
   .max(128)
@@ -29,7 +29,7 @@ const limit = z.coerce.number().int().min(1).max(100).default(20);
 export const tenantType = z.enum(["SCHOOL", "COLLEGE", "UNIVERSITY", "INSTITUTE", "ACADEMY"]);
 export const province = z.enum(PK_PROVINCES);
 export const tier = z.enum(["FREE", "BASIC", "STANDARD", "PREMIUM"]);
-export const schoolRole = z.enum(["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"]);
+export const schoolRole = z.enum(["PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI", "CASHIER"]);
 export const channel = z.enum(["IN_APP", "PUSH", "SMS", "EMAIL"]);
 export const permission = z.enum(SA_PERMISSIONS);
 
@@ -139,7 +139,8 @@ export const updatePlanSchema = partialUpdate(planBase).refine((v) => Object.key
 export const offlinePaymentSchema = z
   .object({
     method: z.enum(["BANK_TRANSFER", "JAZZCASH", "EASYPAISA", "CASH", "CHEQUE", "OTHER"]),
-    reference: trimmed(2, 100),
+    /** Needed for everything but cash (a cash payment is known by its receipt number). */
+    reference: trimmed(2, 100).optional(),
     amount: z.coerce.number().min(0).max(100_000_000),
     paidAt: z.coerce
       .date()
@@ -147,7 +148,8 @@ export const offlinePaymentSchema = z
       .optional(),
     note: trimmed(1, 500).optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => v.method === "CASH" || !!v.reference, { message: "The reference number of this payment is needed", path: ["reference"] });
 
 export const assignSubscriptionSchema = z
   .object({
@@ -200,7 +202,7 @@ export const listPaymentsQuery = z
     kind: z.enum(["INSTITUTION", "STUDENT_AI"]).optional(),
     gateway: trimmed(1, 30).optional(),
     method: offlinePaymentSchema.shape.method.optional(),
-    status: z.enum(["PENDING", "COMPLETED", "FAILED"]).optional(),
+    status: z.enum(["PENDING", "COMPLETED", "FAILED", "REVERSED"]).optional(),
     tenantId: uuid.optional(),
     q: trimmed(1, 100).optional(),
     from: z.coerce.date().optional(),
@@ -252,7 +254,7 @@ export const searchUsersQuery = z.object({
   q: z.string().trim().max(200).optional(),
   uniqueId: z.string().trim().max(50).optional(),
   phone: z.string().trim().max(30).optional(),
-  role: z.enum(["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI"]).optional(),
+  role: z.enum(["SUPER_ADMIN", "PRINCIPAL", "ADMIN", "TEACHER", "STUDENT", "PARENT", "DRIVER", "ALUMNI", "CASHIER", "SUPER_CASHIER"]).optional(),
   tenantId: uuid.optional(),
   schoolCode: z.string().trim().max(20).optional(),
   city: z.string().trim().max(100).optional(),
@@ -267,7 +269,7 @@ export const audienceFilters = z
     cities: z.array(trimmed(1, 100)).max(500).default([]),
     provinces: z.array(province).max(10).default([]),
     types: z.array(tenantType).max(3).default([]),
-    roles: z.array(schoolRole).max(7).default([]),
+    roles: z.array(schoolRole).max(8).default([]),
   })
   .prefault({});
 

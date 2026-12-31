@@ -13,6 +13,7 @@ import { useAuth } from "@/lib/auth/AuthProvider";
 import { homeFor } from "@/lib/auth/roles";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
+import { shown } from "@/lib/i18n/names";
 import { Button } from "@/components/ui/button";
 import { DrawnTick } from "@/components/ui/drawn-tick";
 import { FormError } from "@/components/ui/field";
@@ -38,7 +39,7 @@ export default function MockCheckout() {
   const forLabel =
     kindParam === "fee"
       ? itemName
-        ? t("family.fees.mockForFee", { name: itemName })
+        ? t("family.fees.mockForFee", { name: shown.fee(itemName) })
         : t("family.fees.mockForFeeNoName")
       : kindParam === "plan"
         ? itemName

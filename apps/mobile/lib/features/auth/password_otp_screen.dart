@@ -190,7 +190,13 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
             _StepHeader(
               number: 1,
               title: context.tr('Enter your ID'),
-              subtitle: context.tr(_forParent ? 'Parent ID is on the admission slip (starts with PRT-).' : 'The ID you use to sign in.'),
+              // The slip hint is for parents; a teacher or office person who came here with their own
+              // ID typed is told the plain thing.
+              subtitle: context.tr(!_first
+                  ? 'The ID you use to sign in.'
+                  : widget.initialId.isNotEmpty && !widget.initialId.toUpperCase().startsWith('PRT')
+                      ? 'The ID your school gave you.'
+                      : 'Parent ID is on the admission slip (starts with PRT-).'),
               done: _codeSent,
             ),
             const SizedBox(height: 12),

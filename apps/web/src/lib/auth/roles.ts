@@ -9,6 +9,8 @@ export const ROLE_HOME: Record<Role, string> = {
   PARENT: "/parent",
   DRIVER: "/driver",
   ALUMNI: "/alumni",
+  CASHIER: "/cashier",
+  SUPER_CASHIER: "/super-cashier",
 };
 
 /** First path segment owned by each role. Shared pages (/messages, …) are open to all. */
@@ -21,24 +23,31 @@ export const ROLE_PREFIX: Record<string, Role> = {
   parent: "PARENT",
   driver: "DRIVER",
   alumni: "ALUMNI",
+  cashier: "CASHIER",
+  "super-cashier": "SUPER_CASHIER",
 };
 
 export const SHARED_PREFIXES = ["notifications", "messages", "notices", "offers", "profile", "payments"];
 
 /**
- * Narrow roles: a van driver and an alumnus only have their own area plus notifications and
+ * Narrow roles: a van driver, an alumnus and the two cashiers only have their own area plus notifications and
  * profile. The other shared pages (messages, notices, offers, payments) are not theirs — the API
  * refuses them too.
  */
-export const NARROW_ROLES: readonly Role[] = ["DRIVER", "ALUMNI"];
+export const NARROW_ROLES: readonly Role[] = ["DRIVER", "ALUMNI", "CASHIER", "SUPER_CASHIER"];
 export const NARROW_SHARED_PREFIXES = ["notifications", "profile"];
+/**
+ * The platform's own staff belong to no school: school chat, the school noticeboard, the offers
+ * shown to schools and school payments answer them with "not allowed". They keep notifications and profile.
+ */
+const NO_SCHOOL_PAGES: readonly Role[] = [...NARROW_ROLES, "SUPER_ADMIN"];
 
 /** True when a signed-in role may not open this pathname (it belongs to another area). */
 export function isForeignPath(role: Role, pathname: string): boolean {
   const seg = pathname.split("/").filter(Boolean)[0] ?? "";
   const owner = ROLE_PREFIX[seg] ?? null;
   if (owner) return owner !== role;
-  if (NARROW_ROLES.includes(role)) return SHARED_PREFIXES.includes(seg) && !NARROW_SHARED_PREFIXES.includes(seg);
+  if (NO_SCHOOL_PAGES.includes(role)) return SHARED_PREFIXES.includes(seg) && !NARROW_SHARED_PREFIXES.includes(seg);
   return false;
 }
 

@@ -13,6 +13,8 @@ The van driver guide is about the mobile app, because trips run only in the app.
 | Parent | [parent.md](./parent.md) | [parent.ur.md](./parent.ur.md) |
 | Super Admin (platform owner) | [super-admin.md](./super-admin.md) | [super-admin.ur.md](./super-admin.ur.md) |
 | Van driver | [driver.md](./driver.md) | [driver.ur.md](./driver.ur.md) |
+| Cashier (school cash desk) | [cashier.md](./cashier.md) | [cashier.ur.md](./cashier.ur.md) |
+| Super cashier (Acadivo plans) | [super-cashier.md](./super-cashier.md) | [super-cashier.ur.md](./super-cashier.ur.md) |
 | Alumni (former students) | [alumni.md](./alumni.md) | [alumni.ur.md](./alumni.ur.md) |
 
 ## What is free and what needs a plan
@@ -30,7 +32,7 @@ A paid plan (Basic, Standard, Premium) adds **AI help for teachers' answers**, *
 
 1. **Your ID** is printed on your school card or in the welcome SMS. It looks like
    `STD-LHR001-0123`: the first letters are your role (`PRN` principal, `ADM` administration,
-   `TCH` teacher, `STD` student, `PRT` parent, `DRV` van driver, `ALM` alumni), then your school's code,
+   `TCH` teacher, `STD` student, `PRT` parent, `DRV` van driver, `CSH` cashier, `ALM` alumni), then your school's code,
    then your number.
    A parent's ID is the child's ID with `PRT` instead of `STD` (`STD-LHR001-0123` → `PRT-LHR001-0123`).
 2. **First time?** On the log-in page tap **"First time here? Set your password"**, type your ID and

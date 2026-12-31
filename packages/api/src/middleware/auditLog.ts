@@ -12,6 +12,7 @@
 import { Request, Response, NextFunction, RequestHandler } from "express";
 import { AuditAction, AuditSeverity } from "@prisma/client";
 import { recordAudit, actionFromMethod, redactForAudit } from "../services/audit.service";
+import { auditMarkOf } from "../lib/requestContext";
 
 export interface AuditLogOptions {
   action: AuditAction | string;
@@ -75,7 +76,11 @@ export function auditLog(options: AuditLogOptions): RequestHandler {
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 /** Chatty or self-auditing endpoints the generic trail skips. */
-const SKIP = [/\/notifications(\/|$)/, /\/communication\/messages/, /\/auth\//, /\/health/, /\/typing/, /\/(view|click)$/];
+/** Also skipped: previews (nothing is added or changed), an advertisement being shown (counted in that ad's own statistics) and a person switching their own language, theme or sounds. */
+const SKIP = [/\/notifications(\/|$)/, /\/communication\/messages/, /\/auth\//, /\/health/, /\/typing/, /\/(view|click|impression)$/, /(\/|-)preview$/, /\/users\/me\/preferences$/];
+
+/** True for the endpoints the generic trail leaves out. */
+export const trailSkips = (path: string) => SKIP.some((re) => re.test(path));
 
 /** Generic audit trail for every successful mutating request of a signed-in user. */
 export function auditTrail(): RequestHandler {
@@ -85,7 +90,9 @@ export function auditTrail(): RequestHandler {
     res.on("finish", () => {
       if (res.statusCode >= 400 || !req.user) return;
       const path = req.originalUrl.split("?")[0];
-      if (SKIP.some((re) => re.test(path))) return;
+      if (trailSkips(path)) return;
+      // The service already wrote its own entry for this deed (who, what, old and new values): no echo.
+      if (auditMarkOf(req).explicit) return;
       write(req, res, startedAt, {});
     });
     next();

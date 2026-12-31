@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../constants/api_constants.dart';
+import '../../constants/shared_contract.dart';
 import '../../core/json.dart';
+import '../../core/providers.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
 import '../../models/class_section.dart';
@@ -122,13 +124,16 @@ class PersonTile extends StatelessWidget {
 
 typedef DirectoryTab = ({String label, String path, String role});
 
-enum _PersonAction { call, message, notify, reset }
+enum _PersonAction { call, message, notify, edit, reset, toggle }
 
 /// Searchable school directory (principal / administration).
 class DirectoryScreen extends ConsumerStatefulWidget {
-  const DirectoryScreen({super.key, required this.tabs, this.canCreate = false});
+  const DirectoryScreen({super.key, required this.tabs, this.canCreate = false, this.canCreateStaff = false});
   final List<DirectoryTab> tabs;
   final bool canCreate;
+
+  /// Office (administration) accounts are made by the principal only; the server enforces it too.
+  final bool canCreateStaff;
   @override
   ConsumerState<DirectoryScreen> createState() => _DirectoryScreenState();
 }
@@ -149,6 +154,8 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
     final id = personUserId(p);
     final name = personName(p);
     final phone = jStr(p, ['phone', 'user.phone']);
+    final inactive = jAny(p, ['isActive', 'user.isActive']) == false;
+    final staffByPrincipal = role == RoleNames.admin && me == UserRole.principal && id != ref.read(currentUserProvider)?.id;
     final withRole = {...p, 'id': id, 'role': role, 'firstName': jStr(p, ['firstName', 'user.firstName']), 'lastName': jStr(p, ['lastName', 'user.lastName'])};
     final action = await showActionSheet<_PersonAction>(
       context,
@@ -166,9 +173,19 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
             area: Area.teal, subtitle: context.tr('A private chat with this person'), key: const Key('person-message')),
         SheetAction(_PersonAction.notify, context.tr('Send a notification'), Icons.campaign_rounded,
             area: Area.coral, subtitle: context.tr('A short notice that rings on their phone'), key: const Key('person-notify')),
+        // Office accounts are the principal's to change (the server enforces it too).
+        if (staffByPrincipal)
+          SheetAction(_PersonAction.edit, context.tr('Edit details'), Icons.edit_rounded,
+              area: Area.slate, subtitle: context.tr('Name, phone, email and department'), key: const Key('person-edit')),
+        if (staffByPrincipal && inactive)
+          SheetAction(_PersonAction.toggle, context.tr('Switch account on'), Icons.play_circle_rounded,
+              area: Area.leaf, subtitle: context.tr('This person can sign in again'), key: const Key('person-toggle')),
         if (me == UserRole.admin || me == UserRole.principal)
           SheetAction(_PersonAction.reset, context.tr('Reset password'), Icons.lock_reset_rounded,
               danger: true, subtitle: context.tr('The user sets a new password with a code sent by SMS'), key: const Key('person-reset')),
+        if (staffByPrincipal && !inactive)
+          SheetAction(_PersonAction.toggle, context.tr('Switch account off'), Icons.power_settings_new_rounded,
+              danger: true, subtitle: context.tr('This person cannot sign in until you switch it on again'), key: const Key('person-toggle')),
       ],
     );
     if (action == null || !mounted) return;
@@ -187,6 +204,25 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
         if (!mounted) return;
         await guard(context, () => ref.read(actionsProvider).resetUserPassword(id),
             success: context.tr('Password reset. The user can set a new one at first login.'));
+      case _PersonAction.edit:
+        if (await push<bool>(context, EditStaffScreen(person: p)) == true) _reloadAll();
+      case _PersonAction.toggle:
+        if (!inactive &&
+            !await confirm(context, context.tr('Switch off the account of {name}?', {'name': name}),
+                message: context.tr('This person cannot sign in until you switch it on again. Nothing is deleted.'), yes: context.tr('Switch off'), danger: true)) {
+          return;
+        }
+        if (!mounted) return;
+        final api = ref.read(apiProvider);
+        final ok = await guard(context, () => api.post(inactive ? ApiConstants.adminUserActivate(id) : ApiConstants.adminUserDeactivate(id)),
+            success: context.tr(inactive ? 'Account switched on' : 'Account switched off'));
+        if (ok) _reloadAll();
+    }
+  }
+
+  void _reloadAll() {
+    for (final k in _keys) {
+      k.currentState?.reload();
     }
   }
 
@@ -200,6 +236,7 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
     final (icon, one, many) = switch (role) {
       'TEACHER' => (Icons.co_present_rounded, '1 teacher', '{n} teachers'),
       'PARENT' => (Icons.family_restroom_rounded, '1 parent', '{n} parents'),
+      'ADMIN' => (Icons.badge_rounded, '1 person in the office', '{n} people in the office'),
       _ => (Icons.school_rounded, '1 student', '{n} students'),
     };
     return ScreenBanner(
@@ -215,16 +252,26 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
     final role = widget.tabs[_tabs.index].role;
     var again = false;
     final ok = await push<bool>(
-        context, role == 'TEACHER' ? CreateTeacherScreen(onHandedOver: (a) => again = a) : CreateStudentScreen(onHandedOver: (a) => again = a));
-    if (ok == true) {
-      for (final k in _keys) {
-        k.currentState?.reload();
-      }
-    }
+        context,
+        switch (role) {
+          'TEACHER' => CreateTeacherScreen(onHandedOver: (a) => again = a),
+          'ADMIN' => const CreateStaffScreen(),
+          _ => CreateStudentScreen(onHandedOver: (a) => again = a),
+        });
+    if (ok == true) _reloadAll();
     if (again && mounted) await _create();
   }
 
-  bool _canAdd(String role) => widget.canCreate && (role == 'STUDENT' || role == 'TEACHER');
+  bool _canAdd(String role) => role == 'ADMIN' ? widget.canCreateStaff : widget.canCreate && (role == 'STUDENT' || role == 'TEACHER');
+
+  String _addLabel(String role) => switch (role) { 'TEACHER' => 'Add teacher', 'ADMIN' => 'Add office staff', _ => 'Add student' };
+
+  /// Why this tab is empty and nothing can be added here.
+  String _emptyWhy(String role) => switch (role) {
+        'PARENT' => 'Parents are added together with their child.',
+        'ADMIN' => 'Office accounts are made by the principal.',
+        _ => 'The school office adds people here.',
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -250,7 +297,7 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
           ]),
         ),
       ),
-      floatingActionButton: widget.canCreate
+      floatingActionButton: widget.canCreate || widget.canCreateStaff
           ? AnimatedBuilder(
               animation: _tabs,
               builder: (context, _) {
@@ -260,7 +307,7 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
                   key: const Key('people-add'),
                   onPressed: _create,
                   icon: const Icon(Icons.person_add_alt_1_rounded),
-                  label: Text(context.tr(role == 'TEACHER' ? 'Add teacher' : 'Add student')),
+                  label: Text(context.tr(_addLabel(role))),
                 );
               },
             )
@@ -270,7 +317,8 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
           PagedList(
             key: _keys[i],
             path: widget.tabs[i].path,
-            query: {'search': _search},
+            // Office accounts that were switched off stay in the list, so they can be switched on again.
+            query: {'search': _search, if (widget.tabs[i].role == RoleNames.admin) 'status': 'all'},
             hints: const ['users', 'teachers', 'students', 'parents', 'staff'],
             padding: underFab(context, const EdgeInsets.fromLTRB(16, 8, 16, 0)),
             emptyBuilder: (context) => Padding(
@@ -284,12 +332,7 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> with SingleTi
                   : FriendlyEmpty(
                       area: Area.slate,
                       title: context.tr('No one here yet'),
-                      message: context.tr(_canAdd(widget.tabs[i].role)
-                          ? 'Add the first one: it takes about a minute.'
-                          : 'Parents are added together with their child.'),
-                      actionLabel: _canAdd(widget.tabs[i].role) ? context.tr(widget.tabs[i].role == 'TEACHER' ? 'Add teacher' : 'Add student') : null,
-                      actionIcon: Icons.person_add_alt_1_rounded,
-                      onAction: _canAdd(widget.tabs[i].role) ? _create : null,
+                      message: context.tr(_canAdd(widget.tabs[i].role) ? 'Add the first one: it takes about a minute.' : _emptyWhy(widget.tabs[i].role)),
                     ),
             ),
             headerBuilder: _search.isNotEmpty ? null : (context, total) => _banner(context, widget.tabs[i].role, total),
@@ -423,6 +466,68 @@ class CreateTeacherScreen extends ConsumerWidget {
           onHandedOver?.call(again);
         },
       );
+}
+
+/// Principal: a new office (administration) account. The ID is made by the server; the person
+/// sets their own password at first sign-in with a code sent by SMS.
+class CreateStaffScreen extends ConsumerWidget {
+  const CreateStaffScreen({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => FormPage(
+        title: context.tr('Add office staff'),
+        intro: context.tr('For someone who works in the school office: admissions, fees and records.'),
+        submitLabel: 'Create account',
+        submitIcon: Icons.person_add_alt_1_rounded,
+        fields: const [
+          FieldSpec('firstName', 'First name'),
+          FieldSpec('lastName', 'Last name', required: false),
+          FieldSpec('phone', 'Mobile number', type: FieldType.phone, hint: '03001234567', help: 'The code to set a password is sent to this number.'),
+          FieldSpec('email', 'Email', required: false, advanced: true),
+          FieldSpec('department', 'Department', required: false, advanced: true),
+        ],
+        onSubmit: (v, _) async {
+          final r = await ref.read(apiProvider).post(ApiConstants.adminStaff, body: v);
+          if (!context.mounted) return;
+          final name = [v['firstName'], v['lastName']].where((e) => e != null && '$e'.isNotEmpty).join(' ');
+          final pw = jStr(r.meta, ['temporaryPassword'], jStr(r.data, ['temporaryPassword']));
+          await showHandOver(
+            context,
+            title: context.tr('{name} is added', {'name': name}),
+            message: context.tr('Give this ID to them. They set their own password at first login with a code sent by SMS.'),
+            lines: [
+              (label: context.tr('Login ID'), value: jStr(r.meta, ['uniqueId'], jStr(r.data, ['uniqueId', 'user.uniqueId']))),
+              if (pw.isNotEmpty) (label: context.tr('Temporary password'), value: pw),
+            ],
+            area: Area.slate,
+          );
+        },
+      );
+}
+
+/// Principal: change an office person's details (the website's Staff page does the same).
+class EditStaffScreen extends ConsumerWidget {
+  const EditStaffScreen({super.key, required this.person});
+  final Json person;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = person;
+    return FormPage(
+      title: context.tr('Edit details'),
+      submitLabel: 'Save changes',
+      successMessage: context.tr('Details saved'),
+      fields: [
+        FieldSpec('firstName', 'First name', initial: jStr(p, ['firstName', 'user.firstName'])),
+        FieldSpec('lastName', 'Last name', required: false, initial: jStr(p, ['lastName', 'user.lastName'])),
+        FieldSpec('phone', 'Mobile number', type: FieldType.phone, hint: '03001234567', initial: jStr(p, ['phone', 'user.phone'])),
+        FieldSpec('email', 'Email', required: false, initial: jStr(p, ['email', 'user.email'])),
+        FieldSpec('department', 'Department', required: false, initial: jStr(p, ['admin.department', 'department'])),
+      ],
+      // Emptied optional fields are sent as "" (the server reads that as "none").
+      onSubmit: (v, _) => ref.read(apiProvider).patch(ApiConstants.adminStaffOne(personUserId(p)), body: {
+        for (final k in const ['firstName', 'lastName', 'phone', 'email', 'department']) k: v[k] ?? '',
+      }),
+    );
+  }
 }
 
 enum _StudentAction { message, parent, notify, report }

@@ -88,6 +88,13 @@ export function resolve(path: string, ids: Ids): Record<string, string> | null {
     [/^\/alumni\/comments\//, one(ids.alumniComment)],
     [/^\/alumni\/mentorship\/requests\/:id\/respond/, one(ids.mentorship)],
     [/^\/alumni\/mentorship\/requests\//, one(ids.mentorshipPending)],
+    // Cash office: another school's drawer, reversal request, cashier, wallet and fine; a plan payment
+    [/^\/cash\/sessions\//, one(ids.cashSession)],
+    [/^\/cash\/reversals\//, one(ids.cashReversal)],
+    [/^\/cash\/cashiers\//, one(ids.cashier)],
+    [/^\/cash\/wallets\//, { studentId: ids.student }],
+    [/^\/cash\/fines\//, { loanId: ids.libraryLoan ?? "00000000-0000-4000-8000-00000000b003" }],
+    [/^\/cash\/plans\/payments\//, one(ids.billingPayment ?? ids.payment)],
   ];
   for (const [re, params] of table) if (re.test(p)) return params;
   return null;

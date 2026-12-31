@@ -90,8 +90,9 @@ export function useTodayAttendance() {
   return useMemo(() => {
     const rows = asList<Rec>(q.data?.bySection ?? q.data?.byClass);
     const by = new Map(rows.map((r) => [String(r.sectionId), r]));
+    // A section with no students has no register: a new school is not told "3 classes not marked".
     const sections: SectionToday[] = classes.flatMap((c) =>
-      c.sections.map((s) => {
+      c.sections.filter((s) => s.students !== 0 || by.has(s.id)).map((s) => {
         const r = by.get(s.id);
         const records = pickNum(r, "records", "total");
         return {
@@ -200,9 +201,8 @@ export function TodayAttendanceBody({ wide }: { wide?: boolean }) {
                   {Math.round(s.rate)}
                 </ProgressRing>
               ) : (
-                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-warning/15 text-base font-semibold text-[hsl(var(--warning-ink))]" aria-hidden>
-                  ?
-                </span>
+                // The "?" is drawn by CSS: the words below say "not marked", so it is neither read aloud nor copied.
+                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-warning/15 text-base font-semibold text-[hsl(var(--warning-ink))] before:content-['?']" aria-hidden data-testid="section-unmarked" />
               )}
               <bdi className="text-[13px] font-semibold leading-none ltr-nums">{s.short}</bdi>
               <span className={cn("text-[11.5px] leading-tight", s.marked ? "text-muted-foreground" : "font-medium text-[hsl(var(--warning-ink))]")}>{s.marked ? t("school.today.absentN", { n: f.number(s.absent) }) : t("school.today.notMarkedShort")}</span>

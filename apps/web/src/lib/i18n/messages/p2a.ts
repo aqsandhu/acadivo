@@ -66,7 +66,7 @@ export const live = {
     minutes: ["Starts in {n} min", "{n} منٹ میں شروع ہوگی"],
     hours: ["Starts in {h} hr", "{h} گھنٹے میں شروع ہوگی"],
     hoursMinutes: ["Starts in {h} hr {m} min", "{h} گھنٹے {m} منٹ میں شروع ہوگی"],
-    days: ["In {n} days", "{n} دن بعد"],
+    days: ["In {n} {n|day|days}", "{n} دن بعد"],
   },
   need: {
     class: ["Choose the class and the subject", "کلاس اور مضمون منتخب کریں"],
@@ -127,8 +127,8 @@ export const live = {
 } as const;
 
 export const ptm = {
-  nav: ["Parent meetings", "والدین سے ملاقاتیں"],
-  title: ["Parent-teacher meetings", "والدین اور اساتذہ کی ملاقاتیں"],
+  nav: ["Parent-teacher meetings", "والدین اساتذہ ملاقات"],
+  title: ["Parent-teacher meetings", "والدین اساتذہ ملاقات"],
   subTeacher: ["Publish times when parents can meet you, and see who is coming.", "وہ اوقات بتائیں جب والدین آپ سے مل سکتے ہیں، اور دیکھیں کون آ رہا ہے۔"],
   subParent: ["Book a time with your child's teachers — at school or online.", "اپنے بچے کے اساتذہ سے وقت لیں — اسکول میں یا آن لائن۔"],
   subStaff: ["Create a PTM day with slots for every teacher, and follow the bookings.", "ہر استاد کے لیے اوقات کے ساتھ PTM دن بنائیں، اور بکنگز دیکھیں۔"],
@@ -167,7 +167,7 @@ export const ptm = {
     cutoff: ["Parents can cancel until (hours before)", "والدین منسوخ کر سکتے ہیں (گھنٹے پہلے تک)"],
     teachers: ["Teachers", "اساتذہ"],
     allTeachers: ["All teachers ({n})", "تمام اساتذہ ({n})"],
-    created: ["PTM day created: {n} slots. Parents and teachers have been told.", "PTM دن بن گیا: {n} اوقات۔ والدین اور اساتذہ کو اطلاع دے دی گئی۔"],
+    created: ["PTM day created: {n} {n|slot|slots}. Parents and teachers have been told.", "PTM دن بن گیا: {n} اوقات۔ والدین اور اساتذہ کو اطلاع دے دی گئی۔"],
     cancel: ["Cancel PTM day", "PTM دن منسوخ کریں"],
     cancelConfirm: ["Cancel this PTM day? All bookings are cancelled and parents are told.", "کیا یہ PTM دن منسوخ کریں؟ تمام بکنگز منسوخ ہو جائیں گی اور والدین کو اطلاع دی جائے گی۔"],
     slotsBooked: ["{booked} of {slots} booked", "{slots} میں سے {booked} بک"],

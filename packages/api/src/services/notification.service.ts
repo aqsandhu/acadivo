@@ -25,7 +25,7 @@ import { sendSmsMessage } from "./sms.service";
 import { hasFeature } from "../modules/billing/entitlements";
 import { trySendEmail, escapeHtml } from "../utils/email";
 import { Lang, normalizeLang } from "../i18n/lang";
-import { RenderedText, TemplateRef, renderTemplate, toJsonParams } from "../i18n/notificationTemplates";
+import { RenderedText, TemplateRef, localizeStoredNotification, renderTemplate, toJsonParams } from "../i18n/notificationTemplates";
 
 export { tpl } from "../i18n/notificationTemplates";
 export type { TemplateRef } from "../i18n/notificationTemplates";
@@ -412,6 +412,8 @@ export interface ListNotificationsOptions {
   limit?: number;
   unreadOnly?: boolean;
   type?: NotificationType;
+  /** The reader's language now: stored texts are shown in it where the template is known. */
+  lang?: Lang;
 }
 
 export async function listNotifications(userId: string, options: ListNotificationsOptions = {}, db: PrismaClient = defaultPrisma) {
@@ -433,7 +435,8 @@ export async function listNotifications(userId: string, options: ListNotificatio
     db.notification.count({ where }),
     db.notification.count({ where: { userId, isRead: false } }),
   ]);
-  return { notifications, total, unreadCount, page, limit };
+  const lang = options.lang;
+  return { notifications: lang ? notifications.map((n) => localizeStoredNotification(n, lang)) : notifications, total, unreadCount, page, limit };
 }
 
 export async function getUnreadCount(userId: string, db: PrismaClient = defaultPrisma): Promise<number> {

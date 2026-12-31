@@ -98,6 +98,7 @@ export const E = {
     studentAiRevoke: (studentId: string) => `/super-admin/student-ai/${id(studentId)}/revoke`,
     users: "/super-admin/users",
     user: (uid: string) => `/super-admin/users/${id(uid)}`,
+    userData: (uid: string) => `/super-admin/users/${id(uid)}/data`,
     announcements: "/super-admin/announcements",
     announcementPreview: "/super-admin/announcements/preview",
     ads: "/super-admin/advertisements",

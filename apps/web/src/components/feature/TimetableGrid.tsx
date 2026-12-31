@@ -15,20 +15,17 @@ import { EmptyState } from "@/components/ui/states";
 import { shown } from "@/lib/i18n/names";
 import { ScrollRow } from "@/components/ui/scroll-row";
 
-const DEFAULT_DAYS = [1, 2, 3, 4, 5, 6];
+/** The week as schools here read it: Monday first, Sunday last. */
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const MON_TO_FRI = [1, 2, 3, 4, 5];
 
 /**
- * The day columns to draw: the school's own working days (Settings > School days) plus any day that
- * already has a period, Monday first and Sunday last. Without the setting: Monday to Saturday.
+ * The days the grid shows: the school's own working days (Monday to Friday until its settings say otherwise),
+ * plus any other day that already has a period, so nothing that was entered can disappear.
  */
-export function weekColumns(schoolDays: number[] | undefined, entries: { dayOfWeek?: unknown }[]): number[] {
-  const set = new Set<number>(schoolDays && schoolDays.length ? schoolDays : DEFAULT_DAYS);
-  for (const e of entries) {
-    const d = Number(e.dayOfWeek);
-    if (Number.isInteger(d) && d >= 0 && d <= 6) set.add(d);
-  }
-  const rank = (d: number) => (d === 0 ? 7 : d);
-  return [...set].sort((a, b) => rank(a) - rank(b));
+export function gridDays(entries: Rec[], workingDays: readonly number[] = MON_TO_FRI): number[] {
+  const work = workingDays.length ? workingDays : MON_TO_FRI;
+  return WEEK_ORDER.filter((d) => work.includes(d) || entries.some((e) => Number(e.dayOfWeek) === d));
 }
 /** Hues a subject can take: the area palette, so the timetable belongs to the same family as the rest of the app. */
 const SUBJECT_AREAS: Area[] = ["sky", "violet", "teal", "coral", "leaf", "indigo", "rose", "clay", "marigold", "pine"];
@@ -53,23 +50,39 @@ const minutes = (hhmm: unknown) => {
   return (h ?? 0) * 60 + (m ?? 0);
 };
 
+/**
+ * When period `p` runs. A period this person teaches on any day says it directly. A period that is
+ * free all week has no entry, so its time is read from its neighbours: it starts when the period
+ * before ends and ends when the period after starts. Unknown stays null (only the number is shown).
+ */
+export function periodTime(entries: Rec[], p: number): { startTime: string; endTime: string } | null {
+  const of = (n: number) => entries.find((x) => Number(x.periodNumber) === n && x.startTime && x.endTime);
+  const own = of(p);
+  if (own) return { startTime: String(own.startTime), endTime: String(own.endTime) };
+  const before = of(p - 1);
+  const after = of(p + 1);
+  if (!before || !after) return null;
+  const startTime = String(before.endTime);
+  const endTime = String(after.startTime);
+  return minutes(startTime) < minutes(endTime) ? { startTime, endTime } : null;
+}
+
 export function TimetableGrid({
   entries,
   show = "teacher",
+  workingDays,
   onAdd,
   onEdit,
-  days,
 }: {
   entries: Rec[];
-  /** The school's working days (0 = Sunday … 6 = Saturday) when the caller knows them. */
-  days?: number[];
+  /** The school's working days (0 = Sunday). Left out: Monday to Friday. Days with a period are always shown. */
+  workingDays?: readonly number[];
   /** What to print under the subject: the teacher (student/admin view) or the class (teacher view). */
   show?: "teacher" | "class";
   onAdd?: (day: number, period: number) => void;
   onEdit?: (entry: Rec) => void;
 }) {
   const { t, tx } = useI18n();
-  const DAYS = useMemo(() => weekColumns(days, entries), [days, entries]);
   // The clock is read after mount (and every minute), so the server and the browser render the same first frame.
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -79,10 +92,11 @@ export function TimetableGrid({
   }, []);
   const today = now ? now.getDay() : -1;
   const [picked, setPicked] = useState<number | null>(null);
+  const DAYS = useMemo(() => gridDays(entries, workingDays), [entries, workingDays]);
   // Today when it is a school day with periods; on a day off, the next day that has periods (never an empty weekend).
   const day = useMemo(() => {
     if (picked !== null) return picked;
-    const start = DAYS.includes(today) ? today : (DAYS[0] ?? 1);
+    const start = DAYS.includes(today) ? today : DAYS[0]!;
     const busy = (d: number) => entries.some((e) => Number(e.dayOfWeek) === d);
     if (busy(start) || entries.length === 0) return start;
     const order = DAYS.map((_, i) => DAYS[(DAYS.indexOf(start) + 1 + i) % DAYS.length]!);
@@ -93,7 +107,7 @@ export function TimetableGrid({
     return Array.from({ length: max }, (_, i) => i + 1);
   }, [entries, onAdd]);
   const at = (d: number, p: number) => entries.find((e) => Number(e.dayOfWeek) === d && Number(e.periodNumber) === p);
-  const slotOf = (p: number) => entries.find((x) => Number(x.periodNumber) === p);
+  const slotOf = (p: number) => periodTime(entries, p);
   const nowMin = now ? now.getHours() * 60 + now.getMinutes() : -1;
   const isNow = (e: Rec) => Number(e.dayOfWeek) === today && nowMin >= minutes(e.startTime) && nowMin < minutes(e.endTime);
 
@@ -102,7 +116,9 @@ export function TimetableGrid({
   const who = (e: Rec) =>
     show === "teacher"
       ? pickStr(e, "teacher.name") || [e.teacher?.user?.firstName ?? e.teacher?.firstName, e.teacher?.user?.lastName ?? e.teacher?.lastName].filter(Boolean).join(" ")
-      : (pickStr(e, "class.name") ? shown.clsSec(pickStr(e, "class.name"), pickStr(e, "section.name")) : "");
+      : pickStr(e, "class.name")
+        ? shown.clsSec(pickStr(e, "class.name"), pickStr(e, "section.name") || undefined)
+        : pickStr(e, "section.name");
 
   const Block = ({ e, roomy }: { e: Rec; roomy?: boolean }) => {
     const area = subjectArea(pickStr(e, "subject.name", "subjectId"));
@@ -127,7 +143,11 @@ export function TimetableGrid({
             </span>
           )}
         </p>
-        {who(e) && <p className="truncate text-xs text-foreground/70">{who(e)}</p>}
+        {who(e) && (
+          <p className="truncate text-xs text-foreground/70" dir="auto">
+            {who(e)}
+          </p>
+        )}
         <p className="num-block mt-0.5 text-xs text-muted-foreground">
           <bdi dir="ltr" className={cn(roomy && "sr-only")}>
             {String(e.startTime)}–{String(e.endTime)}

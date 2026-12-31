@@ -121,7 +121,13 @@ describe("super-admin: manual grants + offline payments", () => {
     it("validates the payment object", async () => {
       const r1 = await request(app).post(`${SA}/schools/${school.tenantId}/subscription`).set(auth(owner)).send({ plan: "BASIC", payment: { method: "BITCOIN", reference: "x1", amount: 1 } }).expect(400);
       expect(r1.body.success).toBe(false);
-      await request(app).post(`${SA}/schools/${school.tenantId}/subscription`).set(auth(owner)).send({ plan: "BASIC", payment: { method: "CASH", amount: 1 } }).expect(400);
+      // every method but cash needs its bank / wallet / cheque number
+      await request(app).post(`${SA}/schools/${school.tenantId}/subscription`).set(auth(owner)).send({ plan: "BASIC", payment: { method: "BANK_TRANSFER", amount: 1 } }).expect(400);
+      // cash has no number of its own: the receipt number (ACD-YYMMDD-NNNN) stands in for it
+      const other = await createSchool();
+      const cash = await request(app).post(`${SA}/schools/${other.tenantId}/subscription`).set(auth(owner)).send({ plan: "BASIC", payment: { method: "CASH", amount: 2999 } }).expect(201);
+      expect(cash.body.data.payment.receiptNumber).toMatch(/^ACD-\d{6}-\d{4,}$/);
+      expect(cash.body.data.payment.reference).toBe(cash.body.data.payment.receiptNumber);
       await request(app).post(`${SA}/schools/${school.tenantId}/subscription`).set(auth(owner)).send({ plan: "BASIC", payment: { method: "CASH", reference: "R1", amount: -5 } }).expect(400);
       const future = new Date(Date.now() + 3 * 86400000).toISOString();
       await request(app).post(`${SA}/schools/${school.tenantId}/subscription`).set(auth(owner)).send({ plan: "BASIC", payment: { method: "CASH", reference: "R1", amount: 5, paidAt: future } }).expect(400);
