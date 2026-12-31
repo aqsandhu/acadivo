@@ -120,7 +120,8 @@ The full endpoint list with roles is in [`openapi.yaml`](./openapi.yaml) (see [A
 - **Roles** (`UserRole`): SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, plus two narrow roles:
   **DRIVER** (school van driver: transport driver endpoints, notifications, own account) and **ALUMNI**
   (former student: alumni network, notifications, own account). Narrow roles get nothing else.
-- **Login ID**: `ROLE-SCHOOLCODE-NNNN` (`PRN`, `ADM`, `TCH`, `STD`, `PRT`, `DRV`, `ALM`), super admins `SA-0001`.
+- **Login ID**: `ROLE-SCHOOLCODE-NNNN` (`PRN`, `ADM`, `TCH`, `STD`, `PRT`, `DRV`, `ALM`), super admins `SA-0001`;
+  the platform owner may have a chosen name instead (`OWNER_LOGIN_NAME`). Any letter case signs in.
   A student moved to alumni keeps the number (`STD-LHR001-0123` → `ALM-LHR001-0123`); the old ID still signs in.
   A parent's ID is the child's student ID with `STD` → `PRT`; brothers and sisters share one parent account.
   IDs are generated in `src/utils/idGenerator.ts` from a per-school counter (`IdCounter`).

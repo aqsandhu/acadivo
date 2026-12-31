@@ -107,7 +107,7 @@ export const schemas: Record<string, any> = {
     type: "object",
     properties: {
       id,
-      uniqueId: { type: "string", example: "TCH-LHR001-0045", description: "Login ID: ROLE-SCHOOLCODE-NNNN (SA-0001 for super admins)" },
+      uniqueId: { type: "string", example: "TCH-LHR001-0045", description: "Login ID: ROLE-SCHOOLCODE-NNNN (SA-0001 for super admins; the platform owner may have a chosen name, e.g. AQSandhu). Any letter case signs in." },
       role: e(...ROLES),
       tenantId: { type: "string" },
       firstName: { type: "string" },
@@ -121,6 +121,8 @@ export const schemas: Record<string, any> = {
       darkMode: { type: "boolean" },
       soundEnabled: { type: "boolean" },
       twoFactorEnabled: { type: "boolean" },
+      permissions: { type: "array", items: { type: "string" }, description: "Super admins only: the sections they may use (all of them for the owner)" },
+      isOwner: { type: "boolean", description: "Super admins only" },
       isVerified: { type: "boolean" },
       isActive: { type: "boolean" },
       lastLoginAt: dtN,

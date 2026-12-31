@@ -68,9 +68,9 @@ export default function ProfilePage() {
 }
 
 /** One tidy block of the profile: an icon in its own colour, a title, one line of help. */
-function Section({ icon, area, title, description, action, children }: { icon: ReactNode; area: Area; title: string; description?: string; action?: ReactNode; children?: ReactNode }) {
+function Section({ id, icon, area, title, description, action, children }: { id?: string; icon: ReactNode; area: Area; title: string; description?: string; action?: ReactNode; children?: ReactNode }) {
   return (
-    <section className="surface">
+    <section id={id} className="surface scroll-mt-24">
       <div className="flex items-center gap-3.5 p-5">
         <AreaIcon area={area} size={42}>
           {icon}
@@ -384,7 +384,7 @@ function TwoFactorPanel() {
   });
 
   return (
-    <Section icon={<ShieldCheck />} area="leaf" title={t("comms.profile.security")} description={t("comms.profile.securityBody")}>
+    <Section id="two-step" icon={<ShieldCheck />} area="leaf" title={t("comms.profile.security")} description={t("comms.profile.securityBody")}>
       <div className="space-y-4">
         <div className={cn("flex items-center gap-2.5 rounded-2xl px-4 py-3", enabled ? "bg-success/[.10] text-[hsl(var(--success-ink))]" : "bg-muted/60 text-foreground")}>
           <ShieldCheck className={cn("h-5 w-5 shrink-0", !enabled && "text-muted-foreground")} aria-hidden />
