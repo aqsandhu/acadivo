@@ -398,25 +398,41 @@ async function afterBalanceChange(tenantId: string, walletId: string) {
 
 const CASH_METHODS: PaymentMethod[] = ["CASH", "BANK_TRANSFER", "CHEQUE", "JAZZCASH", "EASYPAYSA", "CARD"];
 
+/**
+ * Book a top-up received at a counter (canteen desk or cashier) and tell the family. The caller has
+ * checked who may do it; `inTx` runs in the same transaction (the cashier's drawer entry).
+ */
+export async function recordTopUp(
+  by: { tenantId: string; userId: string },
+  studentId: string,
+  input: { amount: number; method: PaymentMethod; remarks?: string | null; reference?: string | null },
+  inTx?: (tx: Prisma.TransactionClient, txn: { id: string }) => Promise<void>
+) {
+  const amount = money(input.amount);
+  const txn = await prisma.$transaction(async (tx) => {
+    const w = await ensureWallet(tx, by.tenantId, studentId);
+    const updated = await tx.canteenWallet.update({ where: { id: w.id }, data: { balance: { increment: amount } } });
+    const row = await tx.canteenWalletTxn.create({
+      data: { tenantId: by.tenantId, walletId: w.id, studentId, type: "TOPUP", amount, balanceAfter: updated.balance, method: input.method, recordedBy: by.userId, transactionId: input.reference ?? null, remarks: input.remarks ?? null },
+    });
+    await inTx?.(tx, row);
+    return row;
+  });
+  await afterBalanceChange(by.tenantId, txn.walletId);
+  await notifyFamily(by.tenantId, studentId, {
+    template: tpl("canteen.topUp", { amount, balance: num(txn.balanceAfter), online: false }),
+    data: { kind: "canteen-wallet", studentId },
+    priority: "LOW",
+  });
+  return txn;
+}
+
 export async function topUpCash(actor: Actor, studentId: string, input: { amount: number; method?: PaymentMethod; remarks?: string | null; reference?: string | null }) {
   await requireManager(actor);
   await assertWalletAccess(actor, studentId);
   const method = input.method ?? "CASH";
   if (!CASH_METHODS.includes(method)) throw ApiError.badRequest("Use an online top-up for this method", "INVALID_METHOD");
-  const amount = money(input.amount);
-  const txn = await prisma.$transaction(async (tx) => {
-    const w = await ensureWallet(tx, actor.tenantId, studentId);
-    const updated = await tx.canteenWallet.update({ where: { id: w.id }, data: { balance: { increment: amount } } });
-    return tx.canteenWalletTxn.create({
-      data: { tenantId: actor.tenantId, walletId: w.id, studentId, type: "TOPUP", amount, balanceAfter: updated.balance, method, recordedBy: actor.userId, transactionId: input.reference ?? null, remarks: input.remarks ?? null },
-    });
-  });
-  await afterBalanceChange(actor.tenantId, txn.walletId);
-  await notifyFamily(actor.tenantId, studentId, {
-    template: tpl("canteen.topUp", { amount, balance: num(txn.balanceAfter), online: false }),
-    data: { kind: "canteen-wallet", studentId },
-    priority: "LOW",
-  });
+  const txn = await recordTopUp(actor, studentId, { ...input, method });
   return { transaction: formatTxn(txn), wallet: await getWallet(actor, studentId) };
 }
 

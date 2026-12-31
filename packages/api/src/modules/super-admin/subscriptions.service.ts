@@ -13,7 +13,8 @@ import { NOT_PLATFORM, getTenantLimits, writeAudit } from "./platform.helpers";
 import { deliverNotifications } from "./platform.delivery";
 import { tpl } from "../../i18n/notificationTemplates";
 import { invalidateEntitlements } from "../billing/entitlements";
-import { assertReferenceUnused, presentPayment, recordOfflinePayment } from "./manual-billing.service";
+import { assertReferenceUnused, OnPaymentRecorded, presentPayment, recordOfflinePayment } from "./manual-billing.service";
+import type { SoldPeriod } from "../cash/plan-undo";
 import type { AssignSubscriptionInput, CreatePlanInput, ListSubscriptionsQuery, UpdatePlanInput, UpdateSubscriptionInput } from "./super-admin.validator";
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -243,7 +244,14 @@ export async function startSubscription(db: Db, tenantId: string, plan: Platform
   return { ...sub, amountPaid: sub.amountPaid === null ? null : Number(sub.amountPaid) };
 }
 
-export async function assignSubscription(tenantId: string, input: AssignSubscriptionInput, actorId: string, req?: Request) {
+/** The period on the receipt: whole years when sold by the year, otherwise months; none for custom dates. */
+function soldPeriod(input: AssignSubscriptionInput): SoldPeriod | undefined {
+  if (input.startDate || input.endDate) return undefined;
+  if (!input.durationMonths) return { unit: input.billingCycle === "MONTHLY" ? "MONTH" : "YEAR", count: 1 };
+  return input.billingCycle === "YEARLY" && input.durationMonths % 12 === 0 ? { unit: "YEAR", count: input.durationMonths / 12 } : { unit: "MONTH", count: input.durationMonths };
+}
+
+export async function assignSubscription(tenantId: string, input: AssignSubscriptionInput, actorId: string, req?: Request, sale: { onPayment?: OnPaymentRecorded } = {}) {
   const tenant = await prisma.tenant.findFirst({ where: { id: tenantId, isDeleted: false, ...NOT_PLATFORM } });
   if (!tenant) throw ApiError.notFound("School not found", "SCHOOL_NOT_FOUND");
   const plan = await resolvePlan({ planId: input.planId, tier: input.plan });
@@ -280,6 +288,7 @@ export async function assignSubscription(tenantId: string, input: AssignSubscrip
   }
 
   const { subscription, payment } = await prisma.$transaction(async (tx) => {
+    const previous = await tx.schoolSubscription.findFirst({ where: { tenantId, isDeleted: false, status: { in: ["ACTIVE", "TRIAL"] }, endDate: { gt: now } }, orderBy: { createdAt: "desc" }, select: { id: true, status: true } });
     const sub = await startSubscription(tx, tenantId, plan, {
       billingCycle: input.billingCycle,
       durationMonths: input.durationMonths,
@@ -290,11 +299,18 @@ export async function assignSubscription(tenantId: string, input: AssignSubscrip
       paymentMethod: input.paymentMethod ?? input.payment?.method,
       autoRenew: input.autoRenew,
       actorId,
-      paymentReference: input.payment?.reference.trim() ?? null,
+      paymentReference: input.payment?.reference?.trim() || null,
     });
     const pay = input.payment
-      ? await recordOfflinePayment(tx, input.payment, { tenantId, kind: "INSTITUTION", tier: plan.tier, actorId })
+      ? await recordOfflinePayment(tx, input.payment, {
+          tenantId,
+          kind: "INSTITUTION",
+          tier: plan.tier,
+          actorId,
+          effect: { type: "SCHOOL", subscriptionId: sub.id, previousId: previous?.id ?? null, previousStatus: previous?.status ?? null, sold: soldPeriod(input) },
+        })
       : null;
+    if (pay) await sale.onPayment?.(tx, pay);
     return { subscription: sub, payment: pay };
   });
   invalidateEntitlements(tenantId);

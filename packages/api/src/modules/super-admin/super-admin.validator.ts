@@ -15,7 +15,7 @@ const phone = z
   .string()
   .trim()
   .regex(/^\+?[0-9\-\s]{7,20}$/, "Invalid phone number");
-const password = z
+export const password = z
   .string()
   .min(8, "Password must be at least 8 characters")
   .max(128)
@@ -139,7 +139,8 @@ export const updatePlanSchema = partialUpdate(planBase).refine((v) => Object.key
 export const offlinePaymentSchema = z
   .object({
     method: z.enum(["BANK_TRANSFER", "JAZZCASH", "EASYPAISA", "CASH", "CHEQUE", "OTHER"]),
-    reference: trimmed(2, 100),
+    /** Needed for everything but cash (a cash payment is known by its receipt number). */
+    reference: trimmed(2, 100).optional(),
     amount: z.coerce.number().min(0).max(100_000_000),
     paidAt: z.coerce
       .date()
@@ -147,7 +148,8 @@ export const offlinePaymentSchema = z
       .optional(),
     note: trimmed(1, 500).optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => v.method === "CASH" || !!v.reference, { message: "The reference number of this payment is needed", path: ["reference"] });
 
 export const assignSubscriptionSchema = z
   .object({

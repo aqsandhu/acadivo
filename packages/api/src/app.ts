@@ -21,6 +21,7 @@ import principalRoutes from "./modules/principal/principal.routes";
 import schoolAdminRoutes from "./modules/school-admin/school-admin.routes";
 import superAdminRoutes from "./modules/super-admin/super-admin.routes";
 import feeRoutes from "./modules/fee/fee.routes";
+import cashRoutes from "./modules/cash/cash.routes";
 import resultRoutes from "./modules/result/result.routes";
 import reportRoutes from "./modules/report/report.routes";
 import communicationRoutes from "./modules/communication/communication.routes";
@@ -168,6 +169,8 @@ export function createApp() {
   app.use(`${API_V1}/parent`, ...secured, authorize("PARENT"), parentRoutes);
 
   app.use(`${API_V1}/fee`, ...schoolData, feeRoutes);
+  // Cash office: the caller's own tenant only (a super admin's ?tenantId= is not used there).
+  app.use(`${API_V1}/cash`, ...secured, authorize("CASHIER", "SUPER_CASHIER", "PRINCIPAL", "ADMIN", "SUPER_ADMIN"), cashRoutes);
   app.use(`${API_V1}/result`, ...schoolData, resultRoutes);
   app.use(`${API_V1}/report`, ...schoolData, reportRoutes);
   app.use(`${API_V1}/communication`, ...schoolData, communicationRoutes);
