@@ -9,7 +9,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useTheme } from "next-themes";
-import { ChevronRight, LogOut, Monitor, Moon, Search, SearchX, Sun, X } from "lucide-react";
+import { ChevronRight, LogOut, Monitor, Moon, Search, SearchX, ShieldCheck, Sun, X } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { areaFor } from "@/lib/areas";
@@ -199,6 +199,14 @@ export function MenuSheet({ open, onOpenChange, badges }: { open: boolean; onOpe
                 <span className="text-sm font-medium text-primary">{t("nav.profile")}</span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden />
               </Link>
+
+              {user.role === "SUPER_ADMIN" && (
+                <Link href="/profile#two-step" replace onClick={picked} className="flex min-h-12 items-center gap-3 rounded-2xl border bg-background px-4 text-sm font-medium transition active:scale-[0.99]">
+                  <ShieldCheck className="h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="min-w-0 flex-1">{t("comms.profile.security")}</span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden />
+                </Link>
+              )}
 
               <div className="space-y-3 rounded-2xl border bg-background p-3 ps-4">
                 <Segmented

@@ -70,6 +70,16 @@ describe("side menu", () => {
 });
 
 describe("phone menu sheet", () => {
+  it("gives a super admin a direct way to two-step verification; school roles find it in the profile", () => {
+    auth.user = { ...auth.user, role: "SUPER_ADMIN" };
+    const { unmount } = render(<MenuSheet open onOpenChange={() => undefined} badges={badges} />);
+    expect(screen.getByRole("link", { name: "Two-step verification" })).toHaveAttribute("href", "/profile#two-step");
+    unmount();
+    auth.user = { ...auth.user, role: "PRINCIPAL" };
+    render(<MenuSheet open onOpenChange={() => undefined} badges={badges} />);
+    expect(screen.queryByRole("link", { name: "Two-step verification" })).toBeNull();
+  });
+
   it("shows every page as a tile under its group, with profile, language, look and log out", () => {
     render(<MenuSheet open onOpenChange={() => undefined} badges={badges} />);
     const sheet = screen.getByRole("dialog", { name: "Menu" });

@@ -15,7 +15,7 @@ import * as realtime from "./realtime";
 import { startCronJobs, stopCronJobs } from "./jobs/cron.jobs";
 import { createWebGateway, parseWebOrigin } from "./gateway/webGateway";
 import { trustProxySetting } from "./config/productionChecks";
-import { ensureOwnerFromEnv } from "./modules/super-admin/ownerBootstrap";
+import { ensureOwnerFromEnv, ensureOwnerLoginNameFromEnv } from "./modules/super-admin/ownerBootstrap";
 
 // Single-service hosting (one public port): with WEB_INTERNAL_ORIGIN set, everything that is not
 // /api, /uploads, /socket.io or /health is streamed to the website before Express sees it.
@@ -81,9 +81,12 @@ export async function start(): Promise<void> {
   if (webTarget) logger.info(`Website gateway: pages are served from http://${webTarget.hostname}:${webTarget.port} on this port`);
   startCronJobs();
   // First owner account from the environment (hosts without a shell). Never stops the service.
-  void ensureOwnerFromEnv().then((line) => {
-    if (line) logger[line.level](line.message);
-  });
+  void (async () => {
+    for (const step of [ensureOwnerFromEnv, ensureOwnerLoginNameFromEnv]) {
+      const line = await step();
+      if (line) logger[line.level](line.message);
+    }
+  })();
 }
 
 if (require.main === module) {

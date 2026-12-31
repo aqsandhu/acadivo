@@ -2,7 +2,7 @@
 /** The account menu (Radix dropdown). Loaded lazily by AppShell's UserMenu — see lib/lazy.ts. */
 import Link from "next/link";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { LogOut, UserRound } from "lucide-react";
+import { LogOut, ShieldCheck, UserRound } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { Avatar } from "@/components/ui/avatar";
@@ -33,6 +33,13 @@ export function UserMenuDropdown({ defaultOpen = false }: { defaultOpen?: boolea
               <UserRound className="h-4 w-4" /> {t("nav.profile")}
             </Link>
           </DropdownMenu.Item>
+          {user.role === "SUPER_ADMIN" && (
+            <DropdownMenu.Item asChild>
+              <Link href="/profile#two-step" className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl px-2.5 text-sm font-medium outline-none data-[highlighted]:bg-muted">
+                <ShieldCheck className="h-4 w-4" /> {t("comms.profile.security")}
+              </Link>
+            </DropdownMenu.Item>
+          )}
           <DropdownMenu.Item
             onSelect={() => void logout()}
             className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl px-2.5 text-sm font-medium text-destructive outline-none data-[highlighted]:bg-destructive/10"
