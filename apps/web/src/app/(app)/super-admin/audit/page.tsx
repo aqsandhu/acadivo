@@ -9,7 +9,7 @@ import type { Rec } from "@/lib/api/types";
 import { AREA, type Area } from "@/lib/areas";
 import { useI18n, type TKey } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { auditItemLabel } from "@/lib/auditLabels";
+import { auditItemLabel, tidyAuditRows } from "@/lib/auditLabels";
 import { cn, dateInputToISO } from "@/lib/utils";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -73,7 +73,7 @@ export default function AuditPage() {
     from: from ? dateInputToISO(from) : undefined,
     to: to ? dateInputToISO(`${to}T23:59:59`) : undefined,
   });
-  const logs = useMemo(() => asList<Rec>(q.data, "logs"), [q.data]);
+  const logs = useMemo(() => tidyAuditRows(asList<Rec>(q.data, "logs")), [q.data]);
   const days = useMemo(() => {
     const out: { key: string; rows: Rec[] }[] = [];
     for (const r of logs) {

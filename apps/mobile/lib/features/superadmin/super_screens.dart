@@ -20,6 +20,7 @@ import '../ai/billing_screens.dart';
 import '../common/report_charts.dart' show FactPill;
 import '../school/admin_parts.dart';
 import 'plans_screens.dart';
+import 'school_detail_screen.dart';
 
 const _roleChoices = [
   Choice('ALL', 'Everyone'),
@@ -124,7 +125,7 @@ IconData _schoolIcon(String type) => switch (type) {
       _ => Icons.school_rounded,
     };
 
-enum _SchoolAction { plan, activate, suspend }
+enum _SchoolAction { details, plan, activate, suspend }
 
 /// Schools on the platform: search, add, change plan, activate, suspend.
 class SchoolsScreen extends ConsumerStatefulWidget {
@@ -171,6 +172,8 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
         ],
       ]),
       actions: [
+        SheetAction(_SchoolAction.details, context.tr('Details and accounts'), Icons.badge_rounded,
+            area: Area.pine, subtitle: context.tr('Contact, usage, principal and office accounts'), key: const Key('school-details')),
         SheetAction(_SchoolAction.plan, context.tr('Change or renew plan'), Icons.workspace_premium_rounded,
             area: Area.marigold, subtitle: context.tr('Record a payment and switch the plan on'), key: const Key('school-plan')),
         if (status != 'ACTIVE')
@@ -183,6 +186,8 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
     );
     if (action == null || !mounted) return;
     switch (action) {
+      case _SchoolAction.details:
+        if (await push<bool>(context, SchoolDetailScreen(schoolId: jId(school), name: name)) == true) _list.currentState?.reload();
       case _SchoolAction.plan:
         if (await push<bool>(context, AssignPlanScreen(schoolId: jId(school), schoolName: name)) == true) _list.currentState?.reload();
       case _SchoolAction.activate:
@@ -264,7 +269,7 @@ class _SchoolsScreenState extends ConsumerState<SchoolsScreen> {
                       area: Area.pine,
                       icon: Icons.account_balance_rounded,
                       headline: total == 1 ? context.tr('1 school on Acadivo') : context.tr('{n} schools on Acadivo', {'n': fmtCount(total)}),
-                      detail: context.tr('Tap a school to change its plan or its status.'),
+                      detail: context.tr('Tap a school for its details, accounts, plan and status.'),
                     ),
             emptyBuilder: (context) => Padding(
               padding: const EdgeInsets.only(top: 24),

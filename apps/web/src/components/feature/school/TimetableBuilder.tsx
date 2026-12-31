@@ -20,6 +20,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
 import { ChipGroup } from "@/components/ui/chips";
 import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
+import { NeedFirst } from "@/components/feature/school/SchoolSetup";
 import { useConfirm } from "@/components/ui/confirm";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toaster";
@@ -35,7 +36,13 @@ const WEEK = [1, 2, 3, 4, 5, 6];
  */
 export function TimetableBuilder() {
   const { t } = useI18n();
-  const { classes } = useClasses();
+  const { classes, data: classesData } = useClasses();
+  const subjectsQ = useSubjects();
+  const teachersQ = useTeachersList();
+  // A new school: say what has to exist first instead of offering an empty class picker.
+  const noClasses = Boolean(classesData) && classes.length === 0;
+  const noSubjects = Boolean(subjectsQ.data) && subjectsQ.subjects.length === 0;
+  const noTeachers = Boolean(teachersQ.data) && teachersQ.teachers.length === 0;
   const [view, setView] = useState<View>("class");
   const [classId, setClassId] = useState("");
   const [sectionId, setSectionId] = useState("");
@@ -89,9 +96,21 @@ export function TimetableBuilder() {
       )}
       {view === "class" ? (
         <>
-          <div className="mb-4 grid gap-3 no-print sm:grid-cols-2">
-            <ClassSectionPicker compact autoSelect={false} value={{ classId, sectionId }} onChange={(v) => { setClassId(v.classId); setSectionId(v.sectionId); }} />
-          </div>
+          {!noClasses && (
+            <div className="mb-4 grid gap-3 no-print sm:grid-cols-2">
+              <ClassSectionPicker compact autoSelect={false} value={{ classId, sectionId }} onChange={(v) => { setClassId(v.classId); setSectionId(v.sectionId); }} />
+            </div>
+          )}
+          {!noClasses && (noSubjects || noTeachers) && (
+            <div className="surface mb-4 p-2 no-print" data-testid="timetable-needs">
+              <NeedFirst
+                compact
+                title={t("setup.needSubjectsTitle")}
+                body={t("setup.needSubjectsTimetable", { s: subjectsQ.subjects.length, t: teachersQ.teachers.length })}
+                links={[...(noSubjects ? [{ to: "subjects", label: t("setup.goSubjects") }] : []), ...(noTeachers ? [{ to: "teachers?add=1", label: t("setup.goTeachers") }] : [])]}
+              />
+            </div>
+          )}
           {pickedLabel && sectionId && !q.initialLoading && (
             <p className="mb-3 flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground" data-testid="timetable-summary">
               <span className="font-display text-base font-semibold text-foreground">{pickedLabel}</span>
@@ -99,7 +118,9 @@ export function TimetableBuilder() {
             </p>
           )}
           <div className="surface p-3 sm:p-5">
-            {!classId || !sectionId ? (
+            {noClasses ? (
+              <NeedFirst body={t("setup.needClassTimetable")} links={[{ to: "classes", label: t("setup.goClasses") }]} />
+            ) : !classId || !sectionId ? (
               <EmptyState icon={<CalendarDays className="h-7 w-7" />} title={t("classroom.timetable.pickClass")} />
             ) : q.initialLoading ? (
               <Spinner />
@@ -204,7 +225,7 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
       ) : q.error && !q.data ? (
         <ErrorState error={q.error} onRetry={() => void q.reload()} />
       ) : rows.length === 0 ? (
-        <EmptyState icon={<CalendarDays className="h-7 w-7" />} title={t("classroom.timetable.noSections")} />
+        <NeedFirst body={t("setup.needClassTimetable")} links={[{ to: "classes", label: t("setup.goClasses") }]} />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] border-separate border-spacing-1 text-sm" aria-label={`${t("classroom.timetable.wholeSchool")} — ${tx(`enums.day.${day}`)}`}>

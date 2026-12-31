@@ -179,6 +179,16 @@ export function CanteenFamily({ studentId, studentName, isStudent }: { studentId
   const [placed, setPlaced] = useState<PlacedOrder | null>(null);
   const settings = useApi<Rec>(E.canteen.settings);
   const studentOff = isStudent && settings.data && settings.data.allowStudentOrders === false;
+  // Same request as the order tab's first one. A school with no dish at all has not opened its canteen here:
+  // say so once, instead of a "low balance" wallet and seven empty days.
+  const todayMenu = useApi<Rec>(E.canteen.menu, { date: pkDateKey() });
+  if (todayMenu.data?.hasItems === false) {
+    return (
+      <div className="surface" data-testid="canteen-not-set-up">
+        <EmptyState area="clay" title={t("canteen.family.notSetUp")} description={t(isStudent ? "canteen.family.notSetUpSubStudent" : "canteen.family.notSetUpSub")} />
+      </div>
+    );
+  }
   return (
     <div className="space-y-6">
       <WalletCard studentId={studentId} studentName={studentName} canSetLimit={!isStudent} onlineAvailable={settings.data?.onlineTopupAvailable !== false} />

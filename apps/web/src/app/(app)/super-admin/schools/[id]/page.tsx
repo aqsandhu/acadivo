@@ -215,7 +215,7 @@ function SchoolDetail() {
                 {current ? (
                   <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
                     <span className={cn(endingSoon && "font-medium text-[hsl(var(--warning-ink))]", expired && "font-medium text-[hsl(var(--destructive-ink))]")}>
-                      {expired ? t("platform.schools.endedOn", { date: f.date(current.endDate) }) : t("platform.schools.endsOn", { date: f.date(current.endDate) })}
+                      {expired ? t("platform.schools.endedOn", { date: f.date(current.endDate) }) : tier === "FREE" && !endingSoon ? t("platform.schools.freeForever") : t("platform.schools.endsOn", { date: f.date(current.endDate) })}
                       {!expired && daysLeft !== null && daysLeft <= 60 ? ` · ${t("platform.schools.daysLeft", { n: f.number(Math.max(0, daysLeft)) })}` : ""}
                     </span>
                     {current.amountPaid != null && (

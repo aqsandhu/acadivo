@@ -545,7 +545,7 @@ class _TeacherCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         PersonRow(
           name: name,
-          subtitle: classOf.isEmpty ? null : context.tr('Class teacher of {name}', {'name': classOf}),
+          subtitle: classOf.isEmpty ? null : context.tr('Class teacher of {name}', {'name': context.cls(classOf)}),
           uniqueId: classOf.isEmpty ? jStr(r, ['uniqueId']) : null,
           avatar: Avatar(name: name, url: jStr(r, ['avatar']), radius: 20),
           trailing: StatusChip(label, tone: tone),

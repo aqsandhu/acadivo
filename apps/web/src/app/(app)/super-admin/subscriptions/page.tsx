@@ -9,7 +9,7 @@ import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
-import { planName, planText } from "@/lib/planText";
+import { planFeatureLines, planName, planText } from "@/lib/planText";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn, dateInputToISO, isoToDateInput } from "@/lib/utils";
@@ -145,9 +145,9 @@ function Plans() {
                     {t("platform.schools.maxStudents")}: {f.number(p.maxStudents)}. {t("platform.schools.maxTeachers")}: {f.number(p.maxTeachers)}. {t("platform.plans.smsQuota")}: {f.number(p.smsQuotaMonthly)}.
                   </p>
                   <ul className="mt-4 flex-1 space-y-2 text-sm">
-                    {asList<string>(p.features).map((feat) => (
+                    {planFeatureLines(asList<string>(p.features), locale).map((feat) => (
                       <li key={feat} className="flex gap-2">
-                        <Check className={cn("mt-0.5 h-4 w-4 shrink-0", AREA[a].text)} aria-hidden /> <bdi dir="auto" className="min-w-0">{planText(feat, locale)}</bdi>
+                        <Check className={cn("mt-0.5 h-4 w-4 shrink-0", AREA[a].text)} aria-hidden /> <bdi dir="auto" className="min-w-0">{feat}</bdi>
                       </li>
                     ))}
                   </ul>

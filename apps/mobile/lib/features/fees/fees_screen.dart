@@ -114,7 +114,8 @@ class _DueCard extends StatelessWidget {
     final dimmed = due && s.brightness == Brightness.dark;
     final on = dimmed ? Colors.white : tone.on;
     final quiet = on.withValues(alpha: 0.86);
-    final share = billed <= 0 ? (due ? 0.0 : 1.0) : (paid / billed).clamp(0.0, 1.0).toDouble();
+    // Nothing charged yet: an empty bar (a full green one would say "paid").
+    final share = billed <= 0 ? 0.0 : (paid / billed).clamp(0.0, 1.0).toDouble();
     return Container(
       decoration: BoxDecoration(
         gradient: dimmed
@@ -132,9 +133,9 @@ class _DueCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Icon(due ? Icons.account_balance_wallet_rounded : Icons.verified_rounded, size: 20, color: quiet),
+          Icon(due || billed <= 0 ? Icons.account_balance_wallet_rounded : Icons.verified_rounded, size: 20, color: quiet),
           const SizedBox(width: 8),
-          Expanded(child: Text(context.tr(due ? 'Amount to pay' : 'All fees are paid'), style: t.textTheme.titleSmall?.copyWith(color: quiet))),
+          Expanded(child: Text(context.tr(due ? 'Amount to pay' : (billed <= 0 ? 'No fee has been charged yet' : 'All fees are paid')), style: t.textTheme.titleSmall?.copyWith(color: quiet))),
           if (overdue > 0)
             Container(
               padding: EdgeInsets.symmetric(horizontal: 10, vertical: context.isUrdu ? 0 : 4),

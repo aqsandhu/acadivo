@@ -10,6 +10,7 @@ import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { Hero } from "@/components/feature/Hero";
 import { NeedsYou, type NeedItem } from "@/components/feature/dashboard/NeedsYou";
+import { SchoolSetup, setupOpen, setupSteps } from "@/components/feature/school/SchoolSetup";
 import { SchoolToday, useTodayAttendance } from "@/components/feature/school/SchoolToday";
 import { ActionTile, TileGrid } from "@/components/ui/action-tile";
 import { Button } from "@/components/ui/button";
@@ -111,7 +112,9 @@ export default function PrincipalDashboard() {
         </div>
       ) : (
         <div className="space-y-6">
-          <NeedsYou items={needs} loading={loading || att.loading} />
+          {/* A new school gets its set-up list here; "All done" would be wrong while nothing is set up. */}
+          <SchoolSetup data={accounts.data} base="/principal" />
+          {(needs.length > 0 || loading || att.loading || accounts.initialLoading || !setupOpen(setupSteps(accounts.data, "/principal"))) && <NeedsYou items={needs} loading={loading || att.loading || accounts.initialLoading} />}
           <section aria-labelledby="daily-jobs">
             <h2 id="daily-jobs" className="mb-3 text-base font-semibold">
               {t("dash.dailyJobs")}
@@ -136,7 +139,7 @@ export default function PrincipalDashboard() {
               <StatCard loading={loading} area="slate" icon={<GraduationCap />} label={t("school.dash.students")} value={f.number(n("counts.students"))} href="/principal/students" />
               <StatCard loading={loading} area="slate" icon={<UserCog />} label={t("school.dash.teachers")} value={f.number(n("counts.teachers"))} hint={`${t("school.dash.activeTeachers")}: ${f.number(n("teachers.active7d"))}`} href="/principal/teachers" />
               <StatCard loading={loading} area="slate" icon={<UsersRound />} label={t("school.dash.parents")} value={f.number(n("counts.parents"))} href="/principal/parents" />
-              <StatCard loading={loading} area="pine" icon={<School />} label={t("school.dash.classes")} value={f.number(n("counts.classes"))} hint={att.sections.length ? t("school.dash.sectionsCount", { n: att.sections.length }) : undefined} href="/principal/classes" />
+              <StatCard loading={loading} area="pine" icon={<School />} label={t("school.dash.classes")} value={f.number(n("counts.classes"))} hint={pickNum(accounts.data, "counts.sections") ? t("school.dash.sectionsCount", { n: pickNum(accounts.data, "counts.sections") }) : undefined} href="/principal/classes" />
             </StatGrid>
           </section>
           {sent.length > 0 && (

@@ -205,7 +205,10 @@ export async function getMenu(actor: Actor, dateKey?: string) {
   const { items, day } = await menuItemsFor(prisma, actor.tenantId, date);
   const ordered = await orderedQty(prisma, actor.tenantId, date, items.map((i) => i.id));
   const state = orderingOpenFor(settings, date);
+  // A school that never added a dish has no canteen on Acadivo yet: the family page says so instead of an empty wallet.
+  const hasItems = items.length > 0 || (await prisma.canteenItem.count({ where: { tenantId: actor.tenantId, isDeleted: false } })) > 0;
   return {
+    hasItems,
     date: keyOf(date),
     weekday: date.getUTCDay(),
     isOpenDay: settings.isOpen && settings.openDays.includes(date.getUTCDay()),

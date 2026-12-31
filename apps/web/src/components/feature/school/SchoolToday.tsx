@@ -77,8 +77,9 @@ export function useTodayAttendance() {
   return useMemo(() => {
     const rows = asList<Rec>(q.data?.bySection ?? q.data?.byClass);
     const by = new Map(rows.map((r) => [String(r.sectionId), r]));
+    // A section with no students has no register: a new school is not told "3 classes not marked".
     const sections: SectionToday[] = classes.flatMap((c) =>
-      c.sections.map((s) => {
+      c.sections.filter((s) => s.students !== 0 || by.has(s.id)).map((s) => {
         const r = by.get(s.id);
         const records = pickNum(r, "records", "total");
         return {

@@ -12,6 +12,8 @@ import { className, displayLocale, shown } from "@/lib/i18n/names";
 export interface SectionOpt {
   id: string;
   name: string;
+  /** Students on roll, when the list says so (undefined = unknown, never treated as empty). */
+  students?: number;
 }
 export interface ClassOpt {
   id: string;
@@ -47,7 +49,8 @@ export function normalizeClasses(data: unknown): ClassOpt[] {
     const sections = isAssignment ? (r.section ? [r.section as Rec] : []) : asList<Rec>(cls.sections);
     for (const s of sections) {
       const sid = String(s.id ?? "");
-      if (sid && !entry.sections.some((x) => x.id === sid)) entry.sections.push({ id: sid, name: String(s.name ?? sid) });
+      const count = s.studentCount ?? (s._count as Rec | undefined)?.students;
+      if (sid && !entry.sections.some((x) => x.id === sid)) entry.sections.push({ id: sid, name: String(s.name ?? sid), ...(typeof count === "number" ? { students: count } : {}) });
     }
     if (isAssignment && r.subject) {
       const sub = r.subject as Rec;

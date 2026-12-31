@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Menu, Search, WifiOff } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { homeFor, isForeignPath } from "@/lib/auth/roles";
+import { useSuperAdminAccess } from "@/lib/auth/superAdminAccess";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import type { Role } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
@@ -178,6 +179,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
   const badges = useBadges();
+  // A super admin's menu depends on their permission list: complete on every page, never half a menu first.
+  const accessKnown = useSuperAdminAccess();
   const [MenuSheet, loadMenu] = useDeferredImport(() => import("./MenuSheet").then((m) => m.MenuSheet));
   const [QuickSearch, loadSearch] = useDeferredImport(() => import("./QuickSearch").then((m) => m.QuickSearch));
 
@@ -268,7 +271,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!signedIn || !user) return <ShellSkeleton label={wrongArea ? t("shell.wrongArea") : t("common.loading")} />;
+  if (!signedIn || !user || !accessKnown) return <ShellSkeleton label={wrongArea ? t("shell.wrongArea") : t("common.loading")} />;
 
   const schoolName = user.tenant?.name ?? (user.role === "SUPER_ADMIN" ? t("enums.role.SUPER_ADMIN") : null);
   // Phone top bar: where am I (page name), and under it whose school this is.
@@ -301,8 +304,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {barTitle}
               </p>
               {/* With a two-line school name the role word goes: the home screen greets the person by name anyway. */}
+              {/* Under a page name the school is one line, cut at its end: two lines pushed the page name out of the bar. */}
               {barSub && (pageName || barTitle.length <= 16) && (
-                <p dir="auto" className={cn("text-[11.5px] leading-[1.2] text-muted-foreground rtl:text-right", pageName ? "line-clamp-2 text-balance" : "truncate rtl:text-[12.5px]")}>
+                <p dir="auto" className={cn("truncate text-[11.5px] leading-[1.2] text-muted-foreground rtl:text-right", !pageName && "rtl:text-[12.5px]")}>
                   {barSub}
                 </p>
               )}

@@ -15,6 +15,8 @@ import { ClassSectionPicker, type ClassSel } from "@/components/feature/ClassSec
 import { subjectArea } from "@/components/feature/TimetableGrid";
 import { MenuItem, MenuSeparator, RowMenu } from "@/components/feature/school/RowMenu";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
+import { NeedFirst } from "@/components/feature/school/SchoolSetup";
+import { subjectCode } from "@/lib/school-setup";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
 import { useConfirm } from "@/components/ui/confirm";
@@ -33,7 +35,8 @@ export default function SubjectsPage() {
   const subjects = useSubjects();
   const [sel, setSel] = useState<ClassSel>({ classId: "", sectionId: "" });
   const assignments = useApi<unknown>(sel.classId ? E.schoolAdmin.assignments : null, { classId: sel.classId, limit: 200 });
-  const { classes } = useClasses();
+  const { classes, data: classesData } = useClasses();
+  const noClasses = Boolean(classesData) && classes.length === 0;
   const [edit, setEdit] = useState<Rec | null | undefined>(undefined);
   const [assign, setAssign] = useState<Partial<AssignInit> | null>(null);
 
@@ -112,16 +115,22 @@ export default function SubjectsPage() {
           title={t("school.structure.assignments")}
           description={t("school.structure.assignmentsSub")}
           action={
-            <Button variant="outline" onClick={() => setAssign({ classId: sel.classId, sectionId: sel.sectionId })}>
-              <UserPlus /> {t("school.structure.assign")}
-            </Button>
+            noClasses ? undefined : (
+              <Button variant="outline" onClick={() => setAssign({ classId: sel.classId, sectionId: sel.sectionId })}>
+                <UserPlus /> {t("school.structure.assign")}
+              </Button>
+            )
           }
           bodyClassName="p-0"
         >
-          <div className="grid gap-3 px-4 pb-4 sm:px-5">
-            <ClassSectionPicker compact value={sel} onChange={(v) => setSel({ classId: v.classId, sectionId: v.sectionId })} />
-          </div>
-          {assignments.error && !assignments.data ? (
+          {!noClasses && (
+            <div className="grid gap-3 px-4 pb-4 sm:px-5">
+              <ClassSectionPicker compact value={sel} onChange={(v) => setSel({ classId: v.classId, sectionId: v.sectionId })} />
+            </div>
+          )}
+          {noClasses ? (
+            <NeedFirst compact className="pb-6" body={t("setup.needClassAssign")} links={[{ to: "classes", label: t("setup.goClasses") }]} />
+          ) : assignments.error && !assignments.data ? (
             <ErrorState error={assignments.error} onRetry={() => void assignments.reload()} />
           ) : !sel.classId || !assignments.data ? (
             <div className="p-5 pt-0">
@@ -192,7 +201,13 @@ function SubjectForm({ subject, onClose }: { subject: Rec | null; onClose: () =>
   const { t } = useI18n();
   const toast = useToast();
   const [form, setForm] = useState({ name: String(subject?.name ?? ""), code: String(subject?.code ?? ""), description: String(subject?.description ?? ""), creditHours: String(subject?.creditHours ?? "") });
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+  // The short code is made from the name until the user types their own (a clerk should not have to invent "MATH").
+  const [codeTouched, setCodeTouched] = useState(Boolean(subject?.code));
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => {
+    const v = e.target.value;
+    if (k === "code") setCodeTouched(v !== "");
+    setForm((p) => ({ ...p, [k]: v, ...(k === "name" && !codeTouched ? { code: subjectCode(v) } : {}) }));
+  };
   const m = useMutation(
     () => {
       const body = compact({ ...form, creditHours: form.creditHours ? Number(form.creditHours) : undefined });
@@ -228,7 +243,7 @@ function SubjectForm({ subject, onClose }: { subject: Rec | null; onClose: () =>
           <Field label={t("common.name")} error={m.fieldErrors.name}>
             <Input value={form.name} onChange={set("name")} placeholder="Mathematics" />
           </Field>
-          <Field label={t("school.structure.code")} error={m.fieldErrors.code}>
+          <Field label={t("school.structure.code")} error={m.fieldErrors.code} hint={subject ? undefined : t("setup.codeHint")}>
             <Input value={form.code} onChange={set("code")} placeholder="MATH" className="uppercase" />
           </Field>
           <Field label={t("school.structure.creditHours")} optional>
@@ -248,7 +263,7 @@ function AssignForm({ init, onClose }: { init?: Partial<AssignInit>; onClose: ()
   const toast = useToast();
   const { classOptions, sectionsOf } = useClasses();
   const { subjectOptions } = useSubjects();
-  const { teacherOptions } = useTeachersList();
+  const { teacherOptions, data: teachersLoaded } = useTeachersList();
   const [form, setForm] = useState({ teacherId: "", subjectId: init?.subjectId ?? "", classId: init?.classId ?? "", sectionId: init?.sectionId ?? "", academicYear: currentAcademicYear() });
   const [checked, setChecked] = useState(false);
   const m = useMutation(() => api.post(E.schoolAdmin.assignments, form), {
@@ -286,6 +301,7 @@ function AssignForm({ init, onClose }: { init?: Partial<AssignInit>; onClose: ()
     >
       <div className="space-y-4">
         <FormError message={m.error?.message} />
+        {Boolean(teachersLoaded) && teacherOptions.length === 0 && <NeedFirst compact title={t("setup.noTeachersTitle")} body={t("setup.needTeacherAssign")} links={[{ to: "teachers?add=1", label: t("setup.goTeachers") }]} />}
         <FormGrid>
           <Field label={t("common.teacher")} error={fe.teacherId}>
             <Select value={form.teacherId} onChange={(e) => setForm((p) => ({ ...p, teacherId: e.target.value }))} options={teacherOptions} placeholder={t("common.selectTeacher")} />

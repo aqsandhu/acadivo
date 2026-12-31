@@ -23,6 +23,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
+import { NeedFirst } from "@/components/feature/school/SchoolSetup";
 import { useToast } from "@/components/ui/toaster";
 import { shown } from "@/lib/i18n/names";
 
@@ -283,7 +284,7 @@ function SectionForm({ cls, onClose }: { cls: Rec; onClose: () => void }) {
 function ClassTeacherForm({ section, onClose }: { section: Rec; onClose: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
-  const { teacherOptions } = useTeachersList();
+  const { teacherOptions, data: teachersLoaded } = useTeachersList();
   const [teacherId, setTeacherId] = useState(pickStr(section, "classTeacher.id"));
   const m = useMutation(() => api.put(E.schoolAdmin.sectionClassTeacher(String(section.id)), { teacherId: teacherId || null }), {
     onSuccess: () => {
@@ -311,9 +312,14 @@ function ClassTeacherForm({ section, onClose }: { section: Rec; onClose: () => v
     >
       <div className="space-y-3">
         <FormError message={m.error?.message} />
-        <Field label={t("school.structure.classTeacher")}>
-          <Select value={teacherId} onChange={(e) => setTeacherId(e.target.value)} options={teacherOptions} placeholder={t("school.structure.noClassTeacher")} />
-        </Field>
+        {teachersLoaded && teacherOptions.length === 0 ? (
+          // A new school: an empty list of teachers would be a dead end.
+          <NeedFirst compact title={t("setup.noTeachersTitle")} body={t("setup.needTeacherClass")} links={[{ to: "teachers?add=1", label: t("setup.goTeachers") }]} />
+        ) : (
+          <Field label={t("school.structure.classTeacher")}>
+            <Select value={teacherId} onChange={(e) => setTeacherId(e.target.value)} options={teacherOptions} placeholder={t("school.structure.noClassTeacher")} />
+          </Field>
+        )}
       </div>
     </Modal>
   );

@@ -81,10 +81,13 @@ export const classroom = {
     classTeacherOf: ["Class teacher of {class}", "کلاس ٹیچر: {class}"],
     tileQuestions: ["Questions", "سوالات"],
     tileReports: ["Reports", "رپورٹس"],
-    tileSend: ["Send message", "پیغام بھیجیں"],
+    tileSend: ["Send notification", "اطلاع بھیجیں"],
     wholeWeek: ["Whole week", "پورا ہفتہ"],
     seeWeek: ["See the week's timetable", "ہفتے کا ٹائم ٹیبل دیکھیں"],
     classesSummary: ["{classes} classes · {students} students", "{classes} کلاسیں · {students} طلبہ"],
+    noClassesTitle: ["No class is given to you yet", "ابھی آپ کو کوئی کلاس نہیں دی گئی"],
+    noClassesBody: ["The school office gives every teacher their classes and subjects. As soon as they add yours, you can start here.", "ہر استاد کو کلاسیں اور مضامین اسکول کا دفتر دیتا ہے۔ جیسے ہی وہ آپ کی کلاسیں شامل کریں گے، آپ یہاں سے کام شروع کر سکیں گے۔"],
+    messageOffice: ["Message the school", "اسکول کو پیغام بھیجیں"],
     noClassesYet: ["No class is given to you yet. The school office adds your classes.", "ابھی آپ کو کوئی کلاس نہیں دی گئی۔ کلاسیں اسکول کا دفتر شامل کرتا ہے۔"],
   },
   attendance: {
@@ -225,7 +228,7 @@ export const classroom = {
     dangerZone: ["Delete this homework", "یہ ہوم ورک حذف کریں"],
   },
   marks: {
-    title: ["Marks entry", "نمبر درج کریں"],
+    title: ["Enter marks", "نمبر درج کریں"],
     sub: ["Tap an exam, type the marks, save. Grades are worked out by themselves.", "امتحان پر ٹیپ کریں، نمبر لکھیں، محفوظ کریں۔ گریڈ خود بخود بن جائیں گے۔"],
     exam: ["Exam", "امتحان"],
     selectExam: ["Select exam", "امتحان منتخب کریں"],

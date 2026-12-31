@@ -64,6 +64,8 @@ describe("canteen", () => {
 
     it("today's menu follows the weekday plan with remaining stock; a per-date menu overrides it", async () => {
       const m = await as(S.parent1).get(`/menu?date=${tomorrow()}`);
+      // The family page uses this to tell "no dishes this day" from "this school has no canteen here yet".
+      expect(m.body.data.hasItems).toBe(true);
       expect(m.status).toBe(200);
       expect(m.body.data.orderingOpen).toBe(true);
       const ids = m.body.data.items.map((i: any) => i.id);

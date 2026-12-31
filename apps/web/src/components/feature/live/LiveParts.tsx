@@ -44,6 +44,12 @@ export const attTone = (s?: string | null): Tone => (s === "PRESENT" ? "success"
 const refreshLive = () => invalidate("/live-classes");
 const isNotInPlan = (e?: ApiError) => !!e && (e.status === 402 || e.code === "FEATURE_NOT_IN_PLAN");
 
+/** True when the school's plan has no online classes (same request as the board's first tab, so it costs nothing extra). */
+export function useLiveLocked(): boolean {
+  const q = useApi<Rec[]>(E.liveClasses.list, { when: "upcoming", page: 1, limit: 20 });
+  return isNotInPlan(q.error);
+}
+
 /** Plan upsell shown instead of the page when the school has not enabled online classes (402). */
 export function LiveUpsell() {
   const { t } = useI18n();

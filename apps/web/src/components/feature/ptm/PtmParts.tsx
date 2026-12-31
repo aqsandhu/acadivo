@@ -12,6 +12,7 @@ import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, num } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useTeachersList } from "@/lib/hooks/school";
+import { shown } from "@/lib/i18n/names";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn, isoToDateInput, pktToISO, todayISODate } from "@/lib/utils";
@@ -95,9 +96,9 @@ export function BookingRow({ b, view, actions, showDay = true }: { b: Rec; view:
             <p className={cn("min-w-0 font-display text-base font-semibold leading-snug", cancelled && "line-through")} dir="auto">
               {view === "PARENT" ? t("ptm.booking.with", { name: String(b.teacherName ?? "") }) : t("ptm.booking.about", { name: String(b.studentName ?? "") })}
               {b.studentClass && view !== "PARENT" ? (
-                <span className="font-sans text-sm font-normal text-muted-foreground">
-                  {" · "}
-                  <bdi className="whitespace-nowrap">{String(b.studentClass)}</bdi>
+                <span className="block font-sans text-sm font-normal text-muted-foreground sm:inline">
+                  <span className="max-sm:hidden">{" · "}</span>
+                  <bdi className="whitespace-nowrap">{b.studentClassName ? shown.clsSec(b.studentClassName, b.studentSectionName) : String(b.studentClass)}</bdi>
                 </span>
               ) : null}
             </p>
@@ -685,7 +686,7 @@ export function ParentMeetings({ studentId }: { studentId: string }) {
   const noTimes = tl.filter((r) => !r.activeBooking && num(r.openSlots) === 0);
   const bl = asList<Rec>(bookings.data);
   const nextEvent = asList<Rec>(events.data)[0];
-  const who = (tr: Rec) => [tr.isClassTeacher ? t("ptm.book.classTeacher") : null, ...asList<Rec>(tr.subjects).map((s) => String(s.name))].filter(Boolean).join(" · ");
+  const who = (tr: Rec) => [tr.isClassTeacher ? t("ptm.book.classTeacher") : null, ...asList<Rec>(tr.subjects).map((s) => shown.subject(s.name))].filter(Boolean).join(" · ");
   return (
     <div className="space-y-4">
       {nextEvent && (

@@ -35,6 +35,7 @@ import {
   Sigma,
   Trophy,
   UserCog,
+  UserRoundCog,
   UtensilsCrossed,
   Users,
   UsersRound,
@@ -143,6 +144,7 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/principal/teachers", label: "nav.teachers", icon: UserCog },
         { href: "/principal/students", label: "nav.students", icon: GraduationCap },
         { href: "/principal/parents", label: "nav.parents", icon: UsersRound },
+        { href: "/principal/staff", label: "setup.staffNav", icon: UserRoundCog },
       ],
     },
     {
@@ -168,7 +170,7 @@ export const NAV: Record<Role, NavGroup[]> = {
     campus("/principal"),
     community("/principal", "STAFF"),
     common("/principal"),
-    { label: "nav.groupAccount", items: [{ href: "/principal/settings", label: "nav.settings", icon: Settings }] },
+    { label: "nav.groupAccount", items: [{ href: "/principal/settings", label: "school.settings.title", icon: Settings }] },
   ],
   ADMIN: [
     {
@@ -189,6 +191,7 @@ export const NAV: Record<Role, NavGroup[]> = {
         { href: "/admin/students", label: "nav.students", icon: GraduationCap, mobile: true },
         { href: "/admin/teachers", label: "nav.teachers", icon: UserCog },
         { href: "/admin/parents", label: "nav.parents", icon: UsersRound },
+        { href: "/admin/staff", label: "setup.staffNav", icon: UserRoundCog },
       ],
     },
     {
@@ -214,18 +217,18 @@ export const NAV: Record<Role, NavGroup[]> = {
     campus("/admin"),
     community("/admin", "STAFF"),
     common("/admin", { bar: "notices" }),
-    { label: "nav.groupAccount", items: [{ href: "/admin/settings", label: "nav.settings", icon: Settings }] },
+    { label: "nav.groupAccount", items: [{ href: "/admin/settings", label: "school.settings.title", icon: Settings }] },
   ],
   TEACHER: [
     {
       label: "nav.groupClassroom",
       items: [
         { href: "/teacher", label: "nav.dashboard", short: "nav.home", icon: LayoutDashboard, mobile: true },
-        { href: "/teacher/attendance", label: "nav.attendance", icon: CalendarCheck, mobile: true },
+        { href: "/teacher/attendance", label: "classroom.attendance.title", short: "nav.attendance", icon: CalendarCheck, mobile: true },
         { href: "/teacher/homework", label: "nav.homework", icon: PenSquare, mobile: true },
-        { href: "/teacher/marks", label: "nav.marks", icon: Trophy },
-        { href: "/teacher/questions", label: "nav.qa", icon: MessagesSquare },
-        { href: "/teacher/reports", label: "nav.reports", icon: FileText },
+        { href: "/teacher/marks", label: "classroom.marks.title", icon: Trophy },
+        { href: "/teacher/questions", label: "classroom.qa.title", icon: MessagesSquare },
+        { href: "/teacher/reports", label: "classroom.reports.title", icon: FileText },
         { href: "/teacher/timetable", label: "nav.timetable", icon: CalendarDays },
         { href: "/teacher/live-classes", label: "live.nav", icon: Video },
         { href: "/teacher/meetings", label: "ptm.nav", icon: Handshake },
@@ -241,7 +244,7 @@ export const NAV: Record<Role, NavGroup[]> = {
       items: [
         { href: "/student", label: "nav.dashboard", short: "nav.home", icon: LayoutDashboard, mobile: true },
         { href: "/student/homework", label: "nav.homework", icon: BookOpenCheck, mobile: true },
-        { href: "/student/questions", label: "nav.qa", icon: MessagesSquare, mobile: true },
+        { href: "/student/questions", label: "classroom.qa.studentTitle", short: "nav.qa", icon: MessagesSquare, mobile: true },
         { href: "/student/attendance", label: "nav.attendance", icon: CalendarCheck },
         { href: "/student/results", label: "nav.results", icon: Trophy, mobile: true },
         { href: "/student/timetable", label: "nav.timetable", icon: CalendarDays },
@@ -392,6 +395,7 @@ export const NAV_SYNONYMS: Record<string, string> = {
   broadcast: "broadcast send everyone all schools announce message سب کو پیغام اعلان بھیجیں",
   students: "student students pupil child children admission admit new student enroll bachay bachchay talib طالب علم طلبہ بچے داخلہ نیا طالب علم",
   teachers: "teacher teachers staff faculty sir miss ustad usaatza استاد اساتذہ ٹیچر عملہ",
+  staff: "staff office staff clerk accountant admin admins office worker employee amla daftar عملہ دفتر دفتری عملہ کلرک اکاؤنٹنٹ ایڈمن ملازم",
   parents: "parent parents guardian father mother family walid walidain والد والدہ والدین سرپرست",
   classes: "class classes section sections grade room jamaat کلاس کلاسیں سیکشن جماعت",
   subjects: "subject subjects course courses book mazmoon مضمون مضامین کورس",

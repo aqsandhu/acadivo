@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
+import { NeedFirst } from "@/components/feature/school/SchoolSetup";
 import { useToast } from "@/components/ui/toaster";
 
 interface Band {
@@ -269,7 +270,7 @@ function CompilePanel() {
   const { t, tx } = useI18n();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
-  const { classes, classOptions, sectionsOf } = useClasses();
+  const { classes, classOptions, sectionsOf, data: classesData } = useClasses();
   const [scope, setScope] = useState({ classId: "", sectionId: "", academicYear: currentAcademicYear(), term: "FIRST" });
   const [done, setDone] = useState<{ kind: "compiled" | "published" | "hidden"; n?: number; label: string } | null>(null);
   // Never start on "choose a class": the first class is ready.
@@ -308,6 +309,13 @@ function CompilePanel() {
       {text}
     </p>
   );
+  // A new school has no class to compile results for: say so instead of three steps that cannot work.
+  if (classesData && classes.length === 0)
+    return (
+      <Panel className="xl:col-span-2" title={t("school.grading.results")} description={t("school.grading.resultsHint")}>
+        <NeedFirst compact body={t("setup.needClassResults")} links={[{ to: "classes", label: t("setup.goClasses") }]} />
+      </Panel>
+    );
   return (
     <Panel className="xl:col-span-2" title={t("school.grading.results")} description={t("school.grading.resultsHint")}>
       <div className="space-y-5">

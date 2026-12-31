@@ -150,6 +150,8 @@ export const transport = {
   },
   family: {
     notAssigned: ["No school van is set up for you", "آپ کے لیے کوئی اسکول وین مقرر نہیں"],
+    notAssignedChild: ["No school van is set up for your child", "آپ کے بچے کے لیے کوئی اسکول وین مقرر نہیں"],
+    notAssignedHintStudent: ["If you come by the school van, ask the school office to add you to a route.", "اگر آپ اسکول وین سے آتے ہیں تو دفتر سے کہیں کہ آپ کو روٹ میں شامل کرے۔"],
     notAssignedHint: ["If your child uses the school van, ask the school office to add them to a route.", "اگر آپ کا بچہ اسکول وین استعمال کرتا ہے تو دفتر سے اسے روٹ میں شامل کروائیں۔"],
     yourStop: ["Your stop", "آپ کا اسٹاپ"],
     van: ["Van", "وین"],
@@ -274,7 +276,7 @@ export const alumni = {
   navProfileShort: ["Profile", "پروفائل"],
   navStudent: ["Alumni & careers", "سابق طلبہ اور کیریئر"],
   group: ["Alumni network", "سابق طلبہ نیٹ ورک"],
-  title: ["Alumni network", "سابق طلبہ نیٹ ورک"],
+  title: ["Alumni", "سابق طلبہ"],
   subStaff: ["Move graduates to the alumni network, post events and news, review job posts and mentorship requests.", "فارغ التحصیل طلبہ کو نیٹ ورک میں منتقل کریں، تقریبات اور خبریں لگائیں، ملازمت کی پوسٹس اور رہنمائی کی درخواستیں دیکھیں۔"],
   subHome: ["Events and news from your institution.", "آپ کے ادارے کی تقریبات اور خبریں۔"],
   subDirectory: ["Find people from your institution. Only what each person chose to share is shown.", "اپنے ادارے کے لوگوں کو تلاش کریں۔ صرف وہی نظر آتا ہے جو ہر شخص نے خود ظاہر کیا۔"],

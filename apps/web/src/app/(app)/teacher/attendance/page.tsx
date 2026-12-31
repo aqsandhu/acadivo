@@ -26,7 +26,7 @@ import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
-import { iso, SplitBar } from "../_lib/parts";
+import { iso, NoClassesYet, SplitBar, useNoClasses } from "../_lib/parts";
 import { classSection, shown } from "@/lib/i18n/names";
 import { DateField } from "@/components/ui/date-field";
 
@@ -68,6 +68,7 @@ export default function TeacherAttendance() {
   const [pickDate, setPickDate] = useState(false);
   const isToday = date === today;
   const { classes } = useClasses();
+  const noClasses = useNoClasses();
   const pairs = useMemo(() => classes.flatMap((c) => c.sections.map((s) => ({ classId: c.id, sectionId: s.id, label: shortClassLabel(c.name, s.name, locale), full: classSection(c.name, s.name, locale) }))), [classes, locale]);
   const sheet = useApi<Rec>(sel.classId && sel.sectionId ? E.attendance.classSheet : null, { classId: sel.classId, sectionId: sel.sectionId, date });
   const students = useMemo(() => asList<Rec>(sheet.data?.students), [sheet.data]);
@@ -187,7 +188,8 @@ export default function TeacherAttendance() {
           </Button>
         </section>
       )}
-      <div className="surface mb-4 grid gap-4 p-4 sm:p-5">
+      {noClasses && <NoClassesYet />}
+      <div className={cn("surface mb-4 grid gap-4 p-4 sm:p-5", noClasses && "hidden")}>
         <ClassSectionPicker value={sel} onChange={(v) => (v.sectionId !== sel.sectionId ? unsaved.guard(() => setSel(v)) : setSel(v))} done={done} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-3">
           <span className="inline-flex items-center gap-2 text-sm font-medium">
@@ -218,7 +220,7 @@ export default function TeacherAttendance() {
         </div>
       </div>
 
-      {!sel.classId || !sel.sectionId ? (
+      {noClasses ? null : !sel.classId || !sel.sectionId ? (
         <div className="surface">
           <EmptyState illustration="calendar" title={t("classroom.attendance.pickClass")} />
         </div>

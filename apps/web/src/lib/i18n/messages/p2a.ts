@@ -127,8 +127,8 @@ export const live = {
 } as const;
 
 export const ptm = {
-  nav: ["Parent meetings", "والدین سے ملاقاتیں"],
-  title: ["Parent-teacher meetings", "والدین اور اساتذہ کی ملاقاتیں"],
+  nav: ["Parent-teacher meetings", "والدین اساتذہ ملاقات"],
+  title: ["Parent-teacher meetings", "والدین اساتذہ ملاقات"],
   subTeacher: ["Publish times when parents can meet you, and see who is coming.", "وہ اوقات بتائیں جب والدین آپ سے مل سکتے ہیں، اور دیکھیں کون آ رہا ہے۔"],
   subParent: ["Book a time with your child's teachers — at school or online.", "اپنے بچے کے اساتذہ سے وقت لیں — اسکول میں یا آن لائن۔"],
   subStaff: ["Create a PTM day with slots for every teacher, and follow the bookings.", "ہر استاد کے لیے اوقات کے ساتھ PTM دن بنائیں، اور بکنگز دیکھیں۔"],

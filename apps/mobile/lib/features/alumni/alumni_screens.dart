@@ -724,7 +724,7 @@ class StudentAlumniScreen extends ConsumerWidget {
                   FriendlyEmpty(
                 area: Area.coral,
                 title: context.tr('No mentors yet'),
-                message: context.tr('No mentors yet. Alumni who offer guidance appear here.'),
+                message: context.tr('Alumni who offer guidance appear here.'),
                 examples: [
                   context.tr('How did you choose your field?'),
                   context.tr('How should I prepare for university admission?'),

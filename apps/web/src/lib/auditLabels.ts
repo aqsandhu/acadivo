@@ -140,3 +140,26 @@ export function auditItemLabel(entityType: unknown, locale: Locale): string {
   const tail = rest.map((w) => pick(WORDS[w], locale) ?? humanise(w).toLowerCase()).join(" · ");
   return tail ? `${head}: ${tail}` : head;
 }
+
+type AuditRow = { entityType?: unknown; action?: unknown; userId?: unknown; createdAt?: unknown };
+const isPath = (r: AuditRow) => String(r.entityType ?? "").includes("/");
+
+/**
+ * The API writes two rows for one deed: the request ("super-admin/schools") and the thing itself
+ * ("Tenant"). It also logs "preview" requests, where nothing was added or changed. For a person
+ * reading the timeline both are noise: keep the row that names the thing, drop the echo and the previews.
+ */
+export function tidyAuditRows<T extends AuditRow>(rows: readonly T[]): T[] {
+  return rows.filter((r, i) => {
+    if (!isPath(r)) return true;
+    // Previews change nothing; an advertisement being seen is counted in that ad's statistics.
+    if (/(^|[/-])preview$|\/impression$/.test(String(r.entityType))) return false;
+    const at = new Date(String(r.createdAt)).getTime();
+    for (const j of [i - 2, i - 1, i + 1, i + 2]) {
+      const o = rows[j];
+      if (!o || isPath(o) || o.userId !== r.userId || o.action !== r.action) continue;
+      if (Math.abs(new Date(String(o.createdAt)).getTime() - at) <= 3000) return false;
+    }
+    return true;
+  });
+}

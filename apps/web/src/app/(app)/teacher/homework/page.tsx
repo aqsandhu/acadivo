@@ -22,7 +22,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
-import { Dots, pairLabel, SectionTitle, SplitBar } from "../_lib/parts";
+import { Dots, NoClassesYet, pairLabel, SectionTitle, SplitBar, useNoClasses } from "../_lib/parts";
 import { shown as names } from "@/lib/i18n/names";
 
 type Whose = "mine" | "others";
@@ -44,6 +44,7 @@ export default function TeacherHomework() {
   // Everything the teacher may see (own homework and that of other teachers in the same classes),
   // then sorted here so that work waiting to be checked comes first.
   const q = useApi<unknown>(E.homework.list, { status: "all", page, limit: 100 });
+  const noClasses = useNoClasses();
   const items = asList<Rec>(q.data);
   const grading = useApi<unknown>(E.teacher.pendingGrading, { limit: 100 });
 
@@ -167,6 +168,8 @@ export default function TeacherHomework() {
         <div className="surface">
           <ErrorState error={q.error} onRetry={() => void q.reload()} />
         </div>
+      ) : shown.length === 0 && noClasses ? (
+        <NoClassesYet />
       ) : shown.length === 0 ? (
         <div className="surface">
           <EmptyState

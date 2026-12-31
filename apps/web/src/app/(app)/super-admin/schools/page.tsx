@@ -15,7 +15,7 @@ import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { planName } from "@/lib/planText";
 import { cn, compact } from "@/lib/utils";
-import { PK_PROVINCES, provinceKey } from "@/lib/pakistan";
+import { PK_PROVINCES, provinceKey, provinceOfCity } from "@/lib/pakistan";
 import { CredentialsCard } from "@/components/feature/CredentialsCard";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { Badge, toneFor } from "@/components/ui/badge";
@@ -247,6 +247,7 @@ function OnboardModal({ onClose }: { onClose: () => void }) {
     setForm((p) => ({ ...p, [k]: e.target.value }));
     setMissing((m) => (m[k] ? { ...m, [k]: "" } : m));
   };
+  const [provinceChosen, setProvinceChosen] = useState(false);
 
   const suggest = async (force = false) => {
     if (form.city.trim().length < 2) return;
@@ -430,10 +431,23 @@ function OnboardModal({ onClose }: { onClose: () => void }) {
             </div>
             <FormGrid>
               <Field label={t("common.city")} error={err("city")}>
-                <Input value={form.city} onChange={set("city")} onBlur={() => (autoCode || !form.code) && void suggest()} placeholder="Lahore" required />
+                <Input
+                  value={form.city}
+                  onChange={(e) => {
+                    set("city")(e);
+                    // Karachi is in Sindh: fill the province for a known city unless the user chose one.
+                    const prov = provinceOfCity(e.target.value);
+                    if (prov && !provinceChosen) setForm((p) => ({ ...p, province: prov }));
+                  }}
+                  onBlur={() => (autoCode || !form.code) && void suggest()} placeholder="Lahore" required />
               </Field>
               <Field label={t("common.province")} error={err("province")}>
-                <Select value={form.province} onChange={set("province")} options={PK_PROVINCES.map((p: string) => ({ value: p, label: tx(provinceKey(p)) }))} />
+                <Select
+                  value={form.province}
+                  onChange={(e) => {
+                    setProvinceChosen(true);
+                    set("province")(e);
+                  }} options={PK_PROVINCES.map((p: string) => ({ value: p, label: tx(provinceKey(p)) }))} />
               </Field>
               <Field label={t("common.address")} error={err("address")} className="sm:col-span-2">
                 <Input value={form.address} onChange={set("address")} required />

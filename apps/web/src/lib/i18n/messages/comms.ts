@@ -129,7 +129,7 @@ export const comms = {
     sponsored: ["Sponsored", "اشتہار"],
   },
   compose: {
-    title: ["Send a notification", "اطلاع بھیجیں"],
+    title: ["Send notification", "اطلاع بھیجیں"],
     subtitle: ["Reach one person, a whole class, or everyone at once. It arrives on their phone and on the website.", "کسی ایک فرد، پوری کلاس یا سب کو ایک ساتھ۔ اطلاع ان کے فون اور ویب سائٹ دونوں پر پہنچے گی۔"],
     step1: ["Who should receive it?", "کسے بھیجنی ہے؟"],
     step2: ["Write your message", "اپنا پیغام لکھیں"],

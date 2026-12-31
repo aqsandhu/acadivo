@@ -84,7 +84,9 @@ export function TimetableGrid({
   const who = (e: Rec) =>
     show === "teacher"
       ? pickStr(e, "teacher.name") || [e.teacher?.user?.firstName ?? e.teacher?.firstName, e.teacher?.user?.lastName ?? e.teacher?.lastName].filter(Boolean).join(" ")
-      : [pickStr(e, "class.name"), pickStr(e, "section.name")].filter(Boolean).join(" – ");
+      : pickStr(e, "class.name")
+        ? shown.clsSec(pickStr(e, "class.name"), pickStr(e, "section.name") || undefined)
+        : pickStr(e, "section.name");
 
   const Block = ({ e, roomy }: { e: Rec; roomy?: boolean }) => {
     const area = subjectArea(pickStr(e, "subject.name", "subjectId"));
@@ -109,7 +111,11 @@ export function TimetableGrid({
             </span>
           )}
         </p>
-        {who(e) && <p className="truncate text-xs text-foreground/70">{who(e)}</p>}
+        {who(e) && (
+          <p className="truncate text-xs text-foreground/70" dir="auto">
+            {who(e)}
+          </p>
+        )}
         <p className="num-block mt-0.5 text-xs text-muted-foreground">
           <bdi dir="ltr" className={cn(roomy && "sr-only")}>
             {String(e.startTime)}–{String(e.endTime)}

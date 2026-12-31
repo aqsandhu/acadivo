@@ -406,8 +406,12 @@ export const canteen = {
     addManager: ["Add manager", "منیجر شامل کریں"],
     noManagers: ["Only the principal and administration run the canteen.", "صرف پرنسپل اور انتظامیہ کینٹین چلاتے ہیں۔"],
   },
-  notManager: ["The canteen counter is run by the administration and the canteen managers they choose.", "کینٹین کاؤنٹر انتظامیہ اور ان کے مقرر کردہ کینٹین منیجر چلاتے ہیں۔"],
+  notManager: ["You are not a canteen manager", "آپ کینٹین منیجر نہیں ہیں"],
+  notManagerSub: ["The canteen counter is run by the administration and the canteen managers they choose. If the office makes you one, today's orders and the menu will show here.", "کینٹین کاؤنٹر انتظامیہ اور ان کے مقرر کردہ کینٹین منیجر چلاتے ہیں۔ اگر دفتر آپ کو منیجر بنا دے تو آج کے آرڈر اور مینو یہاں نظر آئیں گے۔"],
   family: {
+    notSetUp: ["The school canteen is not on Acadivo yet", "اسکول کی کینٹین ابھی اکاڈیوو پر شروع نہیں ہوئی"],
+    notSetUpSub: ["When the school adds its menu, you can order your child's lunch and top up the canteen wallet here.", "جب اسکول اپنا مینو شامل کرے گا تو آپ یہاں سے بچے کا لنچ آرڈر کر سکیں گے اور کینٹین والٹ میں رقم ڈال سکیں گے۔"],
+    notSetUpSubStudent: ["When the school adds its menu, you can order your lunch here.", "جب اسکول اپنا مینو شامل کرے گا تو آپ یہاں سے اپنا لنچ آرڈر کر سکیں گے۔"],
     studentOff: ["Lunch is ordered by parents at this school.", "اس اسکول میں دوپہر کا کھانا والدین آرڈر کرتے ہیں۔"],
   },
 } as const;

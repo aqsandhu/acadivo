@@ -548,6 +548,8 @@ async function bookingView(actor: Actor, rows: BookingWith[]) {
       studentId: b.studentId,
       studentName: fullName(P.get(b.studentId)),
       studentClass: st ? `${st.class?.name ?? ""}${st.section?.name ? ` ${st.section.name}` : ""}`.trim() : null,
+      studentClassName: st?.class?.name ?? null,
+      studentSectionName: st?.section?.name ?? null,
       rollNumber: st?.rollNumber ?? null,
       agenda: b.agenda,
       teacherNotes: !isParent || b.notesVisibleToParent ? b.teacherNotes : null,

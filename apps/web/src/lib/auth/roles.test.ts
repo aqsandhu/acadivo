@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROLES } from "@/lib/api/types";
 import { NAV } from "@/components/layout/nav";
-import { hasPermission, homeFor, roleForPath } from "./roles";
+import { hasPermission, homeFor, isForeignPath, roleForPath } from "./roles";
 
 describe("role routing", () => {
   it("sends each role to its own home", () => {
@@ -37,5 +37,13 @@ describe("navigation", () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+
+  it("keeps platform staff out of the school-only shared pages (the API refuses them there)", () => {
+    for (const p of ["/messages", "/notices", "/offers", "/payments/mock/x"]) expect([p, isForeignPath("SUPER_ADMIN", p)]).toEqual([p, true]);
+    for (const p of ["/super-admin", "/super-admin/schools/1", "/notifications", "/profile"]) expect([p, isForeignPath("SUPER_ADMIN", p)]).toEqual([p, false]);
+    for (const p of ["/messages", "/notices", "/offers", "/notifications", "/profile", "/payments/mock/x"]) expect([p, isForeignPath("PRINCIPAL", p)]).toEqual([p, false]);
+    // No shared page a role may open is missing from what its menu offers (or the account menu: profile).
+    for (const role of ROLES) for (const g of NAV[role]) for (const item of g.items) expect([role, item.href, isForeignPath(role, item.href)]).toEqual([role, item.href, false]);
   });
 });

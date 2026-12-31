@@ -152,6 +152,7 @@ class ApiConstants {
   static const String adminTeachers = '/school-admin/teachers';
   static const String adminStudents = '/school-admin/students';
   static const String adminParents = '/school-admin/parents';
+  static const String adminStaff = '/school-admin/staff';
   static const String adminClasses = '/school-admin/classes';
   static const String adminSubjects = '/school-admin/subjects';
   /// Who teaches which subject in which class/section.
@@ -190,6 +191,8 @@ class ApiConstants {
   static const String superAnalytics = '/super-admin/analytics';
   static const String superSchools = '/super-admin/schools';
   static String superSchoolStatus(String id) => '/super-admin/schools/$id/status';
+  static String superSchool(String id) => '/super-admin/schools/$id';
+  static String superSchoolAccounts(String id) => '/super-admin/schools/$id/accounts';
   static const String superAnnouncements = '/super-admin/announcements';
   static const String superAds = '/super-admin/advertisements';
   static String superAdPublish(String id) => '/super-admin/advertisements/$id/publish';
@@ -209,6 +212,9 @@ class ApiConstants {
   static const String superAdmins = '/super-admin/admins';
   static String superAdminPermissions(String id) => '/super-admin/admins/$id/permissions';
   static String superAdminStatus(String id) => '/super-admin/admins/$id/status';
+  static const String superUsers = '/super-admin/users';
+  static String superUser(String id) => '/super-admin/users/$id';
+  static const String superAuditLogs = '/super-admin/audit-logs';
 
   // ── AI + billing (wave 4: docs/AI_AND_BILLING_CONTRACT.md) ─────────────
   static const String billingPlans = '/billing/plans';

@@ -74,7 +74,7 @@ export function TransportFamily() {
       <AsyncBlock
         state={mine}
         isEmpty={(d) => d.length === 0}
-        empty={<EmptyState area="marigold" icon={<Bus className="h-7 w-7" aria-hidden />} title={t("transport.family.notAssigned")} description={t("transport.family.notAssignedHint")} />}
+        empty={<EmptyState area="marigold" icon={<Bus className="h-7 w-7" aria-hidden />} title={t(user?.role === "PARENT" ? "transport.family.notAssignedChild" : "transport.family.notAssigned")} description={t(user?.role === "PARENT" ? "transport.family.notAssignedHint" : "transport.family.notAssignedHintStudent")} />}
       >
         {() => (
           <div className="space-y-6">

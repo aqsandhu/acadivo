@@ -51,6 +51,8 @@ export function RequestReportModal({ childId, teacherId: fixedTeacher, onClose }
     if (!teacherId) return setMissing(true);
     void m.run();
   };
+  // A child whose class has no teacher yet: there is nobody to ask, so say that instead of an empty form.
+  const nobody = !teachers.initialLoading && !teachers.error && !!teachers.data && list.length === 0;
   const teacherError = missing && !teacherId ? t("common.selectTeacher") : m.fieldErrors.teacherId;
 
   return (
@@ -60,16 +62,28 @@ export function RequestReportModal({ childId, teacherId: fixedTeacher, onClose }
       title={t("family.reports.request")}
       description={t("family.rep.askSub")}
       footer={
-        <>
+        nobody ? (
           <Button variant="outline" onClick={onClose}>
-            {t("common.cancel")}
+            {t("common.close")}
           </Button>
-          <Button onClick={send} loading={m.pending} data-testid="report-send">
-            <FilePlus2 /> {t("family.teachers.requestReport")}
-          </Button>
-        </>
+        ) : (
+          <>
+            <Button variant="outline" onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
+            <Button onClick={send} loading={m.pending} data-testid="report-send">
+              <FilePlus2 /> {t("family.teachers.requestReport")}
+            </Button>
+          </>
+        )
       }
     >
+      {nobody ? (
+        <div className="rounded-2xl bg-muted px-4 py-4" role="status" data-testid="report-no-teachers">
+          <p className="font-semibold">{t("family.teachers.none")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t("family.rep.noTeachersHint")}</p>
+        </div>
+      ) : (
       <div className="space-y-5">
         {fixed ? (
           <div className="flex items-center gap-3 rounded-2xl bg-muted/50 p-3">
@@ -100,6 +114,7 @@ export function RequestReportModal({ childId, teacherId: fixedTeacher, onClose }
         </Field>
         <FormError message={m.error && !Object.keys(m.fieldErrors).length ? m.error.message : undefined} />
       </div>
+      )}
     </Modal>
   );
 }

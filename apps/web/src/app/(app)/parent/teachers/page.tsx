@@ -1,5 +1,6 @@
 "use client";
 
+import { shown } from "@/lib/i18n/names";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { FileText, MessageCircle, Star, UserCog } from "lucide-react";
@@ -58,7 +59,7 @@ function TeacherList({ childId }: { childId: string }) {
                 <ul className="flex flex-wrap gap-1.5" aria-label={t("common.subject")}>
                   {subjects.map((s) => (
                     <li key={String(s.id ?? s.name)} className="rounded-full bg-area-sky/[.12] px-2.5 py-0.5 text-[13px] font-medium text-area-sky">
-                      <bdi>{String(s.name)}</bdi>
+                      <bdi>{shown.subject(s.name)}</bdi>
                     </li>
                   ))}
                 </ul>

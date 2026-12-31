@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_constants.dart';
 import '../../constants/shared_contract.dart';
+import '../../core/api_client.dart';
 import '../../core/json.dart';
 import '../../core/providers.dart';
 import '../../core/settings.dart';
@@ -137,20 +138,125 @@ class NotificationSettingsScreen extends ConsumerWidget {
   }
 }
 
-class ChangePasswordScreen extends ConsumerWidget {
+/// "Change password": the current one, the new one, and the new one again. All three are hidden
+/// while typed (one eye shows them), like on the website.
+class ChangePasswordScreen extends ConsumerStatefulWidget {
   const ChangePasswordScreen({super.key});
   @override
-  Widget build(BuildContext context, WidgetRef ref) => FormPage(
-        title: context.tr('Change password'),
-        submitLabel: 'Save password',
-        successMessage: context.tr('Password changed'),
-        fields: const [
-          FieldSpec('currentPassword', 'Current password', type: FieldType.text),
-          FieldSpec('newPassword', 'New password',
-              type: FieldType.password, hint: 'At least 8 characters, with a letter and a number'),
-        ],
-        onSubmit: (v, _) => ref.read(authProvider.notifier).changePassword(v['currentPassword'], v['newPassword']),
-      );
+  ConsumerState<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
+}
+
+class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
+  final _form = GlobalKey<FormState>();
+  final _current = TextEditingController();
+  final _next = TextEditingController();
+  final _again = TextEditingController();
+  bool _hide = true;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _current.dispose();
+    _next.dispose();
+    _again.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!(_form.currentState?.validate() ?? false)) return;
+    setState(() => _busy = true);
+    final ok = await guard(context, () => ref.read(authProvider.notifier).changePassword(_current.text, _next.text),
+        success: context.tr('Password changed'));
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (ok) Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget field(String key, TextEditingController c, String label, {String? helper, String? Function(String?)? check, bool eye = false, bool last = false}) =>
+        Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: TextFormField(
+            key: Key('field-$key'),
+            controller: c,
+            obscureText: _hide,
+            textDirection: TextDirection.ltr,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: last ? TextInputAction.done : TextInputAction.next,
+            onFieldSubmitted: last ? (_) => _save() : null,
+            validator: check,
+            decoration: InputDecoration(
+              labelText: context.tr(label),
+              prefixIcon: const Icon(Icons.lock_outline_rounded),
+              helperText: helper == null ? null : context.tr(helper),
+              helperMaxLines: 2,
+              suffixIcon: eye
+                  ? IconButton(
+                      key: const Key('password-eye'),
+                      tooltip: context.tr(_hide ? 'Show password' : 'Hide password'),
+                      icon: Icon(_hide ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                      onPressed: () => setState(() => _hide = !_hide),
+                    )
+                  : null,
+            ),
+          ),
+        );
+    return Scaffold(
+      appBar: AreaAppBar(title: Text(context.tr('Change password'))),
+      body: Form(
+        key: _form,
+        child: ListView(padding: kPagePadding, children: [
+          field('currentPassword', _current, 'Current password',
+              eye: true, check: (v) => (v ?? '').isEmpty ? context.tr('Please enter: {field}', {'field': context.tr('Current password')}) : null),
+          field('newPassword', _next, 'New password', helper: 'At least 8 characters, with a letter and a number', check: (v) {
+            final p = passwordProblem(v ?? '');
+            if (p != null) return context.tr(p);
+            return v == _current.text ? context.tr('The new password must be different from the current one') : null;
+          }),
+          field('confirmPassword', _again, 'Type the password again',
+              last: true, check: (v) => v != _next.text ? context.tr('Passwords do not match') : null),
+          const SizedBox(height: 6),
+          BusyButton(key: const Key('form-submit'), label: context.tr('Save password'), icon: Icons.check_rounded, busy: _busy, onPressed: _save),
+        ]),
+      ),
+    );
+  }
+}
+
+/// "My profile": the person's own name and email, as on the website's profile page. The ID and
+/// the mobile number belong to the school's record: shown, not changed here.
+class EditProfileScreen extends ConsumerWidget {
+  const EditProfileScreen({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentUserProvider)!;
+    return FormPage(
+      title: context.tr('My profile'),
+      submitLabel: 'Save',
+      successMessage: context.tr('Profile saved'),
+      intro: [
+        '${context.tr('Your ID')}: ${unbroken(user.uniqueId)}',
+        if (user.phone.isNotEmpty) '${context.tr('Mobile number')}: ${unbroken(user.phone)}',
+        context.tr('To change your mobile number, ask the school office.'),
+      ].join('\n'),
+      fields: [
+        FieldSpec('firstName', 'First name', initial: user.firstName),
+        FieldSpec('lastName', 'Last name', required: false, initial: user.lastName),
+        FieldSpec('email', 'Email', required: false, initial: user.email),
+      ],
+      onSubmit: (v, _) async {
+        final email = (v['email'] ?? '').toString().trim();
+        if (email.isNotEmpty && !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+          throw ApiException(trKey('Please enter a valid email address'));
+        }
+        await ref.read(apiProvider).put(ApiConstants.me,
+            body: {'firstName': v['firstName'], 'lastName': v['lastName'] ?? '', 'email': email.isEmpty ? null : email});
+        await ref.read(authProvider.notifier).refreshProfile();
+      },
+    );
+  }
 }
 
 /// Optional two-factor authentication (authenticator app).

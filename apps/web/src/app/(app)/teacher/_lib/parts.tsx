@@ -1,6 +1,12 @@
 "use client";
 /** Small pieces shared by the teacher pages. */
 import type { ReactNode } from "react";
+import Link from "next/link";
+import { MessageCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/states";
+import { useClasses } from "@/lib/hooks/school";
+import { useI18n } from "@/lib/i18n/I18nProvider";
 import { shortClassLabel } from "@/components/feature/ClassSectionPicker";
 import type { Rec } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
@@ -63,4 +69,34 @@ export const iso = (s: unknown) => `\u2068${String(s ?? "")}\u2069`;
 /** Today's period that is running at `now` ("HH:MM", school time), if any. */
 export function classOnNow<T extends { startTime?: unknown; endTime?: unknown }>(today: T[], now: string): T | undefined {
   return today.find((c) => c.startTime && c.endTime && String(c.startTime).slice(0, 5) <= now && now < String(c.endTime).slice(0, 5));
+}
+
+/** True once we know this teacher has no class at all (a new account the office has not set up yet). */
+export function useNoClasses(): boolean {
+  const q = useClasses();
+  return !q.initialLoading && !q.error && q.data !== undefined && q.classes.length === 0;
+}
+
+/**
+ * Shown instead of a class picker with nothing in it: a teacher cannot give themselves a class,
+ * so say who does and offer the one thing they can do (write to the office).
+ */
+export function NoClassesYet({ className }: { className?: string }) {
+  const { t } = useI18n();
+  return (
+    <div className={cn("surface", className)} data-testid="no-classes-yet">
+      <EmptyState
+        illustration="calendar"
+        title={t("classroom.tdash.noClassesTitle")}
+        description={t("classroom.tdash.noClassesBody")}
+        action={
+          <Button asChild variant="soft">
+            <Link href="/messages">
+              <MessageCircle /> {t("classroom.tdash.messageOffice")}
+            </Link>
+          </Button>
+        }
+      />
+    </div>
+  );
 }

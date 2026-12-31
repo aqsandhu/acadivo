@@ -34,7 +34,7 @@ import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
-import { ErrorState, Spinner } from "@/components/ui/states";
+import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { shown } from "@/lib/i18n/names";
@@ -65,10 +65,10 @@ export function AdminPeople({ kind }: { kind: Kind }) {
   const [sectionId, setSectionId] = useState("");
   const [inactive, setInactive] = useState(false);
   const [page, setPage] = useState(1);
-  const [edit, setEdit] = useState<Rec | null | undefined>(undefined);
+  const editor = usePeopleEditor(kind);
+  const { open: setEdit, showCreds: setCreds, created } = editor;
   const [view, setView] = useState<Rec | null>(null);
   const [link, setLink] = useState<Rec | null>(null);
-  const [creds, setCreds] = useState<{ items: Credential[]; phone?: string; created?: boolean } | null>(null);
   const { classOptions, sectionsOf } = useClasses();
   const [pending, showAll] = usePendingFilter();
   useEffect(() => {
@@ -77,6 +77,7 @@ export function AdminPeople({ kind }: { kind: Kind }) {
     if (sp.get("add") === "1") setEdit(null);
     const q = sp.get("q");
     if (q) setSearch(q);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
   }, []);
   const q = useApi<unknown>(listPath[kind], {
     page,
@@ -237,7 +238,6 @@ export function AdminPeople({ kind }: { kind: Kind }) {
     }
   );
 
-  const created: OnCreated = (items, phone) => setCreds({ items, phone, created: true });
   return (
     <div className="page-container">
       <PageHeader
@@ -286,6 +286,7 @@ export function AdminPeople({ kind }: { kind: Kind }) {
         rowKey={(r) => String(r.id)}
         columns={columns}
         caption={meta.title}
+        empty={<PeopleEmpty kind={kind} filtered={Boolean(search || classId || sectionId)} hasClasses={classOptions.length > 0} base="/admin" onAdd={() => setEdit(null)} />}
         lead={(r) => <Avatar name={fullName(r)} src={r.avatar as string | undefined} size={44} />}
         quick={(r) => {
           // Like a contacts list: one tap to call (a child's parent first) or to write.
@@ -320,50 +321,145 @@ export function AdminPeople({ kind }: { kind: Kind }) {
           feesHref="/admin/fees"
         />
       )}
+      {link && <LinkParentModal student={link} onClose={() => setLink(null)} onCreated={created} />}
+      {editor.node}
+      {dialog}
+    </div>
+  );
+}
+
+/**
+ * What an empty people list says. A new school is told what to do first (and why a student needs a
+ * class); a search that found nobody is told to try other words, not "No data yet".
+ */
+export function PeopleEmpty({ kind, filtered, hasClasses, base, onAdd }: { kind: Kind; filtered: boolean; hasClasses: boolean; base: "/admin" | "/principal"; onAdd?: () => void }) {
+  const { t } = useI18n();
+  if (filtered) return <EmptyState icon={<Search />} title={t("setup.noMatchTitle")} description={t("setup.noMatchBody")} />;
+  if (kind === "TEACHER")
+    return (
+      <EmptyState
+        icon={<UserCog />}
+        title={t("setup.noTeachersTitle")}
+        description={t("setup.noTeachersBody")}
+        action={
+          onAdd && (
+            <Button onClick={onAdd}>
+              <Plus /> {t("school.people.addTeacher")}
+            </Button>
+          )
+        }
+      />
+    );
+  if (kind === "STUDENT" && !hasClasses)
+    return (
+      <EmptyState
+        icon={<GraduationCap />}
+        title={t("setup.needClassTitle")}
+        description={t("setup.needClassStudents")}
+        action={
+          <Button asChild>
+            <Link href={`${base}/classes`}>
+              <Plus /> {t("setup.goClasses")}
+            </Link>
+          </Button>
+        }
+      />
+    );
+  if (kind === "STUDENT")
+    return (
+      <EmptyState
+        icon={<GraduationCap />}
+        title={t("setup.noStudentsTitle")}
+        description={t("setup.noStudentsBody")}
+        action={
+          onAdd && (
+            <Button onClick={onAdd}>
+              <Plus /> {t("school.people.addStudent")}
+            </Button>
+          )
+        }
+      />
+    );
+  return (
+    <EmptyState
+      icon={<UsersRound />}
+      title={t("setup.noParentsTitle")}
+      description={t("setup.noParentsBody")}
+      action={
+        <Button asChild>
+          <Link href={`${base}/students${hasClasses ? "?add=1" : ""}`}>
+            <Plus /> {t("setup.goStudents")}
+          </Link>
+        </Button>
+      }
+    />
+  );
+}
+
+/**
+ * The add / edit forms of a teacher, student or parent, plus the "here are the new login IDs" card that
+ * follows a new account. Shared by the office's pages and the principal's directory, so both add people
+ * the same way. `open(null)` starts a new person, `open(row)` edits one; render `node` once.
+ */
+export function usePeopleEditor(kind: Kind, onChanged?: () => void) {
+  const [edit, setEdit] = useState<Rec | null | undefined>(undefined);
+  const [creds, setCreds] = useState<{ items: Credential[]; phone?: string; created?: boolean } | null>(null);
+  const created: OnCreated = (items, phone) => setCreds({ items, phone, created: true });
+  const close = () => {
+    setEdit(undefined);
+    onChanged?.();
+  };
+  const node = (
+    <>
       {edit !== undefined && (
-        <EditLoader kind={kind} row={edit} onClose={() => setEdit(undefined)}>
+        <EditLoader kind={kind} row={edit} onClose={close}>
           {(person) =>
             kind === "TEACHER" ? (
-              <TeacherForm person={person} onClose={() => setEdit(undefined)} onCreated={created} />
+              <TeacherForm person={person} onClose={close} onCreated={created} />
             ) : kind === "STUDENT" ? (
-              <StudentForm person={person} onClose={() => setEdit(undefined)} onCreated={created} />
+              <StudentForm person={person} onClose={close} onCreated={created} />
             ) : (
-              <ParentForm person={person} onClose={() => setEdit(undefined)} onCreated={created} />
+              <ParentForm person={person} onClose={close} onCreated={created} />
             )
           }
         </EditLoader>
       )}
-      {link && <LinkParentModal student={link} onClose={() => setLink(null)} onCreated={created} />}
-      {creds && (
-        <Modal
-          open
-          onOpenChange={(o) => !o && setCreds(null)}
-          title={t("common.generatedIds")}
-          footer={
-            <>
-              {creds.created && (
-                <Button variant="outline" onClick={() => { setCreds(null); setEdit(null); }}>
-                  <Plus /> {t("data.people.addAnother")}
-                </Button>
-              )}
-              <Button onClick={() => setCreds(null)}>{t("data.people.done")}</Button>
-            </>
-          }
-        >
-          {creds.created && (
-            <div className="mb-4 flex items-center gap-3">
-              <DrawnTick size={44} />
-              <div className="min-w-0">
-                <p className="font-display text-base font-semibold">{t("data.people.savedTitle")}</p>
-                <p className="text-sm text-muted-foreground">{t("data.people.savedSub")}</p>
-              </div>
-            </div>
+      {creds && <CredentialsModal creds={creds} onClose={() => setCreds(null)} onAddAnother={() => { setCreds(null); setEdit(null); }} />}
+    </>
+  );
+  return { open: setEdit, showCreds: setCreds, created, node };
+}
+
+/** After saving a new account: the generated ID(s) to hand over, with "Add another" for the next person. */
+export function CredentialsModal({ creds, onClose, onAddAnother }: { creds: { items: Credential[]; phone?: string; created?: boolean }; onClose: () => void; onAddAnother?: () => void }) {
+  const { t } = useI18n();
+  return (
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("common.generatedIds")}
+      footer={
+        <>
+          {creds.created && onAddAnother && (
+            <Button variant="outline" onClick={onAddAnother}>
+              <Plus /> {t("data.people.addAnother")}
+            </Button>
           )}
-          <CredentialsCard items={creds.items} phone={creds.phone} hideTitle />
-        </Modal>
+          <Button onClick={onClose}>{t("data.people.done")}</Button>
+        </>
+      }
+    >
+      {creds.created && (
+        <div className="mb-4 flex items-center gap-3">
+          <DrawnTick size={44} />
+          <div className="min-w-0">
+            <p className="font-display text-base font-semibold">{t("data.people.savedTitle")}</p>
+            <p className="text-sm text-muted-foreground">{t("data.people.savedSub")}</p>
+          </div>
+        </div>
       )}
-      {dialog}
-    </div>
+      <CredentialsCard items={creds.items} phone={creds.phone} hideTitle />
+    </Modal>
   );
 }
 
@@ -741,7 +837,7 @@ function cnicHint(t: ReturnType<typeof useI18n>["t"], person: Rec | null, value:
 
 type SetFn = (k: string) => (e: { target: { value: string } }) => void;
 
-function useForm<T extends Record<string, string | boolean>>(initial: T) {
+export function useForm<T extends Record<string, string | boolean>>(initial: T) {
   const [form, setForm] = useState<T>(initial);
   // Read the value now, not inside the updater: by the time React runs it the input may already be restored.
   const set: SetFn = (k) => (e) => {
@@ -751,7 +847,7 @@ function useForm<T extends Record<string, string | boolean>>(initial: T) {
   return { form, setForm, set };
 }
 
-function PersonFields({ form, set, fe, withPassword, phoneOptional }: { form: Rec; set: SetFn; fe: Record<string, string>; withPassword?: boolean; phoneOptional?: boolean }) {
+export function PersonFields({ form, set, fe, withPassword, phoneOptional }: { form: Rec; set: SetFn; fe: Record<string, string>; withPassword?: boolean; phoneOptional?: boolean }) {
   const { t, tx } = useI18n();
   return (
     <FormGrid cols={3}>
@@ -788,7 +884,7 @@ function PersonFields({ form, set, fe, withPassword, phoneOptional }: { form: Re
   );
 }
 
-function personBody(form: Rec) {
+export function personBody(form: Rec) {
   return compact({
     firstName: form.firstName,
     lastName: form.lastName,
@@ -801,7 +897,7 @@ function personBody(form: Rec) {
   });
 }
 
-function personInitial(p: Rec | null) {
+export function personInitial(p: Rec | null) {
   return {
     firstName: String(p?.firstName ?? ""),
     lastName: String(p?.lastName ?? ""),
@@ -815,7 +911,7 @@ function personInitial(p: Rec | null) {
   };
 }
 
-function FormModal({ title, onClose, pending, children, formId, hint }: { title: string; onClose: () => void; pending: boolean; children: ReactNode; formId: string; hint?: string }) {
+export function FormModal({ title, onClose, pending, children, formId, hint }: { title: string; onClose: () => void; pending: boolean; children: ReactNode; formId: string; hint?: string }) {
   const { t } = useI18n();
   return (
     <Modal

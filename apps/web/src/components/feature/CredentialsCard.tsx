@@ -49,7 +49,9 @@ export function CredentialsCard({ items, hideTitle, phone }: { items: Credential
   };
   const hasPassword = items.some((i) => i.password);
   // No password exists yet unless the school typed one: the family chooses its own with an SMS code.
-  const how = hasPassword ? t("data.creds.howPassword") : phone ? t("data.creds.howSmsTo", { phone }) : t("data.creds.howSms");
+  // "Give this ID to the family" is right for a student or parent, not for a teacher or the office.
+  const family = items.some((i) => /^(STD|PRT)-/.test(i.uniqueId));
+  const how = hasPassword ? t("data.creds.howPassword") : family ? (phone ? t("data.creds.howSmsTo", { phone }) : t("data.creds.howSms")) : phone ? t("setup.howSmsToPerson", { phone }) : t("setup.howSmsPerson");
   const all = items.map((i) => `${i.label}: ${i.uniqueId}${i.password ? ` / ${i.password}` : ""}`).join("\n");
   const message = [t("data.creds.messageTitle"), all, hasPassword ? t("data.creds.msgPassword") : t("data.creds.msgSms"), origin ? `${origin}/login` : ""].filter(Boolean).join("\n");
   const wa = `https://wa.me/${waNumber(phone)}?text=${encodeURIComponent(message)}`;

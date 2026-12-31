@@ -39,6 +39,7 @@ import '../results/results_admin.dart';
 import '../results/results_screen.dart';
 import '../school/school_setup.dart';
 import '../superadmin/manual_billing_screens.dart';
+import '../superadmin/oversight_screens.dart';
 import '../superadmin/plans_screens.dart';
 import '../superadmin/super_screens.dart';
 import '../superadmin/team_screens.dart';
@@ -169,6 +170,7 @@ Widget _needsChild(BuildContext context) => Scaffold(
 /// Features for [user]. For a parent, [child] is the selected child
 /// (`{id, firstName, lastName}`); for a super admin, [permissions] are the
 /// sub-permissions they hold (`null` = owner / everything).
+
 /// Marks a super-admin feature only the platform owner sees.
 const ownerOnly = 'OWNER_ONLY';
 
@@ -313,10 +315,12 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, 
         Feature(
             'people',
             trKey('People'),
-            (_) => const DirectoryScreen(tabs: [
+            // The principal adds teachers, students and office staff here, as on the website.
+            (_) => const DirectoryScreen(canCreate: true, canCreateStaff: true, tabs: [
                   (label: 'Teachers', path: ApiConstants.principalTeachers, role: RoleNames.teacher),
                   (label: 'Students', path: ApiConstants.principalStudents, role: RoleNames.student),
                   (label: 'Parents', path: ApiConstants.principalParents, role: RoleNames.parent),
+                  (label: 'Office', path: ApiConstants.adminStaff, role: RoleNames.admin),
                 ])),
         Feature('notices', trKey('Noticeboard'), (_) => const NoticeboardScreen()),
         Feature('attendance', trKey('School attendance'), (c) => ReportPage(title: c.tr('School attendance'), path: ApiConstants.principalAttendanceReport)),
@@ -349,6 +353,7 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, 
                   (label: 'Students', path: ApiConstants.adminStudents, role: RoleNames.student),
                   (label: 'Teachers', path: ApiConstants.adminTeachers, role: RoleNames.teacher),
                   (label: 'Parents', path: ApiConstants.adminParents, role: RoleNames.parent),
+                  (label: 'Office', path: ApiConstants.adminStaff, role: RoleNames.admin),
                 ])),
         // "New admission": short enough for a tile in Urdu («نیا داخلہ»); the form itself is titled "Add student".
         Feature('new-student', trKey('New admission'), (_) => const CreateStudentScreen()),
@@ -392,9 +397,14 @@ List<Feature> featuresFor(AppUser user, {Json? child, Set<String>? permissions, 
             permission: 'SUBSCRIPTIONS_MANAGE'),
         Feature('ai-pricing', trKey('AI models & pricing'), (_) => const SuperAiSettingsScreen(),
             permission: 'SUBSCRIPTIONS_MANAGE'),
+        // The website's Platform group, in its order: all users, the team, the audit log.
+        Feature('all-users', trKey('All users'), (_) => const AllUsersScreen(),
+            permission: 'USERS_DATA_VIEW'),
         // Owner only (`permissions == null`): who else is a super admin and what they may do.
         Feature('team', trKey('Super admin team'), (_) => const SuperAdminsScreen(),
             permission: ownerOnly),
+        Feature('audit', trKey('Audit log'), (_) => const AuditLogScreen(),
+            permission: 'AUDIT_VIEW'),
       ];
       return permissions == null ? all : all.where((f) => permissions.contains(f.permission)).toList();
 

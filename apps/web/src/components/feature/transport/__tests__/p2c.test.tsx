@@ -159,7 +159,7 @@ describe("the school van for a parent", () => {
   it("a family without a van gets a clear message (Urdu)", async () => {
     routeFetch({ "GET /transport/my": ok([]) });
     wrap(<TransportFamily />, "ur");
-    expect(await screen.findByText("آپ کے لیے کوئی اسکول وین مقرر نہیں")).toBeInTheDocument();
+    expect(await screen.findByText("آپ کے بچے کے لیے کوئی اسکول وین مقرر نہیں")).toBeInTheDocument();
   });
 });
 

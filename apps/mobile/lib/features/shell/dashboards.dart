@@ -16,6 +16,8 @@ import '../common/widgets.dart';
 import '../fees/fees_screen.dart';
 import '../homework/homework_screens.dart';
 import '../notices/noticeboard.dart';
+import '../notifications/notification_center.dart';
+import '../notifications/notifications_screen.dart';
 import '../qa/qa_screens.dart';
 import '../reports/report_screens.dart';
 import '../timetable/timetable_screen.dart';
@@ -100,19 +102,23 @@ class HomeScroll extends ConsumerWidget {
           greeting: context.tr(homeGreeting()),
           title: user.fullName,
           subtitle: line,
-          trailing: Semantics(
-            button: true,
-            label: context.tr('My profile and settings'),
-            child: GestureDetector(
-              key: const Key('home-avatar'),
-              onTap: () => ref.read(shellTabProvider.notifier).state = ShellTab.more,
-              child: Container(
-                padding: const EdgeInsets.all(2.5),
-                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), shape: BoxShape.circle),
-                child: Avatar(name: user.fullName, url: user.avatar, radius: 21),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            // No Alerts cell in this role's bottom bar: the bell lives here, like on the website.
+            if (!shellBar(user.role).contains(ShellTab.alerts)) ...[const HomeBell(), const SizedBox(width: 10)],
+            Semantics(
+              button: true,
+              label: context.tr('My profile and settings'),
+              child: GestureDetector(
+                key: const Key('home-avatar'),
+                onTap: () => ref.read(shellTabProvider.notifier).state = ShellTab.more,
+                child: Container(
+                  padding: const EdgeInsets.all(2.5),
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), shape: BoxShape.circle),
+                  child: Avatar(name: user.fullName, url: user.avatar, radius: 21),
+                ),
               ),
             ),
-          ),
+          ]),
         ),
         if (fromCache) const SliverToBoxAdapter(child: SavedDataStrip()),
         SliverPadding(
@@ -120,6 +126,34 @@ class HomeScroll extends ConsumerWidget {
           sliver: SliverList.list(children: staggered(children)),
         ),
       ],
+    );
+  }
+}
+
+/// The bell on a home screen, with the number of unread notifications. Opens the notifications page.
+class HomeBell extends ConsumerWidget {
+  const HomeBell({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final n = ref.watch(notificationCenterProvider).notifications;
+    return Semantics(
+      button: true,
+      label: n > 0 ? '${context.tr('Notifications')}, $n' : context.tr('Notifications'),
+      child: GestureDetector(
+        key: const Key('home-bell'),
+        onTap: () => push(context, const AreaScope(area: Area.rose, child: NotificationsScreen())),
+        child: Badge(
+          key: const Key('alerts-badge'),
+          isLabelVisible: n > 0,
+          label: Text(n > 99 ? '99+' : '$n'),
+          child: Container(
+            width: 47,
+            height: 47,
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), shape: BoxShape.circle),
+            child: const Icon(Icons.notifications_rounded, size: 24, color: Colors.black87),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -444,7 +478,8 @@ class _StudentDashboard extends StatelessWidget {
             StatGrid([
               StatTile(
                   label: context.tr('Attendance'),
-                  value: fmtPercent(jNum(data, ['attendance.percentage'])),
+                  // No day marked yet this month: a dash, never a discouraging "0%".
+                  value: fmtPercent(jAt(data, 'attendance.total') == 0 ? null : jNum(data, ['attendance.percentage'])),
                   icon: Icons.event_available_rounded,
                   area: Area.leaf,
                   onTap: () => _openFeature(context, features, 'attendance')),
@@ -583,7 +618,8 @@ class ChildCard extends StatelessWidget {
     final s = t.colorScheme;
     final stats = asJson(child['stats']);
     final today = jStr(stats, ['attendance.today.status']).toUpperCase();
-    final pct = jNum(stats, ['attendance.percentage']);
+    // No day marked yet this month: a dash, never "0%".
+    final pct = jAt(stats, 'attendance.total') == 0 ? null : jNum(stats, ['attendance.percentage']);
     final hw = jInt(stats, ['homework.pending']) + jInt(stats, ['homework.overdue']);
     final due = jNum(stats, ['fees.outstanding']) ?? 0;
     final hasResult = jAt(stats, 'latestResult') is Map;
@@ -708,7 +744,15 @@ class _TeacherDashboard extends ConsumerWidget {
         return (
           null,
           [
-            _needsCard(context, needsFor(user.role, data), features),
+            // A new teacher without a class has nothing to do yet: say why, not "All caught up".
+            if (jInt(data, ['stats.classes']) == 0)
+              Padding(
+                key: const Key('teacher-no-class'),
+                padding: const EdgeInsets.only(top: 14),
+                child: HintStrip(context.tr('No class has been assigned to you yet. Please ask the school office.'), tone: Tone.info),
+              )
+            else
+              _needsCard(context, needsFor(user.role, data), features),
             ..._tiles(context, sections, primary: true, badges: badges),
             TodayCards(key: const ValueKey('today-cards'), features: features, role: 'TEACHER'),
             if (classes.isNotEmpty) ...[
@@ -789,6 +833,7 @@ class _PrincipalDashboard extends StatelessWidget {
           [
             _needsCard(context, needsFor(user.role, data), features),
             ..._tiles(context, sections, primary: true),
+            if (data['counts'] is! Map || jInt(data, ['counts.students']) > 0) ...[
             SectionTitle(context.tr('Attendance today')),
             AppCard(
               key: const Key('attendance-today'),
@@ -808,6 +853,7 @@ class _PrincipalDashboard extends StatelessWidget {
                 ),
               ]),
             ),
+            ],
             SectionTitle(context.tr('School in numbers')),
             StatGrid([
               StatTile(

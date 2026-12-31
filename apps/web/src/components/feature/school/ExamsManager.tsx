@@ -17,6 +17,7 @@ import { AreaIcon } from "@/components/ui/area-icon";
 import { ChipGroup } from "@/components/ui/chips";
 import { Pagination } from "@/components/ui/pagination";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
+import { NeedFirst } from "@/components/feature/school/SchoolSetup";
 import { MenuItem, MenuSeparator, RowMenu } from "@/components/feature/school/RowMenu";
 import { Modal } from "@/components/ui/dialog";
 import { Field, FormError, FormGrid } from "@/components/ui/field";
@@ -44,7 +45,7 @@ export function ExamsManager() {
   const f = useFormat();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
-  const { classOptions } = useClasses();
+  const { classOptions, data: classesLoaded } = useClasses();
   const [classId, setClassId] = useState("");
   const [page, setPage] = useState(1);
   const q = useApi<unknown>(E.exams.list, { classId: classId || undefined, page, limit: 60 });
@@ -114,6 +115,9 @@ export function ExamsManager() {
         </div>
       ) : rows.length === 0 ? (
         <div className="surface p-5">
+          {classesLoaded && classOptions.length === 0 ? (
+            <NeedFirst body={t("setup.needClassExam")} links={[{ to: "classes", label: t("setup.goClasses") }]} />
+          ) : (
           <EmptyState
             title={t("school.exams.none")}
             description={t("school.exams.noneBody")}
@@ -123,6 +127,7 @@ export function ExamsManager() {
               </Button>
             }
           />
+          )}
         </div>
       ) : (
         <div className="grid items-start gap-5 xl:grid-cols-2" data-testid="exam-groups">

@@ -32,13 +32,18 @@ export const SHARED_PREFIXES = ["notifications", "messages", "notices", "offers"
  */
 export const NARROW_ROLES: readonly Role[] = ["DRIVER", "ALUMNI"];
 export const NARROW_SHARED_PREFIXES = ["notifications", "profile"];
+/**
+ * The platform's own staff belong to no school: school chat, the school noticeboard, the offers
+ * shown to schools and school payments answer them with "not allowed". They keep notifications and profile.
+ */
+const NO_SCHOOL_PAGES: readonly Role[] = [...NARROW_ROLES, "SUPER_ADMIN"];
 
 /** True when a signed-in role may not open this pathname (it belongs to another area). */
 export function isForeignPath(role: Role, pathname: string): boolean {
   const seg = pathname.split("/").filter(Boolean)[0] ?? "";
   const owner = ROLE_PREFIX[seg] ?? null;
   if (owner) return owner !== role;
-  if (NARROW_ROLES.includes(role)) return SHARED_PREFIXES.includes(seg) && !NARROW_SHARED_PREFIXES.includes(seg);
+  if (NO_SCHOOL_PAGES.includes(role)) return SHARED_PREFIXES.includes(seg) && !NARROW_SHARED_PREFIXES.includes(seg);
   return false;
 }
 

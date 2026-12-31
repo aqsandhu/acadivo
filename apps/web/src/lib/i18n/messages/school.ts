@@ -42,7 +42,7 @@ export const school = {
     actOpen: ["Open", "کھولیں"],
     actRead: ["Read", "پڑھیں"],
     tileCollect: ["Collect fee", "فیس وصول کریں"],
-    tileSend: ["Send message", "پیغام بھیجیں"],
+    tileSend: ["Send notification", "اطلاع بھیجیں"],
     tileNotice: ["Post notice", "نوٹس لگائیں"],
     tileAttendance: ["Attendance", "حاضری"],
     tileStudents: ["Students", "طلبہ"],
@@ -481,7 +481,7 @@ export const school = {
     nextSeen: ["students and parents can see them now", "اب طلبہ اور والدین انہیں دیکھ سکتے ہیں"],
   },
   reports: {
-    title: ["School reports", "ادارے کی رپورٹس"],
+    title: ["Reports", "رپورٹس"],
     subtitle: ["Attendance, results, unpaid fees and what teachers are doing.", "حاضری، نتائج، باقی فیس اور اساتذہ کا کام۔"],
     attendanceSubtitle: ["Whole-school attendance by day, class and student.", "پورے ادارے کی حاضری — دن، کلاس اور طالب علم کے لحاظ سے۔"],
     activitySubtitle: ["How actively each teacher marks attendance, posts and checks homework and answers questions.", "ہر استاد حاضری، ہوم ورک اور سوالات کے جوابات میں کتنا سرگرم ہے۔"],
