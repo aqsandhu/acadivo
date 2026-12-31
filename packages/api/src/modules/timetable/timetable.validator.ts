@@ -24,12 +24,12 @@ const entryShape = {
 
 const timeOrder = (b: { startTime?: string; endTime?: string }) => !b.startTime || !b.endTime || b.startTime < b.endTime;
 
-export const scheduleSchema = z.object(entryShape).refine(timeOrder, { message: "startTime must be before endTime", path: ["endTime"] });
+export const scheduleSchema = z.object(entryShape).refine(timeOrder, { message: "The period must end after it starts", path: ["endTime"] });
 
 export const updateScheduleSchema = z
   .object(Object.fromEntries(Object.entries(entryShape).map(([k, v]) => [k, (v as z.ZodTypeAny).optional()])) as any)
   .refine((b: any) => Object.keys(b).length > 0, { message: "Nothing to update" })
-  .refine(timeOrder, { message: "startTime must be before endTime", path: ["endTime"] });
+  .refine(timeOrder, { message: "The period must end after it starts", path: ["endTime"] });
 
 export const bulkSchema = z.object({
   mode: z.enum(["append", "replace"]).default("append"),

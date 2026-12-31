@@ -142,7 +142,12 @@ export async function listPayments(q: ListPaymentsQuery) {
   if (q.method) where.method = q.method;
   if (q.status) where.status = q.status;
   if (q.tenantId) where.tenantId = q.tenantId;
-  if (q.from || q.to) where.createdAt = { ...(q.from ? { gte: q.from } : {}), ...(q.to ? { lte: q.to } : {}) };
+  if (q.from || q.to) {
+    // The ledger shows the day the money was paid ("Paid on"), so the dates filter by that day; a payment
+    // without one (an online payment still waiting) goes by the day it was started.
+    const range = { ...(q.from ? { gte: q.from } : {}), ...(q.to ? { lte: q.to } : {}) };
+    where.AND = [{ OR: [{ paidAt: range }, { paidAt: null, createdAt: range }] }];
+  }
   if (q.q) {
     const term = q.q.trim();
     const tenants = await prisma.tenant.findMany({

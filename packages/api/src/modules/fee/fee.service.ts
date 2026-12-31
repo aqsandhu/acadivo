@@ -155,7 +155,54 @@ export async function refreshOverdueStatuses(tenantId: string, date: Date | stri
     where: { tenantId, isDeleted: false, status: { in: ["UNPAID", "PARTIAL"] }, dueDate: { lt: today } },
     data: { status: "OVERDUE" },
   });
+  await accrueLateFees(tenantId, today);
   return res.count;
+}
+
+export const LATE_FEE_PREFIX = "Late fee";
+
+/** Late fee owed on a bill: days late × the fee head's rate, never more than the fee itself. */
+export function lateFeeFor(amount: number, perDay: number, dueDate: Date, today: Date): { days: number; fine: number } {
+  const days = Math.max(0, daysBetween(toDateOnly(dueDate), today));
+  if (!(perDay > 0) || days === 0) return { days, fine: 0 };
+  return { days, fine: money(Math.min(amount, days * perDay)) };
+}
+
+/**
+ * Add the fee head's "late fee per day" to bills that are past their due date and still have a
+ * balance. The fine grows daily until the bill is paid (capped at the fee itself). A fine typed
+ * in by hand (any other fine reason) is left alone, and so are bills on an instalment plan.
+ */
+export async function accrueLateFees(tenantId: string, date: Date | string = todayDateOnly()): Promise<number> {
+  const today = toDateOnly(date);
+  const rows = await prisma.feeRecord.findMany({
+    where: {
+      tenantId,
+      isDeleted: false,
+      status: { notIn: ["PAID", "WAIVED"] },
+      balance: { gt: 0 },
+      dueDate: { lt: today },
+      feeStructure: { lateFeePerDay: { gt: 0 } },
+      installments: { none: { isDeleted: false } },
+    },
+    select: { id: true, amount: true, discountAmount: true, fineAmount: true, fineReason: true, paidAmount: true, dueDate: true, status: true, feeStructure: { select: { lateFeePerDay: true } } },
+  });
+  let changed = 0;
+  for (const r of rows) {
+    if (num(r.fineAmount) > 0 && !(r.fineReason ?? "").startsWith(LATE_FEE_PREFIX)) continue; // manual fine
+    const perDay = num(r.feeStructure.lateFeePerDay);
+    const { days, fine } = lateFeeFor(num(r.amount), perDay, r.dueDate, today);
+    if (fine === num(r.fineAmount)) continue;
+    const finalAmount = money(num(r.amount) - num(r.discountAmount) + fine);
+    const balance = money(finalAmount - num(r.paidAmount));
+    if (balance <= 0) continue;
+    await prisma.feeRecord.update({
+      where: { id: r.id },
+      data: { fineAmount: fine, fineReason: `${LATE_FEE_PREFIX}: ${days} days x Rs ${perDay}`, finalAmount, balance, status: computeStatus(finalAmount, num(r.paidAmount), r.dueDate, r.status, today) },
+    });
+    changed++;
+  }
+  return changed;
 }
 
 async function notifyStudentAndParents(tenantId: string, studentId: string, n: { template: TemplateRef; type: "FEE_DUE"; priority?: "LOW" | "NORMAL" | "HIGH"; senderId?: string; data: Record<string, unknown> }) {
@@ -181,6 +228,12 @@ export interface StructureInput {
 export async function createStructure(actor: Actor, input: StructureInput) {
   requireStaff(actor);
   if (input.classId) await assertClassSection(actor.tenantId, input.classId);
+  // The same name for the same class and year would give two heads nobody can tell apart.
+  const twin = await prisma.feeStructure.findFirst({
+    where: { tenantId: actor.tenantId, isDeleted: false, classId: input.classId ?? null, academicYear: input.academicYear, name: { equals: input.name, mode: "insensitive" } },
+    select: { id: true },
+  });
+  if (twin) throw ApiError.conflict("A fee head with this name already exists for this class and year", "FEE_STRUCTURE_EXISTS");
   const s = await prisma.feeStructure.create({
     data: {
       tenantId: actor.tenantId,
@@ -252,8 +305,12 @@ export async function updateStructure(actor: Actor, id: string, input: Partial<S
   return formatStructure(s);
 }
 
-export async function deleteStructure(actor: Actor, id: string) {
+export async function deleteStructure(actor: Actor, id: string, opts: { force?: boolean } = {}) {
   await getStructure(actor, id);
+  if (!opts.force) {
+    const bills = await prisma.feeRecord.count({ where: { tenantId: actor.tenantId, feeStructureId: id, isDeleted: false } });
+    if (bills > 0) throw new ApiError(`This fee head already has ${bills} fee bills`, 409, true, "FEE_STRUCTURE_IN_USE", { bills });
+  }
   await prisma.feeStructure.update({ where: { id }, data: { isActive: false, isDeleted: true, deletedAt: new Date(), updatedBy: actor.userId } });
   return { id, deleted: true };
 }
@@ -267,6 +324,10 @@ function discountValue(d: DiscountRow, base: number): number {
 }
 
 async function applicableDiscounts(tenantId: string, studentId: string, feeStructureId: string, on: Date) {
+  // A bill made today for an earlier due date (late billing) still gets a discount that is
+  // already in force today; the expiry is judged against the bill's own due date.
+  const today = todayDateOnly();
+  const startedBy = on.getTime() < today.getTime() ? today : on;
   return prisma.feeDiscount.findMany({
     where: {
       tenantId,
@@ -274,7 +335,7 @@ async function applicableDiscounts(tenantId: string, studentId: string, feeStruc
       isActive: true,
       isDeleted: false,
       OR: [{ feeStructureId }, { feeStructureId: null }],
-      effectiveDate: { lte: on },
+      effectiveDate: { lte: startedBy },
       AND: [{ OR: [{ expiryDate: null }, { expiryDate: { gte: on } }] }],
     },
   });
@@ -455,6 +516,24 @@ function defaultPeriod(frequency: FeeFrequency, due: Date, academicYear: string)
   }
 }
 
+const PERIOD_FORMAT: Partial<Record<FeeFrequency, { re: RegExp; example: string }>> = {
+  MONTHLY: { re: /^\d{4}-(0[1-9]|1[0-2])$/, example: "2026-12" },
+  QUARTERLY: { re: /^\d{4}-Q[1-4]$/, example: "2026-Q4" },
+  SEMESTERLY: { re: /^\d{4}-H[12]$/, example: "2026-H2" },
+  YEARLY: { re: /^\d{4}-\d{4}$/, example: "2026-2027" },
+};
+
+/**
+ * One bill per student, fee head and period: so the period must be written one way only
+ * (a free-text period would let the same month be billed twice). One-time fees keep a free label.
+ */
+export function assertPeriod(frequency: FeeFrequency, period: string) {
+  const f = PERIOD_FORMAT[frequency];
+  if (f && !f.re.test(period)) {
+    throw new ApiError(`Write the period like ${f.example}`, 400, true, "INVALID_PERIOD", { example: f.example, frequency });
+  }
+}
+
 export interface GenerateInput {
   feeStructureId: string;
   dueDate: string;
@@ -473,6 +552,7 @@ export async function generateRecords(actor: Actor, input: GenerateInput) {
   if (!structure.isActive) throw ApiError.badRequest("This fee structure is inactive", "FEE_STRUCTURE_INACTIVE");
   const dueDate = toDateOnly(input.dueDate);
   const period = input.period ?? defaultPeriod(structure.frequency, dueDate, structure.academicYear);
+  assertPeriod(structure.frequency, period);
 
   const classId = input.classId ?? structure.classId ?? undefined;
   if (input.classId && structure.classId && input.classId !== structure.classId) throw ApiError.badRequest("This fee structure belongs to another class", "CLASS_MISMATCH");
@@ -993,7 +1073,7 @@ export async function listPayments(actor: Actor, f: { studentId?: string; feeRec
     prisma.feePayment.findMany({
       where,
       include: { feeRecord: { select: { id: true, period: true, feeStructure: { select: { name: true, feeType: true } }, student: recordInclude.student } } },
-      orderBy: { paidAt: "desc" },
+      orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
       skip: (f.page - 1) * f.limit,
       take: f.limit,
     }),
@@ -1033,6 +1113,9 @@ export async function getReceipt(actor: Actor, paymentId: string): Promise<Recei
     method: METHOD_LABEL[p.method],
     transactionId: p.transactionId,
     amount: num(p.amount),
+    feeAmount: num(r.amount),
+    discount: num(r.discountAmount),
+    fine: num(r.fineAmount),
     feeTotal: num(r.finalAmount),
     paidToDate: num(r.paidAmount),
     balance: num(r.balance),
@@ -1418,6 +1501,55 @@ export async function sendFeeDueReminders(tenantId: string, date: Date | string 
   }
   await prisma.feeRecord.updateMany({ where: { id: { in: records.map((r) => r.id) } }, data: { notifiedAt: new Date() } });
   return { reminded: students.size, records: records.length, notifications };
+}
+
+/**
+ * "Remind everyone" pressed by the office: one notice per family that is late with a fee
+ * (optionally one class), with the amount that is overdue, the office's own words if they
+ * wrote some, and an SMS when asked for. Unlike the daily job it never skips a family
+ * because it was reminded recently: the office decided to send it now.
+ */
+export async function remindDefaultersNow(actor: Actor, input: { classId?: string; message?: string; sms?: boolean }): Promise<{ reminded: number; records: number; notifications: number }> {
+  requireStaff(actor);
+  const today = todayDateOnly();
+  await refreshOverdueStatuses(actor.tenantId, today);
+  const where: Prisma.FeeRecordWhereInput = {
+    tenantId: actor.tenantId,
+    isDeleted: false,
+    status: { notIn: ["PAID", "WAIVED"] },
+    balance: { gt: 0 },
+    dueDate: { lt: today },
+    ...(input.classId ? { student: { classId: input.classId } } : {}),
+  };
+  const groups = await prisma.feeRecord.groupBy({ by: ["studentId"], where, _sum: { balance: true }, _count: { _all: true } });
+  if (!groups.length) return { reminded: 0, records: 0, notifications: 0 };
+  const studentIds = groups.map((g) => g.studentId);
+  const [parents, names] = await Promise.all([
+    getParentsByStudent(actor.tenantId, studentIds),
+    prisma.user.findMany({ where: { tenantId: actor.tenantId, id: { in: studentIds } }, select: { id: true, firstName: true, lastName: true } }),
+  ]);
+  const nameOf = new Map(names.map((u) => [u.id, `${u.firstName} ${u.lastName}`.trim()]));
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { sendNotification } = require("../school-admin/notify.adapter") as typeof import("../school-admin/notify.adapter");
+  let notifications = 0;
+  let records = 0;
+  for (const g of groups) {
+    const amount = money(num(g._sum.balance));
+    records += g._count._all;
+    const res = await sendNotification({
+      tenantId: actor.tenantId,
+      userIds: [g.studentId, ...(parents.get(g.studentId) ?? [])],
+      template: tpl("fee.overdueNotice", { amount, child: nameOf.get(g.studentId) ?? null, message: input.message || null }),
+      type: "FEE_DUE",
+      priority: "HIGH",
+      senderId: actor.userId,
+      sms: !!input.sms,
+      data: { kind: "fee-reminder", studentId: g.studentId, outstanding: amount, overdue: true },
+    });
+    notifications += res.delivered;
+  }
+  await prisma.feeRecord.updateMany({ where, data: { notifiedAt: new Date() } });
+  return { reminded: groups.length, records, notifications };
 }
 
 /** Administration nudges one student/parent about a specific fee right now. */

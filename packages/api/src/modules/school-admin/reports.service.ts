@@ -85,7 +85,12 @@ export async function dashboard(actor: Actor) {
           (await prisma.attendance.groupBy({ by: ["sectionId"], where: { tenantId, date: { gte: today, lt: new Date(today.getTime() + DAY) }, section: { students: { some: { status: "ACTIVE" } } } } })).length
       ),
     },
-    fees: { pendingRecords: feeDue._count._all, pendingAmount: Number(feeDue._sum.balance ?? 0) },
+    fees: {
+      pendingRecords: feeDue._count._all,
+      // One student can have several unpaid bills: "n students have not paid" must count students, not bills.
+      pendingStudents: (await prisma.feeRecord.groupBy({ by: ["studentId"], where: { tenantId, status: { in: ["UNPAID", "PARTIAL", "OVERDUE"] } } })).length,
+      pendingAmount: Number(feeDue._sum.balance ?? 0),
+    },
     noticeboard: { pinned },
     accounts: { locked: lockedUsers, awaitingPasswordSetup: pendingSetup },
   };
@@ -146,6 +151,8 @@ export async function attendanceReport(actor: Actor, q: RangeQuery) {
         className: secMap.get(sectionId)?.class.name ?? null,
         records: e.total,
         absences: e.absent,
+        /** Present or late: "on leave" is neither absent nor present, so it must not be counted as present. */
+        attended: e.attended,
         attendancePercentage: pct(e.attended, e.total),
       }))
       .sort((a, b) => (a.attendancePercentage ?? 0) - (b.attendancePercentage ?? 0)),
@@ -156,6 +163,11 @@ export async function attendanceReport(actor: Actor, q: RangeQuery) {
 // ────────────────────────────────────────────────
 // Academic performance
 // ────────────────────────────────────────────────
+
+/** A student has passed when the average reaches the pass mark and (where the scheme says so) no single mark is below it. */
+export function passedOverall(average: number | null, failedAMark: boolean, passPercentage: number): boolean {
+  return (average ?? 0) >= passPercentage && !failedAMark;
+}
 
 export async function performanceReport(actor: Actor, q: RangeQuery) {
   const where: Prisma.MarkWhereInput = {
@@ -191,8 +203,13 @@ export async function performanceReport(actor: Actor, q: RangeQuery) {
   const round = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10);
   // Pass mark comes from the administration's grading formula, never a hard-coded 33%.
   const scheme = await getActiveScheme(actor.tenantId, q.academicYear);
+  // "Must pass every subject": one mark under the pass mark fails the student, even with a passing average
+  // (the same rule the compiled result uses), so a school with F grades is never shown as "100% passed".
+  const failedAMark = scheme.requirePassInEachSubject
+    ? new Set((await prisma.mark.groupBy({ by: ["studentId"], where: { ...where, percentage: { lt: scheme.passPercentage } } })).map((m) => m.studentId))
+    : new Set<string>();
   return {
-    overall: { marksEntered: overall._count._all, averagePercentage: round(overall._avg.percentage), passRate: pct(ranked.filter((s) => (s._avg.percentage ?? 0) >= scheme.passPercentage).length, ranked.length) },
+    overall: { marksEntered: overall._count._all, averagePercentage: round(overall._avg.percentage), passRate: pct(ranked.filter((s) => passedOverall(s._avg.percentage, failedAMark.has(s.studentId), scheme.passPercentage)).length, ranked.length) },
     byClass: byClass.map((c) => ({ classId: c.classId, className: classes.find((x) => x.id === c.classId)?.name ?? null, averagePercentage: round(c._avg.percentage), marksEntered: c._count._all })),
     bySubject: bySubject.map((s) => ({ subjectId: s.subjectId, subject: subjects.find((x) => x.id === s.subjectId) ?? null, averagePercentage: round(s._avg.percentage), marksEntered: s._count._all })),
     gradeDistribution: byGrade.map((g) => ({ grade: g.grade, count: g._count._all })),

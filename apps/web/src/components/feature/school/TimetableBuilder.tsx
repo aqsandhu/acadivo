@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CalendarDays, Plus, Printer, Trash2 } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
@@ -11,7 +11,8 @@ import { useClasses, useSubjects, useTeachersList } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { currentAcademicYear } from "@/lib/utils";
 import { ClassSectionPicker } from "@/components/feature/ClassSectionPicker";
-import { normalizeEntries, TimetableGrid } from "@/components/feature/TimetableGrid";
+import { normalizeEntries, TimetableGrid, weekColumns } from "@/components/feature/TimetableGrid";
+import { useSchoolDays } from "@/components/feature/school/SchoolToday";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
 import { Field, FormError, FormGrid } from "@/components/ui/field";
@@ -26,7 +27,7 @@ import { useToast } from "@/components/ui/toaster";
 import { shown } from "@/lib/i18n/names";
 
 type View = "class" | "school";
-const WEEK = [1, 2, 3, 4, 5, 6];
+const DEFAULT_WEEK = [1, 2, 3, 4, 5, 6];
 
 /**
  * Timetable builder shared by administration and the principal.
@@ -34,6 +35,7 @@ const WEEK = [1, 2, 3, 4, 5, 6];
  * Saving is refused by the API on a clash; the clash lines are shown in the form.
  */
 export function TimetableBuilder() {
+  const schoolDays = useSchoolDays();
   const { t } = useI18n();
   const { classes } = useClasses();
   const [view, setView] = useState<View>("class");
@@ -107,6 +109,7 @@ export function TimetableBuilder() {
               <ErrorState error={q.error} onRetry={() => void q.reload()} />
             ) : (
               <TimetableGrid
+                days={schoolDays}
                 entries={entries}
                 onAdd={(dayOfWeek, periodNumber) => {
                   const prev = entries.filter((e) => Number(e.periodNumber) === periodNumber)[0];
@@ -170,7 +173,10 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
   const { t, tx } = useI18n();
   const { classes, initialLoading: classesLoading } = useClasses();
   const today = new Date().getDay();
-  const [day, setDay] = useState(WEEK.includes(today) ? today : 1);
+  // The school's own working days (Settings), not a fixed Monday to Saturday.
+  const schoolDays = useSchoolDays();
+  const WEEK = useMemo(() => weekColumns(schoolDays, []), [schoolDays]);
+  const [day, setDay] = useState(DEFAULT_WEEK.includes(today) ? today : 1);
   const [chosen, setChosen] = useState(false);
   const [tried, setTried] = useState(0);
   const q = useApi<unknown>(E.timetable.list, { dayOfWeek: day });
@@ -180,7 +186,7 @@ function WholeSchool({ onEdit }: { onEdit: (entry: Rec, classId: string, section
     if (chosen || q.loading || q.error || !q.data || entries.length > 0 || tried >= WEEK.length - 1) return;
     setTried((n) => n + 1);
     setDay((d) => WEEK[(WEEK.indexOf(d) + 1) % WEEK.length]!);
-  }, [chosen, q.loading, q.error, q.data, entries.length, tried]);
+  }, [chosen, q.loading, q.error, q.data, entries.length, tried, WEEK]);
   const rows = classes.flatMap((c) => c.sections.map((s) => ({ classId: c.id, sectionId: s.id, label: shown.clsSec(c.name, s.name) })));
   const periods = Array.from({ length: Math.max(8, ...entries.map((e) => Number(e.periodNumber) || 0)) }, (_, i) => i + 1);
   const ofSection = (sid: string) => entries.filter((e) => String(e.sectionId ?? e.section?.id) === sid);

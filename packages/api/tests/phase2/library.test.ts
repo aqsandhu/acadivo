@@ -36,6 +36,19 @@ describe("library", () => {
       copies = res.body.data.copies;
     });
 
+    it("one ISBN is one book; copies added later keep the price and shelf of the book's copies", async () => {
+      const dup = await as(S.admin).post("/books", { title: "Another title, same ISBN", isbn: "9789694160016", copies: 1 });
+      expect(dup.status).toBe(409);
+      expect(dup.body.error.code).toBe("ISBN_EXISTS");
+      const scratch = (await as(S.admin).post("/books", { title: "Scratch copies", shelfLocation: "Z-9", copies: 1, copyPrice: 450 })).body.data;
+      const more = await as(S.admin).post(`/books/${scratch.id}/copies`, { count: 2 });
+      expect(more.status).toBe(201);
+      expect(more.body.data.book.copies).toHaveLength(3);
+      expect(more.body.data.book.copies.map((c: any) => Number(c.price))).toEqual([450, 450, 450]);
+      expect((await as(S.admin).post(`/books/${scratch.id}/copies`, { count: 0 })).status).toBe(400);
+      expect((await as(S.admin).del(`/books/${scratch.id}`)).status).toBe(200);
+    });
+
     it("rejects bad input (no title, javascript: cover)", async () => {
       expect((await as(S.admin).post("/books", { author: "x" })).status).toBe(400);
       expect((await as(S.admin).post("/books", { title: "X", coverImageUrl: "javascript:alert(1)" })).status).toBe(400);
@@ -195,6 +208,9 @@ describe("library", () => {
       expect(record).toMatchObject({ studentId: S.s1.id, tenantId: S.tenantId });
       expect(Number(record.finalAmount)).toBe(100);
       expect(record.feeStructure.feeType).toBe("LIBRARY");
+      // the bill is named after the book, never after an internal id
+      expect(record.remarks).toMatch(/^Library fine: /);
+      expect(record.remarks).not.toContain(loanId);
       // the parent sees it among the child's fees
       const fees = await request(app).get(`/api/v1/fee/student/${S.s1.id}`).set(auth(S.parent1));
       expect(JSON.stringify(fees.body)).toContain(record.id);
@@ -312,6 +328,12 @@ describe("library", () => {
     it("reports for staff and librarians, refused to students and plain teachers", async () => {
       const sum = await as(S.admin).get("/reports/summary");
       expect(sum.body.data).toMatchObject({ lost: 1, damaged: 1 });
+      // "collected" is cash taken at the desk; fines moved to the fee record are shown apart
+      const paid = await prisma.libraryLoan.aggregate({ where: { tenantId: S.tenantId, fineStatus: "PAID" }, _sum: { fineAmount: true } });
+      const toFees = await prisma.libraryLoan.aggregate({ where: { tenantId: S.tenantId, fineStatus: "CHARGED_TO_FEE" }, _sum: { fineAmount: true } });
+      expect(sum.body.data.finesCollected).toBe(Number(paid._sum.fineAmount ?? 0));
+      expect(sum.body.data.finesAddedToFees).toBe(Number(toFees._sum.fineAmount ?? 0));
+      expect(sum.body.data.finesAddedToFees).toBeGreaterThan(0);
       expect(sum.body.data.overdue).toBeGreaterThanOrEqual(1);
       const top = await as(S.otherTeacher).get("/reports/most-borrowed?limit=5");
       expect(top.body.data[0].loans).toBeGreaterThanOrEqual(2);
@@ -325,6 +347,20 @@ describe("library", () => {
       // removing the duty takes the desk away again
       expect((await as(S.admin).del(`/librarians/${S.otherTeacher.id}`)).status).toBe(200);
       expect((await as(S.otherTeacher).get("/reports/summary")).status).toBe(403);
+    });
+
+    it("the reader is told when the desk cancels their reservation, not when they cancel it themselves", async () => {
+      const b = (await as(S.admin).post("/books", { title: "Desk cancels", copies: 1 })).body.data;
+      await as(S.admin).post("/loans", { copyId: b.copies[0].id, borrowerId: S.classTeacher.id });
+      const own = (await as(S.s2).post("/holds", { bookId: b.id })).body.data;
+      notifyLog.length = 0;
+      expect((await as(S.s2).del(`/holds/${own.id}`)).status).toBe(200);
+      expect(notifyLog.some((n) => n.title === "Reservation cancelled")).toBe(false);
+      const again = (await as(S.s2).post("/holds", { bookId: b.id })).body.data;
+      expect((await as(S.admin).del(`/holds/${again.id}`)).status).toBe(200);
+      const told = notifyLog.find((n) => n.title === "Reservation cancelled");
+      expect(told?.userIds).toContain(S.s2.id);
+      expect(told?.userIds).toContain(S.parent2.id);
     });
 
     it("another school can neither see nor touch this school's catalogue or loans", async () => {

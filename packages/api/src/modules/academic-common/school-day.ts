@@ -96,6 +96,15 @@ export function schoolDayFor(dateKey: string, rawSchoolDays?: string | null, hol
   };
 }
 
+/** The school-day facts of any calendar day (YYYY-MM-DD), past days included: for "why is this day empty?". */
+export async function schoolDayInfoOn(tenantId: string, dateKey: string): Promise<SchoolDayInfo> {
+  const [setting, holidays] = await Promise.all([
+    prisma.setting.findFirst({ where: { tenantId, key: SCHOOL_DAYS_KEY, isDeleted: false }, select: { value: true } }),
+    upcomingHolidays(tenantId, dateKey),
+  ]);
+  return schoolDayFor(dateKey, setting?.value, holidays);
+}
+
 /** A school's holidays that can still matter on or after `fromKey` (ended ones are left out). */
 export async function upcomingHolidays(tenantId: string, fromKey: string = schoolDateKey()): Promise<HolidaySpan[]> {
   const from = dateFromKey(fromKey);

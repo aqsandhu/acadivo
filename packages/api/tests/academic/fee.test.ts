@@ -1,6 +1,6 @@
 import { buildApp, makeSchool, School, auth, prisma, notificationsFor, pkDaysAgo, addSibling, FUser } from "./fixtures";
 import request from "supertest";
-import { sendFeeDueReminders, computeStatus } from "../../src/modules/fee/fee.service";
+import { sendFeeDueReminders, computeStatus, lateFeeFor } from "../../src/modules/fee/fee.service";
 
 const app = buildApp();
 let sc: School;
@@ -270,5 +270,83 @@ describe("Overdue, defaulters, reminders, summary", () => {
     expect(computeStatus(100, 40, past)).toBe("OVERDUE");
     expect(computeStatus(100, 0, future)).toBe("UNPAID");
     expect(computeStatus(100, 0, past, "WAIVED")).toBe("WAIVED");
+  });
+});
+
+// Faults met while using the fee screens (31 Dec 2026 feature test).
+describe("Fee screens: faults found by hand", () => {
+  let s: School;
+  let headId: string;
+  const post = (path: string, body: object, as?: FUser) => request(app).post(`/api/v1/fee${path}`).set(auth(as ?? s.admin)).send(body);
+
+  beforeAll(async () => {
+    s = await makeSchool();
+    const h = await post("/structures", { name: "Monthly Tuition", feeType: "TUITION", amount: 3000, frequency: "MONTHLY", lateFeePerDay: 50, classId: s.class1.id, academicYear: s.academicYear });
+    expect(h.status).toBe(201);
+    headId = h.body.data.id;
+  });
+
+  it("a second fee head with the same name, class and year is refused", async () => {
+    const twin = await post("/structures", { name: "monthly tuition", feeType: "TUITION", amount: 10, frequency: "MONTHLY", classId: s.class1.id, academicYear: s.academicYear });
+    expect(twin.status).toBe(409);
+    expect(twin.body.error.code).toBe("FEE_STRUCTURE_EXISTS");
+  });
+
+  it("the period must be written the one way its fee head allows (no second bill for the same month)", async () => {
+    const bad = await post("/records/generate", { feeStructureId: headId, dueDate: ahead(5), period: "garbage period!!" });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe("INVALID_PERIOD");
+  });
+
+  it("a discount given today is taken off a bill made today for an earlier due date; the late fee is added per day and capped", async () => {
+    const d = await post("/discounts", { studentId: s.s1.id, type: "FIXED", value: 500, category: "NEED_BASED" });
+    expect(d.status).toBe(201);
+    const g = await post("/records/generate", { feeStructureId: headId, dueDate: pkDaysAgo(10), notify: false });
+    expect(g.status).toBe(201);
+    const mine = g.body.data.records.find((r: any) => r.studentId === s.s1.id);
+    expect(mine).toMatchObject({ amount: 3000, discountAmount: 500, finalAmount: 2500 });
+
+    // Listing the bills (what the office screen does) brings the late fee up to date: 10 days x Rs 50.
+    const list = await request(app).get("/api/v1/fee/records").set(auth(s.admin));
+    const r1 = list.body.data.find((r: any) => r.id === mine.id);
+    expect(r1).toMatchObject({ fineAmount: 500, finalAmount: 3000, balance: 3000, status: "OVERDUE" });
+    const other2 = list.body.data.find((r: any) => r.studentId === s.s2.id && r.feeStructure.id === headId);
+    expect(other2).toMatchObject({ fineAmount: 500, finalAmount: 3500, balance: 3500 });
+    // Asking again the same day changes nothing.
+    const again = (await request(app).get("/api/v1/fee/records").set(auth(s.admin))).body.data.find((r: any) => r.id === mine.id);
+    expect(again.finalAmount).toBe(3000);
+
+    // Paid in full: the fine stops growing.
+    const pay = await post(`/records/${mine.id}/payments`, { amount: 3000, method: "CASH" });
+    expect(pay.status).toBe(201);
+    expect(pay.body.data.record).toMatchObject({ balance: 0, status: "PAID" });
+  });
+
+  it("late fee maths: nothing before the due date, never more than the fee", () => {
+    const due = new Date("2026-11-10T00:00:00Z");
+    expect(lateFeeFor(3000, 50, due, new Date("2026-11-10T00:00:00Z"))).toEqual({ days: 0, fine: 0 });
+    expect(lateFeeFor(3000, 50, due, new Date("2026-11-13T00:00:00Z"))).toEqual({ days: 3, fine: 150 });
+    expect(lateFeeFor(3000, 50, due, new Date("2027-11-10T00:00:00Z")).fine).toBe(3000);
+    expect(lateFeeFor(3000, 0, due, new Date("2026-12-31T00:00:00Z")).fine).toBe(0);
+  });
+
+  it("'Remind everyone' by hand reaches every late family with the office's own words", async () => {
+    const before = (await notificationsFor(s.parent3.id)).length;
+    const res = await post("/reminders/send", { everyone: true, message: "Please pay before Monday." });
+    expect(res.status).toBe(200);
+    expect(res.body.data.reminded).toBeGreaterThanOrEqual(1);
+    const after = await notificationsFor(s.parent3.id);
+    expect(after.length).toBe(before + 1);
+    expect(after.some((n) => n.body === "Please pay before Monday.")).toBe(true);
+  });
+
+  it("a fee head that already has bills is not deleted without a clear second yes", async () => {
+    const no = await request(app).delete(`/api/v1/fee/structures/${headId}`).set(auth(s.admin));
+    expect(no.status).toBe(409);
+    expect(no.body.error).toMatchObject({ code: "FEE_STRUCTURE_IN_USE" });
+    const yes = await request(app).delete(`/api/v1/fee/structures/${headId}?force=true`).set(auth(s.admin));
+    expect(yes.status).toBe(200);
+    // The bills stay.
+    expect(await prisma.feeRecord.count({ where: { tenantId: s.tenantId, feeStructureId: headId } })).toBeGreaterThan(0);
   });
 });

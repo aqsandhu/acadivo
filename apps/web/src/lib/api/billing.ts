@@ -287,7 +287,8 @@ export type AiProblem =
   /** Student AI: today's safety cap is used up (the soft daily limit never blocks). */
   | { kind: "dailyCap"; resetsAt: string | null }
   | { kind: "tooFast" }
-  | { kind: "unavailable" }
+  /** `notSetUp`: no AI provider is switched on for this server at all, so trying again will not help. */
+  | { kind: "unavailable"; notSetUp?: boolean }
   | { kind: "blocked" }
   | { kind: "other"; message: string };
 
@@ -311,7 +312,7 @@ export function aiProblemOf(err: unknown): AiProblem {
     case "RATE_LIMIT_EXCEEDED":
       return { kind: "tooFast" };
     case "AI_PROVIDER_UNAVAILABLE":
-      return { kind: "unavailable" };
+      return pickStr((err.details ?? {}) as Rec, "reason") === "NOT_CONFIGURED" ? { kind: "unavailable", notSetUp: true } : { kind: "unavailable" };
     case "AI_CONTENT_BLOCKED":
       return { kind: "blocked" };
   }

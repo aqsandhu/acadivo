@@ -41,6 +41,13 @@ type Tab = "live" | "vehicles" | "drivers" | "routes" | "students" | "trips" | "
 const tripTone = (s: string): Tone => (s === "ACTIVE" ? "success" : s === "COMPLETED" ? "neutral" : "warning");
 const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
 
+/** True when the "licence valid until" date has passed (the school should not send this driver out). */
+export function licenceExpired(value: unknown, now: Date = new Date()): boolean {
+  const day = typeof value === "string" ? value.slice(0, 10) : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  return day < `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
 export function TransportStaff() {
   const { t } = useI18n();
   const [tab, setTab] = useState<Tab>("live");
@@ -475,7 +482,13 @@ function DriversTab() {
             ),
           },
           { key: "phone", header: t("common.phone"), cell: (r) => <span className="ltr-nums">{str(r.phone)}</span> },
-          { key: "license", header: t("transport.driver.license"), mobileHidden: true, cell: (r) => str(r.licenseNumber) || "—" },
+          { key: "license", header: t("transport.driver.license"), mobileHidden: true, cell: (r) => (
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                {str(r.licenseNumber) || "—"}
+                {licenceExpired(r.licenseExpiry) && <Badge tone="danger">{t("transport.driver.licenseExpired")}</Badge>}
+              </span>
+            ),
+          },
           { key: "vehicles", header: t("transport.driver.vehicles"), mobileHidden: true, cell: (r) => asList<Rec>(r.vehicles).map((v) => str(v.plateNumber)).join(", ") || "—" },
           {
             key: "status",
@@ -582,7 +595,7 @@ function DriverForm({ driver, onClose }: { driver: Rec | null; onClose: () => vo
           <Field label={t("transport.driver.license")} optional error={m.fieldErrors.licenseNumber}>
             <Input dir="ltr" value={form.licenseNumber} onChange={set("licenseNumber")} maxLength={40} />
           </Field>
-          <Field label={t("transport.driver.licenseExpiry")} optional error={m.fieldErrors.licenseExpiry}>
+          <Field label={t("transport.driver.licenseExpiry")} optional error={m.fieldErrors.licenseExpiry} hint={licenceExpired(form.licenseExpiry) ? t("transport.driver.licenseExpiredHint") : undefined}>
             <DateField value={form.licenseExpiry} onChange={set("licenseExpiry")} />
           </Field>
         </FormGrid>
@@ -631,8 +644,8 @@ function RoutesTab() {
         columns={[
           { key: "name", header: t("transport.route.name"), primary: true, cell: (r) => <span className="font-medium">{str(r.name)}</span> },
           { key: "vehicle", header: t("transport.route.vehicle"), cell: (r) => str((r.vehicle as Rec | null)?.plateNumber) || <span className="text-muted-foreground">{t("transport.route.noVehicle")}</span> },
-          { key: "stops", header: t("transport.route.stops"), cell: (r) => t("transport.route.stopCount", { n: asList(r.stops).length }) },
-          { key: "students", header: t("transport.tabs.students"), cell: (r) => t("transport.route.students", { n: Number(r.students ?? 0) }) },
+          { key: "stops", header: t("transport.route.stops"), cell: (r) => t(asList(r.stops).length === 1 ? "transport.route.stopCountOne" : "transport.route.stopCount", { n: asList(r.stops).length }) },
+          { key: "students", header: t("transport.tabs.students"), cell: (r) => t(Number(r.students ?? 0) === 1 ? "transport.route.studentsOne" : "transport.route.students", { n: Number(r.students ?? 0) }) },
           { key: "fee", header: t("transport.route.fee"), mobileHidden: true, cell: (r) => str((r.fee as Rec | null)?.name) || "—" },
           {
             key: "actions",

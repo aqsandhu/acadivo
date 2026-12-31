@@ -52,7 +52,7 @@ export const gradeBandSchema = z
   })
   .refine((b) => b.maxPercentage >= b.minPercentage, { message: "maxPercentage must be >= minPercentage" });
 
-/** Bands must not overlap and must cover 0% (so every percentage gets a grade). */
+/** Bands must not overlap, must leave no gap and must cover 0% to 100% (so every percentage gets a grade). */
 export function validateBands(bands: GradeBand[]): string | null {
   const sorted = [...bands].sort((a, b) => a.minPercentage - b.minPercentage);
   if (sorted.length === 0) return "At least one grade band is required";
@@ -63,6 +63,11 @@ export function validateBands(bands: GradeBand[]): string | null {
     names.add(sorted[i].grade);
     if (i > 0 && sorted[i].minPercentage <= sorted[i - 1].maxPercentage) {
       return `Grade bands '${sorted[i - 1].grade}' and '${sorted[i].grade}' overlap`;
+    }
+    // A hole between two bands (F ends at 32.99, D starts at 40) leaves those marks with no grade at all.
+    // Up to one whole mark apart is the same band edge written in whole numbers (79 then 80).
+    if (i > 0 && sorted[i].minPercentage - sorted[i - 1].maxPercentage > 1) {
+      return `Grade bands '${sorted[i - 1].grade}' and '${sorted[i].grade}' leave a gap`;
     }
   }
   if (sorted[sorted.length - 1].maxPercentage < 100) return "Grade bands must reach 100%";

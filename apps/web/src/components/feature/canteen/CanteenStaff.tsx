@@ -1,6 +1,6 @@
 "use client";
 /** Canteen counter for the principal, administration and canteen-manager staff. */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BarChart3, ChefHat, CheckCheck, ChevronDown, Pencil, Plus, Receipt, Trash2, UtensilsCrossed, Wallet } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
@@ -49,6 +49,23 @@ export function CanteenOrdersDesk() {
   const [page, setPage] = useState(1);
   const prep = useApi<Rec>(E.canteen.prep, { date });
   const orders = useApi<Rec[]>(E.canteen.orders, { date, status: status || undefined, page, limit: 50 });
+  // The board says new orders appear by themselves: look again every 20 seconds while the
+  // page is in front (a hidden tab does not poll; it catches up when it is opened again).
+  const boardRef = useRef({ orders, prep });
+  boardRef.current = { orders, prep };
+  useEffect(() => {
+    const look = () => {
+      if (document.visibilityState !== "visible") return;
+      void boardRef.current.orders.reload();
+      void boardRef.current.prep.reload();
+    };
+    const timer = window.setInterval(look, 20_000);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, []);
   const move = useMutation((id: string, to: string) => api.patch(E.canteen.orderStatus(id), { status: to }), { onSuccess: refreshCanteen, onError: (e) => toast.error(e.message) });
   const bulk = useMutation((ids: string[], to: string) => api.post<Rec>(E.canteen.bulkStatus, { orderIds: ids, status: to }), {
     onSuccess: () => {
@@ -635,10 +652,10 @@ export function CanteenReports() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end gap-3">
         <Field label={t("canteen.reports.from")} className="w-44">
-          <DateField value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+          <DateField value={from} onChange={(e) => { const v = e.target.value; if (!v) return; setFrom(v); if (v > to) setTo(v); }} />
         </Field>
         <Field label={t("canteen.reports.to")} className="w-44">
-          <DateField value={to} onChange={(e) => e.target.value && setTo(e.target.value)} />
+          <DateField value={to} onChange={(e) => { const v = e.target.value; if (!v) return; setTo(v); if (v < from) setFrom(v); }} />
         </Field>
       </div>
       {sales.error && !sales.data && <ErrorState error={sales.error} onRetry={() => void sales.reload()} className="surface" />}
@@ -655,7 +672,7 @@ export function CanteenReports() {
           ) : (
             <div className="flex h-48 items-end gap-1" role="img" aria-label={t("canteen.reports.sales")}>
               {days.map((d) => (
-                <div key={String(d.date)} className="flex flex-1 flex-col items-center justify-end" title={`${f.date(d.date)} · ${f.money(num(d.revenue))} · ${f.number(num(d.orders))}`}>
+                <div key={String(d.date)} className="flex h-full max-w-16 flex-1 flex-col items-center justify-end" title={`${f.date(d.date)} · ${f.money(num(d.revenue))} · ${f.number(num(d.orders))}`}>
                   <div className="w-full rounded-t bg-primary/80" style={{ height: `${Math.max(2, (num(d.revenue) / max) * 100)}%` }} />
                 </div>
               ))}

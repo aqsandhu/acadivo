@@ -101,7 +101,7 @@ describe("export", () => {
     expect(att.body.data[0]).toMatchObject({ status: "ABSENT", rollNumber: "701", class: "Class 7" });
 
     const fee = await request(app).get(`/api/v1/export/fee?format=json&classId=${classId}`).set(admin.auth);
-    expect(fee.body.data[0]).toMatchObject({ fee: "Tuition", amount: 5000, paid: 2000, balance: 3000, status: "PARTIAL" });
+    expect(fee.body.data[0]).toMatchObject({ fee: "Tuition", amount: 5000, paid: 2000, balance: 3000, status: "Partly paid" });
 
     const results = await request(app).get("/api/v1/export/results?format=json&term=first").set(admin.auth);
     expect(results.body.data[0]).toMatchObject({ obtained: 410, percentage: 82, grade: "A", rank: 1, published: "Yes" });

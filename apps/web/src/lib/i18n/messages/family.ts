@@ -141,6 +141,7 @@ export const family = {
     cheerGood: ["Good work. A little more practice will take it even higher.", "اچھی کارکردگی۔ تھوڑی اور مشق سے نتیجہ اور بہتر ہو گا۔"],
     cheerOk: ["Getting there. Regular practice in the weaker subjects will help.", "بہتری آ رہی ہے۔ کمزور مضامین کی روزانہ مشق سے فائدہ ہو گا۔"],
     cheerLow: ["Every step counts. Ask the teacher which topics to practise first.", "ہر قدم اہم ہے۔ استاد سے پوچھیں کہ پہلے کن اسباق کی مشق کی جائے۔"],
+    cheerFail: ["Not passed this time because of one or more subjects. Ask the teacher what to do next for them.", "ایک یا زیادہ مضامین کی وجہ سے اس بار کامیابی نہیں ملی۔ استاد سے پوچھیں کہ ان کے لیے آگے کیا کرنا ہے۔"],
     practice: ["Needs practice", "مشق درکار"],
     print: ["Print", "پرنٹ کریں"],
     noResultsHint: ["Marks of single tests are below.", "الگ الگ ٹیسٹ کے نمبر نیچے ہیں۔"],

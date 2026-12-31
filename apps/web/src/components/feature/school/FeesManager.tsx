@@ -110,7 +110,7 @@ function Inner() {
           remind={async (studentIds, classId, message, sms) => {
             if (studentIds?.length) {
               for (const sid of studentIds) await api.post(E.schoolAdmin.feeNotices, compact({ studentId: sid, message, notifyParents: true, notifyStudent: true, sms }));
-            } else await api.post(E.fee.sendReminders, compact({ classId }));
+            } else await api.post(E.fee.sendReminders, compact({ classId, everyone: true, message, sms: sms || undefined }));
           }}
         />
       )}
@@ -242,7 +242,20 @@ function Records({ initialQuery = "", initialStatus = "" }: { initialQuery?: str
           { key: "feeName", header: t("school.fees.feeName"), meta: true, cell: (r) => <span className="line-clamp-1">{pickStr(r, "feeStructure.name")}</span> },
           { key: "period", header: t("school.fees.period"), meta: true, cell: (r) => (r.period ? periodLabel(r.period) : "—") },
           { key: "due", header: t("common.dueDate"), cell: (r) => f.date(r.dueDate), mobileHidden: true },
-          { key: "final", header: t("school.fees.final"), cell: (r) => f.money(r.finalAmount), align: "end", mobileHidden: true },
+          {
+            key: "final",
+            header: t("school.fees.final"),
+            align: "end",
+            mobileHidden: true,
+            // A total that is not the plain fee says why: late fee added, discount taken off.
+            cell: (r) => (
+              <span>
+                {f.money(r.finalAmount)}
+                {pickNum(r, "fineAmount") > 0 && <span className="block text-xs font-normal text-destructive">{`${t("school.fees.fine")}: +${f.money(r.fineAmount)}`}</span>}
+                {pickNum(r, "discountAmount") > 0 && r.status !== "WAIVED" && <span className="block text-xs font-normal text-muted-foreground">{`${t("school.fees.discount")}: −${f.money(r.discountAmount)}`}</span>}
+              </span>
+            ),
+          },
           { key: "balance", header: t("school.fees.balance"), trailing: true, cell: (r) => <span className={pickNum(r, "balance") > 0 ? "font-semibold text-destructive" : "text-muted-foreground"}>{f.money(r.balance)}</span>, align: "end" },
           { key: "status", header: t("common.status"), meta: true, cell: (r) => <Badge tone={toneFor(r.isOverdue ? "OVERDUE" : String(r.status))}>{tx(`enums.feeStatus.${r.isOverdue && r.status !== "PAID" ? "OVERDUE" : r.status}`)}</Badge> },
           {
@@ -378,14 +391,40 @@ function WaiveModal({ record, onClose }: { record: Rec; onClose: () => void }) {
   );
 }
 
+/** The one way a period is written for each kind of fee (the API accepts nothing else, so a month is never billed twice). */
+export function feePeriodFor(frequency: string, dueDate: string, academicYear: string): string {
+  const m = /^(\d{4})-(\d{2})/.exec(dueDate);
+  if (!m) return "";
+  const [, y, mm] = m;
+  const month = Number(mm);
+  switch (frequency) {
+    case "MONTHLY":
+      return `${y}-${mm}`;
+    case "QUARTERLY":
+      return `${y}-Q${Math.floor((month - 1) / 3) + 1}`;
+    case "SEMESTERLY":
+      return `${y}-H${month <= 6 ? 1 : 2}`;
+    case "YEARLY":
+      return academicYear;
+    default:
+      return "";
+  }
+}
+
 function GenerateModal({ onClose }: { onClose: () => void }) {
   const { t, tx } = useI18n();
   const toast = useToast();
   const { classOptions, sectionsOf } = useClasses();
   const structures = asList<Rec>(useApi<unknown>(E.fee.structures, { isActive: "true" }).data, "structures");
-  const now = new Date();
-  const [form, setForm] = useState({ feeStructureId: "", classId: "", sectionId: "", dueDate: todayISODate(), period: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`, notify: true });
-  const m = useMutation(() => api.post<Rec>(E.fee.generate, compact({ ...form, dueDate: dateInputToISO(form.dueDate) })), {
+  const [form, setForm] = useState({ feeStructureId: "", classId: "", sectionId: "", dueDate: todayISODate(), period: "", notify: true });
+  // The period is filled in for the chosen fee head (month, quarter, half-year, school year) from
+  // the due date, until the person writes their own.
+  const [periodTouched, setPeriodTouched] = useState(false);
+  const head = structures.find((x) => String(x.id) === form.feeStructureId);
+  const frequency = String(head?.frequency ?? "");
+  const autoPeriod = head ? feePeriodFor(frequency, form.dueDate, String(head.academicYear ?? "")) : "";
+  const period = periodTouched ? form.period : autoPeriod;
+  const m = useMutation(() => api.post<Rec>(E.fee.generate, compact({ ...form, period: period.trim() || undefined, dueDate: dateInputToISO(form.dueDate) })), {
     onSuccess: ({ data }) => {
       toast.success(t("school.fees.generated", { n: pickNum(data, "created", "count") }));
       invalidate(E.fee.records, E.fee.summary);
@@ -425,7 +464,14 @@ function GenerateModal({ onClose }: { onClose: () => void }) {
             <DateField value={form.dueDate} onChange={(e) => setForm((p) => ({ ...p, dueDate: e.target.value }))} />
           </Field>
           <Field label={t("school.fees.period")} optional>
-            <Input value={form.period} onChange={(e) => setForm((p) => ({ ...p, period: e.target.value }))} placeholder={t("school.fees.periodPh")} />
+            <Input
+              value={period}
+              onChange={(e) => {
+                setPeriodTouched(true);
+                setForm((p) => ({ ...p, period: e.target.value }));
+              }}
+              placeholder={frequency === "ONE_TIME" ? t("school.fees.periodOnePh") : autoPeriod || t("school.fees.periodPh")}
+            />
           </Field>
         </FormGrid>
         <label className="flex items-center gap-3 text-sm font-medium">
@@ -486,7 +532,17 @@ function Structures() {
                         invalidate(E.fee.structures);
                         toast.success(t("common.deletedOk"));
                       } catch (e) {
-                        toast.error((e as Error).message);
+                        // The head already has bills: say so, and remove it only on a second yes.
+                        const err = e as { code?: string; details?: { bills?: number }; message: string };
+                        if (err.code !== "FEE_STRUCTURE_IN_USE") return void toast.error(err.message);
+                        if (!(await confirm({ title: t("school.fees.headInUseAsk", { n: Number(err.details?.bills ?? 0) }), body: t("school.fees.headInUseBody"), danger: true, confirmLabel: t("school.fees.headInUseRemove") }))) return;
+                        try {
+                          await api.delete(`${E.fee.structure(String(r.id))}?force=true`);
+                          invalidate(E.fee.structures);
+                          toast.success(t("common.deletedOk"));
+                        } catch (e2) {
+                          toast.error((e2 as Error).message);
+                        }
                       }
                     }}
                   >
@@ -582,7 +638,7 @@ function StructureForm({ structure, onClose }: { structure: Rec | null; onClose:
           <Field label={t("school.fees.dueDay")} optional error={fe.dueDay}>
             <Input type="number" min={1} max={28} value={form.dueDay} onChange={set("dueDay")} />
           </Field>
-          <Field label={t("school.fees.lateFee")} optional>
+          <Field label={t("school.fees.lateFee")} optional hint={t("school.fees.lateFeeHint")} error={m.fieldErrors.lateFeePerDay}>
             <Input type="number" min={0} value={form.lateFeePerDay} onChange={set("lateFeePerDay")} />
           </Field>
           <Field label={t("common.academicYear")} error={fe.academicYear}>
@@ -670,7 +726,7 @@ function Discounts() {
                 variant="ghost"
                 className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                 onClick={async () => {
-                  if (!(await confirm({ title: t("school.fees.removeDiscountAsk"), danger: true, confirmLabel: t("school.fees.removeDiscount") }))) return;
+                  if (!(await confirm({ title: t("school.fees.removeDiscountAsk"), body: t("school.fees.removeDiscountBody"), danger: true, confirmLabel: t("school.fees.removeDiscount") }))) return;
                   try {
                     await api.delete(E.fee.discount(String(r.id)));
                     invalidate(E.fee.discounts);

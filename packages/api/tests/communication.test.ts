@@ -194,6 +194,10 @@ describe("Messaging — send, history, read receipts", () => {
     expect((await request(app).delete(`/api/v1/communication/messages/${id}`).set(auth(sc.parent2))).status).toBe(200);
     const hist = await request(app).get(`/api/v1/communication/conversations/${conversationId}/messages?limit=1`).set(auth(sc.mathTeacher));
     expect(hist.body.data[0]).toMatchObject({ id, isDeleted: true, content: "" });
+    // the conversation list no longer shows the deleted words as its preview line
+    const convs = await request(app).get("/api/v1/communication/conversations?limit=50").set(auth(sc.mathTeacher));
+    const row = (convs.body.data.conversations ?? convs.body.data).find((c: { id: string }) => c.id === conversationId);
+    expect(row.lastMessagePreview).not.toBe("oops");
   });
 
   it("validates input", async () => {

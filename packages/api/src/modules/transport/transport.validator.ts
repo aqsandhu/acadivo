@@ -4,6 +4,8 @@
  */
 import { z } from "zod";
 
+import { normalizeCnic, normalizePkPhone } from "../auth/identity.utils";
+
 const uuid = z.string().uuid();
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Time must be HH:mm (24-hour)");
 const lat = z.number().min(-90).max(90);
@@ -24,7 +26,8 @@ export const vehicleCreate = z.object({
   capacity: z.number().int().min(1).max(200),
   driverId: uuid.nullable().optional(),
   helperName: optionalText(80),
-  helperPhone: optionalText(20),
+  // A typed helper phone must be a real mobile number: parents get a Call button for it.
+  helperPhone: optionalText(20).refine((v) => !v || normalizePkPhone(v) !== null, "A valid Pakistani mobile number is required"),
   isActive: z.boolean().optional(),
 });
 export const vehicleUpdate = vehicleCreate.partial().refine((v) => Object.keys(v).length > 0, "Nothing to update");
@@ -34,7 +37,8 @@ export const driverCreate = z.object({
   lastName: z.string().trim().max(60).optional(),
   phone: z.string().trim().min(7).max(20),
   email: z.string().trim().email().max(160).optional(),
-  cnic: z.string().trim().max(20).optional(),
+  // Empty = keep / none. A typed CNIC that is not 13 digits used to be dropped silently.
+  cnic: z.string().trim().max(20).refine((v) => v === "" || normalizeCnic(v) !== null, "Invalid CNIC: enter 13 digits, like 35202-1234567-1").optional(),
   licenseNumber: optionalText(40),
   licenseExpiry: dateStr.nullable().optional(),
   notes: optionalText(500),

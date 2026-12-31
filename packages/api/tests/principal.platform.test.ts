@@ -22,10 +22,14 @@ async function seedActivity(s: SchoolFixture) {
 
   // Fees: student0 owes 5000 (overdue), student2 partially paid with 1500 left, student1 paid.
   const fs = await prisma.feeStructure.create({ data: { tenantId: t, name: "Tuition", feeType: "TUITION", amount: 5000, frequency: "MONTHLY", academicYear: "2026-2027" } });
-  const rec = (studentId: string, paid: number, status: "UNPAID" | "PARTIAL" | "PAID", dueOffset: number) =>
-    prisma.feeRecord.create({
+  const rec = async (studentId: string, paid: number, status: "UNPAID" | "PARTIAL" | "PAID", dueOffset: number) => {
+    const r = await prisma.feeRecord.create({
       data: { tenantId: t, studentId, feeStructureId: fs.id, amount: 5000, finalAmount: 5000, paidAmount: paid, balance: 5000 - paid, status, dueDate: new Date(Date.now() + dueOffset * DAY), paidDate: paid ? new Date() : null },
     });
+    // Money received is counted from the payments themselves (as the fee screens record them).
+    if (paid) await prisma.feePayment.create({ data: { tenantId: t, feeRecordId: r.id, studentId, amount: paid, method: "CASH", status: "COMPLETED", paidAt: new Date() } });
+    return r;
+  };
   await rec(s.students[0].id, 0, "UNPAID", -10);
   await rec(s.students[2].id, 3500, "PARTIAL", -5);
   await rec(s.students[1].id, 5000, "PAID", -5);

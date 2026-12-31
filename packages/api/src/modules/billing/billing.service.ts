@@ -12,7 +12,7 @@ import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { Actor, assertParentOwnsChild } from "../communication/access";
 import { getPaymentGateway, PaymentGateway } from "../fee/payment.gateway";
-import { addMonths, listPlans, resolvePlan, startSubscription } from "../super-admin/subscriptions.service";
+import { addMonths, listPlans, pickTierPlan, resolvePlan, startSubscription } from "../super-admin/subscriptions.service";
 import { writeAudit } from "../super-admin/platform.helpers";
 import { notifyUsers } from "../communication/notify.adapter";
 import { tpl } from "../../i18n/notificationTemplates";
@@ -31,7 +31,7 @@ function checkoutTtlMs(): number {
 
 function gatewayOrThrow(): PaymentGateway {
   const g = getPaymentGateway();
-  if (!g) throw new ApiError("Online payment is not set up on this server yet", 501, true, "GATEWAY_NOT_CONFIGURED");
+  if (!g) throw new ApiError("Online payment is not available yet. Please contact Acadivo to start or change your plan.", 501, true, "GATEWAY_NOT_CONFIGURED");
   return g;
 }
 
@@ -40,8 +40,8 @@ function gatewayOrThrow(): PaymentGateway {
 export async function plans() {
   const [settings, dbPlans] = await Promise.all([getAiSettings(), listPlans(false)]);
   const institution = TIERS.map((tier) => {
-    // The built-in plan of a tier is the first active one (super admins may add custom plans).
-    const plan = dbPlans.find((p) => p.tier === tier);
+    // The tier's own plan, never an extra plan a super admin added in the same tier.
+    const plan = pickTierPlan(dbPlans, tier);
     const cfg = tier === "FREE" ? null : settings.tiers[tier];
     const features = cfg ? cfg.features.filter((f) => settings.premiumFeatures.includes(f)) : [];
     const aiOn = !!cfg && settings.teacherAiEnabled && features.includes("AI_TEACHER");

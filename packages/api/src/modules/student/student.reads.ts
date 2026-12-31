@@ -329,6 +329,8 @@ export async function fees(tenantId: string, studentId: string, status?: string)
       totalPaid: round(records.reduce((n, r) => n + num(r.paidAmount), 0)),
       outstanding: round(open.reduce((n, r) => n + num(r.balance), 0)),
       overdueCount: open.filter((r) => r.dueDate < now).length,
+      /** What is actually late (past its due date), as opposed to everything still to pay. */
+      overdueAmount: round(open.filter((r) => r.dueDate < now).reduce((n, r) => n + num(r.balance), 0)),
       nextDue: nextDue ? { id: nextDue.id, dueDate: nextDue.dueDate, amount: num(nextDue.balance), name: nextDue.feeStructure.name } : null,
     },
     records,

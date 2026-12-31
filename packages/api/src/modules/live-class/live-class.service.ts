@@ -616,7 +616,9 @@ export async function overview(actor: Actor, q: { from?: string; to?: string }) 
   if (!isStaff(actor)) throw ApiError.forbidden("School management only", "RBAC_FORBIDDEN");
   const now = new Date();
   const from = q.from ? parseInstant(q.from, "from") : new Date(now.getTime() - 30 * DAY);
-  const to = q.to ? parseInstant(q.to, "to") : new Date(now.getTime() + 14 * DAY);
+  // Everything still to come counts (weekly series run for months): with a 14-day window the
+  // cards said "Upcoming 1 · Cancelled 1" while the lists under them showed more.
+  const to = q.to ? parseInstant(q.to, "to") : new Date(now.getTime() + 366 * DAY);
   const rows = await prisma.liveClass.findMany({ where: { tenantId: actor.tenantId, startAt: { gte: from, lte: to } }, orderBy: { startAt: "asc" } });
   const statuses = rows.map((r) => ({ r, s: effectiveStatus(r, now) }));
   const endedIds = statuses.filter((x) => x.s === "ENDED").map((x) => x.r.id);

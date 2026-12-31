@@ -42,6 +42,8 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [cooldown, setCooldown] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The server has no SMS company (and, for "email", only email works): nothing was texted, say so. */
+  const [noSms, setNoSms] = useState<null | "none" | "email">(null);
   /** From a login with a temporary password: proves the user, so no SMS code is needed. */
   const [setupToken, setSetupToken] = useState<string | null>(null);
   const idRef = useRef<HTMLInputElement>(null);
@@ -95,6 +97,11 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
         { identifier: uniqueId.trim().toUpperCase() },
         { skipAuthRefresh: true }
       );
+      // A server without an SMS company cannot text a code: never pretend one is on its way.
+      if (data?.smsAvailable === false) {
+        setNoSms(mode === "reset" && data?.emailAvailable === true ? "email" : "none");
+        return;
+      }
       setPhoneHint((data?.maskedPhone as string) || null);
       // The API answers every ID the same way (maskedPhone is always null now) and explains in
       // data.message that a code went out *if* the ID is waiting for its first password.
@@ -183,7 +190,14 @@ export function OtpPasswordFlow({ mode }: { mode: "setup" | "reset" }) {
         ))}
       </ol>
 
-      {step === "id" && (
+      {step === "id" && noSms && (
+        <div role="alert" data-testid="no-sms" className="space-y-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3.5 text-sm">
+          <p className="font-semibold">{t("auth.noSmsTitle")}</p>
+          <p>{noSms === "email" ? t("auth.noSmsEmailBody") : mode === "setup" ? t("auth.noSmsSetupBody") : t("auth.noSmsResetBody")}</p>
+        </div>
+      )}
+
+      {step === "id" && !noSms && (
         <form onSubmit={requestCode} className="space-y-5" noValidate>
           <FormError message={error} />
           <Field label={t("auth.idLabel")} hint={t("auth.idHint")} error={fieldErrors.uniqueId}>

@@ -155,6 +155,10 @@ export interface ReceiptData {
   method: string;
   transactionId?: string | null;
   amount: number;
+  /** The fee before discount and fine; with these two the receipt shows how the payable was reached. */
+  feeAmount?: number;
+  discount?: number;
+  fine?: number;
   feeTotal: number;
   paidToDate: number;
   balance: number;
@@ -172,12 +176,19 @@ export function renderReceiptPdf(r: ReceiptData, logo?: Buffer | null): Promise<
       ["Student", r.student.name],
       ["ID", r.student.uniqueId],
       ["Class", `${r.student.className} - ${r.student.sectionName}`],
-      ["Fee", `${r.feeName}${r.period ? ` (${r.period})` : ""}`],
+      ["Fee", `${r.feeName}${r.period ? ` (${r.period === "ONE_TIME" ? "One time" : r.period})` : ""}`],
       ["Payment method", r.method],
       ["Transaction ID", r.transactionId ?? "-"],
     ]);
     table(doc, ["Description", "Amount"], [355, 160], [
       ["Amount received", pkr(r.amount)],
+      ...((r.discount ?? 0) > 0 || (r.fine ?? 0) > 0
+        ? ([
+            ["Fee", pkr(r.feeAmount ?? r.feeTotal)],
+            ...((r.discount ?? 0) > 0 ? [["Discount", `- ${pkr(r.discount ?? 0)}`]] : []),
+            ...((r.fine ?? 0) > 0 ? [["Late fee / fine", `+ ${pkr(r.fine ?? 0)}`]] : []),
+          ] as string[][])
+        : []),
       ["Fee payable (after discounts/fines)", pkr(r.feeTotal)],
       ["Paid to date", pkr(r.paidToDate)],
       ["Balance", pkr(r.balance)],

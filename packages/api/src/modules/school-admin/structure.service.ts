@@ -238,6 +238,9 @@ export async function updateSubject(actor: Actor, id: string, input: Partial<{ n
 
 export async function deleteSubject(actor: Actor, id: string) {
   await loadSubject(actor, id);
+  // A subject still in the timetable would stay on everyone's week as a ghost: take its periods out first.
+  const periods = await prisma.classSchedule.count({ where: { tenantId: actor.tenantId, subjectId: id, isActive: true, isDeleted: false } });
+  if (periods > 0) throw ApiError.conflict("This subject is in the timetable. Remove its periods first, then delete it", "SUBJECT_IN_TIMETABLE");
   await prisma.$transaction([
     prisma.teacherSubject.updateMany({ where: { subjectId: id, tenantId: actor.tenantId }, data: { isActive: false } }),
     prisma.subject.delete({ where: { id } }),
@@ -322,7 +325,30 @@ export async function getSettings(actor: Actor) {
   return Object.fromEntries(rows.map((r) => [r.key, { value: r.value, category: r.category, description: r.description }]));
 }
 
+/** Whole-number settings and the range each may take (the same limits the settings screen shows). */
+const NUMERIC_SETTING_LIMITS: Readonly<Record<string, readonly [number, number]>> = {
+  late_after_minutes: [0, 120],
+  absent_alert_days: [1, 30],
+  passing_percentage: [0, 100],
+  fee_due_day: [1, 28],
+  late_fee_per_day: [0, 1_000_000],
+  fee_reminder_days_before: [0, 30],
+};
+
+/** The first known setting whose value cannot be used (-5 minutes, 150 %, due day 45…), or null. */
+export function firstBadSetting(entries: Array<{ key: string; value: string | number | boolean }>): string | null {
+  for (const e of entries) {
+    const limit = NUMERIC_SETTING_LIMITS[e.key];
+    if (!limit) continue;
+    const n = Number(String(e.value).trim());
+    if (String(e.value).trim() === "" || !Number.isInteger(n) || n < limit[0] || n > limit[1]) return e.key;
+  }
+  return null;
+}
+
 export async function updateSettings(actor: Actor, entries: Array<{ key: string; value: string | number | boolean; category?: SettingCategory }>) {
+  const bad = firstBadSetting(entries);
+  if (bad) throw ApiError.badRequest("One of the settings has a value that cannot be used", "INVALID_SETTING", { key: bad });
   await prisma.$transaction(
     entries.map((e) =>
       prisma.setting.upsert({

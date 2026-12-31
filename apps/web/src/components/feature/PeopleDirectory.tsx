@@ -2,7 +2,7 @@
 /** Read-only directory for the principal: teachers, students or parents, with search and class filter. */
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { GraduationCap, MessageCircle, Phone, UserCog, UsersRound } from "lucide-react";
+import { GraduationCap, MessageCircle, Pencil, Phone, Plus, UserCog, UsersRound } from "lucide-react";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
 import { asList, classLabel, fullName, pickNum, pickStr } from "@/lib/api/normalize";
@@ -127,7 +127,18 @@ export function PeopleDirectory({ role }: { role: Role }) {
         title={meta.title}
         description={meta.sub}
         facts={pending || !q.meta ? undefined : [t(`school.people.fact${role}`, { n: q.meta.total }), role === "STUDENT" && !search && !classId && classOptions.length > 0 && t("school.people.factClasses", { n: classOptions.length })]}
-        actions={<PeopleExport entity={role === "TEACHER" ? "teachers" : role === "STUDENT" ? "students" : "parents"} classId={role !== "TEACHER" ? classId || undefined : undefined} />} />
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <PeopleExport entity={role === "TEACHER" ? "teachers" : role === "STUDENT" ? "students" : "parents"} classId={role !== "TEACHER" ? classId || undefined : undefined} />
+            {/* Plain links (full load): the page then opens the same add / edit screen the administration uses. */}
+            <Button asChild variant="outline">
+              <a href="?manage=1" data-testid="people-manage"><Pencil /> {t("school.people.manage")}</a>
+            </Button>
+            <Button asChild>
+              <a href="?add=1" data-testid="people-add"><Plus /> {t(role === "TEACHER" ? "school.people.addTeacher" : role === "STUDENT" ? "school.people.addStudent" : "school.people.addParent")}</a>
+            </Button>
+          </div>
+        } />
       {pending ? (
         <PendingPasswords onShowAll={showAll} />
       ) : (

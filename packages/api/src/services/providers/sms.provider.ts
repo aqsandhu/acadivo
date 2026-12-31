@@ -103,6 +103,15 @@ export function getSmsProvider(): SmsProvider {
   return provider;
 }
 
+/**
+ * Can a text message really leave this server? False on a production server that has no SMS company
+ * set up (the mock provider only writes to the log). Screens use it to tell people the truth instead
+ * of "a code has been sent". Development and tests keep the mock as a working stand-in.
+ */
+export function smsDeliveryAvailable(): boolean {
+  return !(getSmsProvider().name === "mock" && process.env.NODE_ENV === "production");
+}
+
 export function setSmsProvider(p: SmsProvider | null): void {
   provider = p;
 }

@@ -273,14 +273,29 @@ export async function cancelEvent(actor: Actor, id: string, reason?: string | nu
       data: { status: "CANCELLED", activeSlotKey: null, activeChildKey: null, cancelledAt: now, cancelledBy: actor.userId, cancelReason: reason ?? "PTM cancelled by the school" },
     }),
   ]);
-  const notified = await academicNotify({
+  const withBooking = [...new Set([...active.map((b) => b.parentId), ...active.map((b) => b.teacherId)])];
+  let notified = await academicNotify({
     tenantId: actor.tenantId,
-    userIds: [...active.map((b) => b.parentId), ...active.map((b) => b.teacherId)],
-    template: tpl("ptm.eventCancelled", { title: ev.title, date: keyOf(ev.date), reason: reason ?? null }),
+    userIds: withBooking,
+    template: tpl("ptm.eventCancelled", { title: ev.title, date: keyOf(ev.date), reason: reason ?? null, booked: true }),
     type: "TIMETABLE_CHANGE",
     priority: "HIGH",
     data: { kind: "ptm_event", eventId: ev.id },
   });
+  // Everyone who was told the day exists is told it is off, not only those who had booked.
+  if (ev.date >= dateFromKey(schoolDateKey())) {
+    const everyone = await getUserIdsByRoles(actor.tenantId, ["PARENT", "TEACHER"]);
+    const rest = everyone.filter((id) => !withBooking.includes(id));
+    if (rest.length) {
+      notified += await academicNotify({
+        tenantId: actor.tenantId,
+        userIds: rest,
+        template: tpl("ptm.eventCancelled", { title: ev.title, date: keyOf(ev.date), reason: reason ?? null, booked: false }),
+        type: "TIMETABLE_CHANGE",
+        data: { kind: "ptm_event", eventId: ev.id },
+      });
+    }
+  }
   return { cancelledBookings: active.length, notified };
 }
 
@@ -611,6 +626,24 @@ async function assertBookable(actor: Actor, slot: PtmSlot & { event: PtmEvent | 
   }
 }
 
+/**
+ * A parent cannot sit in two meetings at once (two children, two teachers, the same time):
+ * refuse a time that overlaps another meeting the parent still has booked.
+ */
+async function assertParentFree(actor: Actor, slot: PtmSlot, exceptBookingId?: string) {
+  const clash = await prisma.ptmBooking.findFirst({
+    where: {
+      tenantId: actor.tenantId,
+      parentId: actor.userId,
+      status: "BOOKED",
+      ...(exceptBookingId ? { id: { not: exceptBookingId } } : {}),
+      slot: { startAt: { lt: slot.endAt }, endAt: { gt: slot.startAt } },
+    },
+    select: { id: true },
+  });
+  if (clash) throw ApiError.conflict("You already have another meeting booked at this time. Choose a different time.", "PTM_PARENT_BUSY");
+}
+
 function uniqueConflict(e: unknown): never {
   const err = e as { code?: string; meta?: { target?: string[] | string } };
   if (err?.code === "P2002") {
@@ -626,6 +659,7 @@ export async function createBooking(actor: Actor, input: { slotId: string; stude
   await assertParentOf(actor, input.studentId);
   const slot = await loadSlot(actor, input.slotId);
   await assertBookable(actor, slot, input.studentId);
+  await assertParentFree(actor, slot);
   const booking = await prisma.ptmBooking
     .create({
       data: {
@@ -686,6 +720,7 @@ export async function rescheduleBooking(actor: Actor, id: string, input: { slotI
   const slot = await loadSlot(actor, input.slotId);
   if (slot.teacherId !== b.teacherId) throw ApiError.badRequest("Choose another time with the same teacher", "DIFFERENT_TEACHER");
   await assertBookable(actor, slot, b.studentId);
+  await assertParentFree(actor, slot, b.id);
   await prisma.ptmBooking
     .update({
       where: { id: b.id },

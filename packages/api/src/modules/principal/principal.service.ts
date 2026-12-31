@@ -16,7 +16,7 @@ import { todayInSchoolTz } from "../communication/access";
 import { deliverNotifications, DeliveryChannel, Recipient } from "../super-admin/platform.delivery";
 import { tpl } from "../../i18n/notificationTemplates";
 import type { Audience } from "./principal.validator";
-import { schoolYearMonth, todayDateOnly } from "../academic-common/dates";
+import { schoolDayStart, schoolYearMonth, todayDateOnly } from "../academic-common/dates";
 import { schoolDayInfo } from "../academic-common/school-day";
 import { ON_ROLL } from "../../lib/onRoll";
 
@@ -419,6 +419,11 @@ export async function pinNotice(actor: Actor, id: string, isPinned: boolean) {
 /** Archive (kept in the archive list), not erased. */
 export async function archiveNotice(actor: Actor, id: string) {
   return noticeboard.setArchived(boardActor(actor), id, true);
+}
+
+/** Put an archived notice back on the board (an expired one loses its end date). */
+export async function unarchiveNotice(actor: Actor, id: string) {
+  return noticeboard.setArchived(boardActor(actor), id, false);
 }
 
 export async function deleteNotice(actor: Actor, id: string) {
@@ -897,9 +902,11 @@ export async function getDashboard(actor: Actor) {
     prisma.schoolAdmin.count({ where: { tenantId, user: { isActive: true } } }),
     prisma.class.count({ where: { tenantId, isActive: true } }),
     prisma.attendance.groupBy({ by: ["status"], where: { tenantId, date: { gte: today, lt: tomorrow } }, _count: { _all: true } }),
-    prisma.feeRecord.aggregate({ where: { tenantId, paidDate: { gte: monthStart } }, _sum: { paidAmount: true } }),
+    // Money that came in this month = the payments dated this month (a bill's paidAmount also
+    // holds what was paid in earlier months, so it cannot be used for this).
+    prisma.feePayment.aggregate({ where: { tenantId, status: "COMPLETED", paidAt: { gte: schoolDayStart(monthStart.toISOString().slice(0, 10)) } }, _sum: { amount: true } }),
     prisma.feeRecord.aggregate({ where: { tenantId, status: { in: [...DUE_STATUSES] }, balance: { gt: 0 } }, _sum: { balance: true } }),
-    prisma.feeRecord.groupBy({ by: ["studentId"], where: defaulterWhere(tenantId, {}) }),
+    prisma.feeRecord.groupBy({ by: ["studentId"], where: defaulterWhere(tenantId, {}), _sum: { balance: true } }),
     prisma.reportRequest.count({ where: { tenantId, status: "PENDING" } }),
     prisma.announcement.findMany({
       where: { tenantId, isArchived: false, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
@@ -927,9 +934,11 @@ export async function getDashboard(actor: Actor) {
       notMarked: Math.max(0, students - attRate.total),
     },
     fees: {
-      collectedThisMonth: Number(collectedThisMonth._sum.paidAmount ?? 0),
+      collectedThisMonth: Number(collectedThisMonth._sum.amount ?? 0),
       outstanding: Number(outstanding._sum.balance ?? 0),
       defaulters: defaulterGroups.length,
+      /** What those late students owe (past due date); `outstanding` also holds bills not due yet. */
+      overdue: defaulterGroups.reduce((sum, g) => sum + Number(g._sum.balance ?? 0), 0),
     },
     pendingReportRequests: pendingReports,
     teachers: { active7d: activeTeachers7d, inactive7d: Math.max(0, teachers - activeTeachers7d) },

@@ -10,10 +10,10 @@ import { Modal } from "./dialog";
 /** Ask before a destructive action. */
 export function useConfirm() {
   const { t } = useI18n();
-  const [state, setState] = useState<{ title: ReactNode; body?: ReactNode; danger?: boolean; confirmLabel?: string; cancelLabel?: string; resolve: (v: boolean) => void } | null>(null);
+  const [state, setState] = useState<{ title: ReactNode; body?: ReactNode; danger?: boolean; confirmLabel?: string; cancelLabel?: string; canUndo?: boolean; resolve: (v: boolean) => void } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const confirm = (opts: { title: ReactNode; body?: ReactNode; danger?: boolean; confirmLabel?: string; /** Use when the action itself is a "cancel" (e.g. "Keep order"), so the two buttons do not both say Cancel. */ cancelLabel?: string }) =>
+  const confirm = (opts: { title: ReactNode; body?: ReactNode; danger?: boolean; confirmLabel?: string; /** Use when the action itself is a "cancel" (e.g. "Keep order"), so the two buttons do not both say Cancel. */ cancelLabel?: string; /** The action can be reversed later (deactivate, hide results): do not say "cannot be undone". */ canUndo?: boolean }) =>
     new Promise<boolean>((resolve) => setState({ ...opts, resolve }));
 
   const close = (v: boolean) => {
@@ -66,7 +66,7 @@ export function useConfirm() {
       {/* What will happen, in plain words; "cannot be undone" unless the caller says otherwise. */}
       <div className={cn("rounded-2xl px-4 py-3 text-[15px] leading-relaxed", danger ? "bg-destructive/[.06] text-foreground" : "bg-muted/60 text-foreground")}>{state?.body ?? t("common.cannotUndo")}</div>
       {/* The caller named the thing ("Class 5 – A"): still say that deleting is for good. */}
-      {danger && state?.body && <p className="mt-3 px-1 text-sm text-muted-foreground">{t("common.cannotUndo")}</p>}
+      {danger && state?.body && !state?.canUndo && <p className="mt-3 px-1 text-sm text-muted-foreground">{t("common.cannotUndo")}</p>}
     </Modal>
   );
   return { confirm, dialog };

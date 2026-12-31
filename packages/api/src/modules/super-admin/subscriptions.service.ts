@@ -130,12 +130,25 @@ export async function resolvePlan(opts: { planId?: string; tier?: SubscriptionPl
     if (!plan || !plan.isActive) throw ApiError.notFound("Plan not found or inactive", "PLAN_NOT_FOUND");
     return plan;
   }
-  const plan = await prisma.platformPlan.findFirst({
-    where: { tier: opts.tier ?? "FREE", isActive: true },
-    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-  });
+  const tier = opts.tier ?? "FREE";
+  const plan = pickTierPlan(await prisma.platformPlan.findMany({ where: { tier, isActive: true } }), tier);
   if (!plan) throw ApiError.notFound(`No active ${opts.tier} plan`, "PLAN_NOT_FOUND");
   return plan;
+}
+
+/**
+ * The plan that stands for a tier (what "Standard" means on a school's billing page, at onboarding and in a
+ * tier-only plan change). A super admin may add extra plans in the same tier; those are given to a school by
+ * name only and must never replace the tier's own price. The tier's own plan is the one with the built-in
+ * name, or (if it was renamed) the oldest plan of the tier.
+ */
+export function pickTierPlan<T extends { tier: string; name: string; createdAt: Date | string }>(plans: readonly T[], tier: string): T | undefined {
+  const ofTier = plans.filter((p) => p.tier === tier);
+  const builtInName = DEFAULT_PLANS.find((d) => d.tier === tier)?.name.toLowerCase();
+  return (
+    ofTier.find((p) => p.name.toLowerCase() === builtInName) ??
+    [...ofTier].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0]
+  );
 }
 
 export async function createPlan(input: CreatePlanInput, req?: Request) {

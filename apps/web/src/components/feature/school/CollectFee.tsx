@@ -53,9 +53,10 @@ export interface Payer {
 
 /** "2026-12" → "Dec 2026"; anything else stays as written. */
 export function usePeriodLabel() {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   return (period?: unknown) => {
     const p = String(period ?? "");
+    if (p === "ONE_TIME") return t("school.fees.periodOneTime");
     return /^\d{4}-\d{2}$/.test(p) ? monthLabel(p, locale) : p;
   };
 }
@@ -213,7 +214,11 @@ function PaymentSheet({ payer, installment, onClose, onNext }: { payer: Payer; i
     () => api.post<Rec>(E.fee.pay(due.id), compact({ amount, method: form.method, transactionId: form.transactionId, paidAt: dateInputToISO(form.paidAt), remarks: form.remarks, installmentId: installment?.id })),
     {
       onSuccess: ({ data }) => {
-        setPaid({ ...((data?.payment ?? data ?? {}) as Rec), _amount: amount, _left: Math.max(0, due.balance - amount) });
+        // What is still to pay comes from the server's updated bill: the bill on screen can be stale
+        // (e.g. an instalment paid a moment ago from the instalments box).
+        const after = (data as Rec | undefined)?.record as Rec | undefined;
+        const left = after && after.balance != null ? pickNum(after, "balance") : Math.max(0, due.balance - amount);
+        setPaid({ ...((data?.payment ?? data ?? {}) as Rec), _amount: amount, _left: left });
         invalidate(E.fee.records, E.fee.summary, E.fee.payments, E.fee.defaulters, E.fee.installments(due.id));
       },
     }

@@ -769,6 +769,7 @@ export function RequestList({ status, emptyAction }: { status?: string; emptyAct
           title={answer.accept ? t("alumni.mentor.accept") : t("alumni.mentor.decline")}
           label={t("alumni.mentor.reply")}
           hint={answer.accept ? t("alumni.mentor.replyHint") : undefined}
+          required={answer.accept}
           confirmLabel={answer.accept ? t("alumni.mentor.accept") : t("alumni.mentor.decline")}
           onClose={() => setAnswer(null)}
           onSubmit={(note) => api.post(E.alumni.requestRespond(str(answer.req.id)), { accept: answer.accept, reply: note || null })}
@@ -790,10 +791,11 @@ export function RequestList({ status, emptyAction }: { status?: string; emptyAct
 }
 
 /** Small "confirm with an optional note" dialog (moderation, mentorship answers). */
-export function NoteDialog({ title, label, hint, confirmLabel, onClose, onSubmit, refresh }: { title: string; label: string; hint?: string; confirmLabel: string; onClose: () => void; onSubmit: (note: string) => Promise<unknown>; refresh: string[] }) {
+export function NoteDialog({ title, label, hint, confirmLabel, required, onClose, onSubmit, refresh }: { title: string; label: string; hint?: string; confirmLabel: string; required?: boolean; onClose: () => void; onSubmit: (note: string) => Promise<unknown>; refresh: string[] }) {
   const { t } = useI18n();
   const toast = useToast();
   const [note, setNote] = useState("");
+  const [missing, setMissing] = useState(false);
   const m = useMutation(() => onSubmit(note.trim()), {
     onSuccess: () => {
       toast.success(t("common.savedOk"));
@@ -812,7 +814,14 @@ export function NoteDialog({ title, label, hint, confirmLabel, onClose, onSubmit
           <Button variant="outline" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button loading={m.pending} onClick={() => void m.run()}>
+          <Button
+            loading={m.pending}
+            onClick={() => {
+              // A mentor who accepts must say how to get in touch: nothing can be written afterwards.
+              if (required && !note.trim()) return setMissing(true);
+              void m.run();
+            }}
+          >
             {confirmLabel}
           </Button>
         </>
@@ -820,8 +829,8 @@ export function NoteDialog({ title, label, hint, confirmLabel, onClose, onSubmit
     >
       <div className="space-y-3">
         <FormError message={m.error?.message} />
-        <Field label={label} optional hint={hint}>
-          <Textarea rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+        <Field label={label} optional={!required} hint={hint} error={missing && !note.trim() ? t("alumni.mentor.replyRequired") : undefined}>
+          <Textarea rows={3} maxLength={300} value={note} aria-invalid={missing && !note.trim() ? true : undefined} onChange={(e) => setNote(e.target.value)} />
         </Field>
       </div>
     </Modal>

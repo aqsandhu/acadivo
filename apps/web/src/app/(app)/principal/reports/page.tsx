@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BarChart3 } from "lucide-react";
+import { E } from "@/lib/api/endpoints";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { AcademicReport, AttendanceReport, FeeDefaulters, ReportRequestsOverview, TeacherActivity } from "@/components/feature/SchoolReports";
 import { PageHeader } from "@/components/ui/page-header";
@@ -33,10 +34,11 @@ function Inner() {
           { value: "requests", label: t("school.reports.requests") },
         ]}
       />
-      {tab === "attendance" && <AttendanceReport />}
+      {/* Same figures as the Attendance page and the administration: one source, so the two can never disagree. */}
+      {tab === "attendance" && <AttendanceReport path={E.schoolAdmin.reportAttendance} />}
       {tab === "academic" && <AcademicReport />}
       {tab === "fees" && <FeeDefaulters />}
-      {tab === "activity" && <TeacherActivity />}
+      {tab === "activity" && <TeacherActivity path={E.schoolAdmin.reportTeacherActivity} />}
       {tab === "requests" && <ReportRequestsOverview />}
     </div>
   );

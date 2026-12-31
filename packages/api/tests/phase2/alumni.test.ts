@@ -212,7 +212,9 @@ describe("alumni — posts, job board and mentorship", () => {
   it("the institution posts an event; alumni are told, comment and RSVP", async () => {
     const noDate = await request(app).post(`${A}/posts`).set(S.admin.auth).send({ kind: "EVENT", title: "Reunion 2027", content: "Annual dinner" });
     expect(noDate.status).toBe(400);
-    const res = await request(app).post(`${A}/posts`).set(S.admin.auth).send({ kind: "EVENT", title: "Reunion 2027", content: "Annual dinner at the school lawn.", eventAt: "2027-03-14T14:00:00.000Z", location: "Main campus" });
+    const res = await request(app).post(`${A}/posts`).set(S.admin.auth).send({ kind: "EVENT", title: "Reunion 2027", content: "Annual dinner at the school lawn.", eventAt: new Date(Date.now() + 60 * 86400000).toISOString(), location: "Main campus" });
+    // A new event dated in the past is a typing slip (fault V17): refused.
+    expect((await request(app).post(`${A}/posts`).set(S.admin.auth).send({ kind: "EVENT", title: "Old reunion", content: "Long gone", eventAt: "2020-01-01T10:00:00.000Z" })).status).toBe(400);
     expect(res.status).toBe(201);
     expect(res.body.data.status).toBe("APPROVED");
     eventId = res.body.data.id;
@@ -237,7 +239,7 @@ describe("alumni — posts, job board and mentorship", () => {
   });
 
   it("alumni cannot post events; their job posts wait for the school's approval", async () => {
-    const event = await request(app).post(`${A}/posts`).set(ayesha.auth).send({ kind: "EVENT", title: "My own party", content: "Come over", eventAt: "2027-01-01T10:00:00Z" });
+    const event = await request(app).post(`${A}/posts`).set(ayesha.auth).send({ kind: "EVENT", title: "My own party", content: "Come over", eventAt: new Date(Date.now() + 30 * 86400000).toISOString() });
     expect(event.status).toBe(403);
     expect(event.body.error.code).toBe("KIND_NOT_ALLOWED");
     const badLink = await request(app).post(`${A}/posts`).set(ayesha.auth).send({ kind: "JOB", title: "Junior developer", content: "Apply", applyUrl: "http://insecure.example/jobs" });
@@ -323,6 +325,10 @@ describe("alumni — posts, job board and mentorship", () => {
     expect((await request(app).get(`${A}/mentorship/requests`).set(bilal.auth)).body.data).toEqual([]);
     expect((await request(app).post(`${A}/mentorship/requests/${id}/respond`).set(bilal.auth).send({ accept: true })).status).toBe(403);
 
+    // Accepting with no reply left the student with nothing to go on (fault V18): a reply is required.
+    const silent = await request(app).post(`${A}/mentorship/requests/${id}/respond`).set(ayesha.auth).send({ accept: true });
+    expect(silent.status).toBe(400);
+    expect(silent.body.error.code).toBe("REPLY_REQUIRED");
     const accept = await request(app).post(`${A}/mentorship/requests/${id}/respond`).set(ayesha.auth).send({ accept: true, reply: "Happy to help — email me at ayesha@example.pk" });
     expect(accept.body.data.status).toBe("ACCEPTED");
     expect(eventsFor(student.user.id, "mentorship_accepted")).toHaveLength(1);

@@ -220,6 +220,11 @@ describe("advertisements: admin CRUD, targeting, notification, feed and tracking
     expect((await dispatchScheduledAdNotifications()).ads).toBe(0); // only once
 
     await prisma.advertisement.update({ where: { id }, data: { endDate: new Date(Date.now() - 1000) } });
+    // Over by its dates: listed under "Ended" and no longer under "Running", even before the nightly job runs.
+    const ended = await request(app).get(`${ADMIN}?status=EXPIRED&limit=100`).set(auth(owner)).expect(200);
+    expect(ended.body.data.some((x: any) => x.id === id)).toBe(true);
+    const running = await request(app).get(`${ADMIN}?status=ACTIVE&limit=100`).set(auth(owner)).expect(200);
+    expect(running.body.data.some((x: any) => x.id === id)).toBe(false);
     expect((await expireEndedAds()).expired).toBeGreaterThanOrEqual(1);
     expect((await prisma.advertisement.findUniqueOrThrow({ where: { id } })).status).toBe("EXPIRED");
   });

@@ -116,7 +116,7 @@ export default function ParentDashboard() {
     const nextDue = (s.fees as Rec | undefined)?.nextDue as Rec | null | undefined;
     const nextDueIn = nextDue ? daysFromToday(nextDue.dueDate) : null;
     if (due > 0 && lateBills > 0) {
-      needs.push({ key: `fee-${id}`, area: "marigold", icon: <Wallet />, title: t("family.home.needFeeLate", { name, amount: f.money(due) }), hint: t("family.home.billsLate", { n: f.number(lateBills) }), href: `/parent/fees?child=${id}&pay=1`, action: t("family.home.pay") });
+      needs.push({ key: `fee-${id}`, area: "marigold", icon: <Wallet />, title: t("family.home.needFeeLate", { name, amount: f.money(pickNum(s, "fees.overdueAmount") || due) }), hint: t("family.home.billsLate", { n: f.number(lateBills) }), href: `/parent/fees?child=${id}&pay=1`, action: t("family.home.pay") });
     } else if (due > 0 && nextDueIn != null && nextDueIn <= 7) {
       needs.push({ key: `fee-${id}`, area: "marigold", icon: <Wallet />, title: t("family.home.needFeeDue", { name, amount: f.money(due) }), hint: t("family.due.on", { date: f.dayMonth(nextDue?.dueDate) }), href: `/parent/fees?child=${id}&pay=1`, action: t("family.home.pay") });
     }

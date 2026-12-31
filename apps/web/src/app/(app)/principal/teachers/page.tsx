@@ -1,7 +1,7 @@
 "use client";
 
-import { PeopleDirectory } from "@/components/feature/PeopleDirectory";
+import { PrincipalPeople } from "@/components/feature/PrincipalPeople";
 
 export default function PrincipalTeachers() {
-  return <PeopleDirectory role="TEACHER" />;
+  return <PrincipalPeople role="TEACHER" />;
 }

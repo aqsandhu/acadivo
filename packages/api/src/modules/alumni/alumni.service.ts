@@ -64,7 +64,7 @@ export async function graduateStudents(actor: AActor, input: { studentIds: strin
   if (!school) throw ApiError.notFound("School not found", "SCHOOL_NOT_FOUND");
   const students = await prisma.student.findMany({
     where: { tenantId: actor.tenantId, userId: { in: ids }, isDeleted: false },
-    select: { userId: true, status: true, class: { select: { name: true } }, user: { select: { id: true, uniqueId: true, role: true, phone: true, firstName: true, isDeleted: true } } },
+    select: { userId: true, status: true, class: { select: { name: true } }, user: { select: { id: true, uniqueId: true, role: true, phone: true, firstName: true, isDeleted: true, passwordSetupRequired: true } } },
   });
   const byId = new Map(students.map((s) => [s.userId, s]));
   const converted: Array<{ id: string; uniqueId: string; formerStudentId: string }> = [];
@@ -100,7 +100,7 @@ export async function graduateStudents(actor: AActor, input: { studentIds: strin
       disconnectUser(id, "role_changed");
       await audit({ tenantId: school.id, userId: actor.userId, action: AuditAction.UPDATE, entityType: "User", entityId: id, event: "STUDENT_TO_ALUMNI", severity: AuditSeverity.MEDIUM, meta: { from: s.user.uniqueId, to: newId, batchYear: input.batchYear, reason } });
       if (input.sendSms !== false && s.user.phone) {
-        await sendSms(s.user.phone, `Acadivo: ${s.user.firstName}, you are now in the ${school.name} alumni network. Your ID is ${newId} (your password is the same).`).catch(() => false);
+        await sendSms(s.user.phone, `Acadivo: ${s.user.firstName}, you are now in the ${school.name} alumni network. Your ID is ${newId} ${s.user.passwordSetupRequired ? "(open Acadivo, choose \"First time here?\" and make your password with the code we text you)" : "(your password is the same)"}.`).catch(() => false);
       }
     } catch (err) {
       skipped.push({ studentId: id, reason: "FAILED" });
@@ -585,6 +585,8 @@ export async function respondMentorshipRequest(actor: AActor, id: string, input:
   const r = await loadRequest(actor, id);
   if (r.mentorId !== actor.userId) throw ApiError.forbidden("This request was not sent to you", "NOT_OWNER");
   if (r.status !== "PENDING_MENTOR") throw ApiError.conflict(r.status === "PENDING_ADMIN" ? "Request not found" : "You already answered this request", "NOT_PENDING");
+  // Accepting with no reply left the student with "Accepted" and no way to reach the mentor: nothing can be written later.
+  if (input.accept && !(input.reply ?? "").trim()) throw ApiError.badRequest("Write a short reply so the student knows how to reach you", "REPLY_REQUIRED");
   const status: MentorshipRequestStatus = input.accept ? "ACCEPTED" : "DECLINED";
   const changed = await prisma.mentorshipRequest.updateMany({ where: { id, tenantId: actor.tenantId, status: "PENDING_MENTOR" }, data: { status, mentorReply: input.reply ?? null, respondedAt: new Date() } });
   if (changed.count === 0) throw ApiError.conflict("You already answered this request", "NOT_PENDING");

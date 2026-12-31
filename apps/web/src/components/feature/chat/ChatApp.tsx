@@ -190,17 +190,43 @@ export function ChatApp() {
   const select = useCallback((id: string | null) => router.replace(id ? `/messages?c=${encodeURIComponent(id)}` : "/messages"), [router]);
 
   const startWith = useCallback(
-    async (userId: string) => {
+    async (userId: string, opts?: { later?: boolean }): Promise<string> => {
       try {
         const { data } = await api.post<Rec>(E.communication.conversations, { participantId: userId });
         const id = String(data?.id ?? data?.conversationId ?? "");
         invalidate(E.communication.conversations);
-        if (id) select(id);
+        if (id && !opts?.later) select(id);
+        return id;
       } catch (e) {
         toast.error((e as Error).message);
+        return "";
       }
     },
     [select, toast]
+  );
+
+  /**
+   * Chosen in the "New message" dialog: close the dialog first and open the chat only after the dialog's
+   * own step in the browser history is gone. Opening it at once was undone by that step back, so the
+   * previously open chat stayed on screen and the message went to the wrong person.
+   */
+  const pickContact = useCallback(
+    async (userId: string) => {
+      const id = await startWith(userId, { later: true });
+      setContactsOpen(false);
+      if (!id) return;
+      let done = false;
+      const open = () => {
+        if (done) return;
+        done = true;
+        window.removeEventListener("popstate", settle);
+        select(id);
+      };
+      const settle = () => window.setTimeout(open, 60);
+      window.addEventListener("popstate", settle);
+      window.setTimeout(open, 600);
+    },
+    [startWith, select]
   );
 
   // Opened from a notification: /messages?with=<userId>
@@ -210,6 +236,8 @@ export function ChatApp() {
 
   useSocketEvent(SOCKET_EVENTS.MESSAGE_NEW, () => invalidate(E.communication.conversations, E.communication.unreadMessages));
   useSocketEvent(SOCKET_EVENTS.MESSAGE_READ, () => invalidate(E.communication.conversations));
+  // A deleted message must also leave the preview line of the list.
+  useSocketEvent(SOCKET_EVENTS.MESSAGE_DELETED, () => invalidate(E.communication.conversations));
 
   const active = conversations.find((c) => String(c.id) === activeId);
   const stamp = (v: unknown) => {
@@ -326,7 +354,7 @@ export function ChatApp() {
       <ContactsModal
         open={contactsOpen}
         onOpenChange={setContactsOpen}
-        onPick={(id) => void startWith(id).then(() => setContactsOpen(false))}
+        onPick={(id) => void pickContact(id)}
         people={people}
         whoLine={whoLine}
       />

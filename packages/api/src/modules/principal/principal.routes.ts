@@ -42,6 +42,7 @@ router.patch("/notices/:id", id, validate(v.updateNoticeSchema), c.updateNotice)
 router.put("/notices/:id", id, validate(v.updateNoticeSchema), c.updateNotice);
 router.patch("/notices/:id/pin", id, validate(v.pinSchema), c.pinNotice);
 router.post("/notices/:id/archive", id, c.archiveNotice);
+router.post("/notices/:id/unarchive", id, c.unarchiveNotice);
 router.delete("/notices/:id", id, c.deleteNotice);
 // Legacy aliases used by older clients
 router.get("/announcements", validate(v.noticesQuery, "query"), c.listNotices);

@@ -101,6 +101,10 @@ export const NOTIFICATION_TEMPLATES = {
     (p, f) => ({ title: "Monthly attendance summary", body: `${f.month(p.month)}: present ${p.present}/${p.total} days, absent ${p.absent}, leave ${p.leave}. Attendance ${p.percentage}%.` }),
     (p, f) => ({ title: "ماہانہ حاضری کا خلاصہ", body: `${f.month(p.month)}: ${p.total} میں سے ${p.present} دن حاضر، ${p.absent} دن غیر حاضر، ${p.leave} دن چھٹی۔ حاضری ${p.percentage}%۔` })
   ),
+  "attendance.absentToday": t(
+    (p, f) => ({ title: "Absent today", body: `${childOr(p.name, "en")}${has(p.className) ? ` (${p.className})` : ""} was marked absent today, ${f.date(p.date)}. If this is a mistake, please contact the school.` }),
+    (p, f) => ({ title: "آج غیر حاضر", body: `${childOr(p.name, "ur")}${has(p.className) ? ` (${p.className})` : ""} کی آج ${f.date(p.date)} کو غیر حاضری لگی ہے۔ اگر یہ غلطی ہے تو براہِ کرم اسکول سے رابطہ کریں۔` })
+  ),
   "attendance.absenceAlertParent": t(
     (p, f) => ({ title: "Attendance alert", body: `${childOr(p.name, "en")}${has(p.className) ? ` (${p.className})` : ""} has been absent for ${p.days} consecutive school days since ${f.date(p.since)}. Please contact the school.` }),
     (p, f) => ({ title: "حاضری الرٹ", body: `${childOr(p.name, "ur")}${has(p.className) ? ` (${p.className})` : ""} ${f.date(p.since)} سے مسلسل ${p.days} اسکول دنوں سے غیر حاضر ہیں۔ براہِ کرم اسکول سے رابطہ کریں۔` })
@@ -297,8 +301,8 @@ export const NOTIFICATION_TEMPLATES = {
     (p, f) => ({ title: `والدین و اساتذہ کی میٹنگ: ${s(p.title)}`, body: `${f.dateTime(p.firstAt)} سے ${f.time(p.lastAt)} تک۔ والدین اب ہر استاد سے ملاقات کا وقت بک کر سکتے ہیں۔` })
   ),
   "ptm.eventCancelled": t(
-    (p, f) => ({ title: `PTM cancelled: ${s(p.title)}`, body: `The parent-teacher meeting on ${f.date(p.date)} is cancelled${colon(p.reason)}. Your booking is cancelled.` }),
-    (p, f) => ({ title: `والدین و اساتذہ کی میٹنگ منسوخ: ${s(p.title)}`, body: `${f.date(p.date)} کی والدین و اساتذہ کی میٹنگ منسوخ کر دی گئی ہے${colon(p.reason)}۔ آپ کی بکنگ بھی منسوخ ہو گئی ہے۔` })
+    (p, f) => ({ title: `PTM cancelled: ${s(p.title)}`, body: `The parent-teacher meeting on ${f.date(p.date)} is cancelled${colon(p.reason)}.${p.booked === false ? "" : " Your booking is cancelled."}` }),
+    (p, f) => ({ title: `والدین و اساتذہ کی میٹنگ منسوخ: ${s(p.title)}`, body: `${f.date(p.date)} کی والدین و اساتذہ کی میٹنگ منسوخ کر دی گئی ہے${colon(p.reason)}۔${p.booked === false ? "" : " آپ کی بکنگ بھی منسوخ ہو گئی ہے۔"}` })
   ),
   "ptm.slotCancelled": t(
     (p, f) => ({ title: "Meeting cancelled", body: `Your meeting with ${s(p.teacher)} on ${f.dateTime(p.startAt)} was cancelled${colon(p.reason)}. Please book another time.` }),
@@ -351,6 +355,10 @@ export const NOTIFICATION_TEMPLATES = {
   "library.holdReady": t(
     (p, f) => ({ title: "Reserved book ready", body: `${q(p.book, "en")} is ready for you at the library (copy ${s(p.copy)}). Collect it by ${f.date(p.collectBy)}.` }),
     (p, f) => ({ title: "محفوظ کی گئی کتاب تیار ہے", body: `${q(p.book, "ur")} لائبریری میں آپ کے لیے تیار ہے (کاپی ${s(p.copy)})۔ ${f.date(p.collectBy)} تک وصول کر لیں۔` })
+  ),
+  "library.holdCancelled": t(
+    (p) => ({ title: "Reservation cancelled", body: `The library cancelled your reservation for ${q(p.book, "en")}. Ask at the library desk if you still need the book.` }),
+    (p) => ({ title: "ریزرویشن منسوخ", body: `لائبریری نے ${q(p.book, "ur")} کے لیے آپ کی ریزرویشن منسوخ کر دی ہے۔ اگر کتاب اب بھی چاہیے تو لائبریری سے رابطہ کریں۔` })
   ),
   "library.dueReminder": t(
     (p, f) => {

@@ -40,7 +40,7 @@ export const data = {
   creds: {
     howSms: ["Give this ID to the family. The first time they log in, they get a code by SMS and choose their own password.", "یہ آئی ڈی گھر والوں کو دے دیں۔ پہلی بار لاگ اِن کرنے پر انہیں SMS سے ایک کوڈ ملے گا اور وہ اپنا پاس ورڈ خود بنائیں گے۔"],
     howSmsTo: ["Give this ID to the family. The first time they log in, they get a code by SMS on {phone} and choose their own password.", "یہ آئی ڈی گھر والوں کو دے دیں۔ پہلی بار لاگ اِن کرنے پر {phone} پر SMS سے ایک کوڈ آئے گا اور وہ اپنا پاس ورڈ خود بنائیں گے۔"],
-    howPassword: ["Give this ID and password to the person. They log in with both and can change the password afterwards.", "یہ آئی ڈی اور پاس ورڈ متعلقہ فرد کو دے دیں۔ وہ ان دونوں سے لاگ اِن کریں گے اور بعد میں پاس ورڈ بدل سکتے ہیں۔"],
+    howPassword: ["Give this ID and password to the person. They log in with both and then choose their own password.", "یہ آئی ڈی اور پاس ورڈ متعلقہ فرد کو دے دیں۔ وہ ان دونوں سے لاگ اِن کریں گے اور پھر اپنا پاس ورڈ خود رکھیں گے۔"],
     messageTitle: ["Your Acadivo login", "آپ کا اکاڈیوو لاگ اِن"],
     msgSms: ["Open the link, type your ID, and make your own password with the code sent by SMS.", "لنک کھولیں، اپنی آئی ڈی لکھیں اور SMS سے آنے والے کوڈ سے اپنا پاس ورڈ بنائیں۔"],
     msgPassword: ["Open the link and log in with this ID and password.", "لنک کھولیں اور اسی آئی ڈی اور پاس ورڈ سے لاگ اِن کریں۔"],

@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
-import { CornerDownLeft, GraduationCap, Search, SearchX, X, type LucideIcon } from "lucide-react";
+import { CornerDownLeft, GraduationCap, Search, SearchX, UserRound, X, type LucideIcon } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { asList, classLabel, fullName } from "@/lib/api/normalize";
@@ -17,7 +17,7 @@ import { useI18n } from "@/lib/i18n/I18nProvider";
 import { areaFor } from "@/lib/areas";
 import { cn } from "@/lib/utils";
 import { AreaIcon } from "@/components/ui/area-icon";
-import { bottomBarItems, isActive, searchJobs, searchPages, visibleGroups, type NavGroup, type NavItem } from "./nav";
+import { bottomBarItems, isActive, isExactPageName, matchesProfile, searchJobs, searchPages, visibleGroups, type NavGroup, type NavItem } from "./nav";
 import { countLabel, readRecent, type Badges } from "./shell-state";
 
 /** A page of the menu, a job that opens its form, or (office and principal) a student found by name. */
@@ -31,6 +31,9 @@ interface Row {
   title?: string;
   sub?: string;
 }
+/** The person's own profile page, found by Find a page although it is not a side-menu page. */
+const PROFILE_ROW: Row = { item: { href: "/profile", label: "comms.profile.title", icon: UserRound }, group: { label: "nav.groupAccount", items: [] } };
+
 interface Section {
   title: string;
   rows: Row[];
@@ -92,9 +95,14 @@ export function QuickSearch({ open, onOpenChange, badges }: { open: boolean; onO
     if (query.trim()) {
       const jobs = searchJobs(user.role, groups, query).slice(0, 3);
       const hits = searchPages(groups, query);
+      // "My profile" lives in the account menu, not in the side menu: offer it for profile, password, language, log out…
+      const pages: Row[] = [...hits.slice(0, 12), ...(matchesProfile(query) ? [PROFILE_ROW] : [])];
+      const jobSection = jobs.length ? [{ title: t("shell.searchJobs"), rows: jobs.map((j) => ({ item: { href: j.job.page, label: j.job.label, icon: j.job.icon }, group: j.group, href: j.job.href })) }] : [];
+      const pageSection = pages.length ? [{ title: t("shell.searchResults"), rows: pages }] : [];
+      // The page whose own name was typed ("marks") comes first, so Enter opens it and not a quick job.
+      const exact = !!hits[0] && isExactPageName(hits[0].item, query);
       return [
-        ...(jobs.length ? [{ title: t("shell.searchJobs"), rows: jobs.map((j) => ({ item: { href: j.job.page, label: j.job.label, icon: j.job.icon }, group: j.group, href: j.job.href })) }] : []),
-        ...(hits.length ? [{ title: t("shell.searchResults"), rows: hits.slice(0, 12) }] : []),
+        ...(exact ? [...pageSection, ...jobSection] : [...jobSection, ...pageSection]),
         ...(students.length ? [{ title: t("shell.searchStudents"), rows: students }] : []),
       ];
     }

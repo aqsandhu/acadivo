@@ -17,6 +17,8 @@ import { asyncHandler } from "../../utils/asyncHandler";
 import { validate } from "../../middleware/validate";
 import { recordAudit } from "../../services/audit.service";
 import { ExportColumn, parseFormat, sendExport } from "../../utils/export";
+import { pkDateKey } from "../academic-common/dates";
+import { METHOD_LABEL } from "../fee/fee.service";
 
 const router = Router();
 const MAX_ROWS = 20000;
@@ -146,8 +148,15 @@ router.get(
   "/parents",
   asyncHandler(async (req: Request, res: Response) => {
     const tenantId = tenantOf(req);
+    const q = req.query as z.infer<typeof baseQuery>;
     const parents = await prisma.parent.findMany({
-      where: { tenantId },
+      // The screen's class filter applies to the file too: parents with a child in that class (or section).
+      where: {
+        tenantId,
+        ...(q.classId || q.sectionId
+          ? { children: { some: { isDeleted: false, student: { ...(q.classId ? { classId: q.classId } : {}), ...(q.sectionId ? { sectionId: q.sectionId } : {}) } } } }
+          : {}),
+      },
       include: {
         user: { select: { uniqueId: true, firstName: true, lastName: true, email: true, phone: true, isActive: true } },
         children: {
@@ -213,19 +222,21 @@ router.get(
 );
 
 // ── Fee records ──────────────────────────────────
+const FEE_STATUS_LABEL: Record<string, string> = { UNPAID: "Unpaid", PARTIAL: "Partly paid", OVERDUE: "Overdue", PAID: "Paid", WAIVED: "Waived" };
 const feeExport = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = tenantOf(req);
   const q = req.query as z.infer<typeof baseQuery>;
   const records = await prisma.feeRecord.findMany({
     where: {
       tenantId,
+      isDeleted: false,
       ...(q.status ? { status: q.status.toUpperCase() as Prisma.EnumFeeStatusFilter["equals"] } : {}),
       ...(q.classId ? { student: { classId: q.classId } } : {}),
       ...(q.from || q.to ? { dueDate: dayRange(q.from, q.to) } : {}),
     },
     include: {
       feeStructure: { select: { name: true, feeType: true, frequency: true } },
-      student: { select: { rollNumber: true, user: { select: { uniqueId: true, firstName: true, lastName: true } }, class: { select: { name: true } } } },
+      student: { select: { rollNumber: true, user: { select: { uniqueId: true, firstName: true, lastName: true } }, class: { select: { name: true } }, section: { select: { name: true } } } },
     },
     orderBy: { dueDate: "desc" },
     take: MAX_ROWS,
@@ -235,7 +246,9 @@ const feeExport = asyncHandler(async (req: Request, res: Response) => {
     { key: "studentId", header: "Student ID", value: (r) => r.student.user.uniqueId },
     { key: "name", header: "Name", value: (r) => name(r.student.user) },
     { key: "class", header: "Class", value: (r) => r.student.class.name },
+    { key: "section", header: "Section", value: (r) => r.student.section.name },
     { key: "fee", header: "Fee", value: (r) => r.feeStructure.name },
+    { key: "period", header: "Period", value: (r) => (r.period === "ONE_TIME" ? "One time" : r.period ?? "") },
     { key: "feeType", header: "Type", value: (r) => r.feeStructure.feeType },
     { key: "amount", header: "Amount (PKR)", value: (r) => r.amount },
     { key: "discount", header: "Discount", value: (r) => r.discountAmount ?? 0 },
@@ -243,10 +256,11 @@ const feeExport = asyncHandler(async (req: Request, res: Response) => {
     { key: "finalAmount", header: "Payable", value: (r) => r.finalAmount },
     { key: "paid", header: "Paid", value: (r) => r.paidAmount },
     { key: "balance", header: "Balance", value: (r) => r.balance },
-    { key: "status", header: "Status", value: (r) => r.status },
+    { key: "status", header: "Status", value: (r) => FEE_STATUS_LABEL[r.status] ?? r.status },
     { key: "dueDate", header: "Due Date", value: (r) => r.dueDate },
-    { key: "paidDate", header: "Paid Date", value: (r) => r.paidDate },
-    { key: "method", header: "Payment Method", value: (r) => r.paymentMethod },
+    // The payment time is an instant: show the school's calendar day, not the UTC day (which is a day early).
+    { key: "paidDate", header: "Paid Date", value: (r) => (r.paidDate ? pkDateKey(r.paidDate) : "") },
+    { key: "method", header: "Payment Method", value: (r) => (r.paymentMethod ? METHOD_LABEL[r.paymentMethod] ?? r.paymentMethod : "") },
     { key: "receipt", header: "Receipt No", value: (r) => r.receiptNumber },
   ];
   audit(req, tenantId, "FeeRecord", records.length);

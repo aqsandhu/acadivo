@@ -391,7 +391,7 @@ function ReportForm({ request, onClose }: { request?: Rec; onClose: () => void }
                   <div className="grid grid-cols-3 gap-2 text-center sm:gap-3">
                     <SummaryTile area="leaf" icon={<CalendarCheck />} label={t("classroom.reports.attendanceRate")} value={f.percent(pickNum(sum, "attendance.percentage"))} />
                     <SummaryTile area="violet" icon={<Trophy />} label={t("classroom.reports.overall")} value={sum.academics?.overall ? `${f.percent(pickNum(sum, "academics.overall.percentage"))} · ${pickStr(sum, "academics.overall.grade")}` : "—"} />
-                    <SummaryTile area="sky" icon={<BookOpenCheck />} label={t("classroom.reports.homeworkDone")} value={f.percent(pickNum(sum, "homework.completionRate"))} />
+                    <SummaryTile area="sky" icon={<BookOpenCheck />} label={t("classroom.reports.homeworkDone")} value={pickNum(sum, "homework.assigned") > 0 ? f.percent(pickNum(sum, "homework.completionRate")) : "—"} />
                   </div>
                 ) : null}
                 <p className="mt-3 text-xs text-muted-foreground">{t("classroom.reports.summaryHint")}</p>

@@ -5,6 +5,7 @@
  * dues notices to a student or their parents. Exported for the principal module.
  */
 
+import { todayDateOnly } from "../academic-common/dates";
 import crypto from "crypto";
 import { AuditAction, NotificationPriority, NotificationType, Prisma } from "@prisma/client";
 import { prisma } from "../../config/database";
@@ -186,6 +187,14 @@ export async function sendFeeNotice(actor: Actor, input: FeeNoticeInput) {
     amount = amount ?? Number(fee.balance);
     dueDate = dueDate ?? fee.dueDate;
     await prisma.feeRecord.update({ where: { id: fee.id }, data: { notifiedAt: new Date() } });
+  }
+  if (amount === undefined) {
+    // No bill named: say what is late (or, if nothing is late yet, what is still to pay).
+    const open = { tenantId: actor.tenantId, studentId: student.userId, isDeleted: false, status: { notIn: ["PAID", "WAIVED"] as ("PAID" | "WAIVED")[] }, balance: { gt: 0 } };
+    const today = todayDateOnly();
+    const late = await prisma.feeRecord.aggregate({ where: { ...open, dueDate: { lt: today } }, _sum: { balance: true } });
+    const sum = Number(late._sum.balance ?? 0) || Number((await prisma.feeRecord.aggregate({ where: open, _sum: { balance: true } }))._sum.balance ?? 0);
+    if (sum > 0) amount = Math.round(sum * 100) / 100;
   }
   const name = `${student.user.firstName} ${student.user.lastName}`.trim();
   const body =

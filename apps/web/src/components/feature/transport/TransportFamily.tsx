@@ -11,7 +11,7 @@ import { useApi } from "@/lib/api/hooks";
 import type { Rec } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { useI18n } from "@/lib/i18n/I18nProvider";
+import { useI18n, type TFn } from "@/lib/i18n/I18nProvider";
 import { useSocketEvent } from "@/lib/realtime/RealtimeProvider";
 import { AREA } from "@/lib/areas";
 import { cn } from "@/lib/utils";
@@ -81,7 +81,7 @@ export function TransportFamily() {
             {rows.map((r) => (
               <ChildVan key={r.studentId} row={r} live={r.vehicle ? positions[r.vehicle.id] : undefined} showName={user?.role === "PARENT"} />
             ))}
-            <History />
+            <History refreshKey={rows.map((r) => `${r.activeTrip?.tripId ?? "-"}:${r.activeTrip?.riderStatus ?? "-"}`).join("|")} />
           </div>
         )}
       </AsyncBlock>
@@ -250,10 +250,26 @@ function Fact({ icon, label, call, children }: { icon: React.ReactNode; label: s
   );
 }
 
-function History() {
+/** On a morning pickup "DROPPED" means the child got off at school: say so, as the driver's screen does. */
+export function historyStatus(r: Rec, t: TFn, tx: (k: string, fallback?: string) => string): string {
+  if (r.status === "DROPPED" && r.type === "PICKUP") return t("transport.driverHome.reachedSchool");
+  return tx(`transport.rider.${r.status}`, String(r.status));
+}
+
+function History({ refreshKey }: { refreshKey: string }) {
   const { t, tx } = useI18n();
   const fmt = useFormat();
   const history = useApi<Rec[]>(E.transport.myHistory, { days: 30 });
+  // A trip that starts, ends or marks the child changes this list: fetch it again instead of showing the old status.
+  const reloadHistory = history.reload;
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    void reloadHistory();
+  }, [refreshKey, reloadHistory]);
   return (
     <Panel title={t("transport.family.history")} bodyClassName="p-0">
       <DataTable
@@ -268,7 +284,7 @@ function History() {
           { key: "date", header: t("common.date"), primary: true, cell: (r) => fmt.dateTime(r.date) },
           { key: "type", header: t("common.type"), cell: (r) => tx(`transport.trip.${r.type}`, String(r.type)) },
           { key: "stop", header: t("transport.assign.stop"), mobileHidden: true, cell: (r) => String(r.stop ?? "—") },
-          { key: "status", header: t("common.status"), cell: (r) => <Badge tone={riderTone(String(r.status))}>{tx(`transport.rider.${r.status}`, String(r.status))}</Badge> },
+          { key: "status", header: t("common.status"), cell: (r) => <Badge tone={riderTone(String(r.status))}>{historyStatus(r, t, tx)}</Badge> },
           { key: "boarded", header: t("transport.rider.BOARDED"), mobileHidden: true, cell: (r) => fmt.time(r.boardedAt) },
           { key: "dropped", header: t("transport.rider.DROPPED"), mobileHidden: true, cell: (r) => fmt.time(r.droppedAt) },
         ]}

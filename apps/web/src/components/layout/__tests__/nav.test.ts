@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Role } from "@/lib/api/types";
 import { translate } from "@/lib/i18n/I18nProvider";
-import { NAV, NAV_SYNONYMS, bottomBarItems, currentItem, isCollapsible, normalizeSearch, openGroupLabels, searchJobs, searchPages, synonymKey, visibleGroups } from "../nav";
+import { NAV, NAV_SYNONYMS, bottomBarItems, currentItem, isCollapsible, isExactPageName, matchesProfile, normalizeSearch, openGroupLabels, searchJobs, searchPages, synonymKey, visibleGroups } from "../nav";
 
 const top = (role: Role, q: string, permissions?: string[]) => searchPages(visibleGroups(role, permissions), q)[0]?.item.href;
 const all = (role: Role, q: string, permissions?: string[]) => searchPages(visibleGroups(role, permissions), q).map((h) => h.item.href);
@@ -172,5 +172,17 @@ describe("phone tab bar", () => {
       expect(NAV[role].flatMap((g) => g.items).filter((i) => i.mobile).length).toBeLessThanOrEqual(4);
       for (const h of bottomBarItems(role, [])) expect(hrefs).toContain(h.href);
     }
+  });
+});
+
+describe("Find a page: my profile and exact page names", () => {
+  it("finds the profile page by everyday words in both languages", () => {
+    for (const q of ["profile", "password", "change password", "language", "log out", "پروفائل", "پاس ورڈ"]) expect(matchesProfile(q), q).toBe(true);
+    for (const q of ["attendance", "fees", "xyzzy", ""]) expect(matchesProfile(q), q).toBe(false);
+  });
+  it("knows when exactly a page's own name was typed", () => {
+    const marks = searchPages(visibleGroups("TEACHER"), "marks").find((h) => h.item.href === "/teacher/marks")!;
+    expect(isExactPageName(marks.item, "Marks")).toBe(true);
+    expect(isExactPageName(marks.item, "mark")).toBe(false);
   });
 });

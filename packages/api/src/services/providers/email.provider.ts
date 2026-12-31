@@ -103,6 +103,11 @@ export function getEmailProvider(): EmailProvider {
   return provider;
 }
 
+/** Can an email really leave this server? False on a production server with no email company set up. */
+export function emailDeliveryAvailable(): boolean {
+  return !(getEmailProvider().name === "mock" && process.env.NODE_ENV === "production");
+}
+
 export function setEmailProvider(p: EmailProvider | null): void {
   provider = p;
 }

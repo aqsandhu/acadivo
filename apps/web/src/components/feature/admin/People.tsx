@@ -113,7 +113,7 @@ export function AdminPeople({ kind }: { kind: Kind }) {
   const unlock = (r: Rec) => void action(() => api.post(E.schoolAdmin.userUnlock(String(r.id))));
   const toggleActive = async (r: Rec) => {
     if (r.isActive === false) return void action(() => api.post(E.schoolAdmin.userActivate(String(r.id))));
-    if (await confirm({ title: t("school.people.deactivate"), body: fullName(r), danger: true, confirmLabel: t("school.people.deactivate") }))
+    if (await confirm({ title: t("school.people.deactivate"), body: t("school.people.deactivateBody", { name: fullName(r) }), danger: true, canUndo: true, confirmLabel: t("school.people.deactivate") }))
       void action(() => api.post(E.schoolAdmin.userDeactivate(String(r.id))));
   };
 
@@ -317,7 +317,7 @@ export function AdminPeople({ kind }: { kind: Kind }) {
           onReset={(r) => void resetPassword(r)}
           onUnlock={unlock}
           onToggle={(r) => void toggleActive(r)}
-          feesHref="/admin/fees"
+          feesHref={typeof window !== "undefined" && window.location.pathname.startsWith("/principal") ? "/principal/fees" : "/admin/fees"}
         />
       )}
       {edit !== undefined && (
@@ -458,15 +458,24 @@ export function usePendingFilter() {
 
 /** Only exceptions get colour: an active account is a quiet dot, a locked or waiting one stands out. */
 /** Inactive, locked, or still without a password: the only states worth a badge in a list. */
-const hasException = (r: Rec) => r.isActive === false || !!r.passwordSetupRequired || !!r.isLocked;
+const hasException = (r: Rec) => r.isActive === false || !!r.passwordSetupRequired || !!r.isLocked || !!specialStatus(r);
+
+/** "On leave", "Resigned", "Suspended", "Graduated", "Transferred": set in Edit, so the list must show it too. */
+export function specialStatus(r: Rec): string {
+  const nested = (k: string) => (r[k] && typeof r[k] === "object" ? (r[k] as Rec).status : undefined);
+  const s = String(r.status ?? nested("teacher") ?? nested("student") ?? "");
+  return ["ON_LEAVE", "RESIGNED", "SUSPENDED", "GRADUATED", "TRANSFERRED"].includes(s) ? s : "";
+}
 
 function StatusBadges({ r, exceptionsOnly }: { r: Rec; exceptionsOnly?: boolean }) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
+  const special = specialStatus(r);
   // In a list "Active" on all thirty rows says nothing: only the exceptions are written out.
   if (exceptionsOnly && !hasException(r)) return null;
   return (
     <div className="flex flex-wrap justify-end gap-1 md:justify-start">
       {(!exceptionsOnly || r.isActive === false) && <Badge tone={r.isActive === false ? "danger" : "quiet"}>{r.isActive === false ? t("common.inactive") : t("common.active")}</Badge>}
+      {special && <Badge tone="warning">{tx(`school.people.status.${special}`)}</Badge>}
       {r.passwordSetupRequired && <Badge tone="info">{t("school.people.awaitingSetup")}</Badge>}
       {r.isLocked && <Badge tone="warning">{t("school.people.locked")}</Badge>}
     </div>
@@ -751,7 +760,7 @@ function useForm<T extends Record<string, string | boolean>>(initial: T) {
   return { form, setForm, set };
 }
 
-function PersonFields({ form, set, fe, withPassword, phoneOptional }: { form: Rec; set: SetFn; fe: Record<string, string>; withPassword?: boolean; phoneOptional?: boolean }) {
+function PersonFields({ form, set, fe, withPassword, phoneOptional, noBirthDate }: { form: Rec; set: SetFn; fe: Record<string, string>; withPassword?: boolean; phoneOptional?: boolean; noBirthDate?: boolean }) {
   const { t, tx } = useI18n();
   return (
     <FormGrid cols={3}>
@@ -770,9 +779,12 @@ function PersonFields({ form, set, fe, withPassword, phoneOptional }: { form: Re
       <Field label={t("common.email")} optional error={fe.email}>
         <Input type="email" value={form.email} onChange={set("email")} />
       </Field>
-      <Field label={t("common.dateOfBirth")} optional error={fe.dateOfBirth}>
-        <DateField value={form.dateOfBirth} onChange={set("dateOfBirth")} />
-      </Field>
+      {/* A parent's record keeps no date of birth: do not offer a box whose value is never saved. */}
+      {!noBirthDate && (
+        <Field label={t("common.dateOfBirth")} optional error={fe.dateOfBirth}>
+          <DateField value={form.dateOfBirth} onChange={set("dateOfBirth")} />
+        </Field>
+      )}
       <Field label={t("common.city")} optional>
         <Input value={form.city} onChange={set("city")} />
       </Field>
@@ -950,7 +962,7 @@ function MoreDetails({ open, onToggle, children }: { open: boolean; onToggle: ()
 function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClose: () => void; onCreated: OnCreated }) {
   const { t, tx } = useI18n();
   const toast = useToast();
-  const { classOptions, sectionsOf } = useClasses();
+  const { classOptions, sectionsOf, loading: classesLoading, data: classesData } = useClasses();
   const st = (person?.student ?? {}) as Rec;
   const { form, set, setForm } = useForm({
     ...personInitial(person),
@@ -1158,6 +1170,15 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
 
         <section className="space-y-4" hidden={step !== 1} data-step="1">
           {!creating && <h3 className="font-semibold">{t("school.people.studentInfo")}</h3>}
+          {/* A new school has no class yet: say so and lead there, instead of an empty list. */}
+          {creating && !classesLoading && classesData !== undefined && classOptions.length === 0 && (
+            <div className="rounded-2xl bg-warning/10 px-4 py-3 text-[15px]" role="status" data-testid="no-class-yet">
+              <p>{t("school.people.noClassYet")}</p>
+              <Link href={typeof window !== "undefined" && window.location.pathname.startsWith("/principal") ? "/principal/classes" : "/admin/classes"} className="mt-1 inline-block font-semibold text-primary underline">
+                {t("school.people.goToClasses")}
+              </Link>
+            </div>
+          )}
           <FormGrid cols={2}>
             <Field label={t("common.class")} error={fe.classId}>
               <Select value={form.classId} onChange={(e) => setForm((p) => ({ ...p, classId: e.target.value, sectionId: "" }))} options={classOptions} placeholder={t("common.selectClass")} />
@@ -1387,7 +1408,7 @@ function ParentForm({ person, onClose, onCreated }: { person: Rec | null; onClos
             </Field>
           </FormGrid>
         )}
-        <PersonFields form={form} set={set} fe={m.fieldErrors} withPassword={!person} />
+        <PersonFields form={form} set={set} fe={m.fieldErrors} withPassword={!person} noBirthDate />
         <FormGrid>
           <Field label={t("common.cnic")} optional error={m.fieldErrors.cnic} hint={cnicHint(t, person, form.cnic)}>
             <Input value={form.cnic} onChange={set("cnic")} placeholder={person?.cnicMasked ? String(person.cnicMasked) : undefined} className="ltr-nums" />

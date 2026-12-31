@@ -356,12 +356,18 @@ export async function notify(input: NotifyInput, db: PrismaClient = defaultPrism
   // push above still went out). Login / password OTP texts never pass through here — they always send.
   if (channels.has("sms") && !input.skipTenantCheck && !(await hasFeature(input.tenantId, "SMS").catch(() => true))) channels.delete("sms");
   if (channels.has("sms")) {
+    // A child often carries the parent's phone number: the same text goes to a number only once.
+    const texted = new Set<string>();
     for (const u of users) {
       const p = prefByUser.get(u.id);
       if (p && p.smsEnabled === false && !urgent) continue;
       if (!u.phone) continue;
       const text = content(langOf(u));
-      const res = await sendSmsMessage(u.phone, `${text.title}: ${text.body}`.slice(0, 480));
+      const sms = `${text.title}: ${text.body}`.slice(0, 480);
+      const once = `${u.phone.replace(/[^0-9+]/g, "")}|${sms}`;
+      if (texted.has(once)) continue;
+      texted.add(once);
+      const res = await sendSmsMessage(u.phone, sms);
       res.success ? result.sms.sent++ : result.sms.failed++;
     }
   }

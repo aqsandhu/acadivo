@@ -37,6 +37,24 @@ const USER_LIST_SELECT = {
 
 // ── All users (cross-school) ──
 
+/**
+ * A phone number is stored as it was typed (0300-1234567) or as +923001234567. Whatever way the searcher
+ * writes it (03001234567, 0300-1234567, +92 300 1234567), look for every stored form.
+ */
+export function phoneForms(word: string): string[] {
+  const forms = new Set([word]);
+  const digits = word.replace(/\D/g, "");
+  if (digits.length >= 7 && /^[+\d][\d\s()-]*$/.test(word)) {
+    forms.add(digits);
+    if (digits.length >= 10) {
+      const local = digits.slice(-10); // 3001234567
+      forms.add(local);
+      forms.add(`${local.slice(0, 3)}-${local.slice(3)}`); // 300-1234567, inside 0300-1234567
+    }
+  }
+  return [...forms];
+}
+
 export async function searchUsers(q: SearchUsersQuery) {
   const and: Prisma.UserWhereInput[] = [{ isDeleted: false }];
   if (q.role) and.push({ role: q.role });
@@ -55,7 +73,7 @@ export async function searchUsers(q: SearchUsersQuery) {
           { lastName: { contains: word, mode: "insensitive" } },
           { email: { contains: word, mode: "insensitive" } },
           { uniqueId: { contains: word, mode: "insensitive" } },
-          { phone: { contains: word } },
+          ...phoneForms(word).map((p) => ({ phone: { contains: p } })),
           // CNIC is encrypted at rest: match the whole number through its keyed lookup hash.
           ...(cnicLookupHash(word) ? [{ cnicHash: cnicLookupHash(word) as string }] : []),
         ],

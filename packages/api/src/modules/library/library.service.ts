@@ -227,6 +227,13 @@ async function addCopiesTx(
 
 export async function createBook(actor: Actor, input: BookInput) {
   await requireLibrarian(actor);
+  // One ISBN is one title: a second book with it would split the copies and
+  // the waiting line between two cards. The import already merges on ISBN.
+  const isbn = normIsbn(input.isbn);
+  if (isbn) {
+    const same = await prisma.libraryBook.findFirst({ where: { tenantId: actor.tenantId, isDeleted: false, isbn }, select: { id: true } });
+    if (same) throw ApiError.conflict("A book with this ISBN is already in the catalogue. Open that book and add copies to it.", "ISBN_EXISTS");
+  }
   const book = await prisma.$transaction(async (tx) => {
     const b = await tx.libraryBook.create({
       data: {
@@ -333,6 +340,19 @@ export async function deleteBook(actor: Actor, id: string) {
 export async function addCopies(actor: Actor, bookId: string, input: { count?: number; accessionNumbers?: string[]; barcodes?: string[]; shelfLocation?: string | null; price?: number | null; condition?: string | null }) {
   await requireLibrarian(actor);
   await loadBook(actor, bookId);
+  // Copies added later cost the same and sit on the same shelf as the book's
+  // newest copy unless the caller says otherwise, so the lost-book charge
+  // does not silently fall back to the flat fee.
+  if (input.price === undefined || input.shelfLocation === undefined) {
+    const last = await prisma.libraryCopy.findFirst({ where: { tenantId: actor.tenantId, bookId, isDeleted: false }, orderBy: { createdAt: "desc" }, select: { price: true, shelfLocation: true } });
+    if (last) {
+      input = {
+        ...input,
+        price: input.price === undefined ? (last.price == null ? null : Number(last.price)) : input.price,
+        shelfLocation: input.shelfLocation === undefined ? last.shelfLocation : input.shelfLocation,
+      };
+    }
+  }
   const created = await prisma.$transaction((tx) => addCopiesTx(tx, actor.tenantId, bookId, input));
   // A new copy may serve the first person waiting.
   await serveWaitingHolds(actor.tenantId, bookId);
@@ -851,7 +871,8 @@ async function chargeFineToFee(actor: Actor, loanId: string): Promise<string> {
       fineReason: `Library: ${book?.title ?? "book"}${loan.status === "LOST" ? " (lost)" : " (late return)"}`.slice(0, 190),
       dueDate: keyOf(addDays(today, 14)),
       period: `LIB-${loan.id.slice(0, 8).toUpperCase()}`,
-      remarks: `Library loan ${loan.id}`,
+      // Shown to the family as the bill's name: the book, never an internal id.
+      remarks: `Library fine: ${book?.title ?? "book"}${loan.status === "LOST" ? " (lost book)" : " (late return)"}`.slice(0, 190),
     });
   } catch (err) {
     // The fee record was not created: the fine is unpaid again.
@@ -972,16 +993,23 @@ export async function listHolds(actor: Actor, f: { status?: string; bookId?: str
 export async function cancelHold(actor: Actor, id: string) {
   const h = await prisma.libraryHold.findFirst({ where: { id, tenantId: actor.tenantId } });
   if (!h) throw ApiError.notFound("Reservation not found", "HOLD_NOT_FOUND");
-  if (!(await canManageLibrary(actor)) && h.userId !== actor.userId) {
-    const children = actor.role === "PARENT" ? await getParentChildIds(actor.tenantId, actor.userId) : [];
-    if (!children.includes(h.userId)) throw ApiError.forbidden("You can only cancel your own reservations", "NOT_OWNER");
-  }
+  let byFamily = h.userId === actor.userId;
+  if (!byFamily && actor.role === "PARENT") byFamily = (await getParentChildIds(actor.tenantId, actor.userId)).includes(h.userId);
+  if (!byFamily && !(await canManageLibrary(actor))) throw ApiError.forbidden("You can only cancel your own reservations", "NOT_OWNER");
   if (h.status !== "WAITING" && h.status !== "READY") throw ApiError.conflict("This reservation is already closed", "HOLD_CLOSED");
   await prisma.$transaction(async (tx) => {
     await tx.libraryHold.update({ where: { id }, data: { status: "CANCELLED", cancelledAt: new Date() } });
     if (h.status === "READY" && h.copyId) await tx.libraryCopy.updateMany({ where: { id: h.copyId, status: "ON_HOLD" }, data: { status: "AVAILABLE" } });
   });
   if (h.status === "READY") await serveWaitingHolds(actor.tenantId, h.bookId);
+  // The reader is told when the desk cancels their reservation; their own cancel needs no message.
+  if (!byFamily) {
+    const book = await prisma.libraryBook.findUnique({ where: { id: h.bookId }, select: { title: true } });
+    await notifyBorrower(actor.tenantId, h.userId, h.userRole, {
+      template: tpl("library.holdCancelled", { book: book?.title ?? "" }),
+      data: { kind: "library-hold", holdId: h.id, bookId: h.bookId },
+    }).catch(() => undefined);
+  }
   return { id, cancelled: true };
 }
 
@@ -1045,7 +1073,7 @@ export async function reportSummary(actor: Actor) {
   await requireLibrarian(actor);
   const t = actor.tenantId;
   const today = todayDateOnly();
-  const [titles, copies, onLoan, overdue, lost, damaged, holds, fines, finesCollected, issuedMonth] = await Promise.all([
+  const [titles, copies, onLoan, overdue, lost, damaged, holds, fines, finesCollected, finesToFees, issuedMonth] = await Promise.all([
     prisma.libraryBook.count({ where: { tenantId: t, isDeleted: false } }),
     prisma.libraryCopy.count({ where: { tenantId: t, isDeleted: false, status: { notIn: ["WITHDRAWN"] } } }),
     prisma.libraryLoan.count({ where: { tenantId: t, status: "ACTIVE" } }),
@@ -1054,10 +1082,12 @@ export async function reportSummary(actor: Actor) {
     prisma.libraryCopy.count({ where: { tenantId: t, status: "DAMAGED", isDeleted: false } }),
     prisma.libraryHold.count({ where: { tenantId: t, status: { in: ["WAITING", "READY"] } } }),
     prisma.libraryLoan.aggregate({ where: { tenantId: t, fineStatus: "UNPAID" }, _sum: { fineAmount: true } }),
-    prisma.libraryLoan.aggregate({ where: { tenantId: t, fineStatus: { in: ["PAID", "CHARGED_TO_FEE"] } }, _sum: { fineAmount: true } }),
+    // Collected = money taken at the desk. A fine moved to the fee record is still owed there.
+    prisma.libraryLoan.aggregate({ where: { tenantId: t, fineStatus: "PAID" }, _sum: { fineAmount: true } }),
+    prisma.libraryLoan.aggregate({ where: { tenantId: t, fineStatus: "CHARGED_TO_FEE" }, _sum: { fineAmount: true } }),
     prisma.libraryLoan.count({ where: { tenantId: t, issuedAt: { gte: addDays(today, -30) } } }),
   ]);
-  return { titles, copies, onLoan, overdue, lost, damaged, activeHolds: holds, unpaidFines: num(fines._sum.fineAmount), finesCollected: num(finesCollected._sum.fineAmount), issuedLast30Days: issuedMonth };
+  return { titles, copies, onLoan, overdue, lost, damaged, activeHolds: holds, unpaidFines: num(fines._sum.fineAmount), finesCollected: num(finesCollected._sum.fineAmount), finesAddedToFees: num(finesToFees._sum.fineAmount), issuedLast30Days: issuedMonth };
 }
 
 export async function reportMostBorrowed(actor: Actor, f: { from?: string; to?: string; limit: number }) {

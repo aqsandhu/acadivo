@@ -52,7 +52,8 @@ export default function AdminDashboard() {
       key: "fees",
       area: "marigold",
       icon: <Wallet />,
-      title: t("school.dash.needDefaulters", { n: n("fees.pendingRecords") }),
+      // Students, not bills (one student can have several unpaid bills).
+      title: t("school.dash.needDefaulters", { n: n("fees.pendingStudents") || n("fees.pendingRecords") }),
       hint: t("school.dash.needDefaultersHint", { amount: f.money(n("fees.pendingAmount")) }),
       href: "/admin/fees?tab=defaulters",
       action: t("school.dash.actRemind"),

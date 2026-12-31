@@ -23,7 +23,7 @@ import {
   teachesSection,
 } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
-import { schoolDayInfo } from "../academic-common/school-day";
+import { schoolDayInfo, schoolDayInfoOn } from "../academic-common/school-day";
 import { tpl } from "../../i18n/notificationTemplates";
 import { addDays, currentMonthKey, keyOf, monthRange, previousMonthKey, toDateOnly, todayDateOnly } from "../academic-common/dates";
 
@@ -178,6 +178,9 @@ export async function getClassSheet(actor: Actor, q: { classId: string; sectionI
   ]);
   const byStudent = new Map(records.map((r) => [r.studentId, r]));
   const today = todayDateOnly();
+  // For another day than today the sheet also says whether that day was a school day at all,
+  // so an empty past day can read "holiday" instead of "not marked".
+  const selectedDay = date.getTime() === today.getTime() ? schoolDay : await schoolDayInfoOn(actor.tenantId, keyOf(date));
   return {
     date: keyOf(date),
     classId: q.classId,
@@ -185,6 +188,8 @@ export async function getClassSheet(actor: Actor, q: { classId: string; sectionI
     isMarked: records.length > 0,
     /** Today for this school: a rest day only shows a friendly note, it never blocks marking. */
     schoolDay,
+    /** School-day facts of the requested date itself (equal to `schoolDay` when the date is today). */
+    selectedDay,
     editable: actor.role === "TEACHER" ? date.getTime() === today.getTime() : date.getTime() <= today.getTime(),
     summary: summarize(records),
     students: students.map((s) => {
@@ -228,9 +233,11 @@ export async function markAttendance(actor: Actor, input: MarkAttendanceInput) {
   const existing = await prisma.attendance.findMany({
     // includes soft-deleted rows on purpose: the (studentId, date, periodNumber) unique key still holds them
     where: { tenantId: actor.tenantId, studentId: { in: ids }, date, periodNumber: DAILY_PERIOD },
-    select: { id: true, studentId: true },
+    select: { id: true, studentId: true, status: true, isDeleted: true },
   });
   const existingByStudent = new Map(existing.map((e) => [e.studentId, e.id]));
+  /** Students already saved as ABSENT for this day: their parents were told on the first save. */
+  const alreadyAbsent = new Set(existing.filter((e) => e.status === "ABSENT" && !e.isDeleted).map((e) => e.studentId));
 
   const saved = await prisma.$transaction(
     input.records.map((r) => {
@@ -260,6 +267,18 @@ export async function markAttendance(actor: Actor, input: MarkAttendanceInput) {
   );
 
   const absentIds = input.records.filter((r) => r.status === "ABSENT").map((r) => r.studentId);
+  // Same-day notice: tell the parents of every student newly marked absent today (once per day,
+  // a second save or a correction of other students does not repeat it).
+  if (date.getTime() === todayDateOnly().getTime()) {
+    const newlyAbsent = absentIds.filter((id) => !alreadyAbsent.has(id));
+    if (newlyAbsent.length) {
+      try {
+        await notifyAbsentToday(actor.tenantId, date, newlyAbsent, actor.userId);
+      } catch (err: any) {
+        logger.error(`[attendance] absent-today notice failed: ${err?.message}`);
+      }
+    }
+  }
   let alerts = { checked: 0, alertsCreated: 0, alertsUpdated: 0 };
   if (absentIds.length) {
     try {
@@ -281,6 +300,31 @@ export async function markAttendance(actor: Actor, input: MarkAttendanceInput) {
   };
 }
 
+/** "Your child was marked absent today" to the parents of the given students. Returns how many people were told. */
+export async function notifyAbsentToday(tenantId: string, date: Date, studentIds: string[], senderId?: string): Promise<number> {
+  if (!studentIds.length) return 0;
+  const [students, parents] = await Promise.all([
+    prisma.student.findMany({
+      where: { tenantId, userId: { in: studentIds } },
+      select: { userId: true, user: { select: { firstName: true, lastName: true } }, class: { select: { name: true } }, section: { select: { name: true } } },
+    }),
+    getParentsByStudent(tenantId, studentIds),
+  ]);
+  let told = 0;
+  for (const st of students) {
+    told += await academicNotify({
+      tenantId,
+      userIds: parents.get(st.userId) ?? [],
+      template: tpl("attendance.absentToday", { name: fullName(st.user) || null, className: `${st.class.name}-${st.section.name}`, date: keyOf(date) }),
+      type: "ATTENDANCE_ALERT",
+      priority: "HIGH",
+      senderId,
+      data: { kind: "attendance-absent-today", studentId: st.userId, date: keyOf(date) },
+    });
+  }
+  return told;
+}
+
 export async function updateAttendance(actor: Actor, id: string, data: { status?: AttendanceStatusInput; remarks?: string | null }) {
   const record = await prisma.attendance.findFirst({ where: { id, tenantId: actor.tenantId, isDeleted: false } });
   if (!record) throw ApiError.notFound("Attendance record not found", "ATTENDANCE_NOT_FOUND");
@@ -292,6 +336,13 @@ export async function updateAttendance(actor: Actor, id: string, data: { status?
     include: recordInclude,
   });
   if (updated.status === "ABSENT") {
+    if (record.status !== "ABSENT" && updated.date.getTime() === todayDateOnly().getTime()) {
+      try {
+        await notifyAbsentToday(actor.tenantId, updated.date, [updated.studentId], actor.userId);
+      } catch (err: any) {
+        logger.error(`[attendance] absent-today notice failed: ${err?.message}`);
+      }
+    }
     try {
       await checkConsecutiveAbsences(actor.tenantId, updated.date, [updated.studentId]);
     } catch (err: any) {

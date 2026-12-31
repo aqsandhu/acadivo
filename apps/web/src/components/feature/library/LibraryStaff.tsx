@@ -7,6 +7,7 @@ import { E } from "@/lib/api/endpoints";
 import { useApi, useMutation } from "@/lib/api/hooks";
 import { asList, num } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { useAuth } from "@/lib/auth/AuthProvider";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
@@ -36,6 +37,8 @@ export function LibraryDesk({ canAdminister }: { canAdminister: boolean }) {
   const f = useFormat();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
+  // The example IDs in the hint carry this school's own code (PRN-SKT001-0001 → SKT001).
+  const schoolCode = useAuth().user?.uniqueId?.split("-")[1] || "LHR001";
   const [copyCode, setCopyCode] = useState("");
   const [borrowerCode, setBorrowerCode] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -114,7 +117,7 @@ export function LibraryDesk({ canAdminister }: { canAdminister: boolean }) {
           <div className="flex gap-3">
             {step(2, !!borrowerCode.trim())}
             <div className="min-w-0 flex-1">
-              <Field label={t("library.desk.borrower")} hint={t("library.desk.borrowerHint", { a: "STD-LHR001-0123", b: "TCH-LHR001-0045" })} error={missing === "reader" ? t("library.desk.needReader") : undefined}>
+              <Field label={t("library.desk.borrower")} hint={t("library.desk.borrowerHint", { a: `STD-${schoolCode}-0123`, b: `TCH-${schoolCode}-0045` })} error={missing === "reader" ? t("library.desk.needReader") : undefined}>
                 <Input ref={readerRef} value={borrowerCode} onChange={(e) => setBorrowerCode(e.target.value)} autoComplete="off" className="h-12 text-base uppercase" dir="ltr" required />
               </Field>
             </div>
@@ -472,7 +475,12 @@ function BookDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const [editing, setEditing] = useState(false);
   const [count, setCount] = useState("1");
   const b = q.data;
-  const add = useMutation(() => api.post(E.library.bookCopies(id), { count: Number(count) || 1 }), { onSuccess: () => { toast.success(t("common.savedOk")); refreshLibrary(); void q.reload(); }, onError: (e) => toast.error(e.message) });
+  const add = useMutation(() => {
+    const n = Number(count);
+    // 0, empty or a fraction used to add one copy silently.
+    if (!Number.isInteger(n) || n < 1 || n > 500) return Promise.reject(new Error(t("library.book.copyCountInvalid")));
+    return api.post(E.library.bookCopies(id), { count: n });
+  }, { onSuccess: () => { toast.success(t("common.savedOk")); refreshLibrary(); void q.reload(); }, onError: (e) => toast.error(e.message) });
   const copyAct = useMutation((cid: string, status: string) => (status === "WITHDRAWN" ? api.delete(E.library.copy(cid)) : api.put(E.library.copy(cid), { status })), { onSuccess: () => { refreshLibrary(); void q.reload(); }, onError: (e) => toast.error(e.message) });
   const remove = useMutation(() => api.delete(E.library.book(id)), { onSuccess: () => { toast.success(t("common.deletedOk")); refreshLibrary(); onClose(); }, onError: (e) => toast.error(e.message) });
   if (editing && b) return <BookForm book={b} onClose={() => { setEditing(false); void q.reload(); }} />;
@@ -660,7 +668,7 @@ export function LibraryReports({ canAdminister }: { canAdminister: boolean }) {
         <StatCard loading={loading} icon={<BookOpen />} label={t("library.stats.titles")} value={f.number(num(s.titles))} hint={`${t("library.stats.copies")}: ${f.number(num(s.copies))}`} />
         <StatCard loading={loading} tone="blue" icon={<LibraryIcon />} label={t("library.stats.onLoan")} value={f.number(num(s.onLoan))} hint={`${t("library.stats.issued30")}: ${f.number(num(s.issued30Days ?? s.issuedLast30Days))}`} />
         <StatCard loading={loading} tone="rose" icon={<Clock />} label={t("library.stats.overdue")} value={f.number(num(s.overdue))} hint={`${t("library.stats.holds")}: ${f.number(num(s.activeHolds))}`} />
-        <StatCard loading={loading} tone="amber" icon={<BarChart3 />} label={t("library.stats.unpaidFines")} value={f.money(num(s.unpaidFines))} hint={`${t("library.stats.collected")}: ${f.money(num(s.finesCollected))}`} />
+        <StatCard loading={loading} tone="amber" icon={<BarChart3 />} label={t("library.stats.unpaidFines")} value={f.money(num(s.unpaidFines))} hint={`${t("library.stats.collected")}: ${f.money(num(s.finesCollected))}${num(s.finesAddedToFees) > 0 ? ` · ${t("library.stats.addedToFees")}: ${f.money(num(s.finesAddedToFees))}` : ""}`} />
       </StatGrid>
       {canAdminister && (
         <div className="flex justify-end">

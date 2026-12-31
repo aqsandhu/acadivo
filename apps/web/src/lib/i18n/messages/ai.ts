@@ -72,6 +72,10 @@ export const ai = {
       "AI is busy right now. Please try again in a minute.",
       "اے آئی اس وقت مصروف ہے۔ ایک منٹ بعد دوبارہ کوشش کریں۔",
     ],
+    notSetUp: [
+      "AI help is not switched on yet. Acadivo support has to switch it on; until then please write the answer yourself.",
+      "اے آئی کی مدد ابھی چالو نہیں ہوئی۔ اسے Acadivo سپورٹ چالو کرے گی؛ تب تک جواب خود لکھیں۔",
+    ],
     tooFast: [
       "Too many AI requests at once. Please wait a minute and try again.",
       "ایک ساتھ بہت زیادہ اے آئی درخواستیں۔ ایک منٹ رک کر دوبارہ کوشش کریں۔",
@@ -139,12 +143,12 @@ export const ai = {
     buyFor: ["Get it for {name}", "{name} کے لیے لیں"],
     active: ["Active", "فعال"],
     activeToday: [
-      "{used} of {limit} today — after that answers continue with a simpler AI model · renews {date}",
-      "آج {limit} میں سے {used} — اس کے بعد جواب ایک سادہ اے آئی ماڈل سے ملتے رہیں گے · {date} کو تجدید",
+      "{used} of {limit} today — after that answers continue with a simpler AI model · paid until {date}",
+      "آج {limit} میں سے {used} — اس کے بعد جواب ایک سادہ اے آئی ماڈل سے ملتے رہیں گے · {date} تک ادا شدہ",
     ],
     activeFallback: [
-      "{used} checks today — answers now come from a simpler AI model until midnight · renews {date}",
-      "آج {used} جانچیں — رات بارہ بجے تک جواب ایک سادہ اے آئی ماڈل سے آئیں گے · {date} کو تجدید",
+      "{used} checks today — answers now come from a simpler AI model until midnight · paid until {date}",
+      "آج {used} جانچیں — رات بارہ بجے تک جواب ایک سادہ اے آئی ماڈل سے آئیں گے · {date} تک ادا شدہ",
     ],
     notActive: ["Not active", "فعال نہیں"],
     pageSub: [
@@ -160,7 +164,7 @@ export const ai = {
     example: ["Example", "مثال"],
     example1: ["I did not understand how to take the common factor in question 7. Can you explain it step by step?", "سوال 7 میں مشترک جزو کیسے نکالتے ہیں، مجھے سمجھ نہیں آیا۔ قدم بہ قدم سمجھا دیں؟"],
     example2: ["Why do plants need sunlight to make their food?", "پودوں کو اپنی خوراک بنانے کے لیے دھوپ کیوں چاہیے؟"],
-    how3: ["You can stop any month. Nothing else in the app changes.", "آپ کسی بھی مہینے بند کر سکتے ہیں۔ ایپ میں باقی سب کچھ ویسا ہی رہتا ہے۔"],
+    how3: ["You pay one month at a time. Nothing is charged again unless you pay again, and nothing else in the app changes.", "ادائیگی ایک وقت میں ایک مہینے کی ہوتی ہے۔ جب تک آپ خود دوبارہ ادا نہ کریں کوئی رقم نہیں کٹتی، اور ایپ میں باقی سب کچھ ویسا ہی رہتا ہے۔"],
   },
   billing: {
     title: ["Our plan & billing", "ہمارا پلان اور بلنگ"],

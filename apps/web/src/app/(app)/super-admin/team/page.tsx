@@ -54,7 +54,7 @@ export default function TeamPage() {
 
   const { confirm, dialog } = useConfirm();
   const toggleActive = async (a: Rec) => {
-    if (a.isActive !== false && !(await confirm({ title: t("platform.team.disable"), body: fullName(a), danger: true, confirmLabel: t("platform.team.disable") }))) return;
+    if (a.isActive !== false && !(await confirm({ title: t("platform.team.disable"), body: `${fullName(a)} — ${t("platform.team.disableBody")}`, danger: true, canUndo: true, confirmLabel: t("platform.team.disable") }))) return;
     try {
       await api.patch(E.superAdmin.adminStatus(String(a.id)), { isActive: a.isActive === false });
       toast.success(t("common.savedOk"));

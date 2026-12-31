@@ -26,10 +26,35 @@ const BUILT_IN: Record<string, string> = {
   Results: "نتائج",
 };
 
+/** The built-in plans keep short code words for their features; a person reads these names instead. */
+const CODE_WORDS: Record<string, [en: string, ur: string]> = {
+  dashboards: ["Dashboards", "ڈیش بورڈ"],
+  attendance: ["Attendance", "حاضری"],
+  homework: ["Homework", "ہوم ورک"],
+  noticeboard: ["Noticeboard", "نوٹس بورڈ"],
+  messaging: ["Messages", "پیغامات"],
+  fees: ["Fees", "فیس"],
+  results: ["Results", "نتائج"],
+  report_pdf: ["Report cards (PDF)", "رپورٹ کارڈ (پی ڈی ایف)"],
+  qa: ["Questions to teachers", "اساتذہ سے سوالات"],
+  timetable: ["Timetable", "ٹائم ٹیبل"],
+  exams: ["Exams", "امتحانات"],
+  ai_teacher_basic: ["AI teaching assistant (Basic AI)", "AI تدریسی معاون (بنیادی AI)"],
+  ai_teacher_standard: ["AI teaching assistant (Standard AI)", "AI تدریسی معاون (اسٹینڈرڈ AI)"],
+  ai_teacher_premium: ["AI teaching assistant (Premium AI)", "AI تدریسی معاون (پریمیم AI)"],
+  sms_alerts: ["SMS alerts", "SMS الرٹس"],
+  online_classes: ["Online classes", "آن لائن کلاسز"],
+  analytics: ["Analytics", "تجزیات"],
+  priority_support: ["Priority support", "ترجیحی مدد"],
+  custom_branding: ["School's own branding", "اسکول کی اپنی برانڈنگ"],
+};
+
 const PLAN_NAMES: Record<string, string> = { Free: "مفت", Basic: "بنیادی", Standard: "اسٹینڈرڈ", Premium: "پریمیم" };
 
 export function planText(text: unknown, locale: Locale): string {
   const s = String(text ?? "");
+  const word = CODE_WORDS[s.trim()];
+  if (word) return word[locale === "ur" ? 1 : 0];
   if (locale !== "ur") return s;
   return BUILT_IN[s.trim()] ?? s;
 }

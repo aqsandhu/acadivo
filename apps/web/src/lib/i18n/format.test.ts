@@ -27,3 +27,21 @@ describe("ltrIsolate", () => {
     expect(ltrIsolate(null)).toBe("");
   });
 });
+
+describe("makeFormatter money", () => {
+  // The test translator returns the key; a real one puts the amount into "Rs {amount}".
+  const amounts: string[] = [];
+  const spy = ((_k: string, p?: { amount?: string }) => {
+    amounts.push(String(p?.amount));
+    return `Rs ${p?.amount}`;
+  }) as never;
+  it("shows whole rupees without decimals and keeps paisa when there are some", () => {
+    const f = makeFormatter("en", spy);
+    expect(f.money(3000)).toBe("Rs 3,000");
+    expect(f.money("83601")).toBe("Rs 83,601");
+    // Rs 800.50 was shown as "Rs 801" and a balance of Rs 0.50 as "Rs 1".
+    expect(f.money(800.5)).toBe("Rs 800.50");
+    expect(f.money(0.5)).toBe("Rs 0.50");
+    expect(f.money(null)).toBe("Rs 0");
+  });
+});

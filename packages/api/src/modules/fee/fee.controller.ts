@@ -16,7 +16,7 @@ export const listStructures = asyncHandler(async (req, res) => ok(res, await S.l
 export const getStructure = asyncHandler(async (req, res) => ok(res, await S.getStructure(getActor(req), req.params.id), "Fee structure"));
 export const createStructure = asyncHandler(async (req, res) => ok(res, await S.createStructure(getActor(req), req.body), "Fee structure created", 201));
 export const updateStructure = asyncHandler(async (req, res) => ok(res, await S.updateStructure(getActor(req), req.params.id, req.body), "Fee structure updated"));
-export const deleteStructure = asyncHandler(async (req, res) => ok(res, await S.deleteStructure(getActor(req), req.params.id), "Fee structure removed"));
+export const deleteStructure = asyncHandler(async (req, res) => ok(res, await S.deleteStructure(getActor(req), req.params.id, { force: req.query.force === "true" }), "Fee structure removed"));
 
 // Records
 export const generate = asyncHandler(async (req, res) => ok(res, await S.generateRecords(getActor(req), req.body), "Fees generated", 201));
@@ -73,5 +73,9 @@ export const defaulters = asyncHandler(async (req: Request, res: Response) => {
 export const summary = asyncHandler(async (req, res) => ok(res, await S.getFeeSummary(getActor(req), q(req)), "Fee summary"));
 export const sendReminders = asyncHandler(async (req, res) => {
   const actor = getActor(req);
+  // Pressed by hand on the "Not paid" list: every late family, own words, SMS when ticked.
+  if (req.body.everyone || req.body.message || req.body.sms) {
+    return ok(res, await S.remindDefaultersNow(actor, { classId: req.body.classId, message: req.body.message, sms: req.body.sms }), "Reminders sent");
+  }
   return ok(res, await S.sendFeeDueReminders(actor.tenantId, req.body.date, { classId: req.body.classId, senderId: actor.userId }), "Reminders sent");
 });

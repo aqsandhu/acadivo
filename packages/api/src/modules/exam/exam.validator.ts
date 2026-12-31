@@ -26,7 +26,7 @@ export const createExamSchema = z
     weightage: z.number().min(0).max(100).nullable().optional(),
     academicYear: year.optional(),
   })
-  .refine((b) => b.passingMarks === undefined || b.passingMarks <= b.maxMarks, { message: "passingMarks cannot exceed maxMarks", path: ["passingMarks"] });
+  .refine((b) => b.passingMarks === undefined || b.passingMarks <= b.maxMarks, { message: "Passing marks cannot be more than the total marks", path: ["passingMarks"] });
 
 export const updateExamSchema = z
   .object({

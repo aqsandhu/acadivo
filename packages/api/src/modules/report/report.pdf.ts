@@ -88,26 +88,79 @@ const COLORS = {
   zebra: PDF_BRAND.soft,
 };
 
-/** Split text into runs of Arabic-script vs other characters. */
-function runs(text: string): { text: string; arabic: boolean }[] {
-  const out: { text: string; arabic: boolean }[] = [];
-  for (const ch of text) {
-    const isAr = ARABIC.test(ch);
-    const neutral = !isAr && !LATIN_LETTER.test(ch) && !/\d/.test(ch);
-    const last = out[out.length - 1];
-    if (last && (last.arabic === isAr || (neutral && last.arabic))) last.text += ch;
-    else out.push({ text: ch, arabic: isAr });
+/** Brackets face the other way inside right-to-left text. */
+const MIRROR: Record<string, string> = { "(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{", "<": ">", ">": "<" };
+
+/** One piece of a line, already in the order it is drawn (left to right), and the font family it needs. */
+export interface VisualSegment {
+  text: string;
+  arabic: boolean;
+}
+
+/**
+ * Put one line of text that mixes Urdu and English into drawing order (a small bidi rule).
+ * The Urdu font has no Latin digits or ASCII punctuation, so those are separate pieces drawn in
+ * the Latin font. An Urdu word is shaped and ordered by the font engine itself, so only the order
+ * of the pieces is decided here:
+ *  - the line is right-to-left when its first letter is Urdu, else left-to-right;
+ *  - spaces and punctuation between two Urdu pieces belong to the Urdu run, between two Latin
+ *    pieces to the Latin run, otherwise to the line's own direction;
+ *  - runs against the line's direction keep their own inner order.
+ */
+export function visualSegments(line: string): { rtl: boolean; segments: VisualSegment[] } {
+  type Item = { text: string; cls: "A" | "L" | "N"; dir?: "R" | "L" };
+  const items: Item[] = [];
+  for (const ch of line) {
+    const cls: Item["cls"] = ARABIC.test(ch) ? "A" : /[\s!-/:-@[-`{-~]/.test(ch) ? "N" : "L";
+    const last = items[items.length - 1];
+    if (last && last.cls === cls) last.text += ch;
+    else items.push({ text: ch, cls });
   }
-  return out;
+  const firstStrong = items.find((i) => i.cls !== "N");
+  const rtl = firstStrong?.cls === "A";
+  const base = rtl ? "R" : "L";
+  items.forEach((it, i) => {
+    if (it.cls === "A") it.dir = "R";
+    else if (it.cls === "L") it.dir = "L";
+    else {
+      const prev = items[i - 1]?.cls;
+      const next = items[i + 1]?.cls;
+      it.dir = prev === "A" && next === "A" ? "R" : prev === "L" && next === "L" ? "L" : base;
+      // punctuation inside a right-to-left run is drawn with the Latin font: mirror its own order
+      if (it.dir === "R") it.text = [...it.text].reverse().map((c) => MIRROR[c] ?? c).join("");
+    }
+  });
+  const flipGroups = (list: Item[], dir: "R" | "L") => {
+    const out: Item[] = [];
+    let group: Item[] = [];
+    const flush = () => {
+      out.push(...group.reverse());
+      group = [];
+    };
+    for (const it of list) {
+      if (it.dir === dir) group.push(it);
+      else {
+        flush();
+        out.push(it);
+      }
+    }
+    flush();
+    return out;
+  };
+  const ordered = rtl ? flipGroups([...items].reverse(), "L") : flipGroups(items, "R");
+  return { rtl, segments: ordered.map((it) => ({ text: it.text, arabic: it.cls === "A" })) };
 }
 
 function hasUrduFont(doc: Doc) {
   return !!(doc as any)._acadivoUrdu;
 }
 
+const URDU_FEATURES = ["rlig", "liga", "calt", "init", "medi", "fina", "isol"];
+
 /**
- * Write a paragraph that may contain Urdu. Pure Arabic-script text is
- * right-aligned in the Urdu font; mixed text is drawn run by run.
+ * Write a paragraph that may contain Urdu. Urdu pieces use the Urdu font (shaped, right to left),
+ * everything else the Latin font; a line that starts in Urdu is right-aligned and wrapped here so
+ * that its first words stay on its first line.
  */
 function write(doc: Doc, text: string, opts: PDFKit.Mixins.TextOptions & { bold?: boolean; size?: number } = {}) {
   const { bold, size, ...rest } = opts;
@@ -118,15 +171,45 @@ function write(doc: Doc, text: string, opts: PDFKit.Mixins.TextOptions & { bold?
     doc.font(latin).text(text, rest);
     return;
   }
-  if (!LATIN_LETTER.test(text)) {
-    doc.font(urdu).text(text, { align: "right", ...rest, features: ["rlig", "liga", "calt", "init", "medi", "fina", "isol"] } as any);
-    doc.font(latin);
-    return;
+  const left = doc.x;
+  const width = typeof rest.width === "number" ? rest.width : doc.page.width - doc.page.margins.right - left;
+  const widthOf = (seg: VisualSegment) => (seg.arabic ? doc.font(urdu).widthOfString(seg.text, { features: URDU_FEATURES } as any) : doc.font(latin).widthOfString(seg.text));
+  const lineWidth = (segs: VisualSegment[]) => segs.reduce((w, sgm) => w + widthOf(sgm), 0);
+  const lineHeight = Math.max(doc.font(urdu).currentLineHeight(true), doc.font(latin).currentLineHeight(true));
+  // Both fonts are placed from the top of their own line box; shift the Latin pieces down so
+  // that the two scripts sit on one baseline.
+  const ascent = (font: string) => ((doc.font(font) as any)._font?.ascender ?? 0) * ((doc as any)._fontSize / 1000);
+  const latinDrop = Math.max(0, ascent(urdu) - ascent(latin));
+  const drawLine = (logical: string) => {
+    const { rtl, segments } = visualSegments(logical);
+    const y = doc.y;
+    let x = rtl && rest.align !== "left" ? left + Math.max(0, width - lineWidth(segments)) : left;
+    for (const seg of segments) {
+      const w = widthOf(seg);
+      if (seg.arabic) doc.font(urdu).text(seg.text, x, y, { lineBreak: false, features: URDU_FEATURES } as any);
+      else doc.font(latin).text(seg.text, x, y + latinDrop, { lineBreak: false });
+      x += w;
+    }
+    doc.x = left;
+    doc.y = y + lineHeight;
+  };
+  for (const para of text.split(/\r?\n/)) {
+    if (rest.lineBreak === false) {
+      drawLine(para);
+      continue;
+    }
+    // Wrap in reading order, then order each finished line for drawing.
+    const words = para.split(" ");
+    let line = "";
+    for (const word of words) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && lineWidth(visualSegments(next).segments) > width) {
+        drawLine(line);
+        line = word;
+      } else line = next;
+    }
+    drawLine(line);
   }
-  const parts = runs(text);
-  parts.forEach((p, i) => {
-    doc.font(p.arabic ? urdu : latin).text(p.text, { ...rest, continued: i < parts.length - 1 });
-  });
   doc.font(latin);
 }
 
@@ -333,7 +416,7 @@ export function renderProgressReport(data: ReportData, logo?: Buffer | null): Pr
       table(
         doc,
         ["Assigned", "Submitted", "Submitted late", "Completion"],
-        [[String(hw.assigned), String(hw.submitted), String(hw.late), `${hw.completionRate}%`]],
+        [[String(hw.assigned), String(hw.submitted), String(hw.late), hw.assigned > 0 ? `${hw.completionRate}%` : "-"]],
         [width / 4, width / 4, width / 4, width / 4]
       );
 

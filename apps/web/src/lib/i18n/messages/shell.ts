@@ -94,6 +94,7 @@ export const shell = {
   allRead: ["You have read everything", "آپ نے سب پڑھ لیا ہے"],
   deleteNotification: ["Delete this notification", "یہ اطلاع حذف کریں"],
   phoneFixed: ["Only your school can change the phone number.", "فون نمبر صرف آپ کا ادارہ بدل سکتا ہے۔"],
+  phoneFixedPlatform: ["Only the Acadivo owner can change the phone number.", "فون نمبر صرف Acadivo کا مالک بدل سکتا ہے۔"],
 } as const;
 
 export const auth = {
@@ -138,6 +139,21 @@ export const auth = {
   codeAlreadySent: ["A code was sent to your phone a moment ago. Enter it below, or ask for a new one when the timer ends.", "چند لمحے پہلے آپ کے فون پر کوڈ بھیجا جا چکا ہے۔ وہی نیچے درج کریں، یا وقت ختم ہونے پر نیا کوڈ منگوائیں۔"],
   tempPasswordNotice: ["You signed in with a temporary password. Choose your own password to continue.", "آپ نے عارضی پاس ورڈ سے لاگ ان کیا ہے۔ آگے بڑھنے کے لیے اپنا پاس ورڈ منتخب کریں۔"],
   codeSentGeneric: ["We sent a 6-digit code to your phone on record.", "آپ کے فون پر 6 ہندسوں کا کوڈ بھیج دیا گیا ہے۔"],
+  noSmsTitle: ["This site cannot send SMS codes yet", "یہ سائٹ ابھی ایس ایم ایس کوڈ نہیں بھیج سکتی"],
+  noSmsSetupBody: [
+    "No code was sent. Ask your school office (the admin or the principal) to press “Reset password” for your ID. They will give you a temporary password. Log in with it, then choose your own password.",
+    "کوئی کوڈ نہیں بھیجا گیا۔ اپنے اسکول کے دفتر (ایڈمن یا پرنسپل) سے کہیں کہ آپ کی آئی ڈی کے لیے “پاس ورڈ ری سیٹ” دبائیں۔ وہ آپ کو ایک عارضی پاس ورڈ دیں گے۔ اس سے لاگ اِن کریں، پھر اپنا پاس ورڈ خود بنائیں۔",
+  ],
+  noSmsResetBody: [
+    "No code was sent. Ask your school office (the admin or the principal) to press “Reset password” for your ID. They will give you a temporary password. Log in with it, then choose your own password.",
+    "کوئی کوڈ نہیں بھیجا گیا۔ اپنے اسکول کے دفتر (ایڈمن یا پرنسپل) سے کہیں کہ آپ کی آئی ڈی کے لیے “پاس ورڈ ری سیٹ” دبائیں۔ وہ آپ کو ایک عارضی پاس ورڈ دیں گے۔ اس سے لاگ اِن کریں، پھر اپنا پاس ورڈ خود بنائیں۔",
+  ],
+  noSmsEmailBody: [
+    "No SMS code was sent. If your account has an email address, a reset link has been sent to it: open that email. No email? Ask your school office to press “Reset password” for your ID.",
+    "ایس ایم ایس کوڈ نہیں بھیجا گیا۔ اگر آپ کے اکاؤنٹ میں ای میل درج ہے تو اس پر پاس ورڈ بدلنے کا لنک بھیج دیا گیا ہے: وہ ای میل کھولیں۔ ای میل نہیں ہے؟ اسکول کے دفتر سے کہیں کہ آپ کی آئی ڈی کے لیے “پاس ورڈ ری سیٹ” دبائیں۔",
+  ],
+  twoFactorExpired: ["You waited too long on the code step. Please log in again.", "کوڈ والے مرحلے پر زیادہ دیر ہو گئی۔ براہِ کرم دوبارہ لاگ اِن کریں۔"],
+  wrongTwoFactorCode: ["That code is not correct. Check the newest code in your app, or type a backup code.", "یہ کوڈ درست نہیں۔ ایپ میں تازہ کوڈ دیکھیں یا بیک اپ کوڈ لکھیں۔"],
   setupCodeIfEligible: ["If this ID is waiting for its first password, a 6-digit code has been sent to the mobile number registered with the school.", "اگر یہ آئی ڈی پہلی بار پاس ورڈ بنانے کے لیے تیار ہے تو ادارے کے پاس درج موبائل نمبر پر 6 ہندسوں کا کوڈ بھیج دیا گیا ہے۔"],
   resendCode: ["Send the code again", "کوڈ دوبارہ بھیجیں"],
   resendIn: ["You can resend in {s}s", "{s} سیکنڈ بعد دوبارہ بھیج سکتے ہیں"],

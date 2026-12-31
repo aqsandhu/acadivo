@@ -46,7 +46,7 @@ export default function PrincipalDashboard() {
       area: "marigold",
       icon: <Wallet />,
       title: t("school.dash.needDefaulters", { n: n("fees.defaulters") }),
-      hint: t("school.dash.needDefaultersHint", { amount: f.money(n("fees.outstanding")) }),
+      hint: t("school.dash.needDefaultersHint", { amount: f.money(n("fees.overdue") || n("fees.outstanding")) }),
       href: "/principal/fees?tab=defaulters",
       action: t("school.dash.actRemind"),
     });

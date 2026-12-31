@@ -13,9 +13,21 @@ export interface ExportColumn<T = Record<string, unknown>> {
   value?: (row: T) => unknown;
 }
 
+/** Pakistan is UTC+5 all year (no daylight saving). */
+const PKT_OFFSET_MS = 5 * 60 * 60 * 1000;
+
+/**
+ * The calendar day a date falls on in school (Pakistan) time, as YYYY-MM-DD.
+ * A birthday typed as 1 March is stored as midnight PKT = 28 Feb 19:00 UTC; cutting the UTC text
+ * printed the day before in every export.
+ */
+export function schoolDate(v: Date): string {
+  return new Date(v.getTime() + PKT_OFFSET_MS).toISOString().split("T")[0]!;
+}
+
 function cellValue(v: unknown): string | number | boolean {
   if (v === null || v === undefined) return "";
-  if (v instanceof Date) return v.toISOString().split("T")[0];
+  if (v instanceof Date) return schoolDate(v);
   if (typeof v === "number" || typeof v === "boolean") return v;
   if (typeof v === "object" && typeof (v as { toNumber?: () => number }).toNumber === "function") {
     return (v as { toNumber: () => number }).toNumber(); // Prisma.Decimal

@@ -21,6 +21,9 @@ import * as twoFA from "./2fa.service";
 import * as attempts from "./attempts.service";
 import { notifySafe, tpl } from "../../services/notification.service";
 import { logger } from "../../utils/logger";
+import { smsDeliveryAvailable } from "../../services/providers/sms.provider";
+import { emailDeliveryAvailable } from "../../services/providers/email.provider";
+import { randomInt } from "crypto";
 import { tenantStateOf, tenantBlockedError } from "../super-admin/platform.helpers";
 
 /** Failures (per account + network) before sign-in from that network is paused. See attempts.service. */
@@ -457,6 +460,10 @@ async function setNewPassword(user: Pick<User, "id" | "tenantId">, newPassword: 
   });
 }
 
+/** Said instead of "a code has been sent" when no text message can leave this server. */
+const NO_SMS_MESSAGE =
+  "This site cannot send SMS codes yet. Ask your school office for a temporary password, then log in with it.";
+
 const GENERIC_SETUP_MESSAGE =
   "If this ID is waiting for its first password, a 6-digit code has been sent to the mobile number registered with the school.";
 
@@ -475,7 +482,10 @@ export async function requestPasswordSetup(identifier: string, client: ClientInf
     otpLength: otp.OTP_LENGTH,
     expiresInSeconds: Math.round(otp.OTP_TTL_MS / 1000),
     resendAfterSeconds: Math.round(otp.OTP_RESEND_COOLDOWN_MS / 1000),
+    /** False when this server has no SMS company: no code can arrive, the screen must say so. Same for every ID. */
+    smsAvailable: smsDeliveryAvailable(),
   };
+  if (!response.smsAvailable) return { ...response, message: NO_SMS_MESSAGE };
   const asId = normalizeUniqueId(identifier);
   const user = await prisma.user.findFirst({ where: { uniqueId: asId, isDeleted: false } });
   if (!user || !user.isActive || !(user.passwordSetupRequired || user.mustChangePassword)) return response;
@@ -545,11 +555,15 @@ export async function forgotPassword(identifier: string, channel: "sms" | "email
     otpLength: otp.OTP_LENGTH,
     expiresInSeconds: Math.round(otp.OTP_TTL_MS / 1000),
     resendAfterSeconds: Math.round(otp.OTP_RESEND_COOLDOWN_MS / 1000),
+    /** What this server can really deliver (the same for every ID, so it reveals nothing about an account). */
+    smsAvailable: smsDeliveryAvailable(),
+    emailAvailable: emailDeliveryAvailable(),
   };
+  if (!response.smsAvailable && !response.emailAvailable) return { ...response, message: NO_SMS_MESSAGE };
   const user = await resolveSingle(identifier);
   if (!user) return response;
-  const phone = normalizePkPhone(user.phone);
-  const useEmail = (channel === "email" && !!user.email) || (!phone && !!user.email);
+  const phone = response.smsAvailable ? normalizePkPhone(user.phone) : null;
+  const useEmail = response.emailAvailable && ((channel === "email" && !!user.email) || (!phone && !!user.email));
   try {
     if (useEmail && user.email) {
       const { token } = await otp.issueEmailToken(user.id, OtpPurpose.PASSWORD_RESET, user.email);
@@ -635,9 +649,33 @@ export async function changePassword(userId: string, currentPassword: string, ne
  * Admin-initiated reset: the account goes back to "set password via SMS OTP" state, all
  * sessions are revoked and the user is told by SMS how to continue.
  */
+/** Easy to read out and type: no 0/O, 1/l/I. Always has letters and digits (password rule). */
+function makeTemporaryPassword(): string {
+  const letters = "abcdefghjkmnpqrstuvwxyz";
+  const digits = "23456789";
+  let out = "";
+  for (let i = 0; i < 6; i++) out += letters[randomInt(letters.length)];
+  for (let i = 0; i < 4; i++) out += digits[randomInt(digits.length)];
+  return out[0].toUpperCase() + out.slice(1);
+}
+
 export async function adminResetPassword(targetUserId: string, actor: { id: string; tenantId: string }, client: ClientInfo = {}) {
   const user = await prisma.user.findFirst({ where: { id: targetUserId, tenantId: actor.tenantId, isDeleted: false} });
   if (!user) throw ApiError.notFound("User not found", "USER_NOT_FOUND");
+  // No SMS company on this server: an SMS code could never arrive and the person would be locked out.
+  // Give the office a one-time temporary password to hand over instead; the first login with it
+  // forces the person to choose their own.
+  if (!smsDeliveryAvailable()) {
+    const temporaryPassword = makeTemporaryPassword();
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: await hashPassword(temporaryPassword), passwordSetupRequired: false, mustChangePassword: true, loginAttempts: 0, lockUntil: null, passwordChangedAt: new Date() },
+    });
+    await tokens.revokeAllForUser(user.id, "admin_reset");
+    await attempts.clearAllFailures([user.uniqueId, user.email, user.phone]);
+    await audit({ tenantId: user.tenantId, userId: actor.id, action: AuditAction.UPDATE, entityType: "User", entityId: user.id, event: "PASSWORD_RESET_BY_ADMIN", severity: AuditSeverity.MEDIUM, ...client });
+    return { uniqueId: user.uniqueId, passwordSetupRequired: false, smsSentTo: null, temporaryPassword };
+  }
   await prisma.user.update({
     where: { id: user.id },
     data: { passwordHash: NO_PASSWORD, passwordSetupRequired: true, mustChangePassword: false, loginAttempts: 0, lockUntil: null, passwordChangedAt: new Date() },

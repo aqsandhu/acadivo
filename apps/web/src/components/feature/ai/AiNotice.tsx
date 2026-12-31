@@ -114,7 +114,7 @@ export function AiNotice({
           ? {
               icon: <CloudOff className="h-5 w-5" aria-hidden />,
               cls: "border-info/30 bg-info/10 text-info",
-              text: t("ai.errors.unavailable"),
+              text: problem.notSetUp ? t("ai.errors.notSetUp") : t("ai.errors.unavailable"),
             }
           : problem.kind === "blocked"
             ? {
@@ -143,7 +143,7 @@ export function AiNotice({
       <span className="mt-0.5 shrink-0">{tone.icon}</span>
       <p className="min-w-0 flex-1 text-sm font-medium text-foreground">{tone.text}</p>
       {onRetry &&
-        (problem.kind === "unavailable" ||
+        ((problem.kind === "unavailable" && !problem.notSetUp) ||
           problem.kind === "tooFast" ||
           problem.kind === "other") && (
           <Button size="sm" variant="outline" onClick={onRetry}>

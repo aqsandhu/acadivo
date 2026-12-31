@@ -181,7 +181,15 @@ export const defaultersQuery = z.object({
   ...page,
 });
 export const summaryQuery = z.object({ academicYear: year.optional(), from: dateInput.optional(), to: dateInput.optional(), classId: uuid.optional(), tenantId: uuid.optional() });
-export const sendRemindersSchema = z.object({ date: dateInput.optional(), classId: uuid.optional(), tenantId: uuid.optional() });
+export const sendRemindersSchema = z.object({
+  date: dateInput.optional(),
+  classId: uuid.optional(),
+  tenantId: uuid.optional(),
+  /** By hand from the "Not paid" list: remind every late family now, with own words / SMS. */
+  everyone: z.boolean().optional(),
+  message: z.string().trim().min(2).max(1000).optional(),
+  sms: z.boolean().optional(),
+});
 export const remindSchema = z.object({ message: z.string().trim().min(3).max(500).optional() });
 
 export const idParam = z.object({ id: uuid });

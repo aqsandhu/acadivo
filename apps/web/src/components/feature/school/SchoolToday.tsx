@@ -55,8 +55,21 @@ export interface SectionToday {
   /** Students with a record today. */
   records: number;
   absent: number;
+  /** Present or late (students on leave are in neither `present` nor `absent`). */
+  present: number;
   /** Percent present; only meaningful when `marked`. */
   rate: number;
+}
+
+/**
+ * Students present (or late) in one section's row of the attendance report.
+ * Older answers have no `attended`: then the percentage gives it, so "on leave" is never counted as present.
+ */
+export function presentCount(row: Rec | undefined, records: number): number {
+  if (!row || records <= 0) return 0;
+  if (typeof row.attended === "number") return row.attended;
+  const rate = pickNum(row, "attendancePercentage", "rate");
+  return Math.round((rate / 100) * records);
 }
 
 export const rateTone = (rate: number): ChartTone => (rate < 75 ? "danger" : rate < 90 ? "warning" : "success");
@@ -90,6 +103,7 @@ export function useTodayAttendance() {
           marked: records > 0,
           records,
           absent: pickNum(r, "absences", "byStatus.ABSENT"),
+          present: presentCount(r, records),
           rate: pickNum(r, "attendancePercentage", "rate"),
         };
       })
@@ -97,6 +111,7 @@ export function useTodayAttendance() {
     const marked = sections.filter((s) => s.marked);
     const records = marked.reduce((n, s) => n + s.records, 0);
     const absent = marked.reduce((n, s) => n + s.absent, 0);
+    const present = marked.reduce((n, s) => n + s.present, 0);
     // Same rule as every other role. Until it arrives (or if it was cached before midnight) the weekly
     // working days answer, exactly as before holidays existed.
     const api = readSchoolDay(dash.data);
@@ -109,6 +124,7 @@ export function useTodayAttendance() {
       markedCount: marked.length,
       records,
       absent,
+      present,
       /** Percent present among the students marked so far; null while nothing is marked. */
       rate: marked.length ? pickNum(q.data, "overall.attendancePercentage", "overall.rate") : null,
       schoolDay: fromApi ? fromApi.isSchoolDay : schoolDays.includes(pkWeekday()),
@@ -172,7 +188,7 @@ export function TodayAttendanceBody({ wide }: { wide?: boolean }) {
         )}
         <div className="min-w-0">
           <p className="font-medium leading-snug">{headline}</p>
-          {a.markedCount > 0 && <p className="mt-1 text-[13px] text-muted-foreground">{t("school.today.presentOf", { present: f.number(a.records - a.absent), total: f.number(a.records) })}</p>}
+          {a.markedCount > 0 && <p className="mt-1 text-[13px] text-muted-foreground">{t("school.today.presentOf", { present: f.number(a.present), total: f.number(a.records) })}</p>}
         </div>
       </div>
       {a.sections.length > 0 && (a.schoolDay || a.markedCount > 0) && (

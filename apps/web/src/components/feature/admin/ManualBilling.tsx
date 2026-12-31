@@ -476,7 +476,8 @@ export function PaymentsLedger() {
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
   const [record, setRecord] = useState(params?.get("record") === "1");
-  const range = period === "custom" ? { from, to } : periodRange(period);
+  // "From" typed after "To": read the two dates the other way round instead of showing an error.
+  const range = period === "custom" ? (from && to && from > to ? { from: to, to: from } : { from, to }) : periodRange(period);
   const filters = {
     q: qText || undefined,
     kind: kind || undefined,

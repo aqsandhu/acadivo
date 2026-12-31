@@ -126,6 +126,41 @@ describe("super-admin: manual grants + offline payments", () => {
       const future = new Date(Date.now() + 3 * 86400000).toISOString();
       await request(app).post(`${SA}/schools/${school.tenantId}/subscription`).set(auth(owner)).send({ plan: "BASIC", payment: { method: "CASH", reference: "R1", amount: 5, paidAt: future } }).expect(400);
     });
+
+    it("filters the ledger by the day the money was paid, not the day it was typed in", async () => {
+      const other = await createSchool();
+      const reference = ref();
+      const paidAt = new Date(Date.now() - 10 * 86400000);
+      await request(app)
+        .post(`${SA}/schools/${other.tenantId}/subscription`)
+        .set(auth(owner))
+        .send({ plan: "BASIC", billingCycle: "MONTHLY", payment: { method: "CHEQUE", reference, amount: 2999, paidAt: paidAt.toISOString() } })
+        .expect(201);
+      const day = (d: Date) => d.toISOString();
+      const around = await request(app)
+        .get(`${SA}/payments?q=${reference}&from=${day(new Date(paidAt.getTime() - 86400000))}&to=${day(new Date(paidAt.getTime() + 86400000))}`)
+        .set(auth(owner))
+        .expect(200);
+      expect(around.body.data).toHaveLength(1);
+      const today = await request(app)
+        .get(`${SA}/payments?q=${reference}&from=${day(new Date(Date.now() - 3600000))}&to=${day(new Date(Date.now() + 3600000))}`)
+        .set(auth(owner))
+        .expect(200);
+      expect(today.body.data).toHaveLength(0);
+    });
+
+    it("keeps a tier's own plan when a super admin adds an extra plan in the same tier", async () => {
+      const { pickTierPlan } = await import("../src/modules/super-admin/subscriptions.service");
+      const plans = [
+        { tier: "STANDARD", name: "Extra offer", createdAt: new Date("2026-12-31"), priceMonthly: 5000 },
+        { tier: "STANDARD", name: "Standard", createdAt: new Date("2026-12-01"), priceMonthly: 6999 },
+        { tier: "BASIC", name: "Starter", createdAt: new Date("2026-12-01"), priceMonthly: 2999 },
+        { tier: "BASIC", name: "Cheap", createdAt: new Date("2026-12-20"), priceMonthly: 100 },
+      ];
+      expect(pickTierPlan(plans, "STANDARD")?.priceMonthly).toBe(6999);
+      expect(pickTierPlan(plans, "BASIC")?.name).toBe("Starter");
+      expect(pickTierPlan(plans, "PREMIUM")).toBeUndefined();
+    });
   });
 
   describe("student AI plan", () => {

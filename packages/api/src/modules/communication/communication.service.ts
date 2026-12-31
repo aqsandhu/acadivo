@@ -471,6 +471,17 @@ export async function deleteMessage(actor: Actor, messageId: string) {
   if (msg.senderId !== actor.userId) throw ApiError.forbidden("You can only delete your own messages", "NOT_MESSAGE_OWNER");
   await prisma.message.update({ where: { id: messageId }, data: { isDeleted: true, deletedAt: new Date() } });
   if (msg.conversationId) {
+    // The list preview must not keep showing the words of a deleted message: fall back to the
+    // newest message that is still there (or to nothing).
+    const latest = await prisma.message.findFirst({
+      where: { conversationId: msg.conversationId, isDeleted: false },
+      orderBy: { createdAt: "desc" },
+      select: { content: true, attachments: true },
+    });
+    await prisma.conversation.updateMany({
+      where: { id: msg.conversationId, tenantId: actor.tenantId },
+      data: { lastMessagePreview: latest ? previewOf(latest.content, (latest.attachments as unknown as Attachment[] | null) ?? undefined) : null },
+    });
     const members = await prisma.conversationMember.findMany({
       where: { conversationId: msg.conversationId, isDeleted: false },
       select: { userId: true },

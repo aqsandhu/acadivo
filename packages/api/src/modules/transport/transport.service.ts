@@ -30,7 +30,7 @@ const fullName = (u?: { firstName?: string | null; lastName?: string | null } | 
 export interface PersonLite {
   id: string;
   uniqueId: string;
-  name: string;
+  name: string; firstName: string;
   phone: string | null;
   avatar: string | null;
   isActive: boolean;
@@ -41,10 +41,11 @@ export async function peopleById(tenantId: string, ids: Array<string | null | un
   const map = new Map<string, PersonLite>();
   if (list.length === 0) return map;
   const users = await prisma.user.findMany({
-    where: { tenantId, id: { in: list } },
+    // Removed people too (the soft-delete filter would hide them): trip history keeps the name of a deleted driver.
+    where: { tenantId, id: { in: list }, isDeleted: {} },
     select: { id: true, uniqueId: true, firstName: true, lastName: true, phone: true, avatar: true, isActive: true },
   });
-  for (const u of users) map.set(u.id, { id: u.id, uniqueId: u.uniqueId, name: fullName(u), phone: u.phone, avatar: u.avatar, isActive: u.isActive });
+  for (const u of users) map.set(u.id, { id: u.id, uniqueId: u.uniqueId, name: fullName(u), firstName: (u.firstName || "").trim() || fullName(u), phone: u.phone, avatar: u.avatar, isActive: u.isActive });
   return map;
 }
 
@@ -73,7 +74,7 @@ async function presentDrivers(tenantId: string, userIds: string[]) {
   if (userIds.length === 0) return [];
   const [users, profiles, vehicles] = await Promise.all([
     prisma.user.findMany({
-      where: { tenantId, id: { in: userIds }, role: "DRIVER" },
+      where: { tenantId, id: { in: userIds }, role: "DRIVER", isDeleted: false },
       select: { id: true, uniqueId: true, firstName: true, lastName: true, phone: true, email: true, cnic: true, avatar: true, isActive: true, passwordSetupRequired: true, lastLoginAt: true, createdAt: true },
     }),
     prisma.driver.findMany({ where: { tenantId, userId: { in: userIds } } }),
@@ -112,6 +113,8 @@ export async function listDrivers(actor: TActor, q: { page?: number; limit?: num
   const where: Prisma.UserWhereInput = {
     tenantId: actor.tenantId,
     role: "DRIVER",
+    // A removed driver leaves the list (the account row stays for trip history).
+    isDeleted: false,
     ...(q.search
       ? { OR: [{ firstName: { contains: q.search, mode: "insensitive" } }, { lastName: { contains: q.search, mode: "insensitive" } }, { uniqueId: { contains: q.search.toUpperCase() } }, { phone: { contains: q.search } }] }
       : {}),
@@ -129,6 +132,15 @@ export async function getDriver(actor: TActor, id: string) {
   return d;
 }
 
+/** One phone = one driver: a second driver account on the same number is almost always the same person added twice. */
+async function assertDriverPhoneFree(tenantId: string, phone: string, exceptId?: string) {
+  const clash = await prisma.user.findFirst({
+    where: { tenantId, role: "DRIVER", phone, isDeleted: false, ...(exceptId ? { NOT: { id: exceptId } } : {}) },
+    select: { uniqueId: true },
+  });
+  if (clash) throw ApiError.conflict(`A driver with this phone number already exists (${clash.uniqueId})`, "DRIVER_PHONE_EXISTS");
+}
+
 export async function createDriver(actor: TActor, input: DriverInput) {
   const school = await prisma.tenant.findFirst({ where: { id: actor.tenantId }, select: { id: true, code: true, name: true } });
   if (!school) throw ApiError.notFound("School not found", "SCHOOL_NOT_FOUND");
@@ -138,6 +150,7 @@ export async function createDriver(actor: TActor, input: DriverInput) {
     const clash = await prisma.user.findFirst({ where: { tenantId: school.id, email: input.email.toLowerCase() }, select: { id: true } });
     if (clash) throw ApiError.conflict("This email is already used by another account in your school", "EMAIL_EXISTS");
   }
+  await assertDriverPhoneFree(school.id, phone);
   const { cnic, cnicHash } = protectCnic(input.cnic);
   const user = await prisma.$transaction(async (tx) => {
     const uniqueId = await generateUniqueId(tx, { role: "DRIVER", tenantId: school.id, schoolCode: school.code });
@@ -185,6 +198,7 @@ export async function updateDriver(actor: TActor, id: string, input: Partial<Dri
   if (input.phone !== undefined) {
     const phone = normalizePkPhone(input.phone);
     if (!phone) throw ApiError.badRequest("A valid Pakistani mobile number is required", "INVALID_PHONE");
+    await assertDriverPhoneFree(actor.tenantId, phone, id);
     data.phone = phone;
   }
   if (input.email !== undefined) {
@@ -216,11 +230,11 @@ async function lockOutDriver(actor: TActor, id: string, reason: string) {
   await forceEndTripsOfDriver(actor.tenantId, id, `Driver account ${reason}`);
 }
 
-/** Remove a driver: the account is deactivated (history keeps their name) and taken off every vehicle. */
+/** Remove a driver: the account is deactivated and marked deleted (it leaves the list; the row stays so trip history keeps their name) and taken off every vehicle. */
 export async function removeDriver(actor: TActor, id: string) {
   const d = await getDriver(actor, id);
   await prisma.$transaction([
-    prisma.user.update({ where: { id }, data: { isActive: false, updatedBy: actor.userId } }),
+    prisma.user.update({ where: { id }, data: { isActive: false, isDeleted: true, deletedAt: new Date(), updatedBy: actor.userId } }),
     prisma.transportVehicle.updateMany({ where: { tenantId: actor.tenantId, driverId: id }, data: { driverId: null } }),
   ]);
   await lockOutDriver(actor, id, "removed");
@@ -449,8 +463,18 @@ async function syncStops(tx: Prisma.TransactionClient, tenantId: string, routeId
   }
 }
 
+/** Two routes with the same name cannot be told apart in the lists and in parents' screens. */
+async function assertRouteNameFree(tenantId: string, name: string, exceptId?: string) {
+  const clash = await prisma.transportRoute.findFirst({
+    where: { tenantId, isDeleted: false, name: { equals: name.trim(), mode: "insensitive" }, ...(exceptId ? { NOT: { id: exceptId } } : {}) },
+    select: { id: true },
+  });
+  if (clash) throw ApiError.conflict("A route with this name already exists", "ROUTE_NAME_EXISTS");
+}
+
 export async function createRoute(actor: TActor, input: RouteInput) {
   await assertRouteLinks(actor.tenantId, input);
+  await assertRouteNameFree(actor.tenantId, input.name);
   const id = await prisma.$transaction(async (tx) => {
     const r = await tx.transportRoute.create({
       data: {
@@ -472,6 +496,7 @@ export async function createRoute(actor: TActor, input: RouteInput) {
 export async function updateRoute(actor: TActor, id: string, input: Partial<RouteInput>) {
   const current = await loadRoute(actor.tenantId, id);
   await assertRouteLinks(actor.tenantId, input);
+  if (input.name !== undefined && input.name.trim().toLowerCase() !== current.name.trim().toLowerCase()) await assertRouteNameFree(actor.tenantId, input.name, id);
   await prisma.$transaction(async (tx) => {
     await tx.transportRoute.update({
       where: { id },

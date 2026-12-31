@@ -80,7 +80,10 @@ export const resetUserPassword = asyncHandler(async (req: Request, res: Response
   const a = actor(req);
   const target = await people.getUserForAction(a, req.params.id);
   const r = await authService.adminResetPassword(target.id, a, { ipAddress: a.ipAddress, userAgent: a.userAgent });
-  return ok(res, r, `Password reset. ${target.uniqueId} will set a new password with an SMS code on next login.`);
+  const msg = "temporaryPassword" in r && r.temporaryPassword
+    ? `Password reset. Give ${target.uniqueId} the temporary password shown; they must choose their own at the next login.`
+    : `Password reset. ${target.uniqueId} will set a new password with an SMS code on next login.`;
+  return ok(res, r, msg);
 });
 export const unlockUser = asyncHandler(async (req: Request, res: Response) => {
   const a = actor(req);

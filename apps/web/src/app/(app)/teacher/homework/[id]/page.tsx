@@ -50,6 +50,8 @@ export default function HomeworkDetail() {
   const rows = useMemo(() => asList<Rec>(subs.data, "submissions", "rows"), [subs.data]);
   const [gradingId, setGradingId] = useState<string | null>(null);
   const [edit, setEdit] = useState(false);
+  /** Set once this homework is deleted: the page must never show the dead homework again while it leaves. */
+  const [gone, setGone] = useState(false);
   const h = hw.data;
   const maxMarks = h?.maxMarks as number | null | undefined;
 
@@ -77,13 +79,31 @@ export default function HomeworkDetail() {
     if (!(await confirm({ title: t("common.confirmDelete"), body: t("classroom.homework.deleteConfirm"), danger: true, confirmLabel: t("common.delete") }))) return;
     try {
       await api.delete(E.homework.one(hid));
+      setGone(true);
       toast.success(t("common.deletedOk"));
+      router.replace("/teacher/homework");
       invalidate(E.homework.list);
-      router.push("/teacher/homework");
     } catch (e) {
       toast.error((e as Error).message);
     }
   };
+
+  if (gone) {
+    return (
+      <div className="page-container">
+        <div className="surface">
+          <EmptyState
+            title={t("common.deletedOk")}
+            action={
+              <Button asChild variant="outline">
+                <Link href="/teacher/homework">{t("classroom.homework.backToList")}</Link>
+              </Button>
+            }
+          />
+        </div>
+      </div>
+    );
+  }
 
   if (hw.error && !h) {
     return (
@@ -301,6 +321,8 @@ function GradeModal({ row, maxMarks, canGrade, queue, onClose, onNext }: { row: 
   const [marks, setMarks] = useState(s.marks != null ? String(s.marks) : "");
   const [feedback, setFeedback] = useState(String(s.feedback ?? ""));
   const tooHigh = maxMarks != null && marks !== "" && Number(marks) > maxMarks;
+  /** Marks are whole numbers from 0 up: 7.5 or -1 cannot be saved. */
+  const notWhole = marks !== "" && (!Number.isInteger(Number(marks)) || Number(marks) < 0);
   // Who comes after this student among those still to check.
   const pos = queue.findIndex((r) => r.studentId === row.studentId);
   const next = queue.find((r, i) => r.studentId !== row.studentId && (pos < 0 || i > pos)) ?? queue.find((r) => r.studentId !== row.studentId);
@@ -317,7 +339,7 @@ function GradeModal({ row, maxMarks, canGrade, queue, onClose, onNext }: { row: 
     },
   });
   const save = (goNext: boolean) => {
-    if (tooHigh) return;
+    if (tooHigh || notWhole) return;
     void m.run(goNext);
   };
   const quick = maxMarks != null && maxMarks > 0 ? [maxMarks, Math.round(maxMarks * 0.8), Math.round(maxMarks * 0.6), Math.round(maxMarks * 0.4)].filter((v, i, a) => a.indexOf(v) === i) : [];
@@ -332,11 +354,11 @@ function GradeModal({ row, maxMarks, canGrade, queue, onClose, onNext }: { row: 
       footer={
         canGrade ? (
           <>
-            <Button variant={next ? "outline" : "default"} onClick={() => save(false)} loading={m.pending} disabled={tooHigh} data-testid="grade-save">
+            <Button variant={next ? "outline" : "default"} onClick={() => save(false)} loading={m.pending} disabled={tooHigh || notWhole} data-testid="grade-save">
               {t("classroom.homework.saveGrade")}
             </Button>
             {next && (
-              <Button onClick={() => save(true)} loading={m.pending} disabled={tooHigh} data-testid="grade-save-next">
+              <Button onClick={() => save(true)} loading={m.pending} disabled={tooHigh || notWhole} data-testid="grade-save-next">
                 {t("classroom.homework.saveNext")} <ArrowRight className="rtl:rotate-180" />
               </Button>
             )}
@@ -362,7 +384,7 @@ function GradeModal({ row, maxMarks, canGrade, queue, onClose, onNext }: { row: 
         </div>
         {canGrade ? (
           <>
-            <Field label={t("classroom.homework.marks")} optional={maxMarks == null} hint={maxMarks != null ? t("classroom.marks.outOf", { n: maxMarks }) : undefined} error={tooHigh ? t("classroom.marks.tooHigh", { n: maxMarks! }) : m.fieldErrors.marks}>
+            <Field label={t("classroom.homework.marks")} optional={maxMarks == null} hint={maxMarks != null ? t("classroom.marks.outOf", { n: maxMarks }) : undefined} error={tooHigh ? t("classroom.marks.tooHigh", { n: maxMarks! }) : notWhole ? (Number(marks) < 0 ? t("classroom.marks.notNegative") : t("classroom.marks.wholeOnly")) : m.fieldErrors.marks}>
               <Input
                 type="number"
                 inputMode="numeric"

@@ -181,3 +181,57 @@ describe("forgot / reset password", () => {
     expect((await post("/login", { identifier: parent.uniqueId, password: "Forgot1234" })).status).toBe(200);
   });
 });
+
+describe("a server with no SMS company tells the truth and still lets people in", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const sms = require("../../src/services/providers/sms.provider");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const mail = require("../../src/services/providers/email.provider");
+  let smsSpy: jest.SpyInstance;
+  let mailSpy: jest.SpyInstance;
+  beforeEach(() => {
+    smsSpy = jest.spyOn(sms, "smsDeliveryAvailable").mockReturnValue(false);
+    mailSpy = jest.spyOn(mail, "emailDeliveryAvailable").mockReturnValue(false);
+  });
+  afterEach(() => {
+    smsSpy.mockRestore();
+    mailSpy.mockRestore();
+  });
+
+  it("first login and forgot password say that no code can be sent, the same for every ID, and send none", async () => {
+    const parent = await createUser(school, "PARENT", { password: null });
+    for (const identifier of [parent.uniqueId, "PRT-NOPE01-9999"]) {
+      const first = await post("/first-login/request-otp", { identifier });
+      expect(first.status).toBe(200);
+      expect(first.body.data.smsAvailable).toBe(false);
+      expect(first.body.data.message).toMatch(/cannot send SMS/i);
+      const forgot = await post("/forgot-password", { identifier });
+      expect(forgot.body.data).toMatchObject({ smsAvailable: false, emailAvailable: false });
+    }
+    expect(await prisma.otpCode.count({ where: { userId: parent.id } })).toBe(0);
+  });
+
+  it("the office's Reset password hands out a temporary password that forces an own password", async () => {
+    const admin = await createUser(school, "ADMIN");
+    const teacher = await createUser(school, "TEACHER", { password: null });
+    const res = await request(app).post(`/api/v1/school-admin/users/${teacher.id}/reset-password`).set({ Authorization: `Bearer ${admin.token}` });
+    expect(res.status).toBe(200);
+    const temp = res.body.data.temporaryPassword as string;
+    expect(temp).toMatch(/^(?=.*[A-Za-z])(?=.*\d).{8,}$/);
+    const login = await post("/login", { identifier: teacher.uniqueId, password: temp });
+    expect(login.status).toBe(403);
+    expect(login.body.error.code).toBe("PASSWORD_SETUP_REQUIRED");
+    const setupToken = login.body.error.details.setupToken;
+    const done = await post("/first-login/set-password", { identifier: teacher.uniqueId, setupToken, newPassword: "ApnaPass123" });
+    expect(done.status).toBe(200);
+    expect((await post("/login", { identifier: teacher.uniqueId, password: "ApnaPass123" })).status).toBe(200);
+  });
+
+  it("with an SMS company the answers are unchanged", async () => {
+    smsSpy.mockReturnValue(true);
+    const parent = await createUser(school, "PARENT", { password: null });
+    const first = await post("/first-login/request-otp", { identifier: parent.uniqueId });
+    expect(first.body.data.smsAvailable).toBe(true);
+    expect(lastOtpFor(parent.phone)).toMatch(/^\d{6}$/);
+  });
+});

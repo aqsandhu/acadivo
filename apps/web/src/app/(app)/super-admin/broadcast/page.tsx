@@ -116,6 +116,12 @@ export default function BroadcastPage() {
     if (m.channels) return document.getElementById("bc-channels")?.scrollIntoView({ block: "center", behavior: "smooth" });
     const p = preview ?? (await check.run())?.data;
     if (!p) return;
+    // Nobody fits the choice: say so at the count instead of asking "Send to 0 users?".
+    if (pickNum(p, "recipients") === 0) {
+      toast.error(t("platform.broadcast.nobody"));
+      document.querySelector('[data-testid="bc-audience"]')?.scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
     const ok = await confirm({
       title: t("platform.broadcast.confirmSend", { users: f.number(pickNum(p, "recipients")) }),
       body: (

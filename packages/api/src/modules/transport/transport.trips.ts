@@ -78,7 +78,8 @@ async function notifyParents(tenantId: string, studentIds: string[], templateFor
     await Promise.all(
       studentIds.map((sid) => {
         const userIds = [...(parents.get(sid) ?? []), ...(opts.includeStudent ? [sid] : [])];
-        const name = people.get(sid)?.name.split(" ")[0] || null;
+        // The whole first name ("Muhammad Ali"), not its first word: "Muhammad" alone names half the class.
+        const name = people.get(sid)?.firstName || null;
         return academicNotify({ tenantId, userIds, template: templateFor(name), type: "TRANSPORT", priority: opts.priority ?? "NORMAL", senderId: opts.senderId ?? null, data: { kind: "transport", studentId: sid, ...data } });
       })
     );
@@ -117,7 +118,7 @@ async function riderCards(tenantId: string, riders: Array<{ studentId: string; s
   const people = await peopleById(tenantId, riders.map((r) => r.studentId));
   return riders.map((r) => ({
     studentId: r.studentId,
-    name: people.get(r.studentId)?.name ?? "",
+    name: people.get(r.studentId)?.firstName ?? "",
     avatar: people.get(r.studentId)?.avatar ?? null,
     stopId: r.stopId,
     ...(r.status !== undefined ? { status: r.status, boardedAt: r.boardedAt ?? null, droppedAt: r.droppedAt ?? null } : {}),
@@ -263,8 +264,10 @@ export async function recordLocation(actor: TActor, tripId: string, body: PointI
   const points = raw
     .map((p) => ({ ...p, at: p.recordedAt ? new Date(p.recordedAt) : new Date(now) }))
     // Clock sanity: nothing from the future, nothing from before the trip.
-    .filter((p) => p.at.getTime() <= now + 2 * 60_000 && p.at.getTime() >= trip.startedAt.getTime() - 60_000)
-    .map((p) => ({ ...p, at: p.at.getTime() > now ? new Date(now) : p.at }))
+    // A phone often hands over its last known fix first (taken a few minutes before the driver pressed
+    // Start): that is still where the van stands, so it counts from the start of the trip.
+    .filter((p) => p.at.getTime() <= now + 2 * 60_000 && p.at.getTime() >= trip.startedAt.getTime() - 10 * 60_000)
+    .map((p) => ({ ...p, at: p.at.getTime() > now ? new Date(now) : p.at.getTime() < trip.startedAt.getTime() ? new Date(trip.startedAt) : p.at }))
     .sort((a, b) => a.at.getTime() - b.at.getTime());
   if (points.length === 0) throw ApiError.badRequest("No usable GPS point (check the phone's clock)", "INVALID_POINTS");
 
@@ -487,7 +490,8 @@ export async function myTransport(actor: TActor) {
       studentName: people.get(a.studentId)?.name ?? "",
       route: { id: a.route.id, name: a.route.name, stops: a.route.stops },
       stop: a.stop,
-      vehicle: v ? { id: v.id, plateNumber: v.plateNumber, name: v.name, helperName: v.helperName, helperPhone: v.helperPhone } : null,
+      // The helper's number, like the driver's, is for parents only.
+      vehicle: v ? { id: v.id, plateNumber: v.plateNumber, name: v.name, helperName: v.helperName, helperPhone: actor.role === "PARENT" ? v.helperPhone : null } : null,
       // Parents may call the driver; students only see the name.
       driver: driver ? { name: driver.name, phone: actor.role === "PARENT" ? driver.phone : null } : null,
       activeTrip: trip ? { ...tripPayload(trip, "snapshot"), riderStatus: rider?.status ?? null, boardedAt: rider?.boardedAt ?? null, droppedAt: rider?.droppedAt ?? null, eta } : null,

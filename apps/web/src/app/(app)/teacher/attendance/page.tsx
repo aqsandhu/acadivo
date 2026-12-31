@@ -248,7 +248,14 @@ export default function TeacherAttendance() {
           )}
           {!editable && (
             <p className="mb-3 flex items-center gap-2 rounded-2xl bg-muted px-3.5 py-2.5 text-sm text-muted-foreground">
-              <Lock className="h-4 w-4" /> {t("classroom.attendance.locked")}
+              <Lock className="h-4 w-4 shrink-0" />{" "}
+              {date > today
+                ? t("classroom.attendance.lockedFuture")
+                : sheet.data?.selectedDay && sheet.data.selectedDay.isSchoolDay === false && !sheet.data?.isMarked
+                  ? sheet.data.selectedDay.holidayName
+                    ? t("classroom.attendance.lockedHoliday", { name: shown.holiday(sheet.data.selectedDay.holidayName) })
+                    : t("classroom.attendance.lockedRestDay")
+                  : t("classroom.attendance.locked")}
             </p>
           )}
 

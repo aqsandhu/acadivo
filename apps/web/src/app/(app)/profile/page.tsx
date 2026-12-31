@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import type { ReactNode } from "react";
-import { IdCard, KeyRound, Languages, Monitor, Moon, Palette, Play, School, ShieldCheck, SlidersHorizontal, Sun, UserRound, Volume2 } from "lucide-react";
+import { IdCard, KeyRound, Languages, LogOut, Monitor, MonitorSmartphone, Moon, Palette, Play, School, ShieldCheck, SlidersHorizontal, Sun, UserRound, Volume2 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
@@ -10,6 +10,7 @@ import { useApi, useMutation } from "@/lib/api/hooks";
 import type { Rec } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import { useFormat } from "@/lib/i18n/format";
 import type { Area } from "@/lib/areas";
 import { cn } from "@/lib/utils";
 import { SOUND_CATEGORIES, mutedCategories, playChime, setCategorySounds, setSoundEnabled, soundEnabled } from "@/lib/sound";
@@ -62,6 +63,7 @@ export default function ProfilePage() {
         <PreferencesPanel />
         <PasswordForm />
         <TwoFactorPanel />
+        <DevicesPanel />
       </div>
     </div>
   );
@@ -141,7 +143,7 @@ function DetailsForm() {
           <Field label={t("common.email")} optional error={fe.email}>
             <Input type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} />
           </Field>
-          <Field label={t("common.phone")} hint={t("shell.phoneFixed")}>
+          <Field label={t("common.phone")} hint={user?.role === "SUPER_ADMIN" ? t("shell.phoneFixedPlatform") : t("shell.phoneFixed")}>
             <Input value={String(user?.phone ?? "")} disabled className="ltr-nums" />
           </Field>
         </FormGrid>
@@ -373,6 +375,13 @@ function TwoFactorPanel() {
       void status.reload();
     },
   });
+  const fresh = useMutation(() => api.post<Rec>(E.auth.twoFactorBackupCodes, { code }), {
+    onSuccess: ({ data }) => {
+      toast.success(t("comms.profile.newBackupCodesDone"));
+      setCode("");
+      setBackup(Array.isArray(data?.backupCodes) ? (data.backupCodes as string[]) : null);
+    },
+  });
   const disable = useMutation(() => api.post(E.auth.twoFactorDisable, { code, password }), {
     onSuccess: () => {
       toast.success(t("comms.profile.twoFaOff"));
@@ -443,8 +452,83 @@ function TwoFactorPanel() {
             <Button variant="destructive" loading={disable.pending} disabled={!password || code.length < 6} onClick={() => void disable.run()}>
               {t("comms.profile.disable2fa")}
             </Button>
+            <div className="border-t pt-3">
+              <FormError message={fresh.error?.message} />
+              <p className="mb-2 text-xs text-muted-foreground">{t("comms.profile.newBackupCodesHint")}</p>
+              <Button variant="outline" loading={fresh.pending} disabled={code.length < 6} onClick={() => void fresh.run()} data-testid="new-backup-codes">
+                {t("comms.profile.newBackupCodes")}
+              </Button>
+            </div>
           </div>
         )}
+      </div>
+    </Section>
+  );
+}
+
+/** "Chrome on Windows" from a browser's user-agent line; null when it says nothing useful. */
+function deviceName(ua: unknown): string | null {
+  const s = typeof ua === "string" ? ua : "";
+  if (!s) return null;
+  const browser = /Edg\//.test(s) ? "Edge" : /OPR\//.test(s) ? "Opera" : /Firefox\//.test(s) ? "Firefox" : /Chrome\//.test(s) ? "Chrome" : /Safari\//.test(s) ? "Safari" : /Dart|okhttp|Acadivo/i.test(s) ? "Acadivo app" : "";
+  const system = /Android/.test(s) ? "Android" : /iPhone|iPad|iOS/.test(s) ? "iPhone / iPad" : /Windows/.test(s) ? "Windows" : /Mac OS X|Macintosh/.test(s) ? "Mac" : /Linux/.test(s) ? "Linux" : "";
+  if (!browser && !system) return null;
+  return [browser, system].filter(Boolean).join(" · ");
+}
+
+/** Where this account is logged in, with a way to log one device or every device out. */
+function DevicesPanel() {
+  const { t } = useI18n();
+  const f = useFormat();
+  const toast = useToast();
+  const { logout } = useAuth();
+  const list = useApi<unknown>(E.auth.sessions);
+  const rows = (Array.isArray(list.data) ? list.data : ((list.data as Rec | null)?.sessions as unknown[] | undefined) ?? []) as Rec[];
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const signOut = async (id: string) => {
+    setBusyId(id);
+    try {
+      await api.delete(E.auth.session(id));
+      toast.success(t("comms.profile.deviceSignedOut"));
+      await list.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+  const everywhere = useMutation(() => api.post(E.auth.logoutAll, {}), { onSuccess: () => void logout() });
+  return (
+    <Section icon={<MonitorSmartphone />} area="sky" title={t("comms.profile.devices")} description={t("comms.profile.devicesBody")}>
+      <div className="space-y-4" data-testid="devices">
+        {rows.length === 0 && !list.loading ? (
+          <p className="text-sm text-muted-foreground">{t("comms.profile.devicesNone")}</p>
+        ) : (
+          <ul className="divide-y rounded-2xl border">
+            {rows.map((r) => (
+              <li key={String(r.id)} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <Monitor className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{deviceName(r.userAgent) ?? t("comms.profile.deviceUnknown")}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t("comms.profile.deviceSince", { when: f.dateTime(r.lastActiveAt) })}
+                    {r.ipAddress ? <span className="ltr-nums"> · {String(r.ipAddress)}</span> : null}
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" loading={busyId === String(r.id)} onClick={() => void signOut(String(r.id))}>
+                  {t("comms.profile.deviceSignOut")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div>
+          <FormError message={everywhere.error?.message} />
+          <Button variant="destructive" loading={everywhere.pending} onClick={() => void everywhere.run()} data-testid="logout-everywhere">
+            <LogOut aria-hidden /> {t("comms.profile.logoutEverywhere")}
+          </Button>
+          <p className="mt-2 text-xs text-muted-foreground">{t("comms.profile.logoutEverywhereHint")}</p>
+        </div>
       </div>
     </Section>
   );

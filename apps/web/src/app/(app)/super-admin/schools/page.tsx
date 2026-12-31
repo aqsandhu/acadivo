@@ -32,6 +32,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { ChoiceCard, MoreOptions, PlanName, PlanPill, SchoolMark, Steps, TIERS } from "../_parts";
+import { tierPlan } from "../_access";
 
 const STATUSES = ["ACTIVE", "PENDING", "SUSPENDED", "INACTIVE"] as const;
 
@@ -242,6 +243,8 @@ function OnboardModal({ onClose }: { onClose: () => void }) {
   });
   // The code the user did not type: it follows the city until they write their own.
   const [autoCode, setAutoCode] = useState(true);
+  // True as soon as the person types a code: a suggestion still on its way must not replace it.
+  const typedCode = useRef(false);
   const [codeError, setCodeError] = useState<string | null>(null);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => {
     setForm((p) => ({ ...p, [k]: e.target.value }));
@@ -254,7 +257,8 @@ function OnboardModal({ onClose }: { onClose: () => void }) {
       const { data } = await api.get<Rec>(E.superAdmin.suggestCode, { city: form.city.trim() });
       if (data?.code) {
         setCodeError(null);
-        setForm((p) => (force || autoCode || !p.code ? { ...p, code: String(data.code) } : p));
+        if (force) typedCode.current = false;
+        setForm((p) => (force || (!typedCode.current && (autoCode || !p.code)) ? { ...p, code: String(data.code) } : p));
         if (force) setAutoCode(true);
       }
     } catch (e) {
@@ -339,7 +343,7 @@ function OnboardModal({ onClose }: { onClose: () => void }) {
 
   const planList = asList<Rec>(plans.data, "plans").filter((p) => p.isActive !== false);
   const planCards = planList.length
-    ? TIERS.filter((tier) => planList.some((p) => p.tier === tier)).map((tier) => ({ tier: tier as string, plan: planList.find((p) => p.tier === tier) as Rec | undefined }))
+    ? TIERS.filter((tier) => planList.some((p) => p.tier === tier)).map((tier) => ({ tier: tier as string, plan: tierPlan(planList, tier) as Rec | undefined }))
     : TIERS.map((tier) => ({ tier: tier as string, plan: undefined as Rec | undefined }));
   const code = form.code.trim().toUpperCase();
   const roleCode = form.role === "ADMIN" ? "ADM" : "PRN";
@@ -379,7 +383,7 @@ function OnboardModal({ onClose }: { onClose: () => void }) {
             </div>
           </div>
           <p className="text-sm leading-relaxed">{t("platform.schools.handOver", { name: who })}</p>
-          <CredentialsCard hideTitle phone={String(acc.phone ?? form.adminPhone)} items={[{ label: `${tx(`enums.role.${acc.role ?? form.role}`)} — ${who}`, uniqueId: String(acc.uniqueId ?? ""), password: (acc.temporaryPassword as string) ?? null }]} />
+          <CredentialsCard hideTitle phone={String(acc.phone ?? form.adminPhone)} items={[{ label: `${tx(`enums.role.${acc.role ?? form.role}`)} — ${who}`, uniqueId: String(acc.uniqueId ?? ""), password: (acc.temporaryPassword as string) || form.password || null }]} />
         </div>
       </Modal>
     );
@@ -449,6 +453,7 @@ function OnboardModal({ onClose }: { onClose: () => void }) {
                     value={form.code}
                     onChange={(e) => {
                       setAutoCode(false);
+                      typedCode.current = e.target.value.trim() !== "";
                       set("code")(e);
                     }}
                     className="uppercase ltr-nums"

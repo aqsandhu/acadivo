@@ -36,11 +36,13 @@ export function FilePicker({
     setError(null);
     try {
       const out: Attachment[] = [];
-      for (const f of Array.from(files).slice(0, max - value.length)) {
+      // A one-file picker (profile photo): the new choice replaces the old one instead of being dropped silently.
+      const room = max === 1 ? 1 : max - value.length;
+      for (const f of Array.from(files).slice(0, room)) {
         if (f.size > 10 * 1024 * 1024) throw new Error(`${f.name}: > 10 MB`);
         out.push(await uploadFile(f, kind === "image" || f.type.startsWith("image/") ? "image" : "document"));
       }
-      onChange([...value, ...out]);
+      onChange(max === 1 && out.length ? out : [...value, ...out]);
     } catch (e) {
       setError((e as Error).message);
     } finally {

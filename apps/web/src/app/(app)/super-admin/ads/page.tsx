@@ -172,7 +172,12 @@ export default function AdsPage() {
             const roles = asList<string>(ad.targetRoles);
             const cities = asList<string>(ad.targetCities);
             const w = when(ad);
-            const quiet = ad.status === "ARCHIVED" || ad.status === "EXPIRED";
+            // What the badge says follows the dates too: over = "Ended", not begun = "Not started yet", never "Running".
+            const over = ad.status === "ACTIVE" && new Date(String(ad.endDate)).getTime() < Date.now();
+            const waiting = ad.status === "ACTIVE" && !over && new Date(String(ad.startDate)).getTime() > Date.now();
+            const shownStatus = over ? "EXPIRED" : String(ad.status);
+            const live = ad.status === "ACTIVE" && !over && !waiting;
+            const quiet = ad.status === "ARCHIVED" || shownStatus === "EXPIRED";
             return (
               <article key={id} className="surface flex flex-col overflow-hidden" data-testid="ad-card">
                 <div className={cn("relative", quiet && "opacity-70 saturate-50")}>
@@ -186,9 +191,9 @@ export default function AdsPage() {
                       </AreaIcon>
                     </div>
                   )}
-                  <span className={cn("absolute start-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-card/95 px-2.5 py-1 text-xs font-semibold shadow-soft backdrop-blur-sm", ad.status === "ACTIVE" ? "text-[hsl(var(--success-ink))]" : ad.status === "PAUSED" ? "text-[hsl(var(--warning-ink))]" : "text-muted-foreground")}>
-                    <span aria-hidden className={cn("h-2 w-2 rounded-full", ad.status === "ACTIVE" ? "bg-success" : ad.status === "PAUSED" ? "bg-warning" : "bg-muted-foreground/50")} />
-                    {tx(`enums.adStatus.${ad.status}`)}
+                  <span className={cn("absolute start-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-card/95 px-2.5 py-1 text-xs font-semibold shadow-soft backdrop-blur-sm", live ? "text-[hsl(var(--success-ink))]" : ad.status === "PAUSED" ? "text-[hsl(var(--warning-ink))]" : "text-muted-foreground")}>
+                    <span aria-hidden className={cn("h-2 w-2 rounded-full", live ? "bg-success" : ad.status === "PAUSED" ? "bg-warning" : "bg-muted-foreground/50")} />
+                    {waiting ? t("platform.ads.notStarted") : tx(`enums.adStatus.${shownStatus}`)}
                   </span>
                 </div>
                 <div className="flex flex-1 flex-col p-4 sm:p-5">

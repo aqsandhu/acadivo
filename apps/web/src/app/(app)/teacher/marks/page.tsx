@@ -111,7 +111,16 @@ export default function TeacherMarks() {
   }, [students]);
 
   const lockedIds = useMemo(() => new Set(students.filter((s) => s.locked).map((s) => String(s.studentId))), [students]);
-  const invalid = Object.values(entries).some((e) => !e.absent && e.obtained !== "" && (Number(e.obtained) > max || Number(e.obtained) < 0));
+  /** Why a typed mark cannot be saved: over the total, below zero, or not a whole number (marks are whole numbers). */
+  const markProblem = (e: { absent: boolean; obtained: string }): "high" | "negative" | "whole" | null => {
+    if (e.absent || e.obtained === "") return null;
+    const v = Number(e.obtained);
+    if (!Number.isFinite(v) || v < 0) return "negative";
+    if (v > max) return "high";
+    if (!Number.isInteger(v)) return "whole";
+    return null;
+  };
+  const invalid = Object.values(entries).some((e) => markProblem(e) !== null);
   const filled = Object.values(entries).filter((e) => e.absent || e.obtained !== "").length;
   const editableFilled = Object.entries(entries).filter(([sid, e]) => !lockedIds.has(sid) && (e.absent || e.obtained !== "")).length;
   const changed = students.filter((s) => {
@@ -325,7 +334,8 @@ export default function TeacherMarks() {
             {students.map((s) => {
               const id = String(s.studentId);
               const e = entries[id] ?? { obtained: "", absent: false, remarks: "" };
-              const bad = !e.absent && e.obtained !== "" && (Number(e.obtained) > max || Number(e.obtained) < 0);
+              const problem = markProblem(e);
+              const bad = problem !== null;
               const fail = !e.absent && e.obtained !== "" && passing > 0 && Number(e.obtained) < passing;
               const set = (p: Partial<Entry>) => setEntries((prev) => ({ ...prev, [id]: { ...e, ...p } }));
               const isLocked = lockedIds.has(id);
@@ -404,7 +414,7 @@ export default function TeacherMarks() {
                   </div>
                   {bad && (
                     <p role="alert" className="mt-1 text-end text-xs font-medium text-destructive">
-                      {t("classroom.marks.tooHigh", { n: max })}
+                      {problem === "whole" ? t("classroom.marks.wholeOnly") : problem === "negative" ? t("classroom.marks.notNegative") : t("classroom.marks.tooHigh", { n: max })}
                     </p>
                   )}
                   {openRemark === id || e.remarks ? (

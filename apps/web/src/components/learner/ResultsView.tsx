@@ -21,7 +21,9 @@ import { useToast } from "@/components/ui/toaster";
 import { shown } from "@/lib/i18n/names";
 
 /** A kind sentence for a percentage: praise at the top, a next step lower down, never blame. */
-export function cheerKey(pct: number) {
+export function cheerKey(pct: number, status?: unknown) {
+  // A failed result never gets "Good work": name the next step instead, kindly.
+  if (String(status ?? "").toUpperCase() === "FAIL" && pct >= 40) return "family.res.cheerFail";
   return pct >= 80 ? "family.res.cheerTop" : pct >= 60 ? "family.res.cheerGood" : pct >= 40 ? "family.res.cheerOk" : "family.res.cheerLow";
 }
 
@@ -186,7 +188,7 @@ function ResultCard({ summary, path, title }: { summary: Rec; path: string; titl
             {r.status ? <Badge tone={toneFor(String(r.status))} className="py-1 text-sm">{tx(`enums.resultStatus.${r.status}`)}</Badge> : null}
           </div>
         </div>
-        <p className="w-full text-[15px] text-foreground/85">{t(cheerKey(pct))}</p>
+        <p className="w-full text-[15px] text-foreground/85">{t(cheerKey(pct, r.status))}</p>
       </div>
 
       <div className="space-y-5 p-5">

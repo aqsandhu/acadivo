@@ -22,4 +22,18 @@ describe("friendlyError: sign-in messages", () => {
     expect(friendlyError(msg, "ur")).toContain("معطل");
     expect(friendlyError("Invalid or expired code", "ur")).toContain("کوڈ");
   });
+
+  it("turns the platform's code-word messages into plain text", () => {
+    expect(friendlyError("endDate must be after the start date", "en")).toBe("The end date must be after the start date.");
+    expect(friendlyError("videoUrl is required for a video ad", "en")).toBe("Add the video link for a video advertisement.");
+    expect(friendlyError("videoUrl is required for a video ad", "ur")).toBe("ویڈیو اشتہار کے لیے ویڈیو کا لنک لکھیں۔");
+    expect(friendlyError("No users match these filters", "en")).toMatch(/^Nobody matches/);
+    expect(friendlyError("You cannot grant permissions you do not have: SCHOOLS_MANAGE, ADS_MANAGE", "en")).toBe("You can only give or take away permissions that you have yourself.");
+  });
+
+  it("canteen money is whole rupees (fault P9)", () => {
+    expect(friendlyError("Use whole rupees, without paisa", "en")).toBe("Use whole rupees, without paisa.");
+    expect(friendlyError("Use whole rupees, without paisa", "ur")).toContain("پورے روپے");
+    expect(friendlyError("Expected integer, received float", "ur")).toBe("پورا عدد درج کریں۔");
+  });
 });

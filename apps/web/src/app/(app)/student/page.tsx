@@ -8,6 +8,7 @@ import {
   CalendarDays,
   Check,
   ChevronRight,
+  Download,
   FileText,
   Library,
   MessageCircleQuestion,
@@ -16,6 +17,7 @@ import {
   Video,
   Wallet,
 } from "lucide-react";
+import { downloadFile } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
 import { asList, fullName, pickNum, pickStr } from "@/lib/api/normalize";
@@ -37,6 +39,7 @@ import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { ErrorState, ListSkeleton } from "@/components/ui/states";
+import { useToast } from "@/components/ui/toaster";
 import { shown } from "@/lib/i18n/names";
 
 const TODAY_SAYS = {
@@ -51,6 +54,15 @@ const TODAY_SAYS = {
 export default function StudentDashboard() {
   const { t, tx } = useI18n();
   const f = useFormat();
+  const toast = useToast();
+  /** A finished report from a teacher: the student may open its PDF too. */
+  const downloadReport = async (r: Rec) => {
+    try {
+      await downloadFile(E.report.pdf(String(r.id)), `${String(r.reportType).toLowerCase()}-report.pdf`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
   const dueWords = useDueWords();
   const q = useApi<Rec>(E.student.dashboard);
   const d = q.data;
@@ -269,7 +281,7 @@ export default function StudentDashboard() {
                             </Badge>
                           ) : null}
                         </span>
-                        <span className="mt-1 block text-sm text-foreground/80">{t(cheerKey(pct))}</span>
+                        <span className="mt-1 block text-sm text-foreground/80">{t(cheerKey(pct, latest.status))}</span>
                       </span>
                     </Link>
                   )}
@@ -322,6 +334,9 @@ export default function StudentDashboard() {
                         <span>{f.date(r.completedAt)}</span>
                       </p>
                     </div>
+                    <Button variant="outline" size="sm" className="shrink-0" onClick={() => void downloadReport(r)} data-testid="student-report-download">
+                      <Download /> {t("classroom.reports.downloadPdf")}
+                    </Button>
                   </li>
                 ))}
               </ul>

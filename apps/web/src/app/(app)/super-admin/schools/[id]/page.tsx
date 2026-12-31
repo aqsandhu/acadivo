@@ -38,6 +38,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { emptyPayment, GrantWarnings, paymentBody, paymentReady, PaymentFields, useDuplicateAwareGrant, type PaymentForm } from "@/components/feature/admin/ManualBilling";
 import { ChoiceCard, MoreOptions, PlanName, PlanPill, SchoolMark, tierArea } from "../../_parts";
+import { tierPlan } from "../../_access";
 import { DateField } from "@/components/ui/date-field";
 
 type StatusAction = "ACTIVE" | "INACTIVE" | "SUSPENDED" | "DELETE";
@@ -128,8 +129,9 @@ function SchoolDetail() {
   return (
     <div className="page-container">
       <DocumentTitle title={String(s.name)} />
-      <Link href="/super-admin/schools" className="mb-3 inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="h-4 w-4 rtl:rotate-180" /> {t("platform.schools.title")}
+      {/* The way back leads to a page this person may open: the schools list needs "manage schools". */}
+      <Link href={canManage ? "/super-admin/schools" : canBill ? "/super-admin/payments" : "/super-admin/users"} className="mb-3 inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="h-4 w-4 rtl:rotate-180" /> {canManage ? t("platform.schools.title") : canBill ? t("nav.payments") : t("nav.allUsers")}
       </Link>
 
       <div className="space-y-5">
@@ -558,7 +560,8 @@ function AccountModal({ schoolId, onClose }: { schoolId: string; onClose: () => 
     const u = ((created.user ?? created) as Rec) ?? {};
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} title={t("platform.schools.addAccount")} footer={<Button onClick={onClose}>{t("common.close")}</Button>}>
-        <CredentialsCard items={[{ label: `${tx(`enums.role.${u.role ?? form.role}`)} — ${fullName(u)}`, uniqueId: String(u.uniqueId ?? ""), password: (created.temporaryPassword as string) ?? null }]} />
+        {/* A password the owner typed is not sent back by the server: show the typed one, so the slip never talks of an SMS code. */}
+        <CredentialsCard phone={String(u.phone ?? form.phone)} items={[{ label: `${tx(`enums.role.${u.role ?? form.role}`)} — ${fullName(u)}`, uniqueId: String(u.uniqueId ?? ""), password: (created.temporaryPassword as string) || form.password || null }]} />
       </Modal>
     );
   }
@@ -635,7 +638,7 @@ function PlanModal({ schoolId, mode, current, currentTier, onClose }: { schoolId
   const toast = useToast();
   const plans = asList<Rec>(useApi<unknown>(E.superAdmin.plans).data, "plans");
   const active = plans.filter((p) => p.isActive !== false);
-  const currentPlanId = pickStr(current, "plan.id", "planId") || String(active.find((p) => p.tier === currentTier)?.id ?? "");
+  const currentPlanId = pickStr(current, "plan.id", "planId") || String(tierPlan(active, currentTier)?.id ?? "");
   const [picked, setPicked] = useState<string | null>(null);
   const [form, setForm] = useState({ billingCycle: "YEARLY", durationMonths: "12", status: "ACTIVE", startDate: "", autoRenew: false, extend: mode === "pay", note: "" });
   // Manual grant (no payment gateway yet): the payment received by bank transfer, JazzCash, cash…
@@ -652,8 +655,12 @@ function PlanModal({ schoolId, mode, current, currentTier, onClose }: { schoolId
   const shownPayment = payment.record && !amountTouched && payment.amount === "" && price > 0 ? { ...payment, amount: String(price) } : payment;
   const sameAsCurrent = Boolean(planId) && planId === currentPlanId;
   const from = form.extend && sameAsCurrent && current?.endDate && new Date(String(current.endDate)).getTime() > Date.now() ? new Date(String(current.endDate)) : form.startDate ? new Date(form.startDate) : new Date();
+  // Same rule as the server: 31 Dec + 6 months is 30 Jun (the month's last day), never 1 Jul.
   const until = new Date(from);
+  const fromDay = until.getDate();
+  until.setDate(1);
   until.setMonth(until.getMonth() + months);
+  until.setDate(Math.min(fromDay, new Date(until.getFullYear(), until.getMonth() + 1, 0).getDate()));
   const m = useMutation(
     () =>
       send((allowDuplicateReference) =>
@@ -882,7 +889,12 @@ function EditSchoolModal({ school, onClose }: { school: Rec; onClose: () => void
       },
     }
   );
-  const fe = m.fieldErrors;
+  // An emptied box is not sent to the server (it would silently keep the old value): name it here instead.
+  const [missing, setMissing] = useState<Record<string, string>>({});
+  const REQUIRED: Record<"name" | "city" | "address" | "phone" | "email", string> = {
+    name: t("platform.schools.schoolName"), city: t("common.city"), address: t("common.address"), phone: t("common.phone"), email: t("common.email"),
+  };
+  const fe = { ...m.fieldErrors, ...missing };
   return (
     <Modal
       open
@@ -905,6 +917,13 @@ function EditSchoolModal({ school, onClose }: { school: Rec; onClose: () => void
         id="edit-school-form"
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
+          const miss = (Object.keys(REQUIRED) as (keyof typeof REQUIRED)[]).filter((k) => !form[k].trim());
+          setMissing(Object.fromEntries(miss.map((k) => [k, t("platform.schools.fillIn", { field: REQUIRED[k] })])));
+          if (miss.length) {
+            const formEl = e.currentTarget as HTMLFormElement;
+            requestAnimationFrame(() => formEl.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
+            return;
+          }
           void m.run();
         }}
         className="space-y-4"

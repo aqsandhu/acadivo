@@ -1,0 +1,579 @@
+// Shared tools of the feature tests (integration_test/features_*_test.dart): the real app, a real
+// API with the demo data, every action done by taps and typing, the outcome checked on the server
+// or as the other person.
+//
+//   flutter test integration_test/features_teacher_test.dart -d <device> \
+//     --dart-define=API_BASE_URL=http://10.0.2.2:5000/api/v1 [--dart-define=E2E_LANG=ur] [--dart-define=E2E_WIDTH=360]
+//
+// On a machine without a phone: `-d flutter-tester --dart-define=E2E_DEVICE=false`.
+// They change data: use a throw-away database with `npm run db:seed`.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:acadivo/constants/api_constants.dart';
+import 'package:acadivo/features/auth/login_screen.dart';
+import 'package:acadivo/features/common/widgets.dart';
+import 'package:acadivo/features/shell/home_shell.dart';
+import 'package:acadivo/l10n/l10n.dart';
+import 'package:acadivo/main.dart' as app;
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+
+const lang = String.fromEnvironment('E2E_LANG', defaultValue: 'en');
+const password = String.fromEnvironment('E2E_PASSWORD', defaultValue: 'Acadivo@123');
+
+/// `false` where the phone's own services (GPS, notification tray, file picker) do not exist.
+const onDevice = bool.fromEnvironment('E2E_DEVICE', defaultValue: true);
+
+/// Width of the screen in logical pixels on a machine without a phone (360 = a small phone).
+const _width = int.fromEnvironment('E2E_WIDTH', defaultValue: 392);
+
+/// Only the steps whose name contains one of these (comma separated); empty = all.
+const _onlySteps = String.fromEnvironment('E2E_ONLY');
+
+/// Where the result rows go on a machine without a phone (one JSON object per line).
+const _resultsDir = String.fromEnvironment('E2E_RESULTS', defaultValue: 'build/e2e-results');
+
+const ids = {
+  'super': 'SA-0001',
+  'principal': 'PRN-LHR001-0001',
+  'admin': 'ADM-LHR001-0001',
+  'teacher': 'TCH-LHR001-0001',
+  'teacher2': 'TCH-LHR001-0002',
+  'student': 'STD-LHR001-0001',
+  'student2': 'STD-LHR001-0002',
+  'parent': 'PRT-LHR001-0001',
+  'parent2': 'PRT-LHR001-0002',
+  'driver': 'DRV-LHR001-0001',
+  'alumni': 'ALM-LHR001-0031',
+};
+
+/// The app's own translation of [en] in the language under test.
+String tr(String en, [Map<String, Object?>? args]) => translate(lang, en, args);
+
+/// A stamp that makes every name typed by a run unique ("E2E 4821 …").
+final stamp = '${DateTime.now().millisecondsSinceEpoch % 100000}';
+
+/// The same stamp in letters only, for people's names (the server takes no digits in a name).
+final tag = String.fromCharCodes(stamp.codeUnits.map((c) => 'abcdefghij'.codeUnitAt(c - 48)));
+
+/// Also straight to the phone's log (tag `flutter`): the test framework keeps ordinary prints until the end.
+void say(String line) {
+  Zone.root.print(line);
+  if (onDevice) {
+    debugPrint(line);
+  } else {
+    // `flutter test` shows a test's lines only when it ends: the progress file can be followed meanwhile.
+    try {
+      File('$_resultsDir/progress.log').writeAsStringSync('$line\n', mode: FileMode.append);
+    } catch (_) {}
+  }
+}
+
+String _where = 'start';
+String _file = 'e2e';
+final _failed = <String>[];
+final _rows = <Map<String, String>>[];
+final _renderProblems = <String>[];
+
+/// Signed-in API clients, one per ID: for checking on the server what the app did.
+final _clients = <String, Dio>{};
+
+Future<Dio> apiAs(String id, {String? pass}) async {
+  final known = _clients[id];
+  if (known != null && pass == null) return known;
+  final dio = Dio(BaseOptions(baseUrl: ApiConstants.baseUrl, validateStatus: (_) => true));
+  final r = await dio.post<dynamic>(ApiConstants.login, data: {'uniqueId': id, 'password': pass ?? password});
+  if (r.statusCode != 200) throw StateError('API sign-in as $id failed: ${r.statusCode} ${r.data}');
+  final token = (((r.data as Map)['data'] as Map)['tokens'] as Map)['accessToken'];
+  dio.options.headers['authorization'] = 'Bearer $token';
+  if (pass == null) _clients[id] = dio;
+  return dio;
+}
+
+/// How the server answers a sign-in with [id] and [pass]: 'OK', or its error code
+/// ('PASSWORD_SETUP_REQUIRED' = the password is right but temporary, 'INVALID_CREDENTIALS', …).
+Future<String> signInAnswer(String id, String pass) async {
+  final dio = Dio(BaseOptions(baseUrl: ApiConstants.baseUrl, validateStatus: (_) => true));
+  final r = await dio.post<dynamic>(ApiConstants.login, data: {'uniqueId': id, 'password': pass});
+  if (r.statusCode == 200) return 'OK';
+  final d = r.data;
+  return d is Map && d['error'] is Map ? '${(d['error'] as Map)['code']}' : '${r.statusCode}';
+}
+
+/// `data` of an API answer (a list or a map), whatever wraps it.
+dynamic body(Response<dynamic> r) {
+  final d = r.data;
+  if (d is Map && d.containsKey('data')) return d['data'];
+  return d;
+}
+
+/// The rows of a list answer: `data` itself or the first list inside it.
+List<Map<String, dynamic>> rowsOf(Response<dynamic> r) {
+  dynamic d = body(r);
+  if (d is Map) {
+    for (final k in ['items', 'rows', 'results', 'data', ...d.keys]) {
+      if (d[k] is List) {
+        d = d[k];
+        break;
+      }
+    }
+  }
+  if (d is! List) return const [];
+  return [for (final e in d) if (e is Map) Map<String, dynamic>.from(e)];
+}
+
+/// GET [path] as [id]; the rows of the answer.
+Future<List<Map<String, dynamic>>> serverRows(String id, String path, {Map<String, dynamic>? query}) async {
+  final dio = await apiAs(id);
+  final r = await dio.get<dynamic>(path, queryParameters: query);
+  if (r.statusCode != 200) throw StateError('GET $path as $id: ${r.statusCode} ${r.data}');
+  return rowsOf(r);
+}
+
+Future<dynamic> serverGet(String id, String path, {Map<String, dynamic>? query}) async {
+  final dio = await apiAs(id);
+  final r = await dio.get<dynamic>(path, queryParameters: query);
+  if (r.statusCode != 200) throw StateError('GET $path as $id: ${r.statusCode} ${r.data}');
+  return body(r);
+}
+
+/// [s] without the invisible marks the app puts around IDs and numbers inside Urdu text.
+String clean(String s) => s.replaceAll(RegExp('[\u2060\u2066-\u2069\u200e\u200f\u202a-\u202e]'), '');
+
+/// A piece of shown text that says exactly [text] (never a text box that holds the same words).
+Finder label(String text) => find.byWidgetPredicate((w) => (w is Text && (w.data == text || w.textSpan?.toPlainText() == text)) || (w is SelectableText && w.data == text));
+
+/// true when any value anywhere inside [json] contains [needle].
+bool jsonHas(Object? json, String needle) => jsonEncode(json).contains(needle);
+
+extension E2ETester on WidgetTester {
+  /// Real time passes while frames are drawn (the app has endless animations, so no pumpAndSettle).
+  Future<void> wait(int ms) async {
+    final until = DateTime.now().add(Duration(milliseconds: ms));
+    while (DateTime.now().isBefore(until)) {
+      await pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  Future<bool> until(bool Function() ready, {int seconds = 20}) async {
+    final end = DateTime.now().add(Duration(seconds: seconds));
+    while (DateTime.now().isBefore(end)) {
+      await pump(const Duration(milliseconds: 100));
+      if (ready()) return true;
+    }
+    return ready();
+  }
+
+  /// Every text now on screen (for failure messages and the screen inventory).
+  List<String> texts() {
+    final out = <String>[];
+    for (final e in find.byType(RichText).evaluate()) {
+      final s = (e.widget as RichText).text.toPlainText().trim();
+      if (s.isNotEmpty && s.runes.any((r) => r < 0xE000 || (r > 0xF8FF && r < 0xF0000))) out.add(s.replaceAll('\n', ' ⏎ '));
+    }
+    for (final e in find.byType(EditableText).evaluate()) {
+      final s = (e.widget as EditableText).controller.text.trim();
+      if (s.isNotEmpty) out.add('[typed: $s]');
+    }
+    return out;
+  }
+
+  bool sees(String text) => find.textContaining(text, findRichText: true).evaluate().isNotEmpty;
+
+  Future<void> waitFor(Finder f, {int seconds = 20, String? why}) async {
+    if (!await until(() => f.evaluate().isNotEmpty, seconds: seconds)) {
+      fail('[$_where] not on screen after ${seconds}s: ${why ?? f.describeMatch(Plurality.many)}\nOn screen: ${texts().take(40).join(' | ')}');
+    }
+  }
+
+  Future<void> waitText(String text, {int seconds = 20}) => waitFor(find.textContaining(text, findRichText: true), seconds: seconds, why: '"$text"');
+
+  /// Loaded = no spinner or skeleton any more.
+  Future<void> loaded({int seconds = 15}) async {
+    await wait(400);
+    await until(() => find.byType(SkeletonList).evaluate().isEmpty && find.byType(CircularProgressIndicator).evaluate().isEmpty, seconds: seconds);
+    await wait(250);
+  }
+
+  /// Brings [f] on screen (scrolling the list it is in) and taps it like a finger.
+  Future<void> tapOn(Finder f, {int seconds = 20, int after = 500}) async {
+    await waitFor(f, seconds: seconds);
+    final target = f.hitTestable().evaluate().isNotEmpty ? f.hitTestable().first : f.first;
+    await ensureVisible(target);
+    await wait(250);
+    await tap(f.hitTestable().evaluate().isNotEmpty ? f.hitTestable().first : f.first, warnIfMissed: false);
+    await wait(after);
+  }
+
+  Future<void> tapKey(String key, {int seconds = 20, int after = 500}) => tapOn(find.byKey(Key(key)), seconds: seconds, after: after);
+
+  /// Taps the widget showing exactly [text] (already in the language under test).
+  Future<void> tapText(String text, {int seconds = 20, int after = 500}) => tapOn(label(text), seconds: seconds, after: after);
+
+  /// What the Text / SelectableText with [key] says, without the invisible direction marks.
+  String textOf(String key) {
+    final w = widget(find.byKey(Key(key)).first);
+    final s = w is Text ? (w.data ?? w.textSpan?.toPlainText() ?? '') : w is SelectableText ? (w.data ?? '') : '';
+    return clean(s);
+  }
+
+  /// Types [text] into the field [f] (a TextField / TextFormField or something around one).
+  Future<void> type(Finder f, String text) async {
+    await waitFor(f);
+    await ensureVisible(f.first);
+    await wait(150);
+    Finder box() {
+      final inner = find.descendant(of: f.first, matching: find.byType(EditableText), matchRoot: true);
+      return inner.evaluate().isEmpty ? f.first : inner.first;
+    }
+
+    for (var attempt = 0; attempt < 3; attempt++) {
+      // A finger first: after a dialog closed, the keyboard may still belong to another field.
+      if (attempt > 0) {
+        await tap(box(), warnIfMissed: false);
+        await wait(300);
+      }
+      await enterText(box(), text);
+      await wait(250);
+      final w = box().evaluate().isEmpty ? null : box().evaluate().first.widget;
+      if (w is! EditableText || w.controller.text == text) return;
+    }
+    fail('[$_where] could not type "$text"');
+  }
+
+  Future<void> typeKey(String key, String text) => type(find.byKey(Key(key)), text);
+
+  /// The text field whose label (or hint) is [label].
+  Finder field(String label) => find.byWidgetPredicate((w) => w is TextField && (w.decoration?.labelText == label || w.decoration?.hintText == label));
+
+  Future<void> hideKeyboard() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await wait(250);
+  }
+
+  /// Drags the last list on screen until [f] exists.
+  Future<void> scrollTo(Finder f, {Finder? within, double by = -280}) async {
+    final lists = within ?? find.byType(Scrollable).hitTestable();
+    for (var i = 0; i < 50 && f.evaluate().isEmpty; i++) {
+      if (lists.evaluate().isEmpty) break;
+      await drag(lists.last, Offset(0, by), warnIfMissed: false);
+      await wait(120);
+    }
+    await waitFor(f, seconds: 5);
+    await ensureVisible(f.first);
+    await wait(200);
+  }
+
+  NavigatorState get _nav => state<NavigatorState>(find.byType(Navigator).first);
+
+  /// The phone's Back.
+  Future<void> back() async {
+    await hideKeyboard();
+    final b = find.byType(BackButton).hitTestable();
+    if (b.evaluate().isNotEmpty) {
+      await tap(b.first, warnIfMissed: false);
+    } else if (_nav.canPop()) {
+      _nav.pop();
+    }
+    await wait(500);
+  }
+
+  /// Back to the home screen from any depth (sheets and dialogs too).
+  Future<void> home() async {
+    await hideKeyboard();
+    for (var i = 0; i < 8 && _nav.canPop(); i++) {
+      _nav.pop();
+      await wait(450);
+    }
+  }
+
+  /// The message that slid up from the bottom (toast), or '' when none came.
+  Future<String> toast({int seconds = 8}) async {
+    final f = find.descendant(of: find.byType(SnackBar), matching: find.byType(Text));
+    await until(() => f.evaluate().isNotEmpty, seconds: seconds);
+    return f.evaluate().isEmpty ? '' : widget<Text>(f.first).data ?? '';
+  }
+
+  /// "Yes" on the confirm dialog.
+  Future<void> confirmYes() async {
+    await waitFor(find.byType(AlertDialog));
+    await tapOn(find.descendant(of: find.byType(AlertDialog), matching: find.byType(FilledButton)));
+  }
+
+  Future<void> confirmNo() async {
+    await waitFor(find.byType(AlertDialog));
+    await tapOn(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextButton)));
+  }
+}
+
+// ── The shell ──────────────────────────────────────────────────────────────
+
+/// 0 = Home, last = More; Messages and Alerts between them where the role has them.
+Future<void> tab(WidgetTester t, String which) async {
+  final d = find.byType(NavigationDestination);
+  await t.waitFor(d);
+  final n = d.evaluate().length;
+  final i = switch (which) { 'home' => 0, 'more' => n - 1, 'alerts' => n - 2, 'messages' => 1, _ => 0 };
+  await t.tap(d.at(i), warnIfMissed: false);
+  await t.wait(600);
+}
+
+/// Opens a feature from the "All features" list of the More tab by its id (`more-feature-<id>`).
+Future<void> openFeature(WidgetTester t, String id) async {
+  await t.home();
+  await tab(t, 'more');
+  final row = find.byKey(Key('more-feature-$id'));
+  final list = find.descendant(of: find.byType(IndexedStack), matching: find.byType(Scrollable)).hitTestable();
+  // From the top: the list may have been left anywhere.
+  for (var i = 0; i < 4 && row.evaluate().isEmpty; i++) {
+    await t.drag(list.last, const Offset(0, 2500), warnIfMissed: false);
+    await t.wait(80);
+  }
+  for (var i = 0; i < 60 && row.evaluate().isEmpty; i++) {
+    await t.drag(list.last, const Offset(0, -300), warnIfMissed: false);
+    await t.wait(100);
+  }
+  await t.waitFor(row, seconds: 5, why: 'the feature "$id" in the More list');
+  await t.ensureVisible(row);
+  await t.wait(200);
+  await t.tap(row, warnIfMissed: false);
+  await t.loaded();
+}
+
+bool _hooked = false;
+
+/// Starts the app (once per test) and leaves it on the sign-in screen in the language under test.
+Future<void> start(WidgetTester t, {String file = 'e2e'}) async {
+  _file = file;
+  _where = 'start';
+  if (!_hooked) {
+    _hooked = true;
+    final before = FlutterError.onError;
+    FlutterError.onError = (d) {
+      final first = d.exceptionAsString().split('\n').first;
+      if (d.library == 'Flutter test framework' || d.exception is TestFailure) return before?.call(d); // a failed check ends the test
+      if (d.library == 'image resource service') return; // a picture that is not there has its own placeholder
+      if (!onDevice && first.startsWith('SocketException')) return; // no system bus on a bare test machine
+      _renderProblems.add('[$_where] $first');
+      say('E2E ✗ [$_where] $first\n${d.stack.toString().split('\n').where((l) => l.contains('package:acadivo')).take(5).join('\n')}');
+    };
+    addTearDown(() {
+      FlutterError.onError = before;
+      _hooked = false;
+    });
+  }
+  if (!onDevice) {
+    await t.binding.setSurfaceSize(Size(_width.toDouble(), 800));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+  }
+  if (!onDevice) Directory(_resultsDir).createSync(recursive: true);
+  await app.main();
+  await t.until(() => find.byType(LoginScreen).evaluate().isNotEmpty || find.byType(HomeShell).evaluate().isNotEmpty, seconds: 60);
+  if (find.byType(HomeShell).evaluate().isNotEmpty) await signOut(t); // a phone keeps the last sign-in
+  await t.waitFor(find.byType(LoginScreen), seconds: 30);
+  await useLanguage(t, lang);
+}
+
+/// On the sign-in screen: taps the language switch when the other language is on.
+Future<void> useLanguage(WidgetTester t, String code) async {
+  bool urduNow() => Directionality.of(t.element(find.byType(LoginScreen))) == TextDirection.rtl;
+  if (urduNow() != (code == 'ur')) {
+    await t.tapOn(find.descendant(of: find.byType(LanguageToggle), matching: find.text(code == 'ur' ? 'اردو' : 'English')));
+    await t.wait(500);
+  }
+  expect(urduNow(), code == 'ur', reason: 'the language switch on the sign-in screen');
+}
+
+Future<void> signIn(WidgetTester t, String role, {String? pass, bool expectHome = true}) async {
+  final id = ids[role] ?? role;
+  _where = '$role: sign-in';
+  await t.waitFor(find.byType(LoginScreen));
+  await t.typeKey('login-id', id);
+  await t.typeKey('login-password', pass ?? password);
+  await t.hideKeyboard();
+  await t.tapKey('login-submit');
+  if (!expectHome) return;
+  await t.waitFor(find.byType(HomeShell), seconds: 40);
+  await t.wait(1200);
+}
+
+/// First sign-in with the temporary password that was handed over: the app asks for an own
+/// password, saves it and returns to the sign-in screen; then signs in with the new one.
+Future<void> firstSignIn(WidgetTester t, String id, String temporary, String own) async {
+  await signIn(t, id, pass: temporary, expectHome: false);
+  await t.waitFor(find.byKey(const Key('otp-temp-password-notice')), seconds: 30);
+  await t.typeKey('otp-password', own);
+  await t.type(t.field(tr('Type the password again')), own);
+  await t.hideKeyboard();
+  await t.tapKey('otp-save', after: 1000);
+  // The app signs in with the new password itself, or goes back to the sign-in screen.
+  await t.until(() => find.byType(HomeShell).evaluate().isNotEmpty || find.byType(LoginScreen).evaluate().isNotEmpty, seconds: 30);
+  if (find.byType(HomeShell).evaluate().isEmpty) await signIn(t, id, pass: own);
+  await t.waitFor(find.byType(HomeShell), seconds: 30);
+  await t.wait(1000);
+}
+
+Future<void> signOut(WidgetTester t) async {
+  _where = 'sign-out';
+  await t.home();
+  await tab(t, 'more');
+  await t.scrollTo(find.byKey(const Key('sign-out')), within: find.descendant(of: find.byType(IndexedStack), matching: find.byType(Scrollable)).hitTestable());
+  await t.tap(find.byKey(const Key('sign-out')), warnIfMissed: false);
+  await t.confirmYes();
+  await t.waitFor(find.byType(LoginScreen));
+  await t.wait(400);
+}
+
+// ── Steps and their result rows ────────────────────────────────────────────
+
+/// One feature, operated: [what] says what is done and checked. A failure is written down, the app
+/// goes back to the home screen and the next step still runs; [finish] fails the test at the end.
+Future<void> step(WidgetTester t, String role, String feature, String what, Future<void> Function() run, {bool needsDevice = false}) async {
+  final name = '$role: $feature';
+  if (_onlySteps.isNotEmpty && !_onlySteps.split(',').any(name.contains)) return;
+  _where = name;
+  if (needsDevice && !onDevice) {
+    _row(role, feature, what, 'SKIPPED', 'needs a real phone (GPS, notification tray or file picker)');
+    return;
+  }
+  say('E2E ▶ $name');
+  final problemsBefore = _renderProblems.length;
+  try {
+    await run();
+    final drawn = _renderProblems.sublist(problemsBefore);
+    if (drawn.isNotEmpty) {
+      _failed.add('$name: drawing error: ${drawn.first}');
+      _row(role, feature, what, 'FAULT', 'worked, but a drawing error: ${drawn.join('; ')}');
+    } else {
+      _row(role, feature, what, 'OK', '');
+    }
+  } catch (e) {
+    final msg = '$e'.split('\n').where((l) => l.trim().isNotEmpty).take(4).join(' / ');
+    _failed.add('$name: $msg');
+    say('E2E ✗ $name: $msg');
+    _row(role, feature, what, 'FAULT', msg);
+    // Whatever is open (sheet, dialog, form) is closed; a role signed out by mistake stays so.
+    try {
+      await t.wait(300);
+      if (find.byType(HomeShell).evaluate().isNotEmpty) await t.home();
+    } catch (_) {}
+  }
+}
+
+/// Writes down something seen during a step that is not a failure of the step itself.
+void note(String text) => say('E2E   · [$_where] $text');
+
+void _row(String role, String feature, String what, String result, String detail) {
+  final row = {'file': _file, 'lang': lang, 'width': onDevice ? 'device' : '$_width', 'role': role, 'feature': feature, 'what': what, 'result': result, 'detail': detail};
+  _rows.add(row);
+  say('E2E ROW ${jsonEncode(row)}');
+}
+
+/// End of a test: the rows go to a file (machine without a phone) and any failed step fails the test.
+void finish() {
+  if (!onDevice) {
+    try {
+      final f = File('$_resultsDir/$_file.$lang.$_width.jsonl');
+      f.parent.createSync(recursive: true);
+      f.writeAsStringSync(_rows.map(jsonEncode).join('\n') + (_rows.isEmpty ? '' : '\n'), mode: FileMode.append);
+    } catch (_) {}
+  }
+  final ok = _rows.where((r) => r['result'] == 'OK').length;
+  say('E2E ✓ $_file: ${_rows.length} steps, $ok OK, ${_failed.length} failed');
+  final failed = List<String>.from(_failed);
+  _rows.clear();
+  _failed.clear();
+  _renderProblems.clear();
+  expect(failed, isEmpty, reason: failed.join('\n'));
+}
+
+/// The usual frame of a feature test file.
+void e2eSetup() {
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+}
+
+/// A test that starts the app, signs in as [role], runs [run] (made of [step]s) and signs out.
+void roleTest(String file, String title, String role, Future<void> Function(WidgetTester t) run, {int minutes = 12}) {
+  testWidgets(title, (t) async {
+    await start(t, file: file);
+    await signIn(t, role);
+    try {
+      await run(t);
+      _where = '$role: sign-out';
+      if (find.byType(HomeShell).evaluate().isNotEmpty) await signOut(t);
+    } finally {
+      finish();
+    }
+  }, timeout: Timeout(Duration(minutes: minutes)));
+}
+
+/// Makes the clipboard work on a machine without a phone (and returns what was last copied).
+String? lastCopied;
+void fakeClipboard(WidgetTester t) {
+  if (onDevice) return;
+  t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+    if (call.method == 'Clipboard.setData') lastCopied = (call.arguments as Map)['text'] as String?;
+    if (call.method == 'Clipboard.getData') return {'text': lastCopied};
+    return null;
+  });
+}
+
+// ── Forms (features/common/form_page.dart) ─────────────────────────────────
+
+/// A form's text box by its English label (required or optional).
+Finder formField(String enLabel) {
+  final a = tr(enLabel);
+  final optional = '$a (${tr('optional')})';
+  return find.byWidgetPredicate((w) => w is TextField && (w.decoration?.labelText == a || w.decoration?.labelText == optional));
+}
+
+Future<void> fill(WidgetTester t, String enLabel, String value) => t.type(formField(enLabel), value);
+
+/// Picks [value] of the choice field [key]: a chip, or the sheet with search for long lists.
+Future<void> choose(WidgetTester t, String key, String value) async {
+  final chip = find.byKey(Key('field-$key-$value'));
+  final sheetField = find.byKey(Key('field-$key'));
+  await t.until(() => chip.evaluate().isNotEmpty || sheetField.evaluate().isNotEmpty, seconds: 15);
+  if (chip.evaluate().isNotEmpty) return t.tapOn(chip, after: 300);
+  await t.tapOn(sheetField);
+  await pickFromSheet(t, value);
+}
+
+/// In the open choice sheet: scrolls to the row of [value] and taps it.
+Future<void> pickFromSheet(WidgetTester t, String value) async {
+  final row = find.byKey(Key('choice-$value'));
+  await t.waitFor(find.byKey(const Key('choice-search')));
+  final list = find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable));
+  for (var i = 0; i < 40 && row.evaluate().isEmpty; i++) {
+    await t.drag(list.last, const Offset(0, -300), warnIfMissed: false);
+    await t.wait(100);
+  }
+  await t.tapOn(row);
+}
+
+/// The chip (choice or filter) that shows [enText] in the language under test.
+Finder chipOf(String enText) => find.ancestor(of: label(tr(enText)), matching: find.byWidgetPredicate((w) => w is ChoiceChip || w is FilterChip || w is InputChip || w is ActionChip));
+
+Future<void> tapChip(WidgetTester t, String enText) => t.tapOn(chipOf(enText).first, after: 700);
+
+/// Taps the text [en] as the app shows it now.
+Future<void> tapTr(WidgetTester t, String en, {int after = 500}) => t.tapText(tr(en), after: after);
+
+Future<void> submitForm(WidgetTester t) async {
+  await t.hideKeyboard();
+  await t.tapKey('form-submit', after: 800);
+}
+
+Future<void> nextStep(WidgetTester t) async {
+  await t.hideKeyboard();
+  await t.tapKey('form-next', after: 600);
+}
+
+/// A piece of shown text that contains [part] (never a text box).
+Finder labelHas(String part) => find.byWidgetPredicate((w) => (w is Text && ((w.data ?? w.textSpan?.toPlainText() ?? '').contains(part))) || (w is SelectableText && (w.data ?? '').contains(part)));

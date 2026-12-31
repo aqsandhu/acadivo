@@ -295,7 +295,7 @@ export default function TeacherDashboard() {
                               )}
                             </p>
                             <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted-foreground">
-                              <span>{asList<Rec>(c.subjects).map((s) => s.name).join(", ")}</span>
+                              <span>{asList<Rec>(c.subjects).map((s) => shown.subject(s.name)).join(", ")}</span>
                               <span aria-hidden>·</span>
                               <span className="inline-flex items-center gap-1">
                                 <GraduationCap className="h-3.5 w-3.5" aria-hidden /> {t("classroom.tdash.studentsCount", { n: f.number(pickNum(c, "studentCount")) })}

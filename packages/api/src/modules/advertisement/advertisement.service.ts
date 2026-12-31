@@ -141,7 +141,10 @@ async function validateTenantIds(ids: string[] | undefined) {
 
 export async function listAds(q: AdminListQuery) {
   const where: Prisma.AdvertisementWhereInput = { isDeleted: q.includeDeleted ? INCLUDING_DELETED.isDeleted : false };
-  if (q.status) where.status = q.status;
+  // An ad whose last day has passed counts as ended at once, not only after the nightly job has marked it.
+  if (q.status === "EXPIRED") where.AND = [{ OR: [{ status: "EXPIRED" }, { status: "ACTIVE", endDate: { lt: new Date() } }] }];
+  else if (q.status === "ACTIVE") Object.assign(where, { status: "ACTIVE", endDate: { gte: new Date() } });
+  else if (q.status) where.status = q.status;
   if (q.search) {
     where.OR = [
       { title: { contains: q.search, mode: "insensitive" } },

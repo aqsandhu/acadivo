@@ -36,6 +36,7 @@ export function makeFormatter(locale: Locale, t: (k: never, vars?: Record<string
   const weekdayFmt = new Intl.DateTimeFormat(tag, { ...zone, weekday: "long", day: "numeric", month: "long" });
   const dayMonthFmt = new Intl.DateTimeFormat(tag, { ...zone, day: "numeric", month: "short" });
   const numFmt = new Intl.NumberFormat("en-PK");
+  const paisaFmt = new Intl.NumberFormat("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const tt = t as unknown as (k: string, vars?: Record<string, string | number>) => string;
 
   return {
@@ -61,7 +62,12 @@ export function makeFormatter(locale: Locale, t: (k: never, vars?: Record<string
       return d ? weekdayFmt.format(d) : "—";
     },
     number: (n: unknown) => numFmt.format(Number(n) || 0),
-    money: (n: unknown) => tt("common.currency", { amount: numFmt.format(Math.round(Number(n) || 0)) }),
+    // Whole rupees as "Rs 3,000"; an amount with paisa keeps them ("Rs 800.50") instead of being
+    // rounded to a figure nobody paid.
+    money: (n: unknown) => {
+      const v = Math.round((Number(n) || 0) * 100) / 100;
+      return tt("common.currency", { amount: Number.isInteger(v) ? numFmt.format(v) : paisaFmt.format(v) });
+    },
     percent: (n: unknown) => tt("common.percentSign", { n: Math.round((Number(n) || 0) * 10) / 10 }),
     relative: (v: unknown) => {
       const d = toDate(v);

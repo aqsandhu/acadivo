@@ -128,9 +128,13 @@ describe("booking", () => {
     expect((await request(app).post(`${API}/bookings`).set(auth(sc.parent1)).send({ slotId: ot.id, studentId: sc.s1.id })).status).toBe(403);
     expect((await request(app).post(`${API}/bookings`).set(auth(sc.s1)).send({ slotId: slotB, studentId: sc.s1.id })).body.error.code).toBe("RBAC_FORBIDDEN");
     // the sibling (s4, class 2) cannot book the class-1 teacher, but can book the math teacher who teaches class 2
-    const m = await prisma.ptmSlot.findFirstOrThrow({ where: { tenantId: sc.tenantId, eventId, teacherId: sc.mathTeacher.id } });
+    const mathSlots = await prisma.ptmSlot.findMany({ where: { tenantId: sc.tenantId, eventId, teacherId: sc.mathTeacher.id }, orderBy: { startAt: "asc" } });
     expect((await request(app).post(`${API}/bookings`).set(auth(sc.parent1)).send({ slotId: slotB, studentId: sc.s4.id })).status).toBe(403);
-    expect((await request(app).post(`${API}/bookings`).set(auth(sc.parent1)).send({ slotId: m.id, studentId: sc.s4.id })).status).toBe(201);
+    // a parent cannot be in two meetings at once: the math teacher's 09:00 clashes with the booked 09:00 (fault P15)
+    const clash = await request(app).post(`${API}/bookings`).set(auth(sc.parent1)).send({ slotId: mathSlots[0].id, studentId: sc.s4.id });
+    expect(clash.status).toBe(409);
+    expect(clash.body.error.code).toBe("PTM_PARENT_BUSY");
+    expect((await request(app).post(`${API}/bookings`).set(auth(sc.parent1)).send({ slotId: mathSlots[2].id, studentId: sc.s4.id })).status).toBe(201);
   });
 
   it("two parents racing for the same slot: exactly one wins", async () => {
@@ -183,8 +187,13 @@ describe("booking", () => {
     expect(notifyLog.some((n) => n.userIds.includes(sc.parent1.id))).toBe(true);
     // after cancelling, the child may book the teacher again in the same PTM
     const again = await prisma.ptmSlot.findMany({ where: { tenantId: sc.tenantId, eventId, teacherId: sc.classTeacher.id }, orderBy: { startAt: "asc" } });
-    const free = again.find((s) => s.id !== slotA && s.id !== slotB)!;
-    expect((await request(app).post(`${API}/bookings`).set(auth(sc.parent1)).send({ slotId: free.id, studentId: sc.s1.id })).status).toBe(201);
+    // (a time that clashes with the parent's other meetings is refused, so take the first free one that fits)
+    let status = 0;
+    for (const free of [...again.filter((s) => s.id !== slotA && s.id !== slotB), ...again.filter((s) => s.id === slotB)]) {
+      status = (await request(app).post(`${API}/bookings`).set(auth(sc.parent1)).send({ slotId: free.id, studentId: sc.s1.id })).status;
+      if (status === 201) break;
+    }
+    expect(status).toBe(201);
   });
 });
 
@@ -275,6 +284,10 @@ describe("admin report, cancellation, cross-tenant", () => {
     expect(c.status).toBe(200);
     expect(c.body.data.cancelledBookings).toBeGreaterThanOrEqual(2);
     expect(notifyLog.some((n) => n.userIds.includes(sc.parent1.id))).toBe(true);
+    // everyone who was told about the day is told it is off, each person once (fault P16)
+    const told = notifyLog.filter((n) => n.data?.eventId === eventId).flatMap((n) => n.userIds);
+    expect(told).toContain(sc.otherTeacher.id);
+    expect(new Set(told).size).toBe(told.length);
     expect(await prisma.ptmBooking.count({ where: { eventId, status: "BOOKED" } })).toBe(0);
     expect((await request(app).post(`${API}/bookings`).set(auth(sc.parent3)).send({ slotId: (await prisma.ptmSlot.findFirstOrThrow({ where: { eventId } })).id, studentId: sc.s3.id })).status).toBe(409);
   });

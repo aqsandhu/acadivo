@@ -157,6 +157,11 @@ describe("aiProblemOf", () => {
     expect(aiProblemOf(new ApiError("x", 503, "AI_PROVIDER_UNAVAILABLE"))).toEqual({
       kind: "unavailable",
     });
+    // no AI key on the server at all: say "not switched on", not "busy"
+    expect(aiProblemOf(new ApiError("x", 503, "AI_PROVIDER_UNAVAILABLE", { reason: "NOT_CONFIGURED" }))).toEqual({
+      kind: "unavailable",
+      notSetUp: true,
+    });
     expect(aiProblemOf(new ApiError("x", 422, "AI_CONTENT_BLOCKED"))).toEqual({ kind: "blocked" });
     expect(aiProblemOf(new ApiError("Boom", 500, "ERROR"))).toEqual({
       kind: "other",

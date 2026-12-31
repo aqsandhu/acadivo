@@ -93,6 +93,10 @@ export const archiveNotice = asyncHandler(async (req: Request, res: Response) =>
   ApiResponse.success(res, await svc.archiveNotice(actor(req), req.params.id), "Notice archived");
 });
 
+export const unarchiveNotice = asyncHandler(async (req: Request, res: Response) => {
+  ApiResponse.success(res, await svc.unarchiveNotice(actor(req), req.params.id), "Notice restored");
+});
+
 export const deleteNotice = asyncHandler(async (req: Request, res: Response) => {
   ApiResponse.success(res, await svc.deleteNotice(actor(req), req.params.id), "Notice deleted");
 });

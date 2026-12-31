@@ -103,7 +103,7 @@ function shape(rows: ScheduleRow[]) {
 }
 
 async function validateRefs(tenantId: string, e: ScheduleInput): Promise<{ academicYear: string; warnings: string[] }> {
-  if (toMinutes(e.startTime) >= toMinutes(e.endTime)) throw ApiError.badRequest("startTime must be before endTime", "INVALID_TIME");
+  if (toMinutes(e.startTime) >= toMinutes(e.endTime)) throw ApiError.badRequest("The period must end after it starts", "INVALID_TIME");
   const { cls } = await assertClassSection(tenantId, e.classId, e.sectionId);
   await assertSubject(tenantId, e.subjectId);
   const teacher = await prisma.teacher.findFirst({ where: { userId: e.teacherId, tenantId, isDeleted: false }, select: { userId: true, status: true } });

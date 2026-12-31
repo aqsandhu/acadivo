@@ -25,6 +25,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
+import { useConfirm } from "@/components/ui/confirm";
 import { cn, fieldErrorUnder } from "@/lib/utils";
 import { Dots, iso, pairLabel } from "../_lib/parts";
 import { AiAssistedBadge, isAiAssisted } from "@/components/feature/ai/AiNotice";
@@ -168,16 +169,30 @@ function QuestionModal({ id, onClose }: { id: string; onClose: () => void }) {
     },
   });
   const toggleShare = useMutation((shared: boolean) => api.put(E.qa.share(id), { shared }), { onSuccess: refresh, onError: (e) => toast.error(e.message) });
+  const { confirm, dialog } = useConfirm();
   const close = useMutation(() => api.put(E.qa.close(id)), {
     onSuccess: () => {
+      toast.success(t("classroom.qa.closedOk"));
       refresh();
       onClose();
     },
     onError: (e) => toast.error(e.message),
   });
   const open = it?.status === "OPEN";
+  /** Closing cannot be undone, and closing an unanswered question leaves the student without an answer: ask first. */
+  const askClose = async () => {
+    const ok = await confirm({
+      title: t("classroom.qa.closeTitle"),
+      body: open ? t("classroom.qa.closeBodyUnanswered") : t("classroom.qa.closeBody"),
+      confirmLabel: t("classroom.qa.close"),
+      danger: open,
+    });
+    if (ok) void close.run();
+  };
 
   return (
+    <>
+    {dialog}
     <Modal
       open
       onOpenChange={(o) => !o && onClose()}
@@ -187,7 +202,7 @@ function QuestionModal({ id, onClose }: { id: string; onClose: () => void }) {
       footer={
         it && open ? (
           <>
-            <Button variant="ghost" onClick={() => void close.run()} loading={close.pending}>
+            <Button variant="ghost" onClick={() => void askClose()} loading={close.pending}>
               {t("classroom.qa.close")}
             </Button>
             <Button
@@ -207,7 +222,7 @@ function QuestionModal({ id, onClose }: { id: string; onClose: () => void }) {
           </>
         ) : it && it.status === "ANSWERED" ? (
           <>
-            <Button variant="ghost" onClick={() => void close.run()} loading={close.pending}>
+            <Button variant="ghost" onClick={() => void askClose()} loading={close.pending}>
               {t("classroom.qa.close")}
             </Button>
             <Button variant="outline" onClick={() => void toggleShare.run(!it.isSharedWithClass)} loading={toggleShare.pending}>
@@ -266,5 +281,6 @@ function QuestionModal({ id, onClose }: { id: string; onClose: () => void }) {
         </div>
       )}
     </Modal>
+    </>
   );
 }

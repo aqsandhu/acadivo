@@ -404,3 +404,58 @@ void createTenant;
 void createUser;
 void tokenFor;
 void bearer;
+
+describe("transport — faults found by using the screens (31 Dec 2026)", () => {
+  let S: VanSchool;
+  beforeAll(async () => {
+    S = await makeVanSchool();
+  });
+
+  it("V1/V6: a wrong CNIC or helper phone is refused, not dropped silently", async () => {
+    const bad = await request(app).post(`${T}/drivers`).set(S.admin.auth).send({ firstName: "Cnic", phone: "03019990001", cnic: "999" });
+    expect(bad.status).toBe(400);
+    expect(JSON.stringify(bad.body.error.details)).toMatch(/Invalid CNIC/);
+    const ok = await request(app).post(`${T}/drivers`).set(S.admin.auth).send({ firstName: "Cnic", phone: "03019990001", cnic: "3520212345671" });
+    expect(ok.status).toBe(201);
+    expect(ok.body.data.cnicMasked).toBeTruthy();
+    const helper = await request(app).post(`${T}/vehicles`).set(S.admin.auth).send({ plateNumber: "LEX 77", capacity: 5, helperPhone: "xyz" });
+    expect(helper.status).toBe(400);
+    expect((await request(app).post(`${T}/vehicles`).set(S.admin.auth).send({ plateNumber: "LEX 77", capacity: 5, helperPhone: "0300-1234567" })).status).toBe(201);
+  });
+
+  it("V2/V5: one phone = one driver; a deleted driver leaves the list and frees the phone", async () => {
+    const a = await request(app).post(`${T}/drivers`).set(S.admin.auth).send({ firstName: "Twin", phone: "03019990002" });
+    expect(a.status).toBe(201);
+    const twin = await request(app).post(`${T}/drivers`).set(S.admin.auth).send({ firstName: "Twin Two", phone: "0301-9990002" });
+    expect(twin.status).toBe(409);
+    expect(twin.body.error.code).toBe("DRIVER_PHONE_EXISTS");
+    expect((await request(app).delete(`${T}/drivers/${a.body.data.id}`).set(S.admin.auth)).status).toBe(200);
+    const list = await request(app).get(`${T}/drivers`).set(S.admin.auth);
+    expect(list.body.data.map((d: { id: string }) => d.id)).not.toContain(a.body.data.id);
+    expect(await prisma.user.findFirst({ where: { id: a.body.data.id, isDeleted: true } })).toMatchObject({ isActive: false, isDeleted: true });
+    expect((await request(app).post(`${T}/drivers`).set(S.admin.auth).send({ firstName: "Twin Two", phone: "03019990002" })).status).toBe(201);
+  });
+
+  it("V7: two routes cannot have the same name", async () => {
+    expect((await request(app).post(`${T}/routes`).set(S.admin.auth).send({ name: "Same name route" })).status).toBe(201);
+    const dup = await request(app).post(`${T}/routes`).set(S.admin.auth).send({ name: "same NAME route" });
+    expect(dup.status).toBe(409);
+    expect(dup.body.error.code).toBe("ROUTE_NAME_EXISTS");
+  });
+
+  it("V11/V15: students do not get the helper's phone; the phone's last-known fix counts at trip start", async () => {
+    await prisma.transportVehicle.update({ where: { id: S.vehicleId }, data: { helperPhone: "+923001112233" } });
+    const kid = await request(app).get(`${T}/my`).set(S.students[0].auth);
+    expect(kid.body.data[0].vehicle.helperPhone).toBeNull();
+    const parent = await request(app).get(`${T}/my`).set(S.parents[0].auth);
+    expect(parent.body.data[0].vehicle.helperPhone).toBe("+923001112233");
+    const start = await request(app).post(`${T}/driver/trips`).set(S.driver.auth).send({ type: "PICKUP" });
+    expect(start.status).toBe(201);
+    const tripId = start.body.data.id;
+    const cached = await request(app).post(`${T}/driver/trips/${tripId}/location`).set(S.driver.auth).send({ ...FAR, recordedAt: new Date(Date.now() - 4 * 60_000).toISOString() });
+    expect(cached.status).toBe(200);
+    const ancient = await request(app).post(`${T}/driver/trips/${tripId}/location`).set(S.driver.auth).send({ ...FAR, recordedAt: new Date(Date.now() - 3 * 3600_000).toISOString() });
+    expect(ancient.status).toBe(400);
+    await request(app).post(`${T}/driver/trips/${tripId}/end`).set(S.driver.auth).send({});
+  });
+});

@@ -49,6 +49,8 @@ describe("canteen", () => {
       juice = (await as(S.admin).post("/items", { nameEn: "Mango Juice", price: 60, category: "DRINK", availableDays: ALL_DAYS })).body.data.id;
       samosa = (await as(S.admin).post("/items", { nameEn: "Samosa", price: 40, category: "SNACK", availableDays: [] })).body.data.id;
       expect((await as(S.admin).post("/items", { nameEn: "X", price: -1 })).status).toBe(400);
+      // whole rupees only: a paisa price was kept but every screen rounded it
+      expect((await as(S.admin).post("/items", { nameEn: "X", price: 12.5, category: "SNACK", availableDays: ALL_DAYS, dailyStock: null })).status).toBe(400);
       expect((await as(S.admin).post("/items", { nameEn: "X", price: 1, imageUrl: "javascript:x" })).status).toBe(400);
     });
 
@@ -102,6 +104,7 @@ describe("canteen", () => {
       expect(res.status).toBe(201);
       expect(res.body.data.wallet.balance).toBe(500);
       expect(notifyLog.some((n) => n.title === "Canteen wallet topped up" && n.userIds.includes(S.parent1.id))).toBe(true);
+      expect((await as(S.admin).post(`/wallets/${S.s1.id}/topup`, { amount: 0.5, method: "CASH" })).status).toBe(400);
       expect((await as(S.s1).post(`/wallets/${S.s1.id}/topup`, { amount: 500 })).status).toBe(403);
       expect((await as(S.parent1).post(`/wallets/${S.s1.id}/topup`, { amount: 500 })).status).toBe(403);
     });

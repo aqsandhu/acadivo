@@ -64,7 +64,7 @@ export async function createExam(actor: Actor, input: ExamInput) {
   const { cls } = await assertClassSection(actor.tenantId, input.classId);
   if (input.subjectId) await assertSubject(actor.tenantId, input.subjectId);
   const passingMarks = input.passingMarks ?? Math.ceil(input.maxMarks * 0.33);
-  if (passingMarks > input.maxMarks) throw ApiError.badRequest("passingMarks cannot exceed maxMarks", "INVALID_PASSING_MARKS");
+  if (passingMarks > input.maxMarks) throw ApiError.badRequest("Passing marks cannot be more than the total marks", "INVALID_PASSING_MARKS");
   const startDate = new Date(input.startDate);
   const endDate = input.endDate ? new Date(input.endDate) : null;
   if (endDate && endDate < startDate) throw ApiError.badRequest("endDate must be after startDate", "INVALID_RANGE");
@@ -98,9 +98,15 @@ export async function updateExam(actor: Actor, id: string, input: Partial<ExamIn
   }
   if (input.classId) await assertClassSection(actor.tenantId, input.classId);
   if (input.subjectId) await assertSubject(actor.tenantId, input.subjectId);
+  // The dates as they will be after this change (either may come from the stored exam).
+  const startsOn = new Date(input.startDate ?? exam.startDate);
+  const endsOn = input.endDate === undefined ? exam.endDate : input.endDate;
+  if (endsOn && new Date(endsOn).getTime() < startsOn.getTime()) {
+    throw ApiError.badRequest("The last day of an exam cannot be before its first day", "INVALID_EXAM_DATES");
+  }
   const maxMarks = input.maxMarks ?? exam.maxMarks;
   const passingMarks = input.passingMarks ?? (input.maxMarks ? Math.min(exam.passingMarks, maxMarks) : exam.passingMarks);
-  if (passingMarks > maxMarks) throw ApiError.badRequest("passingMarks cannot exceed maxMarks", "INVALID_PASSING_MARKS");
+  if (passingMarks > maxMarks) throw ApiError.badRequest("Passing marks cannot be more than the total marks", "INVALID_PASSING_MARKS");
   if (input.maxMarks !== undefined && input.maxMarks !== exam.maxMarks) {
     const over = await prisma.mark.count({ where: { examId: id, isDeleted: false, obtainedMarks: { gt: input.maxMarks } } });
     if (over) throw ApiError.badRequest("Some entered marks exceed the new max marks", "MAX_MARKS_TOO_LOW");

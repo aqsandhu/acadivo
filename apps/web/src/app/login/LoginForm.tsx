@@ -66,6 +66,16 @@ export function LoginForm() {
         if (typeof d.setupToken === "string" && d.setupToken) rememberPasswordSetup(id, d.setupToken, Number(d.expiresInSeconds) || 600);
         return router.push(`/set-password?id=${encodeURIComponent(id.trim().toUpperCase())}`);
       }
+      // Second step (6-digit code): a wrong code is not a wrong ID or password, say what is really wrong.
+      if (tempToken && err.code === "2FA_INVALID_CODE") {
+        setFieldErrors({ code: t("auth.wrongTwoFactorCode") });
+        codeRef.current?.focus();
+        return;
+      }
+      if (tempToken && err.code === "INVALID_2FA_TOKEN") {
+        setTempToken(null);
+        return setError(t("auth.twoFactorExpired"));
+      }
       if (err.status === 401) {
         if (err.code === "INVALID_CREDENTIALS" && !tempToken) setFirstLoginHint(true);
         return setError(t("auth.invalidCredentials"));

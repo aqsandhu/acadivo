@@ -187,6 +187,25 @@ describe("first login", () => {
     expect(await screen.findByText(/ادارے کے پاس درج موبائل نمبر/)).toBeInTheDocument();
   });
 
+  it("a server without an SMS company: no 'code has been sent', but the truth and the way out", async () => {
+    routeFetch({ "POST /auth/first-login/request-otp": ok({ message: "x", maskedPhone: null, smsAvailable: false }) });
+    wrap(<OtpPasswordFlow mode="setup" />);
+    fireEvent.change(screen.getByLabelText(/your id/i, { selector: "input" }), { target: { value: "tch-lhr001-0008" } });
+    fireEvent.click(screen.getByRole("button", { name: /send code/i }));
+    expect(await screen.findByText(/cannot send SMS codes yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/ask your school office/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/code from sms/i, { selector: "input" })).toBeNull();
+    expect(screen.queryByText(SETUP_MSG)).toBeNull();
+  });
+
+  it("forgot password without SMS but with email points to the emailed link", async () => {
+    routeFetch({ "POST /auth/forgot-password": ok({ message: "x", smsAvailable: false, emailAvailable: true }) });
+    wrap(<OtpPasswordFlow mode="reset" />, "ur");
+    fireEvent.change(screen.getByLabelText(/آئی ڈی/, { selector: "input" }), { target: { value: "TCH-LHR001-0007" } });
+    fireEvent.click(screen.getByRole("button", { name: /کوڈ بھیجیں/ }));
+    expect(await screen.findByText(/لنک بھیج دیا گیا ہے/)).toBeInTheDocument();
+  });
+
   it("a temporary-password login goes straight to choosing a password with the setupToken (no SMS)", async () => {
     rememberPasswordSetup("TCH-LHR001-0002", "setup-tok", 600);
     search.value = new URLSearchParams("id=TCH-LHR001-0002");

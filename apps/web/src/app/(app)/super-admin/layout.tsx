@@ -8,22 +8,11 @@ import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import type { Rec } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
-import { hasPermission, SUPER_ADMIN_PERMISSIONS, type SuperAdminPermission } from "@/lib/auth/roles";
+import { SUPER_ADMIN_PERMISSIONS } from "@/lib/auth/roles";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { NAV } from "@/components/layout/nav";
+import { canOpenSuperAdminPath } from "./_access";
 import { Button } from "@/components/ui/button";
 import { EmptyState, Spinner } from "@/components/ui/states";
-
-/** Which permission each super-admin section needs (from the menu definition). */
-function permissionFor(pathname: string): SuperAdminPermission | undefined {
-  let best: { href: string; permission?: SuperAdminPermission } | undefined;
-  for (const group of NAV.SUPER_ADMIN)
-    for (const item of group.items) {
-      if (item.href === "/super-admin" || !item.permission) continue;
-      if ((pathname === item.href || pathname.startsWith(`${item.href}/`)) && (!best || item.href.length > best.href.length)) best = item;
-    }
-  return best?.permission;
-}
 
 /**
  * Loads this super admin's granular permissions so the menu shows only what they may use,
@@ -55,8 +44,7 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
     );
   }
 
-  const needed = permissionFor(pathname);
-  if (user?.role === "SUPER_ADMIN" && Array.isArray(user.permissions) && needed && !hasPermission(user.permissions, needed)) {
+  if (user?.role === "SUPER_ADMIN" && Array.isArray(user.permissions) && !canOpenSuperAdminPath(pathname, user.permissions)) {
     return (
       <div className="page-container">
         <div className="surface">

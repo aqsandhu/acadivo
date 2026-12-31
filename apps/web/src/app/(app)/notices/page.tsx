@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, Archive, CalendarDays, ChevronDown, GraduationCap, Megaphone, PartyPopper, Pencil, Pin, PinOff, Plus, Trash2, TreePalm, Users, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Archive, ArchiveRestore, CalendarDays, ChevronDown, GraduationCap, Megaphone, PartyPopper, Pencil, Pin, PinOff, Plus, Trash2, TreePalm, Users, type LucideIcon } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
@@ -12,7 +12,7 @@ import { useClasses } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { SOCKET_EVENTS, useSocketEvent } from "@/lib/realtime/RealtimeProvider";
-import { cn, dateInputToISO, isoToDateInput } from "@/lib/utils";
+import { cn, dateInputToISO, isoToDateInput, todayISODate } from "@/lib/utils";
 import { AREA, type Area } from "@/lib/areas";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -56,6 +56,7 @@ function noticeApi(role?: string) {
       update: (nid: string, b: Rec) => api.patch(E.principal.notice(nid), b),
       pin: (nid: string, on: boolean) => api.patch(E.principal.noticePin(nid), { isPinned: on }),
       archive: (nid: string) => api.post(E.principal.noticeArchive(nid)),
+      restore: (nid: string) => api.post(E.principal.noticeUnarchive(nid)),
       remove: (nid: string) => api.delete(E.principal.notice(nid)),
     };
   if (role === "ADMIN")
@@ -75,6 +76,7 @@ function noticeApi(role?: string) {
       update: (nid: string, b: Rec) => api.patch(E.schoolAdmin.announcement(nid), b),
       pin: (nid: string, on: boolean) => api.post(E.schoolAdmin.announcementAction(nid, on ? "pin" : "unpin")),
       archive: (nid: string) => api.post(E.schoolAdmin.announcementAction(nid, "archive")),
+      restore: (nid: string) => api.post(E.schoolAdmin.announcementAction(nid, "unarchive")),
       remove: (nid: string) => api.delete(E.schoolAdmin.announcement(nid)),
     };
   return {
@@ -92,6 +94,7 @@ function noticeApi(role?: string) {
     },
     pin: (nid: string, on: boolean) => api.put(E.communication.pinAnnouncement(nid), { isPinned: on }),
     archive: (nid: string) => api.put(E.communication.announcement(nid), { expiresAt: new Date().toISOString(), isPinned: false }),
+    restore: undefined as undefined | ((nid: string) => Promise<unknown>),
     remove: (nid: string) => api.delete(E.communication.announcement(nid)),
   };
 }
@@ -196,7 +199,12 @@ export default function NoticesPage() {
           )}
           {n.targetAudience && n.targetAudience !== "ALL" && (
             <span className="inline-flex items-center gap-1.5">
-              <Users className="h-3.5 w-3.5" aria-hidden /> {t("comms.notices.forWhom", { who: tx(`enums.audience.${n.targetAudience}`) })}
+              <Users className="h-3.5 w-3.5" aria-hidden /> {t("comms.notices.forWhom", {
+                who:
+                  n.targetAudience === "CLASS" && (n.targetClass as Rec | null)?.name
+                    ? [String((n.targetClass as Rec).name), (n.targetSection as Rec | null)?.name ? String((n.targetSection as Rec).name) : ""].filter(Boolean).join(" – ")
+                    : tx(`enums.audience.${n.targetAudience}`),
+              })}
             </span>
           )}
           {n.expiresAt && (
@@ -228,7 +236,12 @@ export default function NoticesPage() {
                     {t("comms.notices.archive")}
                   </MenuItem>
                 )}
-                {tab !== "archived" && <MenuSeparator />}
+                {tab === "archived" && nApi.restore && (
+                  <MenuItem icon={<ArchiveRestore />} onSelect={() => void act(() => nApi.restore!(String(n.id)), t("comms.notices.restored"))}>
+                    {t("comms.notices.restore")}
+                  </MenuItem>
+                )}
+                {(tab !== "archived" || nApi.restore) && <MenuSeparator />}
                 <MenuItem
                   danger
                   icon={<Trash2 />}
@@ -408,7 +421,7 @@ function NoticeForm({ notice, onClose }: { notice: Rec | null; onClose: () => vo
   const audiences = isTeacher ? ["CLASS"] : ["ALL", "TEACHERS", "STUDENTS", "PARENTS", "ADMIN", "CLASS"];
   const fe = save.fieldErrors;
   const canCategory = user?.role === "PRINCIPAL" || user?.role === "ADMIN";
-  const [missing, setMissing] = useState<{ title?: string; content?: string; targetClassId?: string }>({});
+  const [missing, setMissing] = useState<{ title?: string; content?: string; targetClassId?: string; expiresAt?: string }>({});
   const [more, setMore] = useState(Boolean(notice && (notice.expiresAt || (notice.priority && notice.priority !== "NORMAL") || notice.isPinned)));
 
   // The button stays enabled: a tap with something missing points at the first empty box.
@@ -417,7 +430,13 @@ function NoticeForm({ notice, onClose }: { notice: Rec | null; onClose: () => vo
     const m: typeof missing = {};
     if (!form.title.trim()) m.title = t("comms.notices.needTitle");
     if (!form.content.trim()) m.content = t("comms.notices.needContent");
-    if (!notice && isTeacher && form.targetAudience === "CLASS" && !form.targetClassId) m.targetClassId = t("comms.notices.needClass");
+    // Anyone who chose "One class" must say which class (the server's own words for this are not for people).
+    if (!notice && form.targetAudience === "CLASS" && !form.targetClassId) m.targetClassId = t("comms.notices.needClass");
+    // A new notice that is already over would go straight to the archive without a word.
+    if (!notice && form.expiresAt && form.expiresAt < todayISODate()) {
+      m.expiresAt = t("comms.notices.expiresPast");
+      setMore(true);
+    }
     setMissing(m);
     const first = Object.keys(m)[0];
     if (first) {
@@ -536,9 +555,11 @@ function NoticeForm({ notice, onClose }: { notice: Rec | null; onClose: () => vo
                   ))}
                 </div>
               </div>
-              <Field label={t("comms.notices.expiresAt")} hint={t("comms.notices.expiresHint")} optional>
-                <DateField value={form.expiresAt} onChange={(e) => set("expiresAt", e.target.value)} />
-              </Field>
+              <div id="notice-expiresAt">
+                <Field label={t("comms.notices.expiresAt")} hint={t("comms.notices.expiresHint")} error={missing.expiresAt} optional>
+                  <DateField value={form.expiresAt} onChange={(e) => set("expiresAt", e.target.value)} />
+                </Field>
+              </div>
               {user?.role !== "TEACHER" && (
                 <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
                   <Checkbox checked={form.isPinned} onChange={(e) => set("isPinned", e.target.checked)} />

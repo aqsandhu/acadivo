@@ -8,6 +8,7 @@ import { useApi } from "@/lib/api/hooks";
 import { asList, fullName } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import { shown } from "@/lib/i18n/names";
 import { cn } from "@/lib/utils";
 import { ParentChildPage } from "@/components/learner/ParentChildPage";
 import { RequestReportModal } from "@/components/learner/RequestReport";
@@ -58,7 +59,7 @@ function TeacherList({ childId }: { childId: string }) {
                 <ul className="flex flex-wrap gap-1.5" aria-label={t("common.subject")}>
                   {subjects.map((s) => (
                     <li key={String(s.id ?? s.name)} className="rounded-full bg-area-sky/[.12] px-2.5 py-0.5 text-[13px] font-medium text-area-sky">
-                      <bdi>{String(s.name)}</bdi>
+                      <bdi>{shown.subject(s.name)}</bdi>
                     </li>
                   ))}
                 </ul>

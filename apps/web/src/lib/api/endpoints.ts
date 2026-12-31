@@ -25,6 +25,12 @@ export const E = {
     twoFactorSetup: "/auth/2fa/setup",
     twoFactorEnable: "/auth/2fa/enable",
     twoFactorDisable: "/auth/2fa/disable",
+    /** New backup codes for 2FA: { code } (app code or an old backup code). The old ones stop working. */
+    twoFactorBackupCodes: "/auth/2fa/backup-codes",
+    /** The devices this account is signed in on; DELETE session(id) signs one out, logoutAll signs every one out. */
+    sessions: "/auth/sessions",
+    session: (id: string) => `/auth/sessions/${id}`,
+    logoutAll: "/auth/logout-all",
   },
 
   me: {
@@ -125,6 +131,7 @@ export const E = {
     notice: (nid: string) => `/principal/notices/${id(nid)}`,
     noticePin: (nid: string) => `/principal/notices/${id(nid)}/pin`,
     noticeArchive: (nid: string) => `/principal/notices/${id(nid)}/archive`,
+    noticeUnarchive: (nid: string) => `/principal/notices/${id(nid)}/unarchive`,
     reportAttendance: "/principal/reports/attendance",
     reportAcademic: "/principal/reports/academic",
     feeDefaulters: "/principal/fee-defaulters",

@@ -19,9 +19,11 @@ import { Pagination } from "@/components/ui/pagination";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toaster";
+import { useAuth } from "@/lib/auth/AuthProvider";
 
 export default function NotificationsPage() {
   const { t, tx } = useI18n();
+  const { user } = useAuth();
   const f = useFormat();
   const toast = useToast();
   const { open, markAllRead, unread, refresh } = useNotifications();
@@ -88,7 +90,7 @@ export default function NotificationsPage() {
         </div>
       ) : shown.length === 0 ? (
         <div className="surface">
-          <EmptyState icon={<Bell className="h-7 w-7" />} title={t("comms.notifications.empty")} description={t("comms.notifications.emptyBody")} />
+          <EmptyState icon={<Bell className="h-7 w-7" />} title={t("comms.notifications.empty")} description={user?.role === "SUPER_ADMIN" ? t("comms.notifications.emptyBodyPlatform") : t("comms.notifications.emptyBody")} />
         </div>
       ) : (
         <div className="space-y-5">

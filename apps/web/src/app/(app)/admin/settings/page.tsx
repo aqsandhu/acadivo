@@ -20,6 +20,7 @@ import { HolidaysPanel } from "@/components/feature/school/SchoolHolidays";
 import { SchoolProfilePanel } from "@/components/feature/school/SchoolProfile";
 import { ErrorState, Spinner } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
+import { settingProblems, type SettingProblem } from "@/lib/school-settings-rules";
 
 interface Known {
   key: string;
@@ -70,6 +71,7 @@ export default function SchoolSettings() {
   const [values, setValues] = useState<Record<string, string>>({});
   const [days, setDays] = useState<string[]>(["MON", "TUE", "WED", "THU", "FRI"]);
   const [extra, setExtra] = useState<{ key: string; value: string }[]>([]);
+  const [problems, setProblems] = useState<SettingProblem[]>([]);
 
   useEffect(() => {
     if (!q.data) return;
@@ -85,6 +87,16 @@ export default function SchoolSettings() {
     setExtra(others);
   }, [q.data]);
 
+  /** Plain words for one field's problem. */
+  const problemText = (p?: SettingProblem): string | undefined => {
+    if (!p) return undefined;
+    if (p.kind === "year") return t("school.settings.errYear");
+    if (p.kind === "endBeforeStart") return t("school.settings.errEndBeforeStart");
+    if (p.kind === "noDays") return undefined;
+    if (p.min !== undefined && p.max !== undefined) return t("school.settings.errBetween", { min: p.min, max: p.max });
+    if (p.min !== undefined) return t("school.settings.errAtLeast", { min: p.min });
+    return t("school.settings.errNumber");
+  };
   const m = useMutation(
     () => {
       const settings: Record<string, string> = {};
@@ -121,10 +133,16 @@ export default function SchoolSettings() {
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
+            // Check here first: a start after the end, -5 minutes or 150 % used to be saved as typed.
+            const merged: Record<string, string> = {};
+            for (const g of GROUPS) for (const k of g.items) merged[k.key] = values[k.key] ?? k.def;
+            const found = settingProblems(GROUPS.flatMap((g) => g.items), merged, days);
+            setProblems(found);
+            if (found.length) return;
             void m.run();
           }}
         >
-          <FormError message={m.error?.message} />
+          <FormError message={m.error?.message ?? (problems.length ? t("school.settings.fixFirst") : undefined)} />
           {GROUPS.map((g) => (
             <Panel
               key={g.title}
@@ -142,11 +160,12 @@ export default function SchoolSettings() {
                 <div className="mb-5 space-y-2">
                   <p className="text-sm font-medium">{t("school.settings.schoolDays")}</p>
                   <ChipGroup label={t("school.settings.schoolDays")} value={days} onChange={setDays} options={DAYS.map((d) => ({ value: d, label: tx(`enums.day.${DAY_INDEX[d]}`) }))} />
+                  {problems.some((p) => p.kind === "noDays") && <p role="alert" className="text-sm font-medium text-destructive">{t("school.settings.errNoDays")}</p>}
                 </div>
               )}
               <FormGrid>
                 {g.items.map((k) => (
-                  <Field key={k.key} label={t(k.label)} hint={k.hint ? t(k.hint) : undefined} error={m.fieldErrors[k.key]}>
+                  <Field key={k.key} label={t(k.label)} hint={k.hint ? t(k.hint) : undefined} error={m.fieldErrors[k.key] ?? problemText(problems.find((p) => p.key === k.key))}>
                     <Input type={k.type} min={k.min} max={k.max} inputMode={k.type === "number" ? "numeric" : undefined} value={values[k.key] ?? k.def} onChange={(e) => setValues((p) => ({ ...p, [k.key]: e.target.value }))} className="ltr-nums" />
                   </Field>
                 ))}

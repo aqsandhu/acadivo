@@ -15,7 +15,21 @@ import { EmptyState } from "@/components/ui/states";
 import { shown } from "@/lib/i18n/names";
 import { ScrollRow } from "@/components/ui/scroll-row";
 
-const DAYS = [1, 2, 3, 4, 5, 6];
+const DEFAULT_DAYS = [1, 2, 3, 4, 5, 6];
+
+/**
+ * The day columns to draw: the school's own working days (Settings > School days) plus any day that
+ * already has a period, Monday first and Sunday last. Without the setting: Monday to Saturday.
+ */
+export function weekColumns(schoolDays: number[] | undefined, entries: { dayOfWeek?: unknown }[]): number[] {
+  const set = new Set<number>(schoolDays && schoolDays.length ? schoolDays : DEFAULT_DAYS);
+  for (const e of entries) {
+    const d = Number(e.dayOfWeek);
+    if (Number.isInteger(d) && d >= 0 && d <= 6) set.add(d);
+  }
+  const rank = (d: number) => (d === 0 ? 7 : d);
+  return [...set].sort((a, b) => rank(a) - rank(b));
+}
 /** Hues a subject can take: the area palette, so the timetable belongs to the same family as the rest of the app. */
 const SUBJECT_AREAS: Area[] = ["sky", "violet", "teal", "coral", "leaf", "indigo", "rose", "clay", "marigold", "pine"];
 
@@ -44,14 +58,18 @@ export function TimetableGrid({
   show = "teacher",
   onAdd,
   onEdit,
+  days,
 }: {
   entries: Rec[];
+  /** The school's working days (0 = Sunday … 6 = Saturday) when the caller knows them. */
+  days?: number[];
   /** What to print under the subject: the teacher (student/admin view) or the class (teacher view). */
   show?: "teacher" | "class";
   onAdd?: (day: number, period: number) => void;
   onEdit?: (entry: Rec) => void;
 }) {
   const { t, tx } = useI18n();
+  const DAYS = useMemo(() => weekColumns(days, entries), [days, entries]);
   // The clock is read after mount (and every minute), so the server and the browser render the same first frame.
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -64,12 +82,12 @@ export function TimetableGrid({
   // Today when it is a school day with periods; on a day off, the next day that has periods (never an empty weekend).
   const day = useMemo(() => {
     if (picked !== null) return picked;
-    const start = DAYS.includes(today) ? today : 1;
+    const start = DAYS.includes(today) ? today : (DAYS[0] ?? 1);
     const busy = (d: number) => entries.some((e) => Number(e.dayOfWeek) === d);
     if (busy(start) || entries.length === 0) return start;
     const order = DAYS.map((_, i) => DAYS[(DAYS.indexOf(start) + 1 + i) % DAYS.length]!);
     return order.find(busy) ?? start;
-  }, [picked, today, entries]);
+  }, [picked, today, entries, DAYS]);
   const periods = useMemo(() => {
     const max = Math.max(onAdd ? 8 : 0, ...entries.map((e) => Number(e.periodNumber) || 0));
     return Array.from({ length: max }, (_, i) => i + 1);
@@ -84,7 +102,7 @@ export function TimetableGrid({
   const who = (e: Rec) =>
     show === "teacher"
       ? pickStr(e, "teacher.name") || [e.teacher?.user?.firstName ?? e.teacher?.firstName, e.teacher?.user?.lastName ?? e.teacher?.lastName].filter(Boolean).join(" ")
-      : [pickStr(e, "class.name"), pickStr(e, "section.name")].filter(Boolean).join(" – ");
+      : (pickStr(e, "class.name") ? shown.clsSec(pickStr(e, "class.name"), pickStr(e, "section.name")) : "");
 
   const Block = ({ e, roomy }: { e: Rec; roomy?: boolean }) => {
     const area = subjectArea(pickStr(e, "subject.name", "subjectId"));

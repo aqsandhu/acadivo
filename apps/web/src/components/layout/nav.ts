@@ -606,3 +606,23 @@ export function searchJobs(role: Role, groups: NavGroup[], query: string): JobHi
   }
   return hits.sort((a, b) => b.score - a.score);
 }
+
+/** "My profile" is in the account menu, not in the side menu, so Find a page looks for it by these words. */
+const PROFILE_WORDS =
+  "profile my account password change language urdu english theme dark light photo picture sound two step verification security devices sessions log out logout signout پروفائل اکاؤنٹ پاس ورڈ زبان تصویر آواز حفاظت لاگ آؤٹ آلات";
+
+/** Does what was typed mean the person's own profile page (password, language, photo, log out everywhere)? */
+export function matchesProfile(query: string): boolean {
+  const { tokens, whole } = searchTokens(query);
+  if (tokens.length === 0) return false;
+  const names = [translate("en", "comms.profile.title"), translate("ur", "comms.profile.title")].map(normalizeSearch);
+  const { matched } = fit(tokens, whole, names, words(PROFILE_WORDS), []);
+  return matched === tokens.length;
+}
+
+/** Was exactly a page's own name typed ("marks", "fees")? Then that page goes first, before the quick jobs. */
+export function isExactPageName(item: NavItem, query: string): boolean {
+  const whole = normalizeSearch(query);
+  if (!whole) return false;
+  return [translate("en", item.label), translate("ur", item.label), ...(item.short ? [translate("en", item.short), translate("ur", item.short)] : [])].map(normalizeSearch).includes(whole);
+}

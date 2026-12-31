@@ -299,7 +299,7 @@ function CompilePanel() {
     if (await confirm({ title: t("school.grading.publishAsk", { label }), body: t("school.grading.publishAskBody"), confirmLabel: t("school.grading.publish") })) void publish.run(true);
   };
   const askHide = async () => {
-    if (await confirm({ title: t("school.grading.hideAsk", { label }), body: t("school.grading.hideAskBody"), danger: true, confirmLabel: t("school.grading.unpublish") })) void publish.run(false);
+    if (await confirm({ title: t("school.grading.hideAsk", { label }), body: t("school.grading.hideAskBody"), danger: true, canUndo: true, confirmLabel: t("school.grading.unpublish") })) void publish.run(false);
   };
   const err = compile.error ?? publish.error;
   const step = (n: number, text: string) => (

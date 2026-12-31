@@ -61,7 +61,7 @@ export default function MockCheckout() {
     else if (kindParam === "billing" || kindParam === "plan" || user?.role === "PRINCIPAL" || user?.role === "ADMIN") setBilling({ paymentId, kind: "institution", returnTo: "" });
   }, [paymentId, kindParam, user?.role]);
 
-  const m = useMutation(async (success: boolean): Promise<{ billing: boolean; receiptNumber?: string | null }> => {
+  const m = useMutation(async (success: boolean): Promise<{ billing: boolean; receiptNumber?: string | null; status?: string | null }> => {
     // The API says what the payment was for (INSTITUTION plan or STUDENT_AI); keep the return page.
     const confirmBilling = async (base: PendingCheckout) => {
       const r = await billingApi.confirmPayment(paymentId, success);
@@ -71,8 +71,8 @@ export default function MockCheckout() {
     };
     if (billing) return confirmBilling(billing);
     try {
-      const r = await api.post<{ payment?: { receiptNumber?: string | null } }>(E.fee.confirmOnline(paymentId), { success });
-      return { billing: false, receiptNumber: r.data?.payment?.receiptNumber ?? null };
+      const r = await api.post<{ payment?: { receiptNumber?: string | null; status?: string | null } }>(E.fee.confirmOnline(paymentId), { success });
+      return { billing: false, receiptNumber: r.data?.payment?.receiptNumber ?? null, status: r.data?.payment?.status ?? null };
     } catch (e) {
       // Not a fee payment (unknown to the fee API, or a role that cannot pay fees): it is a plan payment.
       if (!(e instanceof ApiError) || (e.status !== 404 && e.status !== 403)) throw e;
@@ -98,7 +98,10 @@ export default function MockCheckout() {
     const r = await m.run(success);
     if (r) {
       setReceiptNo(r.receiptNumber ?? null);
-      setDone(success ? "ok" : "failed");
+      // Say what really happened to the payment, not which button was pressed: a checkout that
+      // already failed (or was already paid) keeps its first result when the link is opened again.
+      const settled = r.status === "COMPLETED" ? "ok" : r.status === "FAILED" ? "failed" : null;
+      setDone(settled ?? (success ? "ok" : "failed"));
     }
   };
   const back = billing || done === "expired"

@@ -288,4 +288,24 @@ describe("Attendance — monthly summary & absence alerts", () => {
     const teacherAlerts = await request(app).get("/api/v1/attendance/alerts?isResolved=false").set(auth(sc.classTeacher));
     expect(teacherAlerts.body.data.some((a: any) => a.studentId === sc.s2.id)).toBe(true);
   });
+
+  it("marking a student absent today tells the parent the same day, once", async () => {
+    const count = async () => (await notificationsFor(sc.parent1.id)).filter((n) => n.title === "Absent today").length;
+    const before = await count();
+    const mark = (status: string) =>
+      request(app)
+        .post("/api/v1/attendance/mark")
+        .set(auth(sc.classTeacher))
+        .send({ classId: sc.class1.id, sectionId: sc.sectionA.id, records: [{ studentId: sc.s1.id, status }] });
+    expect((await mark("PRESENT")).status).toBe(201);
+    expect(await count()).toBe(before);
+    expect((await mark("ABSENT")).status).toBe(201);
+    expect(await count()).toBe(before + 1);
+    // saving the same sheet again does not repeat the notice
+    expect((await mark("ABSENT")).status).toBe(201);
+    expect(await count()).toBe(before + 1);
+    const n = (await notificationsFor(sc.parent1.id)).find((x) => x.title === "Absent today");
+    expect(n!.type).toBe("ATTENDANCE_ALERT");
+    expect(n!.body).toContain("was marked absent today");
+  });
 });
