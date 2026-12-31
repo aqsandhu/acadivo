@@ -6,6 +6,7 @@
  *   Parent of a student:   same number, PRT prefix  (STD-LHR001-0123 → PRT-LHR001-0123)
  *   Super admin:           SA-NNNN                  e.g. SA-0001
  *   Super cashier:         SC-NNNN                  e.g. SC-0001
+ *   Platform owner:        may carry a chosen login name instead (OWNER_LOGIN_NAME, e.g. AQSandhu)
  *   Van driver:            DRV-LHR001-0003 (own counter)
  *   School cashier:        CSH-LHR001-0001 (own counter)
  *   Alumnus:               the former student ID with ALM (STD-LHR001-0123 → ALM-LHR001-0123)
@@ -77,6 +78,27 @@ export function parseUniqueId(raw: string): ParsedUniqueId | null {
 
 export function isValidUniqueId(raw: string): boolean {
   return parseUniqueId(raw) !== null;
+}
+
+/**
+ * A chosen login name (platform owner only): a letter, then letters, digits or dots; 4–30 characters.
+ * It can never look like another identifier: every generated ID has a hyphen, every email an "@",
+ * and every phone number starts with a digit or "+".
+ */
+const LOGIN_NAME_RE = /^[A-Za-z][A-Za-z0-9.]{3,29}$/;
+
+export function isLoginName(raw: string): boolean {
+  return LOGIN_NAME_RE.test(raw.trim());
+}
+
+/**
+ * Where-clause for the account behind a typed login ID, in any letter case. Generated IDs are
+ * stored in capitals; a login name keeps the owner's own capitals, so it is compared without case.
+ * (No LIKE wildcard can reach the comparison: isLoginName allows letters, digits and dots only.)
+ */
+export function whereLoginId(raw: string): Prisma.UserWhereInput {
+  if (isLoginName(raw)) return { role: "SUPER_ADMIN", uniqueId: { equals: raw.trim(), mode: "insensitive" } };
+  return { uniqueId: normalizeUniqueId(raw) };
 }
 
 /** STD-LHR001-0123 → PRT-LHR001-0123. Throws if the input is not a student ID. */

@@ -4,11 +4,12 @@
  * database — once. Used by the command line tool (scripts/bootstrap-owner.ts) and, on hosts
  * without a shell, by the API itself at start-up (ensureOwnerFromEnv).
  *
- * It never deletes anything and does nothing when an owner already exists.
+ * It never deletes anything and does nothing when an owner already exists. The owner can also be
+ * given a login name of their choice (OWNER_LOGIN_NAME, see ensureOwnerLoginNameFromEnv).
  */
 import { randomBytes } from "crypto";
 import { prisma } from "../../lib/prisma";
-import { generateUniqueId } from "../../utils/idGenerator";
+import { generateUniqueId, isLoginName } from "../../utils/idGenerator";
 import { hashPassword } from "../../utils/password";
 import { normalizePkPhone } from "../auth/identity.utils";
 import { NO_PASSWORD } from "../auth/auth.service";
@@ -229,5 +230,57 @@ export async function ensureOwnerFromEnv(source: NodeJS.ProcessEnv = process.env
     }
     const kind = (err as { code?: string; name?: string })?.code ?? (err as Error)?.name ?? "error";
     return { level: "error", message: `[owner] The owner account could not be created (${kind}). It will be tried again at the next start.` };
+  }
+}
+
+/**
+ * Give the owner the login name in OWNER_LOGIN_NAME (e.g. AQSandhu) instead of the generated
+ * SA-NNNN. The name IS the account's ID from then on: it is shown everywhere, signs in in any
+ * letter case, and the old ID no longer signs in. Password, two-step verification, sessions and
+ * history hang on the account itself and stay as they are.
+ *
+ * Runs at every API start and changes something only when the name differs; an empty value changes
+ * nothing (the name stays). Like ensureOwnerFromEnv it never throws. The database refuses two IDs
+ * that differ only in letter case (index User_uniqueId_lower_key).
+ */
+export async function ensureOwnerLoginNameFromEnv(source: NodeJS.ProcessEnv = process.env, db: Db = prisma): Promise<OwnerEnvLine | null> {
+  const name = (source.OWNER_LOGIN_NAME ?? "").trim();
+  if (!name) return null;
+  const refused = (why: string): OwnerEnvLine => ({ level: "error", message: `[owner] The login name was NOT changed: ${why}` });
+  if (!isLoginName(name)) return refused("OWNER_LOGIN_NAME must be 4 to 30 letters, digits or dots and start with a letter.");
+  const TAKEN = "another account already uses OWNER_LOGIN_NAME.";
+  try {
+    return await db.$transaction(async (tx) => {
+      // Two instances starting together (a deploy): one after the other, so the change is logged once.
+      await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(hashtext('acadivo:bootstrap-owner'))`);
+      const owner = await tx.superAdminProfile.findFirst({
+        where: { isOwner: true, user: { isDeleted: false } },
+        select: { user: { select: { id: true, tenantId: true, uniqueId: true } } },
+      });
+      if (!owner) return refused("there is no owner account yet.");
+      const { id, tenantId, uniqueId } = owner.user;
+      if (uniqueId === name) return null;
+      // Deleted accounts count too: an ID is never given to a second person.
+      const taken = await tx.user.findFirst({ where: { id: { not: id }, uniqueId: { equals: name, mode: "insensitive" } }, select: { id: true } });
+      if (taken) return refused(TAKEN);
+      await tx.user.update({ where: { id }, data: { uniqueId: name } });
+      await tx.auditLog.create({
+        data: {
+          tenantId,
+          userId: id,
+          action: "UPDATE",
+          entityType: "SuperAdmin",
+          entityId: id,
+          oldValues: { uniqueId },
+          newValues: { via: "OWNER_LOGIN_NAME", uniqueId: name },
+          severity: "CRITICAL",
+          userAgent: "api-start/owner-login-name",
+        },
+      });
+      return { level: "info" as const, message: `[owner] The owner now signs in as ${name} (any letter case) instead of ${uniqueId}. The password is unchanged.` };
+    });
+  } catch (err) {
+    const kind = (err as { code?: string; name?: string })?.code ?? (err as Error)?.name ?? "error";
+    return refused(kind === "P2002" ? TAKEN : `${kind}. It will be tried again at the next start.`);
   }
 }

@@ -12,7 +12,7 @@ import { prisma } from "../../config/database";
 import { ApiError } from "../../utils/ApiError";
 import { hashPassword } from "../../utils/password";
 import { decrypt } from "../../utils/crypto";
-import { normalizeUniqueId, parseUniqueId } from "../../utils/idGenerator";
+import { isLoginName, normalizeUniqueId, parseUniqueId, whereLoginId } from "../../utils/idGenerator";
 import { audit, recordLogin } from "./auth.audit";
 import { sendOtpSms, sendPasswordResetLink, sendSms } from "./auth.messaging";
 import { maskEmail, maskPhone, normalizePkPhone } from "./identity.utils";
@@ -23,6 +23,7 @@ import * as attempts from "./attempts.service";
 import { notifySafe, tpl } from "../../services/notification.service";
 import { logger } from "../../utils/logger";
 import { tenantStateOf, tenantBlockedError } from "../super-admin/platform.helpers";
+import { loadSuperAdminAccess } from "../../middleware/superAdminPermissions";
 
 /** Failures (per account + network) before sign-in from that network is paused. See attempts.service. */
 export const MAX_FAILED_LOGINS = attempts.PAIR_FREE_FAILURES;
@@ -122,6 +123,12 @@ export async function buildUserPayload(userId: string) {
   };
 
   const extra: Record<string, unknown> = {};
+  if (user.role === "SUPER_ADMIN") {
+    // The menu needs these on every page, not only inside /super-admin.
+    const access = await loadSuperAdminAccess(user.id);
+    extra.permissions = access?.permissions ?? [];
+    extra.isOwner = access?.isOwner ?? false;
+  }
   if (user.student) {
     extra.student = {
       rollNumber: user.student.rollNumber,
@@ -186,6 +193,10 @@ async function findCandidates(identifier: string): Promise<UserWithTenant[]> {
       include: { tenant: tenantSelect },
       take: 10,
     })) as UserWithTenant[];
+  }
+  if (isLoginName(raw)) {
+    const u = await prisma.user.findFirst({ where: { ...notDeleted, ...whereLoginId(raw) }, include: { tenant: tenantSelect } });
+    return u ? [u as UserWithTenant] : [];
   }
   return [];
 }
@@ -477,8 +488,7 @@ export async function requestPasswordSetup(identifier: string, client: ClientInf
     expiresInSeconds: Math.round(otp.OTP_TTL_MS / 1000),
     resendAfterSeconds: Math.round(otp.OTP_RESEND_COOLDOWN_MS / 1000),
   };
-  const asId = normalizeUniqueId(identifier);
-  const user = await prisma.user.findFirst({ where: { uniqueId: asId, isDeleted: false } });
+  const user = await prisma.user.findFirst({ where: { ...whereLoginId(identifier), isDeleted: false } });
   if (!user || !user.isActive || !(user.passwordSetupRequired || user.mustChangePassword)) return response;
   const phone = normalizePkPhone(user.phone);
   if (!phone) return response;
@@ -513,9 +523,8 @@ export async function completePasswordSetup(
   client: ClientInfo = {}
 ) {
   const invalid = () => ApiError.badRequest("Invalid or expired code", "OTP_INVALID");
-  const asId = normalizeUniqueId(identifier);
   const user = (await prisma.user.findFirst({
-    where: { uniqueId: asId, isDeleted: false },
+    where: { ...whereLoginId(identifier), isDeleted: false },
     include: { tenant: tenantSelect },
   })) as UserWithTenant | null;
   if (proof.setupToken) {

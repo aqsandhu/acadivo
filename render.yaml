@@ -82,6 +82,8 @@ services:
         sync: false
       - key: OWNER_LAST_NAME
         sync: false
+      - key: OWNER_LOGIN_NAME # optional: a login name instead of SA-0001 (letters, digits, dots; any letter case signs in)
+        sync: false
       - key: OWNER_PHONE # Pakistani mobile number, 03XXXXXXXXX
         sync: false
 

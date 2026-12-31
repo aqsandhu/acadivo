@@ -244,6 +244,7 @@ route and the school's staff.
 | `METRICS_TOKEN_FILE` | file with the `METRICS_TOKEN` value for Prometheus, default `secrets/metrics_token` in the repo root |
 | `OWNER_FIRST_NAME`, `OWNER_LAST_NAME`, `OWNER_PHONE`, `OWNER_EMAIL`, `OWNER_TEMP_PASSWORD` | optional input of the owner bootstrap command (flags win) |
 | `OWNER_INITIAL_PASSWORD` | hosts without a shell: with `OWNER_PHONE` **and** this set, the API creates the owner at start-up, with this value (20+ characters, generated) as the one-time password. See [First super admin](#first-super-admin-production). |
+| `OWNER_LOGIN_NAME` | optional login name for the owner instead of `SA-0001`, e.g. `AQSandhu` (4–30 letters, digits or dots, starting with a letter). See [The owner's login name](#the-owners-login-name). |
 
 ### One web service (website + API on one port)
 
@@ -533,6 +534,15 @@ at the first sign-in, never opens a session), and it is never printed. An existi
 changed"; a wrong value is logged without personal data and does not stop the service. Delete
 `OWNER_INITIAL_PASSWORD` after the first sign-in. The command line tool reads the same variable
 (never a flag). Details: [Render + Supabase → The owner account](#3-the-owner-account).
+
+### The owner's login name
+
+Set `OWNER_LOGIN_NAME` (e.g. `AQSandhu`) and restart: the API gives the owner that name instead of the
+generated `SA-0001`. It signs in in any letter case, is shown everywhere the ID was, and **the old ID no
+longer signs in** (the phone number and email still do). Password, two-step verification and open sessions
+stay as they are; the change is in the audit log. To change the name again, change the variable and restart;
+removing the variable keeps the name. A bad or taken name is logged (`[owner] The login name was NOT changed: …`)
+and changes nothing. Only the owner can have one: everybody else keeps the generated ID.
 
 More super admins: Super admin → **Super admin team** (they get `SA-0002`, … and only the permissions you tick).
 The old SQL recipe is no longer needed.

@@ -2,10 +2,10 @@
  * Acadivo demo seed
  * ─────────────────
  * Creates a complete, realistic demo data set:
- *   • Platform: plans, SYSTEM tenant, super admin SA-0001, two advertisements
+ *   • Platform: plans, SYSTEM tenant, super admin SA-0001, super cashier SC-0001, two advertisements
  *   • LHR001  Allama Iqbal Public School, Lahore   (school:  Class 5, 8, 10 — sections A/B)
  *   • KHI001  Quaid-e-Azam Science College, Karachi (college: First/Second Year — Pre-Medical/Pre-Engineering)
- *   Each with principal, administration, teachers, subjects, timetable, students, parents,
+ *   Each with principal, administration, cashier, teachers, subjects, timetable, students, parents,
  *   attendance (last 30 days), homework, exams + marks + published results, fees, notices,
  *   messages, Q&A and notifications.
  *
@@ -321,6 +321,23 @@ async function main() {
   await prisma.superAdminProfile.create({ data: { userId: superAdmin.id, isOwner: true } });
   await prisma.tenant.update({ where: { id: system.id }, data: { createdBy: superAdmin.id } });
   accounts.push({ role: "SUPER_ADMIN", school: "Platform", uniqueId: superAdmin.uniqueId, name: "Abdul Qadir", phone: superAdmin.phone, email: superAdmin.email });
+  // Appointed by the super admin: keeps the accounts of what schools and students buy from Acadivo.
+  const superCashier = await prisma.user.create({
+    data: {
+      ...baseUser,
+      uniqueId: await generateUniqueId(prisma, { role: "SUPER_CASHIER" }),
+      tenantId: system.id,
+      role: "SUPER_CASHIER",
+      firstName: "Nadia",
+      lastName: "Yousaf",
+      email: "cash@acadivo.pk",
+      phone: "+923000000002",
+      gender: "FEMALE",
+      city: "Islamabad",
+      createdBy: superAdmin.id,
+    },
+  });
+  accounts.push({ role: "SUPER_CASHIER", school: "Platform", uniqueId: superCashier.uniqueId, name: "Nadia Yousaf", phone: superCashier.phone, email: superCashier.email });
 
   // ── Schools ─────────────────────────────────────
   for (const spec of SCHOOLS) {

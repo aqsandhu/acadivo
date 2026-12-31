@@ -5,12 +5,14 @@
  * Other suites share the test database and may already have an owner: this suite demotes any
  * existing owner for its duration and restores it afterwards.
  */
-import { buildApp, disconnect, lastOtpFor, prisma } from "../identity/fixtures";
+import { buildApp, disconnect, lastOtpFor, prisma, rnd } from "../identity/fixtures";
 import request from "supertest";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "crypto";
 import { bootstrapOwner, BootstrapError, ensureOwnerFromEnv, generateTemporaryPassword, parseArgs } from "../../scripts/bootstrap-owner";
 import { assertSeedAllowed } from "../../prisma/seed";
+import { ensureOwnerLoginNameFromEnv } from "../../src/modules/super-admin/ownerBootstrap";
+import { currentTotp } from "../../src/modules/auth/2fa.service";
 
 const app = buildApp();
 const phoneN = () => `03${String(Math.floor(100000000 + Math.random() * 899999999))}`;
@@ -198,6 +200,111 @@ describe("bootstrap-owner", () => {
     expect(await prisma.superAdminProfile.count({ where: { isOwner: true } })).toBe(1);
     expect(await bcrypt.compare(initial, (await prisma.user.findUniqueOrThrow({ where: { id: owner.id } })).passwordHash)).toBe(true); // untouched
     await removeOwner(owner.id);
+  });
+
+  describe("a login name for the owner (OWNER_LOGIN_NAME)", () => {
+    const PW = "Passw0rd!";
+    const post = (path: string, body: object) => request(app).post(`/api/v1/auth${path}`).send(body);
+    const makeOwner = async () => {
+      const made = await bootstrapOwner(prisma, { firstName: "Test", lastName: "Owner", phone: phoneN(), tempPassword: true });
+      if (made.status !== "created") throw new Error("no owner was created");
+      created.push(made.userId!);
+      await prisma.user.update({ where: { id: made.userId! }, data: { passwordHash: await bcrypt.hash(PW, 4), mustChangePassword: false } });
+      return { id: made.userId!, oldId: made.uniqueId, phone: made.phone };
+    };
+    const newName = () => `AQSandhu${rnd(5)}`;
+
+    it("replaces the ID: signs in in any letter case, shows as typed, the old ID stops; password, 2FA, sessions stay", async () => {
+      const o = await makeOwner();
+      const name = newName();
+      // two-step verification switched on BEFORE the change
+      const before = await post("/login", { identifier: o.oldId, password: PW });
+      const auth = { Authorization: `Bearer ${before.body.data.tokens.accessToken}` };
+      const setup = await request(app).post("/api/v1/auth/2fa/setup").set(auth);
+      const secret: string = setup.body.data.secret;
+      const enabled = await request(app).post("/api/v1/auth/2fa/enable").set(auth).send({ code: currentTotp(secret) });
+      expect(enabled.status).toBe(200);
+      const row = await prisma.user.findUniqueOrThrow({ where: { id: o.id } });
+
+      const line = (await ensureOwnerLoginNameFromEnv({ OWNER_LOGIN_NAME: ` ${name} ` }))!;
+      expect(line).toMatchObject({ level: "info" });
+      expect(line.message).toContain(name);
+      expect(await prisma.user.findUniqueOrThrow({ where: { id: o.id } })).toEqual({ ...row, uniqueId: name, updatedAt: expect.any(Date) });
+
+      // the open session goes on and shows the new name; the menu gets every permission
+      const me = await request(app).get("/api/v1/auth/me").set(auth);
+      expect(me.status).toBe(200);
+      expect(me.body.data).toMatchObject({ uniqueId: name, isOwner: true });
+      expect(me.body.data.permissions).toEqual(expect.arrayContaining(["SCHOOLS_MANAGE", "SUPER_ADMINS_MANAGE"]));
+
+      // website and app send { identifier } / { uniqueId }, often in capitals
+      for (const body of [{ identifier: name }, { identifier: name.toLowerCase() }, { uniqueId: name.toUpperCase() }, { identifier: ` ${name} ` }]) {
+        const r = await post("/login", { ...body, password: PW });
+        expect(r.status).toBe(200);
+        expect(r.body.data.requires2FA).toBe(true);
+        await prisma.user.update({ where: { id: o.id }, data: { twoFactorLastStep: null } });
+        const done = await post("/2fa/verify", { twoFactorToken: r.body.data.twoFactorToken, code: currentTotp(secret) });
+        expect(done.status).toBe(200);
+        expect(done.body.data.user.uniqueId).toBe(name);
+      }
+      const backup = await post("/login", { identifier: name.toLowerCase(), password: PW });
+      expect((await post("/2fa/verify", { twoFactorToken: backup.body.data.twoFactorToken, code: enabled.body.data.backupCodes[0] })).status).toBe(200);
+      expect((await post("/login", { identifier: name, password: PW.toLowerCase() })).status).toBe(401); // the password keeps its case
+      expect((await post("/login", { identifier: o.oldId, password: PW })).status).toBe(401);
+      expect((await post("/login", { identifier: o.phone, password: PW })).status).toBe(200); // the phone number still works
+
+      const log = await prisma.auditLog.findFirstOrThrow({ where: { userId: o.id, entityType: "SuperAdmin", action: "UPDATE" } });
+      expect(log).toMatchObject({ severity: "CRITICAL", oldValues: { uniqueId: o.oldId }, newValues: { uniqueId: name, via: "OWNER_LOGIN_NAME" } });
+
+      // later starts: nothing to do; a removed variable keeps the name; the owner is not created again
+      expect(await ensureOwnerLoginNameFromEnv({ OWNER_LOGIN_NAME: name })).toBeNull();
+      expect(await ensureOwnerLoginNameFromEnv({})).toBeNull();
+      expect((await bootstrapOwner(prisma, { firstName: "Test", lastName: "Owner", phone: o.phone })).status).toBe("exists");
+      expect(await prisma.auditLog.count({ where: { userId: o.id, entityType: "SuperAdmin", action: "UPDATE" } })).toBe(1);
+      await removeOwner(o.id);
+    });
+
+    it("wrong passwords pause the name whatever its letter case; forgot password and first login accept it", async () => {
+      const o = await makeOwner();
+      const name = newName();
+      await ensureOwnerLoginNameFromEnv({ OWNER_LOGIN_NAME: name });
+      for (const typed of [name, name.toLowerCase(), name.toUpperCase(), name]) {
+        expect((await post("/login", { identifier: typed, password: "wrong-1" })).status).toBe(401);
+      }
+      expect((await post("/login", { identifier: name.toLowerCase(), password: "wrong-1" })).status).toBe(429);
+      expect((await post("/login", { identifier: name, password: PW })).status).toBe(429);
+
+      expect((await post("/forgot-password", { identifier: name.toUpperCase(), channel: "sms" })).status).toBe(200);
+      const reset = await post("/reset-password", { identifier: name.toLowerCase(), code: lastOtpFor(o.phone), newPassword: "NewPassw0rd1" });
+      expect(reset.status).toBe(200);
+      expect((await post("/login", { identifier: name.toLowerCase(), password: "NewPassw0rd1" })).status).toBe(200); // the pause ended too
+
+      await prisma.user.update({ where: { id: o.id }, data: { mustChangePassword: true } });
+      const temp = await post("/login", { identifier: name, password: "NewPassw0rd1" });
+      expect(temp.body.error).toMatchObject({ code: "PASSWORD_SETUP_REQUIRED", details: { uniqueId: name } });
+      const set = await post("/first-login/set-password", { identifier: name.toUpperCase(), setupToken: temp.body.error.details.setupToken, newPassword: "Another1pass" });
+      expect(set.status).toBe(200);
+      await removeOwner(o.id);
+    });
+
+    it("refuses a bad or taken name without changing anything, and the database refuses a twin in other capitals", async () => {
+      expect((await ensureOwnerLoginNameFromEnv({ OWNER_LOGIN_NAME: "AQSandhu" }))!.message).toMatch(/no owner account/);
+      const other = await makeOwner();
+      const name = newName();
+      await ensureOwnerLoginNameFromEnv({ OWNER_LOGIN_NAME: name });
+      await removeOwner(other.id);
+
+      const o = await makeOwner();
+      for (const bad of ["SA-0002", "owner@acadivo.pk", "03001234567", "abc"]) {
+        expect(await ensureOwnerLoginNameFromEnv({ OWNER_LOGIN_NAME: bad })).toMatchObject({ level: "error", message: expect.stringMatching(/NOT changed: OWNER_LOGIN_NAME must be/) });
+      }
+      expect(await ensureOwnerLoginNameFromEnv({ OWNER_LOGIN_NAME: name.toLowerCase() })).toMatchObject({ level: "error", message: expect.stringMatching(/already uses/) });
+      await expect(prisma.user.update({ where: { id: o.id }, data: { uniqueId: name.toLowerCase() } })).rejects.toThrow();
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: o.id } })).uniqueId).toBe(o.oldId);
+      const brokenDb = { $transaction: async () => { throw Object.assign(new Error("secret host failed"), { code: "P1001" }); } } as any;
+      expect(await ensureOwnerLoginNameFromEnv({ OWNER_LOGIN_NAME: newName() }, brokenDb)).toEqual({ level: "error", message: expect.stringContaining("P1001") });
+      await removeOwner(o.id);
+    });
   });
 
   it("generates distinct, policy-compliant temporary passwords and parses CLI flags / env", () => {
