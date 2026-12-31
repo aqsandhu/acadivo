@@ -2,6 +2,7 @@ import { prisma, createSchool, createUser, disconnect, rnd } from "./fixtures";
 import {
   formatUniqueId,
   generateUniqueId,
+  isLoginName,
   isValidUniqueId,
   nextSequence,
   parentIdFromStudentId,
@@ -27,6 +28,13 @@ describe("ID format helpers", () => {
     expect(parseUniqueId("SA-0007")).toEqual({ prefix: "SA", role: "SUPER_ADMIN", schoolCode: null, number: 7 });
     expect(isValidUniqueId("TC-LHR001-001")).toBe(false);
     expect(isValidUniqueId("XYZ")).toBe(false);
+  });
+
+  it("a login name can never look like an ID, an email address or a phone number", () => {
+    for (const good of ["AQSandhu", "aqsandhu", "abdul.q", "Owner2026"]) expect(isLoginName(good)).toBe(true);
+    for (const bad of ["", "abc", "SA-0001", "STD-LHR001-0123", "a@b.pk", "03001234567", "+923001234567", "9owner", "aq sandhu", "aq_sandhu", "aq%", "x".repeat(31), "عبدالقدوس"]) {
+      expect(isLoginName(bad)).toBe(false);
+    }
   });
 
   it("derives the parent ID from the student ID and back", () => {

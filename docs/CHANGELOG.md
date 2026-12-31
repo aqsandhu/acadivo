@@ -4,6 +4,15 @@ All notable changes to the Acadivo platform will be documented in this file.
 
 ---
 
+## [2.3.1] - 2026-12-31 — Login name for the owner
+
+- `OWNER_LOGIN_NAME` gives the platform owner a login name of their choice instead of `SA-0001`; it signs in in any
+  letter case. Login IDs are now unique regardless of case in the database.
+- Fixed: a super admin who reloaded a page outside `/super-admin` (profile, notifications) saw a nearly empty menu.
+- Super admins reach two-step verification straight from the account menu.
+
+---
+
 ## [2.3.0] - 2026-12-30 — System check, school holidays
 
 - School holidays with dates (settings, web and app); every role sees the holiday's name on that day.
