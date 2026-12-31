@@ -58,7 +58,7 @@ export function OfficeStaff() {
     }
   };
   const resetPassword = async (r: Rec) => {
-    if (await confirm({ title: t("school.people.resetPassword"), body: `${fullName(r)} · ${String(r.uniqueId)}` }))
+    if (await confirm({ title: t("school.people.resetPassword"), body: `${fullName(r)} · ${String(r.uniqueId)}`, confirmLabel: t("school.people.resetPassword") }))
       void act(
         () => api.post(E.schoolAdmin.userResetPassword(String(r.id))),
         (d) => {
@@ -69,7 +69,7 @@ export function OfficeStaff() {
   };
   const toggleActive = async (r: Rec) => {
     if (r.isActive === false) return void act(() => api.post(E.schoolAdmin.userActivate(String(r.id))));
-    if (await confirm({ title: t("school.people.deactivate"), body: fullName(r), danger: true, confirmLabel: t("school.people.deactivate") })) void act(() => api.post(E.schoolAdmin.userDeactivate(String(r.id))));
+    if (await confirm({ title: t("school.people.deactivate"), body: t("setup.staffDeactivateBody", { name: fullName(r) }), danger: true, canUndo: true, confirmLabel: t("school.people.deactivate") })) void act(() => api.post(E.schoolAdmin.userDeactivate(String(r.id))));
   };
 
   const columns: Column<Rec>[] = [

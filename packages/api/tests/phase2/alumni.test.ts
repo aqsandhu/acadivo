@@ -5,6 +5,7 @@
  */
 import { app, request, prisma, loginAs, loginViaApi, createTenant, createClassWithSection, tokenFor, bearer, Session } from "../helpers";
 import { notifyLog } from "../../src/modules/academic-common/notify";
+import { schoolDayBounds } from "../../src/modules/academic-common/dates";
 
 const A = "/api/v1/alumni";
 const eventsFor = (userId: string, event: string) => notifyLog.filter((n) => n.userIds.includes(userId) && (n.data as { event?: string } | undefined)?.event === event);
@@ -215,9 +216,18 @@ describe("alumni — posts, job board and mentorship", () => {
     const res = await request(app).post(`${A}/posts`).set(S.admin.auth).send({ kind: "EVENT", title: "Reunion 2027", content: "Annual dinner at the school lawn.", eventAt: new Date(Date.now() + 60 * 86400000).toISOString(), location: "Main campus" });
     // A new event dated in the past is a typing slip (fault V17): refused.
     expect((await request(app).post(`${A}/posts`).set(S.admin.auth).send({ kind: "EVENT", title: "Old reunion", content: "Long gone", eventAt: "2020-01-01T10:00:00.000Z" })).status).toBe(400);
+    const yesterday = await request(app).post(`${A}/posts`).set(S.admin.auth).send({ kind: "EVENT", title: "Yesterday", content: "Over", eventAt: new Date(schoolDayBounds().start.getTime() - 60000).toISOString() });
+    expect(yesterday.status).toBe(400);
     expect(res.status).toBe(201);
     expect(res.body.data.status).toBe("APPROVED");
+    expect(res.body.data.eventOver).toBe(false);
     eventId = res.body.data.id;
+    // An event whose day has passed asks nobody "will you come?".
+    const past = await prisma.alumniPost.create({ data: { tenantId: S.tenantId, authorId: S.admin.user.id, kind: "EVENT", title: "Last year", body: "Over", status: "APPROVED", eventAt: new Date(Date.now() - 3 * 86400000) } });
+    expect((await request(app).get(`${A}/posts/${past.id}`).set(ayesha.auth)).body.data.eventOver).toBe(true);
+    const late = await request(app).post(`${A}/posts/${past.id}/rsvp`).set(ayesha.auth).send({ status: "GOING" });
+    expect(late.body.error.code).toBe("EVENT_OVER");
+    await prisma.alumniPost.delete({ where: { id: past.id } });
     expect(eventsFor(ayesha.user.id, "post")).toHaveLength(1);
     expect(eventsFor(student.user.id, "post")).toHaveLength(0);
 

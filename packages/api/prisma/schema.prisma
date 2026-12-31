@@ -3022,7 +3022,7 @@ model CanteenWalletTxn {
   type          CanteenTxnType
   amount        Decimal        @db.Decimal(10, 2) // + credit, - debit
   balanceAfter  Decimal?       @db.Decimal(10, 2)
-  status        String         @default("COMPLETED") // PENDING | COMPLETED | FAILED
+  status        String         @default("COMPLETED") // PENDING | COMPLETED | FAILED | REVERSED
   method        PaymentMethod?
   orderId       String?
   gateway       String?
@@ -3460,6 +3460,7 @@ enum CashSource {
 enum PaymentReversalKind {
   FEE
   PLAN
+  CANTEEN
 }
 
 enum PaymentReversalStatus {
@@ -3529,7 +3530,7 @@ model PaymentReversal {
   id             String                @id @default(uuid())
   tenantId       String
   kind           PaymentReversalKind
-  /// FeePayment.id (FEE) or BillingPayment.id (PLAN); one reversal that is not rejected per payment
+  /// FeePayment.id (FEE), BillingPayment.id (PLAN) or CanteenWalletTxn.id (CANTEEN); one reversal that is not rejected per payment
   paymentId      String
   /// = paymentId unless rejected
   activeKey      String?               @unique

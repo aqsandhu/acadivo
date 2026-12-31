@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/e2e.dart';
+import 'support/phone_parts.dart';
 
 const _r = 'student';
 const _f = 'features_student';
@@ -86,13 +87,41 @@ void studentTests() {
       expect(jsonHas(subs2, 'E2E again $stamp'), isTrue);
     });
 
-    await step(t, _r, 'Homework > attach a photo or file', 'attaches a photo to the answer from the camera or gallery', () async {}, skip: byHand);
+    await step(t, _r, 'Homework > attach a photo or file', 'hands the homework in again with a picture from the camera and a file (handed over by stand-ins for the phone\'s camera and file picker); a wrongly chosen one is taken off with its cross; the teacher has the answer with both files', () async {
+      await usePhoneParts(t);
+      final mine = (await serverRows(ids['student']!, ApiConstants.studentHomework, query: {'limit': 50})).firstWhere((h) => h['title'] == hwTitle);
+      await openFeature(t, 'homework');
+      await t.tapKey('hw-filter-submitted');
+      await t.loaded();
+      await t.scrollTo(label(hwTitle));
+      await t.tapOn(label(hwTitle));
+      await t.waitText(tr('Your submission'));
+      await t.typeKey('hw-answer', 'With a picture. E2E $stamp');
+      await t.hideKeyboard();
+      await t.tapOn(btn(tr('Photo')), after: 2000);
+      await t.waitText('e2e-gallery.png');
+      final chip = find.widgetWithText(InputChip, 'e2e-gallery.png');
+      await t.show(chip);
+      t.widget<InputChip>(chip).onDeleted!();
+      await t.wait(400);
+      expect(t.sees('e2e-gallery.png'), isFalse);
+      await t.tapOn(btn(tr('Camera')), after: 2000);
+      await t.waitText('e2e-camera.png');
+      await t.tapOn(btn(tr('File')), after: 2000);
+      await t.waitText('e2e-notes.txt');
+      await t.tapKey('hw-submit', after: 1500);
+      await t.waitFor(find.byKey(const Key('success-title')), seconds: 30);
+      await t.tapKey('success-done');
+      final subs = await serverGet(ids['teacher']!, ApiConstants.homeworkSubmissions('${mine['id']}'));
+      expect(jsonHas(subs, 'e2e-camera.png') && jsonHas(subs, 'e2e-notes.txt'), isTrue, reason: 'the teacher has both files');
+      expect(jsonHas(subs, 'e2e-gallery.png'), isFalse);
+    });
 
     await step(t, _r, 'Homework > marked homework shows marks and feedback', 'the teacher marks it (from the teacher side); the student opens it and reads marks and the comment', () async {
       final teacher = await apiAs(ids['teacher']!);
       final mine = (await serverRows(ids['student']!, ApiConstants.studentHomework, query: {'limit': 50})).firstWhere((h) => h['title'] == hwTitle);
       final subs = rowsIn(await serverGet(ids['teacher']!, ApiConstants.homeworkSubmissions('${mine['id']}')));
-      final sub = subs.map((r) => r['submission']).whereType<Map>().firstWhere((s) => jsonHas(s, 'E2E again $stamp'));
+      final sub = subs.map((r) => r['submission']).whereType<Map>().firstWhere((s) => jsonHas(s, 'With a picture. E2E $stamp'));
       final g = await teacher.put<dynamic>(ApiConstants.submissionGrade('${sub['id']}'), data: {'marksObtained': 9, 'feedback': 'Neat work. E2E feedback $stamp'});
       final g2 = g.statusCode! < 300 ? g : await teacher.post<dynamic>(ApiConstants.submissionGrade('${sub['id']}'), data: {'marksObtained': 9, 'feedback': 'Neat work. E2E feedback $stamp'});
       expect(g2.statusCode, lessThan(300), reason: '${g2.data}');
@@ -214,7 +243,17 @@ void studentTests() {
       }
     });
 
-    await step(t, _r, 'Progress reports > Download report (PDF)', 'saves the PDF on the phone and opens it', () async {}, skip: byHand);
+    await step(t, _r, 'Progress reports > Download report (PDF)', 'the teacher finishes a report (done as the teacher); "Download report (PDF)" saves a whole PDF on the phone and hands it to the phone\'s PDF viewer (a stand-in)', () async {
+      await usePhoneParts(t);
+      final wrote = await (await apiAs(ids['teacher']!)).post<dynamic>(ApiConstants.reportProgress, data: {
+        'studentId': await idOf('student'), 'reportType': 'PROGRESS', 'behaviourRating': 4, 'behaviourLabel': 'Very good', 'teacherRemarks': 'E2E reads every day $stamp', 'remarks': 'E2E reads every day $stamp',
+      });
+      expect(wrote.statusCode, lessThan(300), reason: '${wrote.data}');
+      await openFeature(t, 'reports');
+      await t.loaded();
+      await t.tapOn(find.byKey(const Key('report-download')).first, after: 300);
+      expect(await savedPdf(t), greaterThan(2000));
+    }, skip: needsViewer);
 
     await step(t, _r, 'Fees > amount to pay, How to pay, details, receipts', 'the amount to pay equals the server\'s; "How to pay" explains the steps; "Details" opens a bill; paid bills show the receipt number', () async {
       await openFeature(t, 'fees');
@@ -384,7 +423,22 @@ void studentTests() {
       await t.loaded();
     });
 
-    await step(t, _r, 'Online classes > Join', 'Join opens the video room and the student is counted present', () async {}, skip: byHand);
+    await step(t, _r, 'Online classes > Join', 'a class that begins in a few minutes: "Join" hands the address of the video room to the phone (a stand-in for the browser notes it), and the teacher\'s register shows that the student came', () async {
+      await usePhoneParts(t);
+      final title = 'E2E join now $stamp';
+      final made = await liveClassSoon(title);
+      await openFeature(t, 'live-classes');
+      await t.loaded();
+      await t.scrollTo(label(title));
+      note('the card: ${t.texts().take(40).join(' | ')}');
+      await t.tapOn(find.descendant(of: cardOf(label(title)), matching: btn(tr('Join'))), after: 1500);
+      await t.until(() => openedLinks.isNotEmpty);
+      expect(openedLinks, hasLength(1), reason: 'said: "${await t.toast(seconds: 1)}"');
+      expect(openedLinks.single, startsWith('https://'));
+      final register = rowsIn(await serverGet(ids['teacher']!, ApiConstants.liveClassAttendance('${made['id']}')));
+      final me = register.firstWhere((r) => jsonHas(r, ids['student']!));
+      expect(me['joinedAt'] != null || '${me['status']}' == 'PRESENT', isTrue, reason: 'the register has the student: $me');
+    });
 
     await step(t, _r, 'School van > my van, stops, recent trips', 'driver, van number, the route with "Your stop", pickup and drop time, recent trips; no trip now', () async {
       await openFeature(t, 'transport');

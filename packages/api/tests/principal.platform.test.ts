@@ -1,5 +1,6 @@
 import { auth, buildApp, createSchool, getPlatform, notificationsOf, prisma, SchoolFixture } from "./platform.fixtures";
 import request from "supertest";
+import { dashboard as adminDashboard } from "../src/modules/school-admin/reports.service";
 
 const app = buildApp();
 const P = "/api/v1/principal";
@@ -114,6 +115,12 @@ describe("principal", () => {
       expect(a.results.byClass.find((c: any) => c.className === "Class 10")).toMatchObject({ passRate: 0 });
       expect(a.results.gradeDistribution).toHaveLength(3);
       await request(app).get(`${P}/reports/academic`).query({ academicYear: "twenty" }).set(auth(s.principal)).expect(400);
+    });
+
+    it("the administration's dashboard counts the same late students and amount as the defaulters list", async () => {
+      const d = await adminDashboard({ userId: s.admin.id, tenantId: s.tenantId, role: "ADMIN" } as any);
+      // 3 students have an unpaid bill, but one of them is not due yet: only 2 are late, with 5000 + 1500.
+      expect(d.fees).toMatchObject({ pendingStudents: 3, lateStudents: 2, lateAmount: 6500 });
     });
 
     it("fee defaulters list with parents, and reminders reach student + parents", async () => {

@@ -145,6 +145,7 @@ export const common = {
   currency: ["Rs {amount}", "{amount} روپے"],
   of: ["{a} of {b}", "{b} میں سے {a}"],
   generatedIds: ["Login IDs created", "لاگ اِن آئی ڈیز بن گئیں"],
+  newTempPassword: ["Temporary password made", "عارضی پاس ورڈ بن گیا"],
   shareIdsHint: ["Share these IDs with the user. They log in with this ID and password.", "یہ آئی ڈیز صارف کو دیں۔ وہ اسی آئی ڈی اور پاس ورڈ سے لاگ اِن کریں گے۔"],
   week: ["Week", "ہفتہ"],
   month: ["Month", "مہینہ"],

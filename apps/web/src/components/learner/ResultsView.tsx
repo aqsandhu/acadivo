@@ -29,7 +29,9 @@ export function cheerKey(pct: number, status?: unknown) {
 
 /** One subject on one line: name, marks, grade, and a bar that shows how far it went. */
 export function SubjectBar({ name, got, total, grade, sub }: { name: string; got: unknown; total: unknown; grade?: unknown; sub?: string }) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
+  // Absent in the paper: say so. "0 / 100, needs practice, ABS" tells the family nothing.
+  const absent = grade === "ABS";
   const has = got != null && total != null && num(total) > 0;
   const pct = has ? Math.max(0, Math.min(100, (num(got) / num(total)) * 100)) : 0;
   // Under 40% is "needs practice": a warm amber, not an alarming red.
@@ -40,11 +42,11 @@ export function SubjectBar({ name, got, total, grade, sub }: { name: string; got
         <span className="min-w-0 flex-1 truncate font-medium" dir="auto">
           {name}
         </span>
-        {low && <span className="shrink-0 text-xs font-medium text-[hsl(var(--warning-ink))]">{t("family.res.practice")}</span>}
+        {low && <span className="shrink-0 text-xs font-medium text-[hsl(var(--warning-ink))]">{absent ? tx("enums.attendance.ABSENT") : t("family.res.practice")}</span>}
         <span className="font-display shrink-0 text-sm font-semibold ltr-nums">
           {`${got ?? "—"} / ${total ?? "—"}`}
         </span>
-        {grade ? (
+        {grade && !absent ? (
           <span className={cn("inline-flex min-w-8 shrink-0 justify-center rounded-full px-2 py-0.5 text-xs font-semibold", low ? "bg-warning/15 text-[hsl(var(--warning-ink))]" : "bg-area-violet/[.12] text-area-violet")}>
             <bdi dir="ltr">{String(grade)}</bdi>
           </span>

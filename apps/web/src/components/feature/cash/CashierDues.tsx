@@ -91,9 +91,12 @@ export function CashierDues() {
       {count > 0 && (
         <section className="surface mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 p-4 sm:p-5" data-testid="dues-headline">
           <p className="min-w-0 flex-1 basis-64 font-display text-lg font-semibold leading-snug">{t("school.reports.owingHeadline", { n: count, amount: f.money(owed) })}</p>
-          <Button onClick={() => void remindAll()} data-testid="remind-all">
-            <BellRing /> {classId ? t("cash.dues.remindClass") : t("school.reports.remindAll")}
-          </Button>
+          {/* A reminder to many goes by class, never by the search box: while searching, remind family by family. */}
+          {term.length < 2 && (
+            <Button onClick={() => void remindAll()} data-testid="remind-all">
+              <BellRing /> {classId ? t("cash.dues.remindClass") : t("school.reports.remindAll")}
+            </Button>
+          )}
         </section>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-3">

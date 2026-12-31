@@ -150,12 +150,22 @@ async function assertCanMarkSection(actor: Actor, classId: string, sectionId: st
   }
 }
 
-/** Teachers may only mark / edit today's attendance; staff may correct any past day. No future dates. */
-function assertDateAllowed(actor: Actor, date: Date) {
+/**
+ * Teachers may only mark / edit today's attendance; staff may correct any past school day.
+ * No future dates. An earlier day on which the school was closed (weekly rest day or dated holiday)
+ * cannot get a new register; a day that was marked anyway (the school opened) can still be corrected.
+ */
+async function assertDateAllowed(actor: Actor, date: Date, alreadyMarked = false) {
   const today = todayDateOnly();
   if (date.getTime() > today.getTime()) throw ApiError.badRequest("Attendance cannot be marked for a future date", "FUTURE_DATE");
   if (actor.role === "TEACHER" && date.getTime() !== today.getTime()) {
     throw ApiError.forbidden("Teachers can only mark or edit attendance on the same day", "ATTENDANCE_LOCKED");
+  }
+  if (date.getTime() !== today.getTime() && !alreadyMarked) {
+    const day = await schoolDayInfoOn(actor.tenantId, keyOf(date));
+    if (!day.isSchoolDay) {
+      throw ApiError.badRequest(day.holidayName ? `There was no school on this day: ${day.holidayName}` : "There was no school on this day", "NOT_A_SCHOOL_DAY");
+    }
   }
 }
 
@@ -190,7 +200,10 @@ export async function getClassSheet(actor: Actor, q: { classId: string; sectionI
     schoolDay,
     /** School-day facts of the requested date itself (equal to `schoolDay` when the date is today). */
     selectedDay,
-    editable: actor.role === "TEACHER" ? date.getTime() === today.getTime() : date.getTime() <= today.getTime(),
+    editable:
+      actor.role === "TEACHER"
+        ? date.getTime() === today.getTime()
+        : date.getTime() === today.getTime() || (date.getTime() < today.getTime() && (selectedDay.isSchoolDay || records.length > 0)),
     summary: summarize(records),
     students: students.map((s) => {
       const r = byStudent.get(s.userId);
@@ -213,7 +226,10 @@ export async function getClassSheet(actor: Actor, q: { classId: string; sectionI
 export async function markAttendance(actor: Actor, input: MarkAttendanceInput) {
   await assertCanMarkSection(actor, input.classId, input.sectionId);
   const date = toDateOnly(input.date);
-  assertDateAllowed(actor, date);
+  const markedBefore = await prisma.attendance.count({
+    where: { tenantId: actor.tenantId, classId: input.classId, sectionId: input.sectionId, date, periodNumber: DAILY_PERIOD, isDeleted: false },
+  });
+  await assertDateAllowed(actor, date, markedBefore > 0);
 
   const ids = [...new Set(input.records.map((r) => r.studentId))];
   if (ids.length !== input.records.length) throw ApiError.badRequest("Each student may appear only once", "DUPLICATE_STUDENT");
@@ -329,7 +345,7 @@ export async function updateAttendance(actor: Actor, id: string, data: { status?
   const record = await prisma.attendance.findFirst({ where: { id, tenantId: actor.tenantId, isDeleted: false } });
   if (!record) throw ApiError.notFound("Attendance record not found", "ATTENDANCE_NOT_FOUND");
   await assertCanMarkSection(actor, record.classId, record.sectionId);
-  assertDateAllowed(actor, record.date);
+  await assertDateAllowed(actor, record.date, true);
   const updated = await prisma.attendance.update({
     where: { id },
     data: { ...(data.status ? { status: data.status } : {}), ...(data.remarks !== undefined ? { remarks: data.remarks } : {}), updatedBy: actor.userId },

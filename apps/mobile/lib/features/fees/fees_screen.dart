@@ -258,113 +258,113 @@ class _FeeStepState extends State<_FeeStep> {
               'receiptNumber': r['receiptNumber'],
             }
           ];
-    return IntrinsicHeight(
-      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(
-          width: 26,
-          child: Stack(alignment: Alignment.topCenter, children: [
-            Positioned.fill(
-              child: Column(children: [
-                Container(width: 2, height: 22, color: widget.first ? Colors.transparent : line),
-                Expanded(child: Container(width: 2, color: widget.last ? Colors.transparent : line)),
-              ]),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Container(
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(color: AppTheme.cardColor(s), shape: BoxShape.circle, border: Border.all(color: c, width: 2)),
-                child: Icon(paidUp ? Icons.check_rounded : (tone == Tone.bad ? Icons.priority_high_rounded : Icons.more_horiz_rounded), size: 14, color: c),
-              ),
-            ),
-          ]),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: AppCard(
-              onTap: () => setState(() => _open = !_open),
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(context.named(jStr(r, ['feeStructure.name'], context.tr('Fee'))), style: t.textTheme.titleSmall),
-                      if (remarks.isNotEmpty) Text(remarks,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            textDirection: textDirectionOf(remarks),
-                            textAlign: appStart(context),
-                            style: writtenStyle(context, t.textTheme.bodySmall, remarks)),
-                    ]),
-                  ),
-                  const SizedBox(width: 8),
-                  StatusChip(status),
-                ]),
-                const SizedBox(height: 8),
-                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Ltr(fmtMoney(paidUp ? amount : balance),
-                      style: TextStyle(
-                          fontFamily: AppTheme.headingFont, fontWeight: FontWeight.w600, fontSize: 22, height: 1.2, color: paidUp ? s.onSurface : c)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 2),
-                      child: Text(
-                          paidUp
-                              ? context.tr('Paid')
-                              : context.tr('Pay by {date}', {'date': fmtDate(jDate(r, ['dueDate']), context.lang)}),
-                          style: t.textTheme.bodySmall),
-                    ),
-                  ),
-                ]),
-                for (final p in receipts) ...[const SizedBox(height: 8), _ReceiptRow(payment: p, boxed: true)],
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 180),
-                  alignment: Alignment.topCenter,
-                  child: !_open
-                      ? const SizedBox(width: double.infinity)
-                      : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          const Divider(height: 20),
-                          InfoRow(context.tr('Fee'), fmtMoney(amount)),
-                          if (discount > 0)
-                            InfoRow(context.tr('Discount'),
-                                '- ${fmtMoney(discount)}${jStr(r, ['discountReason']).isEmpty ? '' : ' (${jStr(r, ['discountReason'])})'}'),
-                          if (fine > 0) InfoRow(context.tr('Late fine'), fmtMoney(fine)),
-                          InfoRow(context.tr('Paid'), fmtMoney(jNum(r, ['paidAmount']))),
-                          InfoRow(context.tr('Remaining'), fmtMoney(balance), bold: true),
-                          InfoRow(context.tr('Due date'), fmtDate(jDate(r, ['dueDate']), context.lang)),
-                          if (installments.isNotEmpty) ...[
-                            const Divider(height: 18),
-                            Text(context.tr('Instalments'), style: t.textTheme.labelLarge),
-                            for (final i in installments)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 6),
-                                child: Row(children: [
-                                  Expanded(
-                                    child: Text(
-                                        '${jStr(i, ['installmentNumber'], '•')}. ${fmtMoney(jNum(i, ['amount']))} · ${fmtDate(jDate(i, ['dueDate']), context.lang)}',
-                                        style: t.textTheme.bodySmall),
-                                  ),
-                                  StatusChip(jStr(i, ['status'], 'UNPAID')),
-                                ]),
-                              ),
-                          ],
-                        ]),
-                ),
-                const SizedBox(height: 4),
-                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                  Text(context.tr(_open ? 'Hide details' : 'Details'), style: t.textTheme.labelMedium?.copyWith(color: s.primary)),
-                  Icon(_open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: s.primary),
-                ]),
-              ]),
+    // The line and its dot lie behind the card and take its height, also while the details slide
+    // open or shut (a row measured beforehand overflowed at that moment).
+    return Stack(fit: StackFit.passthrough, children: [
+      PositionedDirectional(
+        start: 0,
+        top: 0,
+        bottom: 0,
+        width: 26,
+        child: Stack(alignment: Alignment.topCenter, children: [
+          Positioned.fill(
+            child: Column(children: [
+              Container(width: 2, height: 22, color: widget.first ? Colors.transparent : line),
+              Expanded(child: Container(width: 2, color: widget.last ? Colors.transparent : line)),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Container(
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(color: AppTheme.cardColor(s), shape: BoxShape.circle, border: Border.all(color: c, width: 2)),
+              child: Icon(paidUp ? Icons.check_rounded : (tone == Tone.bad ? Icons.priority_high_rounded : Icons.more_horiz_rounded), size: 14, color: c),
             ),
           ),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsetsDirectional.only(start: 36, bottom: 12),
+        child: AppCard(
+          onTap: () => setState(() => _open = !_open),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(context.named(jStr(r, ['feeStructure.name'], context.tr('Fee'))), style: t.textTheme.titleSmall),
+                  if (remarks.isNotEmpty) Text(remarks,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textDirection: textDirectionOf(remarks),
+                        textAlign: appStart(context),
+                        style: writtenStyle(context, t.textTheme.bodySmall, remarks)),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              StatusChip(status),
+            ]),
+            const SizedBox(height: 8),
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Ltr(fmtMoney(paidUp ? amount : balance),
+                  style: TextStyle(
+                      fontFamily: AppTheme.headingFont, fontWeight: FontWeight.w600, fontSize: 22, height: 1.2, color: paidUp ? s.onSurface : c)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Text(
+                      paidUp
+                          ? context.tr('Paid')
+                          : context.tr('Pay by {date}', {'date': fmtDate(jDate(r, ['dueDate']), context.lang)}),
+                      style: t.textTheme.bodySmall),
+                ),
+              ),
+            ]),
+            for (final p in receipts) ...[const SizedBox(height: 8), _ReceiptRow(payment: p, boxed: true)],
+            AnimatedSize(
+              duration: const Duration(milliseconds: 180),
+              alignment: Alignment.topCenter,
+              child: !_open
+                  ? const SizedBox(width: double.infinity)
+                  : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Divider(height: 20),
+                      InfoRow(context.tr('Fee'), fmtMoney(amount)),
+                      if (discount > 0)
+                        InfoRow(context.tr('Discount'),
+                            '- ${fmtMoney(discount)}${jStr(r, ['discountReason']).isEmpty ? '' : ' (${jStr(r, ['discountReason'])})'}'),
+                      if (fine > 0) InfoRow(context.tr('Late fine'), fmtMoney(fine)),
+                      InfoRow(context.tr('Paid'), fmtMoney(jNum(r, ['paidAmount']))),
+                      InfoRow(context.tr('Remaining'), fmtMoney(balance), bold: true),
+                      InfoRow(context.tr('Due date'), fmtDate(jDate(r, ['dueDate']), context.lang)),
+                      if (installments.isNotEmpty) ...[
+                        const Divider(height: 18),
+                        Text(context.tr('Instalments'), style: t.textTheme.labelLarge),
+                        for (final i in installments)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Row(children: [
+                              Expanded(
+                                child: Text(
+                                    '${jStr(i, ['installmentNumber'], '•')}. ${fmtMoney(jNum(i, ['amount']))} · ${fmtDate(jDate(i, ['dueDate']), context.lang)}',
+                                    style: t.textTheme.bodySmall),
+                              ),
+                              StatusChip(jStr(i, ['status'], 'UNPAID')),
+                            ]),
+                          ),
+                      ],
+                    ]),
+            ),
+            const SizedBox(height: 4),
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              Text(context.tr(_open ? 'Hide details' : 'Details'), style: t.textTheme.labelMedium?.copyWith(color: s.primary)),
+              Icon(_open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: s.primary),
+            ]),
+          ]),
         ),
-      ]),
-    );
+      ),
+    ]);
   }
 }
 

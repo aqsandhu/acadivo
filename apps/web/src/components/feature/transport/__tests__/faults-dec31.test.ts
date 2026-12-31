@@ -8,7 +8,7 @@ vi.mock("../LiveMap", () => ({ LiveMap: () => null }));
 
 import { ridersByStop } from "../DriverHome";
 import { historyStatus } from "../TransportFamily";
-import { licenceExpired } from "../TransportStaff";
+import { childrenOnBoard, ENDED_BY_OFFICE_ON_BOARD, endedReasonKey, licenceExpired, tripStatusKey } from "../TransportStaff";
 
 const stop = (id: string, sequence: number, dropTime: string | null) => ({ id, name: id, lat: 31.5, lng: 74.3, sequence, pickupTime: null, dropTime });
 
@@ -42,5 +42,25 @@ describe("office: driver licence", () => {
     expect(licenceExpired("2027-06-01", now)).toBe(false);
     expect(licenceExpired("", now)).toBe(false);
     expect(licenceExpired(null, now)).toBe(false);
+  });
+});
+
+describe("V14: the office ends a trip with children on board", () => {
+  const t = ((k: string) => k) as never;
+  const tx = (k: string) => k;
+  it("reads the children's names from the API's refusal", () => {
+    expect(childrenOnBoard({ code: "CHILDREN_ON_BOARD", details: { students: [{ studentId: "1", name: "Ali Khan" }, { studentId: "2", name: "" }] } })).toEqual(["Ali Khan", "—"]);
+    expect(childrenOnBoard({ code: "TRIP_NOT_ACTIVE" })).toBeNull();
+    expect(childrenOnBoard(new Error("x"))).toBeNull();
+  });
+  it("such a trip is 'Trip ended by the office', not Completed; the reason is translated", () => {
+    expect(tripStatusKey({ status: "CANCELLED", endedReason: ENDED_BY_OFFICE_ON_BOARD })).toBe("transport.trip.endedByOfficeShort");
+    expect(tripStatusKey({ status: "COMPLETED", endedReason: "Ended by the school office" })).toBe("transport.trip.COMPLETED");
+    expect(endedReasonKey(ENDED_BY_OFFICE_ON_BOARD)).toBe("transport.trip.endedByOfficeOnBoard");
+    expect(endedReasonKey("Driver account removed")).toBeNull();
+  });
+  it("the parent's history never says 'On board' for a trip that is over", () => {
+    expect(historyStatus({ type: "DROP", status: "BOARDED", tripStatus: "CANCELLED" }, t, tx)).toBe("transport.rider.endedOnBoard");
+    expect(historyStatus({ type: "DROP", status: "BOARDED", tripStatus: "ACTIVE" }, t, tx)).toBe("transport.rider.BOARDED");
   });
 });

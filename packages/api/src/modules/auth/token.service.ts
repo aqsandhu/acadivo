@@ -183,7 +183,20 @@ export async function revokeAllForUser(userId: string, reason: string, exceptFam
   }
 }
 
-export async function listSessions(userId: string) {
+/** The session (family) a refresh token belongs to; undefined when it is missing or not valid. */
+function sessionIdOf(refreshToken: string | undefined, userId: string): string | undefined {
+  if (!refreshToken) return undefined;
+  try {
+    const d = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET, { algorithms: [JWT_ALGORITHM] }) as JwtPayload & { userId?: string; fam?: string };
+    return d.userId === userId ? d.fam : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `refreshToken` (the browser's cookie) marks which row is the device the person is holding. */
+export async function listSessions(userId: string, refreshToken?: string) {
+  const currentId = sessionIdOf(refreshToken, userId);
   const rows = await prisma.refreshToken.findMany({
     where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
     orderBy: { createdAt: "desc" },
@@ -191,6 +204,7 @@ export async function listSessions(userId: string) {
   });
   return rows.map((r) => ({
     id: r.familyId,
+    current: r.familyId === currentId,
     ipAddress: r.ipAddress,
     userAgent: r.userAgent,
     lastActiveAt: r.createdAt,

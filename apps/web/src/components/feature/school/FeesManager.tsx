@@ -183,6 +183,7 @@ function Records({ initialQuery = "", initialStatus = "" }: { initialQuery?: str
   const [pay, setPay] = useState<Rec | null>(null);
   const [plan, setPlan] = useState<Rec | null>(null);
   const [waive, setWaive] = useState<Rec | null>(null);
+  const [correct, setCorrect] = useState<Rec | null>(null);
   const [generate, setGenerate] = useState(false);
   const q = useApi<unknown>(E.fee.records, { page, limit: 25, status: status || undefined, classId: classId || undefined, search: search.trim() || undefined });
   const totals = ((q.meta as unknown as Rec | undefined)?.totals ?? (q.data as Rec | undefined)?.totals) as Rec | undefined;
@@ -265,21 +266,33 @@ function Records({ initialQuery = "", initialStatus = "" }: { initialQuery?: str
             header: "",
             align: "end",
             cell: (r) =>
-              open(r) ? (
+              // A paid bill (also one brought to Rs 0 by a wrong discount) can still be corrected; a waived one is closed.
+              r.status !== "WAIVED" ? (
                 <div className="flex items-center justify-end gap-1.5">
-                  <Button size="sm" onClick={() => setPay(r)}>
-                    <HandCoins /> {t("school.fees.recordPayment")}
-                  </Button>
+                  {open(r) && (
+                    <Button size="sm" onClick={() => setPay(r)}>
+                      <HandCoins /> {t("school.fees.recordPayment")}
+                    </Button>
+                  )}
                   <RowMenu words label={`${t("common.more")} — ${fullName(r.student?.user as Rec)}`}>
-                    <MenuItem icon={<Layers />} onSelect={() => setPlan(r)}>
-                      {t("school.fees.installments")}
+                    {open(r) && (
+                      <>
+                        <MenuItem icon={<Layers />} onSelect={() => setPlan(r)}>
+                          {t("school.fees.installments")}
+                        </MenuItem>
+                        <MenuItem icon={<BellRing />} onSelect={() => void remind(r)}>
+                          {t("school.fees.remindParents")}
+                        </MenuItem>
+                      </>
+                    )}
+                    <MenuItem icon={<Pencil />} onSelect={() => setCorrect(r)}>
+                      {t("school.fees.correctBill")}
                     </MenuItem>
-                    <MenuItem icon={<BellRing />} onSelect={() => void remind(r)}>
-                      {t("school.fees.remindParents")}
-                    </MenuItem>
-                    <MenuItem icon={<Percent />} danger onSelect={() => setWaive(r)}>
-                      {t("school.fees.waiveFee")}
-                    </MenuItem>
+                    {open(r) && (
+                      <MenuItem icon={<Percent />} danger onSelect={() => setWaive(r)}>
+                        {t("school.fees.waiveFee")}
+                      </MenuItem>
+                    )}
                   </RowMenu>
                 </div>
               ) : null,
@@ -289,6 +302,7 @@ function Records({ initialQuery = "", initialStatus = "" }: { initialQuery?: str
       {pay && <PaymentModal record={pay} onClose={() => setPay(null)} />}
       {plan && <InstallmentModal record={plan} onClose={() => setPlan(null)} />}
       {waive && <WaiveModal record={waive} onClose={() => setWaive(null)} />}
+      {correct && <CorrectBillModal record={correct} onClose={() => setCorrect(null)} />}
       {generate && <GenerateModal onClose={() => setGenerate(false)} />}
     </div>
   );
@@ -353,6 +367,118 @@ function InstallmentModal({ record, onClose }: { record: Rec; onClose: () => voi
         </div>
       )}
       {pay && <PaymentModal record={record} installment={pay} onClose={() => { setPay(null); void q.reload(); }} />}
+    </Modal>
+  );
+}
+
+/** "1,200.50" → 1200.5; anything that is not an amount of 0 or more → NaN. */
+const moneyIn = (v: string) => (/^\d+(\.\d{1,2})?$/.test(v.replace(/[,\s]/g, "")) ? Number(v.replace(/[,\s]/g, "")) : NaN);
+
+/** The office puts a wrong bill right (fee, discount, due date) with a reason; the family gets a notice. */
+export function CorrectBillModal({ record: r, onClose }: { record: Rec; onClose: () => void }) {
+  const { t } = useI18n();
+  const f = useFormat();
+  const toast = useToast();
+  const periodLabel = usePeriodLabel();
+  const was = { amount: pickNum(r, "amount"), discount: pickNum(r, "discountAmount"), due: isoToDateInput(String(r.dueDate ?? "")) };
+  const fine = pickNum(r, "fineAmount");
+  const paid = pickNum(r, "paidAmount");
+  const [form, setForm] = useState({ amount: String(was.amount), discount: String(was.discount), due: was.due, reason: "" });
+  const [touched, setTouched] = useState(false);
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+  const amount = moneyIn(form.amount);
+  const discount = form.discount.trim() === "" ? 0 : moneyIn(form.discount);
+  const known = Number.isFinite(amount) && Number.isFinite(discount);
+  const total = known ? Math.round((amount - discount + fine) * 100) / 100 : NaN;
+  // A late fee that grows by the day is counted again by the server for the new fee or date.
+  const lateFeeMoves = fine > 0 && String(r.fineReason ?? "").startsWith("Late fee") && (amount !== was.amount || form.due !== was.due);
+  const changed = amount !== was.amount || discount !== was.discount || form.due !== was.due;
+  const errors = {
+    amount: !Number.isFinite(amount) ? t("school.fees.correctNeedAmount") : undefined,
+    discount: !Number.isFinite(discount) ? t("school.fees.correctNeedAmount") : known && discount > amount ? t("school.fees.correctDiscountTooBig") : known && !lateFeeMoves && total < paid ? t("school.fees.correctBelowPaid", { amount: f.money(paid) }) : undefined,
+    due: !form.due ? t("school.fees.correctNeedDate") : undefined,
+    reason: form.reason.trim().length < 3 ? t("school.fees.correctNeedReason") : undefined,
+  };
+  const m = useMutation(
+    () =>
+      api.put(E.fee.record(String(r.id)), {
+        ...(amount !== was.amount ? { amount } : {}),
+        ...(discount !== was.discount ? { discountAmount: discount, discountReason: form.reason.trim() } : {}),
+        ...(form.due !== was.due ? { dueDate: form.due } : {}),
+        reason: form.reason.trim(),
+      }),
+    {
+      onSuccess: () => {
+        toast.success(t("school.fees.corrected"));
+        invalidate(E.fee.records, E.fee.summary, E.fee.defaulters);
+        onClose();
+      },
+    }
+  );
+  const submit = (e?: { preventDefault: () => void }) => {
+    e?.preventDefault();
+    setTouched(true);
+    if (changed && !Object.values(errors).some(Boolean) && !m.pending) void m.run();
+  };
+  const show = (k: keyof typeof errors) => (touched ? errors[k] : undefined);
+  return (
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("school.fees.correctBill")}
+      description={
+        <>
+          {fullName(r.student?.user as Rec)} · {shown.fee(pickStr(r, "feeStructure.name"))}
+          {r.period ? ` · ${periodLabel(r.period)}` : ""}
+        </>
+      }
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button loading={m.pending} disabled={!changed} title={changed ? undefined : t("school.fees.correctNothing")} onClick={() => submit()} data-testid="correct-save">
+            {t("school.fees.correctSave")}
+          </Button>
+        </>
+      }
+    >
+      <form onSubmit={submit} className="space-y-4" data-testid="correct-form">
+        <FormError message={m.error?.message} />
+        <FormGrid>
+          <Field label={t("school.fees.correctFee")} error={show("amount")}>
+            <Input inputMode="decimal" value={form.amount} onChange={set("amount")} className="ltr-nums" />
+          </Field>
+          <Field label={t("school.fees.discount")} hint={t("school.fees.correctDiscountHint")} error={show("discount")}>
+            <Input inputMode="decimal" value={form.discount} onChange={set("discount")} className="ltr-nums" />
+          </Field>
+        </FormGrid>
+        <Field label={t("common.dueDate")} error={show("due")}>
+          <DateField value={form.due} onChange={set("due")} />
+        </Field>
+        <Field label={t("school.fees.correctReason")} hint={t("school.fees.correctReasonHint")} error={show("reason")}>
+          <Input value={form.reason} onChange={set("reason")} maxLength={190} />
+        </Field>
+        <dl className="space-y-1.5 rounded-2xl bg-muted/60 px-4 py-3 text-sm" data-testid="correct-sum">
+          {fine > 0 && (
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted-foreground">{t("school.fees.fine")}</dt>
+              <dd className="num-block">{lateFeeMoves ? t("school.fees.correctLateFeeMoves") : f.money(fine)}</dd>
+            </div>
+          )}
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">{t("school.fees.correctPaid")}</dt>
+            <dd className="num-block">{f.money(paid)}</dd>
+          </div>
+          {!lateFeeMoves && (
+            <div className="flex justify-between gap-3 text-base font-semibold">
+              <dt>{t("school.fees.correctLeft")}</dt>
+              <dd className="num-block" data-testid="correct-left">{known && total >= paid ? f.money(Math.round((total - paid) * 100) / 100) : "—"}</dd>
+            </div>
+          )}
+        </dl>
+        <button type="submit" hidden />
+      </form>
     </Modal>
   );
 }
@@ -847,7 +973,8 @@ function Payments() {
       })
     : all;
   const total = pickNum(q.meta as unknown as Rec, "totalAmount");
-  const count = pickNum(q.meta as unknown as Rec, "total");
+  // Receipts that were taken back are in the list but not in this sum, so they are not counted either.
+  const count = pickNum(q.meta as unknown as Rec, "counted", "total");
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -914,9 +1041,11 @@ function Payments() {
             align: "end",
             cell: (r) => (
               <span className="inline-flex flex-wrap justify-end gap-2">
-                <Button size="sm" variant="outline" onClick={() => void downloadFile(E.fee.receiptPdf(String(r.id)), `receipt-${r.receiptNumber ?? r.id}.pdf`).catch((e: Error) => toast.error(e.message))}>
-                  <Download /> {t("school.fees.receipt")}
-                </Button>
+                {r.status !== "REVERSED" && (
+                  <Button size="sm" variant="outline" onClick={() => void downloadFile(E.fee.receiptPdf(String(r.id)), `receipt-${r.receiptNumber ?? r.id}.pdf`).catch((e: Error) => toast.error(e.message))}>
+                    <Download /> {t("school.fees.receipt")}
+                  </Button>
+                )}
                 {/* A wrong receipt is never deleted: the office takes it back with a reason. Online payments are refunded at the gateway. */}
                 {(r.status ?? "COMPLETED") === "COMPLETED" && !r.gateway && r.receiptNumber && (
                   <Button size="sm" variant="ghost" className="text-[hsl(var(--destructive-ink))]" onClick={() => setTakeBack(r)} data-testid="payment-take-back">

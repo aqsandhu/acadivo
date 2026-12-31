@@ -508,7 +508,11 @@ export async function childTeachers(actor: Actor, studentId: string) {
         _count: { _all: true },
       })
     : [];
-  const myBookings = await prisma.ptmBooking.findMany({ where: { tenantId: actor.tenantId, studentId, status: "BOOKED" }, include: { slot: true } });
+  const myBookings = await prisma.ptmBooking.findMany({
+    where: { tenantId: actor.tenantId, studentId, status: "BOOKED", slot: { endAt: { gt: new Date() } } }, // a meeting that is over must not block the next PTM day
+    include: { slot: true },
+    orderBy: { slot: { startAt: "asc" } },
+  });
   return teachers
     .map((t) => ({
       ...t,
@@ -664,6 +668,10 @@ export async function createBooking(actor: Actor, input: { slotId: string; stude
   const slot = await loadSlot(actor, input.slotId);
   await assertBookable(actor, slot, input.studentId);
   await assertParentFree(actor, slot);
+  // "One meeting per child and teacher" is about coming meetings: free the key of one that is over
+  // but which the teacher never closed, or the family could never book this teacher's own times again.
+  const key = childKey(slot.eventId, input.studentId, slot.teacherId);
+  await prisma.ptmBooking.updateMany({ where: { tenantId: actor.tenantId, activeChildKey: key, slot: { endAt: { lte: new Date() } } }, data: { activeChildKey: null } });
   const booking = await prisma.ptmBooking
     .create({
       data: {
@@ -675,7 +683,7 @@ export async function createBooking(actor: Actor, input: { slotId: string; stude
         studentId: input.studentId,
         agenda: input.agenda ?? null,
         activeSlotKey: slot.id,
-        activeChildKey: childKey(slot.eventId, input.studentId, slot.teacherId),
+        activeChildKey: key,
       },
       include: { slot: true, event: true },
     })

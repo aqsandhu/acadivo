@@ -664,13 +664,17 @@ export function searchJobs(role: Role, groups: NavGroup[], query: string): JobHi
 const PROFILE_WORDS =
   "profile my account password change language urdu english theme dark light photo picture sound two step verification security devices sessions log out logout signout پروفائل اکاؤنٹ پاس ورڈ زبان تصویر آواز حفاظت لاگ آؤٹ آلات";
 
-/** Does what was typed mean the person's own profile page (password, language, photo, log out everywhere)? */
-export function matchesProfile(query: string): boolean {
+/** How well what was typed means the person's own profile page (password, language, photo, log out); 0 = it does not. */
+export function profileScore(query: string): number {
   const { tokens, whole } = searchTokens(query);
-  if (tokens.length === 0) return false;
+  if (tokens.length === 0) return 0;
   const names = [translate("en", "comms.profile.title"), translate("ur", "comms.profile.title")].map(normalizeSearch);
-  const { matched } = fit(tokens, whole, names, words(PROFILE_WORDS), []);
-  return matched === tokens.length;
+  const { score, matched } = fit(tokens, whole, names, words(PROFILE_WORDS), []);
+  return matched === tokens.length ? score : 0;
+}
+
+export function matchesProfile(query: string): boolean {
+  return profileScore(query) > 0;
 }
 
 /** Was exactly a page's own name typed ("marks", "fees")? Then that page goes first, before the quick jobs. */

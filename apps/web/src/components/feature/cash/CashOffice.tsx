@@ -155,7 +155,7 @@ export function Daybook({ scope }: CashOfficePartProps) {
           return (
             <div className="space-y-5">
               <StatGrid cols={4}>
-                <StatCard area="marigold" label={isToday ? t("cash.office.receivedToday") : t("cash.office.received")} value={f.money(d.totals.received)} hint={t("cash.office.receiptsN", { n: d.receipts.length })} />
+                <StatCard area="marigold" label={isToday ? t("cash.office.receivedToday") : t("cash.office.received")} value={f.money(d.totals.received)} hint={t("cash.office.receiptsN", { n: d.byMethod.reduce((n, x) => n + x.count, 0) })} />
                 <StatCard area="marigold" label={t("cash.office.inCash")} value={f.money(d.totals.cash)} />
                 <StatCard area="marigold" label={t("cash.office.notCash")} value={f.money(d.totals.nonCash)} />
                 <StatCard area="marigold" label={t("cash.office.paidOut")} value={f.money(d.totals.expenses + d.totals.refunds)} hint={d.totals.deposits > 0 ? t("cash.office.toBank", { amount: f.money(d.totals.deposits) }) : undefined} />
@@ -540,6 +540,13 @@ function DecideModal({ reversal: r, approve, scope, onClose }: { reversal: CashR
       toast.success(approve ? t("cash.reversal.approvedToast", { amount: f.money(r.amount) }) : t("cash.reversal.rejectedToast"));
       onClose();
     },
+    onError: (e) => {
+      // Somebody else decided a moment ago: show the list as it is now.
+      if (e.code !== "ALREADY_DECIDED" && e.code !== "ALREADY_REVERSED") return;
+      refreshCash();
+      toast.error(e.message);
+      onClose();
+    },
   });
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -569,7 +576,7 @@ function DecideModal({ reversal: r, approve, scope, onClose }: { reversal: CashR
     >
       <form onSubmit={submit} className="space-y-4">
         <FormError message={m.error?.message} />
-        <p className="rounded-2xl bg-muted/60 px-4 py-3 text-sm text-muted-foreground">{approve ? (scope === "platform" || r.kind === "PLAN" ? t("cash.reversal.takeBackExplainPlan") : t("cash.reversal.takeBackExplain")) : t("cash.reversal.rejectExplain")}</p>
+        <p className="rounded-2xl bg-muted/60 px-4 py-3 text-sm text-muted-foreground">{approve ? (scope === "platform" || r.kind === "PLAN" ? t("cash.reversal.takeBackExplainPlan") : r.kind === "CANTEEN" ? t("cash.reversal.takeBackExplainCanteen") : t("cash.reversal.takeBackExplain")) : t("cash.reversal.rejectExplain")}</p>
         <Field label={approve ? t("cash.close.note") : t("cash.reversal.rejectWhy")} optional={approve} error={touched && noteMissing ? t("cash.reversal.needRejectNote") : m.fieldErrors.note}>
           <Textarea autoFocus value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={500} data-testid="decide-note" />
         </Field>

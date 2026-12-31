@@ -15,7 +15,8 @@ mkdir -p "$ANDROID_AVD_HOME"
 echo no | "$bin/avdmanager" create avd --force -n phone -k "$image" -d pixel_5
 echo "$ANDROID_HOME/platform-tools" >> "${GITHUB_PATH:-/dev/null}"
 adb=$ANDROID_HOME/platform-tools/adb
-nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
+# The phone is a phone in Pakistan: "today" on it is the school's day.
+nohup "$ANDROID_HOME/emulator/emulator" -avd phone -timezone Asia/Karachi -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -memory 3072 -cores 2 >/tmp/emulator.log 2>&1 &
 timeout 180 "$adb" wait-for-device || { echo "::error::the emulator did not start"; tail -50 /tmp/emulator.log; exit 1; }
 for _ in $(seq 1 150); do [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done

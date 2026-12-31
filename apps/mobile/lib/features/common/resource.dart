@@ -9,6 +9,54 @@ import '../../core/repo.dart';
 import '../../l10n/l10n.dart';
 import 'widgets.dart';
 
+/// Keeps what a tab shows fresh. The pages of the bottom bar stay alive behind each other: coming
+/// back to one (its saved rows are shown at once) asks the server again, quietly. The same when
+/// [refreshOn] says that something changed.
+mixin _StaysFresh<T extends ConsumerStatefulWidget> on ConsumerState<T> {
+  bool _shown = true;
+  Listenable? _signal;
+
+  Listenable? get refreshOn;
+
+  /// Also when a page or sheet that lay on top is closed (home screens).
+  bool get refreshOnReturn;
+  bool get refreshOnShow;
+  Future<void> reload();
+
+  void _changed() {
+    if (mounted) reload();
+  }
+
+  void _listen() {
+    if (identical(_signal, refreshOn)) return;
+    _signal?.removeListener(_changed);
+    _signal = refreshOn?..addListener(_changed);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _listen();
+    if (!refreshOnShow) return;
+    final shown = Visibility.of(context) && (!refreshOnReturn || (ModalRoute.isCurrentOf(context) ?? true));
+    final again = shown && !_shown;
+    _shown = shown;
+    if (again) WidgetsBinding.instance.addPostFrameCallback((_) => _changed());
+  }
+
+  @override
+  void didUpdateWidget(T oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _listen();
+  }
+
+  @override
+  void dispose() {
+    _signal?.removeListener(_changed);
+    super.dispose();
+  }
+}
+
 /// Loads one API resource. Paints the last saved answer instantly, then
 /// replaces it with the fresh one. The [builder] must return a scrollable
 /// (e.g. ListView) so pull-to-refresh works.
@@ -21,6 +69,9 @@ class ResourceView extends ConsumerStatefulWidget {
     this.loadingBuilder,
     this.errorBuilder,
     this.showSavedStrip = true,
+    this.refreshOn,
+    this.refreshOnReturn = false,
+    this.refreshOnShow = true,
   });
   final String path;
   final Map<String, dynamic>? query;
@@ -36,11 +87,27 @@ class ResourceView extends ConsumerStatefulWidget {
   /// check `data.fromCache`).
   final bool showSavedStrip;
 
+  /// Loads again whenever this notifies (e.g. `AppActions.moneyMoved`).
+  final Listenable? refreshOn;
+
+  /// Loads again when the page that lay on top of this one is closed.
+  final bool refreshOnReturn;
+
+  /// Loads again when its tab is chosen again. `false` for a page with a form (typed words stay).
+  final bool refreshOnShow;
+
   @override
   ConsumerState<ResourceView> createState() => ResourceViewState();
 }
 
-class ResourceViewState extends ConsumerState<ResourceView> {
+class ResourceViewState extends ConsumerState<ResourceView> with _StaysFresh<ResourceView> {
+  @override
+  Listenable? get refreshOn => widget.refreshOn;
+  @override
+  bool get refreshOnReturn => widget.refreshOnReturn;
+  @override
+  bool get refreshOnShow => widget.refreshOnShow;
+
   Cached? _data;
   Object? _error;
   int _seq = 0;
@@ -61,6 +128,7 @@ class ResourceViewState extends ConsumerState<ResourceView> {
     }
   }
 
+  @override
   Future<void> reload() async {
     final seq = ++_seq;
     try {
@@ -113,10 +181,14 @@ class PagedList extends ConsumerStatefulWidget {
     this.emptyBuilder,
     this.groupHeader,
     this.headerBuilder,
+    this.refreshOn,
   });
 
   final String path;
   final Map<String, dynamic>? query;
+
+  /// Loads the first page again whenever this notifies (e.g. `AppActions.moneyMoved`).
+  final Listenable? refreshOn;
   final List<String> hints;
   final ItemBuilder itemBuilder;
   final String? emptyMessage;
@@ -145,7 +217,14 @@ class PagedList extends ConsumerStatefulWidget {
   ConsumerState<PagedList> createState() => PagedListState();
 }
 
-class PagedListState extends ConsumerState<PagedList> {
+class PagedListState extends ConsumerState<PagedList> with _StaysFresh<PagedList> {
+  @override
+  Listenable? get refreshOn => widget.refreshOn;
+  @override
+  bool get refreshOnReturn => false;
+  @override
+  bool get refreshOnShow => true;
+
   final _items = <Json>[];
   final _scroll = ScrollController();
   Object? _error;
@@ -192,6 +271,7 @@ class PagedListState extends ConsumerState<PagedList> {
     if (_hasMore && !_loading && _scroll.position.extentAfter < 400) _load(_page + 1);
   }
 
+  @override
   Future<void> reload() => _load(1);
 
   Future<void> _load(int page) async {

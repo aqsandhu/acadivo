@@ -11,6 +11,7 @@ import '../../models/user.dart';
 import '../../core/school_day.dart';
 import '../attendance/mark_attendance.dart';
 import '../auth/auth_controller.dart';
+import '../../services/app_actions.dart';
 import '../cash/cash_common.dart';
 import '../cash/cash_home.dart';
 import '../cash/cash_office.dart';
@@ -178,6 +179,7 @@ class _HomeResource extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ResourceView(
         path: path,
+        refreshOnReturn: true,
         showSavedStrip: false,
         loadingBuilder: (_) => HomeScroll(user: user, subtitle: subtitle, children: const [SizedBox(height: 14), SkeletonHome()]),
         errorBuilder: (_, e, retry) => HomeScroll(
@@ -261,6 +263,8 @@ class _CashierDashboard extends ConsumerWidget {
     return ResourceView(
       key: view,
       path: ApiConstants.cashDashboard,
+      refreshOnReturn: true,
+      refreshOn: AppActions.moneyMoved,
       showSavedStrip: false,
       loadingBuilder: (_) => HomeScroll(user: user, subtitle: subtitle, children: const [SizedBox(height: 14), SkeletonHome()]),
       errorBuilder: (_, e, retry) => HomeScroll(user: user, subtitle: subtitle, children: [SizedBox(height: 360, child: ErrorState(error: e, onRetry: retry))]),

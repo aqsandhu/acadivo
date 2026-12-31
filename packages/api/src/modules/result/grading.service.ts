@@ -21,7 +21,7 @@ export interface SchemeInput {
 
 function check(grades: GradeBand[], passPercentage?: number) {
   const err = validateBands(grades);
-  if (err) throw new ApiError("Invalid grade bands", 400, true, "INVALID_GRADE_BANDS", { grades: [err] });
+  if (err) throw new ApiError(err, 400, true, "INVALID_GRADE_BANDS", { grades: [err] }); // the sentence itself: the screen shows only `message`
   if (passPercentage !== undefined && (passPercentage < 0 || passPercentage > 100)) throw ApiError.badRequest("passPercentage must be 0-100", "INVALID_PASS_PERCENTAGE");
 }
 

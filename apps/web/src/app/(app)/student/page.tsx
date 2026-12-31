@@ -16,6 +16,7 @@ import {
   Trophy,
   Video,
   Wallet,
+  Sun,
 } from "lucide-react";
 import { downloadFile } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
@@ -24,7 +25,7 @@ import { asList, fullName, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { ltrIsolate, useFormat } from "@/lib/i18n/format";
-import { restDayToday } from "@/lib/school-day";
+import { dayAtNoon, restDayToday } from "@/lib/school-day";
 import { cn } from "@/lib/utils";
 import { ProgressRing } from "@/components/charts/charts";
 import { Hero } from "@/components/feature/Hero";
@@ -67,7 +68,8 @@ export default function StudentDashboard() {
   const q = useApi<Rec>(E.student.dashboard);
   const d = q.data;
   const loading = q.initialLoading;
-  const today = asList<Rec>(d?.today?.classes);
+  // A holiday or the weekly day off: no periods are listed as if they ran (O35).
+  const today = restDayToday(d) ? [] : asList<Rec>(d?.today?.classes);
   const upcoming = asList<Rec>(d?.homework?.upcoming);
   const marks = asList<Rec>(d?.recentMarks);
   const reports = asList<Rec>(d?.reports);
@@ -153,6 +155,16 @@ export default function StudentDashboard() {
             {loading ? (
               <div className="surface p-4">
                 <ListSkeleton rows={2} />
+              </div>
+            ) : restDay ? (
+              <div className="surface flex items-center gap-3 border-area-marigold/30 bg-area-marigold/[.06] p-4" role="status" data-testid="no-school-today">
+                <AreaIcon area="marigold" size={42}>
+                  <Sun />
+                </AreaIcon>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{restDay.holidayName ? t("family.home.holidayToday", { name: shown.holiday(restDay.holidayName) }) : t("family.home.noSchoolToday")}</span>
+                  {restDay.nextSchoolDay && <span className="block text-[13px] text-muted-foreground">{t("family.home.noSchoolTodayHint", { day: f.longDay(dayAtNoon(restDay.nextSchoolDay)) })}</span>}
+                </span>
               </div>
             ) : today.length === 0 ? (
               <Link href="/student/timetable" className="surface flex items-center gap-3 p-4 transition-colors hover:bg-muted/40">
@@ -290,11 +302,15 @@ export default function StudentDashboard() {
                     </Link>
                   )}
                   {marks.length > 0 && (
-                    <ul className="space-y-3">
-                      {marks.slice(0, 5).map((m) => (
-                        <SubjectBar key={String(m.id)} name={shown.subject(pickStr(m, "subject.name"))} got={m.obtainedMarks} total={m.totalMarks} grade={m.grade} />
-                      ))}
-                    </ul>
+                    <div>
+                      {/* These are the newest single papers of any test, not the subjects of the result above. */}
+                      <h3 className="mb-2.5 text-sm font-semibold text-muted-foreground">{t("family.sdash.recentMarks")}</h3>
+                      <ul className="space-y-3">
+                        {marks.slice(0, 5).map((m) => (
+                          <SubjectBar key={String(m.id)} name={shown.subject(pickStr(m, "subject.name"))} got={m.obtainedMarks} total={m.totalMarks} grade={m.grade} sub={m.examType ? tx(`enums.examType.${m.examType}`) : undefined} />
+                        ))}
+                      </ul>
+                    </div>
                   )}
                 </div>
               )}

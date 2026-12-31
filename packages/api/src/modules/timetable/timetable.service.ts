@@ -8,6 +8,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
+import { logger } from "../../utils/logger";
 import {
   Actor,
   assertClassSection,
@@ -21,7 +22,9 @@ import {
   scopedStudentIds,
 } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
-import { tpl, NotificationTemplateKey } from "../../i18n/notificationTemplates";
+import { tpl, renderTemplate, NotificationTemplateKey } from "../../i18n/notificationTemplates";
+import { normalizeLang } from "../../i18n/lang";
+import { dataWithTemplate } from "../../services/notification.service";
 
 export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -183,6 +186,9 @@ function throwClashes(found: Array<{ index: number; clashes: Clash[] }>) {
 
 // ── Notifications ──
 
+/** Changes for the same class(es) within this time reach a person as ONE unread notice (O2). */
+export const TIMETABLE_NOTICE_WINDOW_MS = 30 * 60 * 1000;
+
 async function notifyChange(actor: Actor, sections: Array<{ classId: string; sectionId: string }>, teacherIds: string[], change: { key: NotificationTemplateKey; params: Record<string, unknown> }) {
   const uniqSections = [...new Map(sections.map((s) => [s.sectionId, s])).values()];
   const studentIds: string[] = [];
@@ -190,14 +196,58 @@ async function notifyChange(actor: Actor, sections: Array<{ classId: string; sec
   const parentIds = await getParentUserIds(actor.tenantId, studentIds);
   const names = await prisma.section.findMany({ where: { id: { in: uniqSections.map((s) => s.sectionId) } }, select: { name: true, class: { select: { name: true } } } });
   const label = names.map((n) => `${n.class.name}-${n.name}`).join(", ");
-  return academicNotify({
+  const userIds = [...new Set([...teacherIds, ...studentIds, ...parentIds])].filter(Boolean);
+  const sectionIds = uniqSections.map((s) => s.sectionId).sort();
+  const sectionKey = sectionIds.join(",");
+
+  // Building a timetable is many small saves. Whoever still has an unread "Timetable updated" for
+  // the same class from the last half hour gets that one refreshed (new time, "n changes") instead
+  // of one more notice per period.
+  const refreshed = new Set<string>();
+  try {
+    const recent = await prisma.notification.findMany({
+      where: { tenantId: actor.tenantId, userId: { in: userIds }, type: "TIMETABLE_CHANGE", isRead: false, isDeleted: false, createdAt: { gte: new Date(Date.now() - TIMETABLE_NOTICE_WINDOW_MS) } },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, userId: true, data: true },
+    });
+    const langs = new Map<string, string | null>();
+    if (recent.length) {
+      for (const u of await prisma.user.findMany({ where: { id: { in: [...new Set(recent.map((r) => r.userId))] } }, select: { id: true, language: true } })) langs.set(u.id, u.language);
+    }
+    for (const n of recent) {
+      if (refreshed.has(n.userId)) continue;
+      const d = (n.data ?? {}) as Record<string, unknown>;
+      const ids = Array.isArray(d.sectionIds) ? (d.sectionIds as unknown[]).map(String).sort().join(",") : "";
+      if (d.kind !== "timetable" || ids !== sectionKey) continue;
+      const count = (typeof d.changes === "number" && d.changes > 0 ? d.changes : 1) + 1;
+      const template = tpl("timetable.changedSeveral", { sections: label, count });
+      const text = renderTemplate(template, normalizeLang(langs.get(n.userId)));
+      await prisma.notification.update({
+        where: { id: n.id },
+        data: {
+          title: text.title,
+          body: text.body,
+          createdAt: new Date(),
+          senderId: actor.userId,
+          data: JSON.parse(JSON.stringify(dataWithTemplate({ kind: "timetable", sectionIds, changes: count }, template))),
+        },
+      });
+      refreshed.add(n.userId);
+    }
+  } catch (err: any) {
+    logger.error(`[timetable] could not refresh the unread notice: ${err?.message}`);
+  }
+
+  const fresh = userIds.filter((id) => !refreshed.has(id));
+  const sent = await academicNotify({
     tenantId: actor.tenantId,
-    userIds: [...new Set([...teacherIds, ...studentIds, ...parentIds])],
+    userIds: fresh,
     template: tpl(change.key, { sections: label, ...change.params }),
     type: "TIMETABLE_CHANGE",
     senderId: actor.userId,
-    data: { kind: "timetable", sectionIds: uniqSections.map((s) => s.sectionId) },
+    data: { kind: "timetable", sectionIds, changes: 1 },
   });
+  return sent + refreshed.size;
 }
 
 // ── Write ──

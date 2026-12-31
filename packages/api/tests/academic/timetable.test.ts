@@ -181,6 +181,8 @@ describe("Timetable — views", () => {
 
 describe("Timetable — update & delete notify affected people", () => {
   it("moving a period to another teacher notifies old and new teacher", async () => {
+    // Everybody has read the earlier notices (an unread one of the last half hour would be refreshed instead: O2).
+    await prisma.notification.updateMany({ where: { tenantId: sc.tenantId, type: "TIMETABLE_CHANGE" }, data: { isRead: true } });
     const before = (await notificationsFor(sc.classTeacher.id)).length;
     const res = await request(app).put(`/api/v1/timetable/${mondayP1}`).set(auth(sc.admin)).send({ teacherId: sc.classTeacher.id, startTime: "10:00", endTime: "10:40", periodNumber: 4 });
     expect(res.status).toBe(200);
@@ -198,5 +200,35 @@ describe("Timetable — update & delete notify affected people", () => {
     // slot is free again
     const again = await request(app).post("/api/v1/timetable").set(auth(sc.admin)).send(entry(sc, { periodNumber: 4, startTime: "10:00", endTime: "10:40" }));
     expect(again.status).toBe(201);
+  });
+});
+
+describe("Timetable — many changes in one sitting are one notice per person and class (O2)", () => {
+  it("refreshes the unread notice of the last 30 minutes instead of adding one per period", async () => {
+    const school = await makeSchool();
+    const count = async (userId: string) => (await notificationsFor(userId)).filter((n) => n.type === "TIMETABLE_CHANGE");
+    const add = (period: number, start: string, end: string) =>
+      request(app).post("/api/v1/timetable").set(auth(school.admin)).send({ ...entry(school), periodNumber: period, startTime: start, endTime: end });
+
+    expect((await add(1, "08:00", "08:40")).status).toBe(201);
+    expect((await add(2, "08:40", "09:20")).status).toBe(201);
+    expect((await add(3, "09:20", "10:00")).status).toBe(201);
+    for (const u of [school.mathTeacher, school.s1, school.parent1]) {
+      const list = await count(u.id);
+      expect(list).toHaveLength(1);
+      expect(list[0].body).toContain("3 changes");
+      expect((list[0].data as any).changes).toBe(3);
+      expect((list[0].data as any).templateKey).toBe("timetable.changedSeveral");
+    }
+
+    // Once read (or older than half an hour), the next change is a new notice again.
+    await prisma.notification.updateMany({ where: { userId: school.s1.id }, data: { isRead: true } });
+    await prisma.notification.updateMany({ where: { userId: school.parent1.id }, data: { createdAt: new Date(Date.now() - 31 * 60 * 1000) } });
+    expect((await add(4, "10:00", "10:40")).status).toBe(201);
+    expect(await count(school.s1.id)).toHaveLength(2);
+    expect(await count(school.parent1.id)).toHaveLength(2);
+    const teacher = await count(school.mathTeacher.id);
+    expect(teacher).toHaveLength(1);
+    expect(teacher[0].body).toContain("4 changes");
   });
 });

@@ -166,7 +166,8 @@ export interface ReceiptData {
   receivedBy?: string | null;
 }
 
-const rupees = (n: number) => `Rs. ${n.toLocaleString("en-PK", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+/** "Rs. 5,000", and with paisa always two digits: "Rs. 500.50". */
+const rupees = (n: number) => `Rs. ${n.toLocaleString("en-PK", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 const pkDateTime = new Intl.DateTimeFormat("en-GB", { timeZone: SCHOOL_TIMEZONE, day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 const CASH_SOURCE_LABEL: Record<string, string> = {
@@ -191,7 +192,7 @@ export function renderCashClosingPdf({ school, session: d }: CashClosingData, lo
     header(doc, school, d.closedAt ? "Cash Closing Slip" : "Cash Drawer (still open)", logo);
     kv(doc, [
       ["Drawer", d.number],
-      ["Status", d.status],
+      ["Status", { OPEN: "Open", CLOSED: "Closed, not confirmed yet", CONFIRMED: "Confirmed by the office" }[d.status] ?? d.status],
       ["Cashier", d.cashier.name],
       ["ID", d.cashier.uniqueId],
       ["Opened", pkDateTime.format(d.openedAt)],
@@ -266,8 +267,10 @@ export function renderPlanReceiptPdf(r: PlanReceiptData): Promise<Buffer> {
   });
 }
 
+const FEE_STATUS_WORD: Record<string, string> = { UNPAID: "Not paid", PARTIAL: "Partly paid", OVERDUE: "Partly paid, late", PAID: "Fully paid", WAIVED: "Waived" };
+
 export function renderReceiptPdf(r: ReceiptData, logo?: Buffer | null): Promise<Buffer> {
-  const pkr = (n: number) => `Rs. ${n.toLocaleString("en-PK", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+  const pkr = rupees;
   return toBuffer((doc) => {
     header(doc, r.school, "Fee Receipt", logo);
     kv(doc, [
@@ -292,7 +295,7 @@ export function renderReceiptPdf(r: ReceiptData, logo?: Buffer | null): Promise<
       ["Fee payable (after discounts/fines)", pkr(r.feeTotal)],
       ["Paid to date", pkr(r.paidToDate)],
       ["Balance", pkr(r.balance)],
-      ["Status", r.status],
+      ["Status", FEE_STATUS_WORD[r.status] ?? r.status],
     ]);
     if (r.receivedBy) doc.text(`Received by: ${r.receivedBy}`);
     doc.moveDown(1).fontSize(8).fillColor("#64748b").text("This is a computer-generated receipt from Acadivo.", { align: "center" });

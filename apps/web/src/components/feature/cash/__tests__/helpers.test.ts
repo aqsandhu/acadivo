@@ -75,11 +75,14 @@ describe("cashier account form", () => {
 });
 
 describe("receipts and bills", () => {
-  const r = (over: Partial<CashReceipt>): CashReceipt => ({ id: "p1", source: "FEE", receiptNumber: "RCP-1", paidAt: "2026-12-31T05:00:00Z", amount: 5000, method: "CASH", status: "COMPLETED", payer: { name: "Ali", uniqueId: "STD-1" }, detail: null, receivedBy: null, reversal: null, ...over });
-  it("only a completed fee or plan receipt without a live request can be taken back", () => {
+  const r = (over: Partial<CashReceipt>): CashReceipt => ({ id: "p1", source: "FEE", receiptNumber: "RCP-1", paidAt: "2026-12-31T05:00:00Z", amount: 5000, method: "CASH", status: "COMPLETED", payer: { name: "Ali", uniqueId: "STD-1" }, detail: null, receivedBy: { id: "c1", name: "Bilal" }, reversal: null, ...over });
+  it("a completed fee, plan or canteen receipt without a live request can be taken back", () => {
     expect(canTakeBack(r({}))).toBe(true);
     expect(canTakeBack(r({ source: "PLAN_PAYMENT" }))).toBe(true);
-    expect(canTakeBack(r({ source: "CANTEEN_TOPUP" }))).toBe(false);
+    expect(canTakeBack(r({ source: "CANTEEN_TOPUP" }))).toBe(true);
+    expect(canTakeBack(r({ source: "LIBRARY_FINE" }))).toBe(false);
+    // Paid online: nobody received it, the payment company refunds it.
+    expect(canTakeBack(r({ receivedBy: null }))).toBe(false);
     expect(canTakeBack(r({ reversal: { id: "x", status: "PENDING" } }))).toBe(false);
     expect(canTakeBack(r({ reversal: { id: "x", status: "REJECTED" } }))).toBe(true);
     expect(canTakeBack(r({ status: "REVERSED", reversal: { id: "x", status: "APPROVED" } }))).toBe(false);

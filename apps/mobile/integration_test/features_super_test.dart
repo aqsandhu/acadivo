@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/e2e.dart';
+import 'support/phone_parts.dart';
 
 const _r = 'super admin';
 const _f = 'features_super';
@@ -38,6 +39,7 @@ void superTests() {
       await t.loaded();
       await tapChip(t, 'Suspended');
       await t.loaded();
+      await t.waitText(tr('No schools found'));
       expect(t.sees('Allama Iqbal Public School'), isFalse, reason: 'no school is suspended');
       await tapChip(t, 'Active');
       await t.loaded();
@@ -137,11 +139,13 @@ void superTests() {
       await t.type(t.field(tr('Reference or school')), ref);
       await t.loaded();
       await t.waitText(ref);
-      expect(t.sees('JC-LHR001-202612-01'), isFalse);
+      final demo = rowsOf(await (await apiAs(ids['super']!)).get<dynamic>(ApiConstants.superPayments, queryParameters: {'q': 'JC-LHR001', 'limit': 5}));
+      final demoRef = RegExp(r'JC-LHR001-\d{6}-01').firstMatch('$demo')!.group(0)!; // named after the month of the demo data
+      expect(t.sees(demoRef), isFalse);
       await t.type(t.field(tr('Reference or school')), '');
       await tapChip(t, 'Student AI');
       await t.loaded();
-      await t.waitText('JC-LHR001-202612-01');
+      await t.waitText(demoRef);
       expect(t.sees(ref), isFalse, reason: 'a school payment is not under Student AI');
       await tapChip(t, 'School plan');
       await t.loaded();
@@ -297,7 +301,32 @@ void superTests() {
       expect(feed.any((a) => jsonHas(a, ad)), isTrue);
     });
 
-    await step(t, _r, 'Advertisements > New ad > picture', 'picks a picture from the phone for the ad', () async {}, skip: byHand);
+    await step(t, _r, 'Advertisements > New ad > picture', '"Add a picture" > Photo (handed over by a stand-in for the phone\'s gallery): it is shown with a cross to remove it, removed, added again; the ad is published with it: a parent\'s Offers has the ad with the picture, and the picture loads', () async {
+      await usePhoneParts(t);
+      final title = 'E2E picture ad $stamp';
+      await openFeature(t, 'ads');
+      await t.waitFor(find.byKey(const Key('ads-banner')));
+      await t.tapKey('ad-new');
+      await fill(t, 'Title', title);
+      await fill(t, 'Description', 'With a picture.');
+      await t.hideKeyboard();
+      await choose(t, 'role', 'PARENT');
+      Future<void> add() async {
+        await t.scrollTo(find.byKey(const Key('ad-image-pick')));
+        await t.tapKey('ad-image-pick');
+        await t.tapKey('pick-photo', after: 2000);
+        await t.waitFor(find.byKey(const Key('ad-image-preview')), seconds: 30);
+      }
+
+      await add();
+      await t.tapOn(find.byTooltip(tr('Remove')));
+      expect(find.byKey(const Key('ad-image-preview')), findsNothing);
+      await add();
+      await submitForm(t);
+      expect(await t.toast(), tr('Advertisement saved'));
+      final seen = (await serverRows(ids['parent']!, ApiConstants.adFeed)).firstWhere((a) => jsonHas(a, title));
+      expect(await sizeAt('${seen['imageUrl']}'), greaterThan(100), reason: 'the picture of the ad is at ${seen['imageUrl']}');
+    });
 
     await step(t, _r, 'Platform analytics', 'opens; schools, people by role, cities and activity are drawn', () async {
       await openFeature(t, 'analytics');

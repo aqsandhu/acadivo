@@ -16,6 +16,7 @@ import {
   Download,
   FilePlus2,
   FileText,
+  GraduationCap,
   Handshake,
   Megaphone,
   MessageCircle,
@@ -89,11 +90,15 @@ export default function ParentDashboard() {
   const notices = asList<Rec>(d?.announcements);
   const current = kids.find((k) => String(k.id) === picked?.id) ?? kids[0];
   const currentId = current ? String(current.id) : null;
+  // A child who graduated or left (moved to the alumni network): no daily school items for that child (V19).
+  const hasLeft = (k?: Rec) => !!k && (k.leftSchool === "GRADUATED" || k.leftSchool === "LEFT");
+  const currentLeft = hasLeft(current);
+  const dailyId = currentLeft ? null : currentId;
 
   // The next homework and the next parent-teacher day of the child on screen (both optional).
-  const nextHw = asList<Rec>(useApi<unknown>(currentId ? E.parent.childHomework(currentId) : null, { status: "pending", page: 1, limit: 3 }).data);
-  const ptmDay = asList<Rec>(useApi<Rec[]>(currentId ? E.ptm.events : null, { when: "upcoming" }).data)[0];
-  const ptmTeachers = asList<Rec>(useApi<Rec[]>(currentId && ptmDay ? E.ptm.teachers : null, { studentId: currentId ?? undefined }).data);
+  const nextHw = asList<Rec>(useApi<unknown>(dailyId ? E.parent.childHomework(dailyId) : null, { status: "pending", page: 1, limit: 3 }).data);
+  const ptmDay = asList<Rec>(useApi<Rec[]>(dailyId ? E.ptm.events : null, { when: "upcoming" }).data)[0];
+  const ptmTeachers = asList<Rec>(useApi<Rec[]>(dailyId && ptmDay ? E.ptm.teachers : null, { studentId: dailyId ?? undefined }).data);
   const booking = ptmTeachers.find((x) => x.activeBooking)?.activeBooking as Rec | undefined;
   const canBook = !!ptmDay && !booking && ptmTeachers.some((x) => num(x.openSlots) > 0);
 
@@ -120,8 +125,8 @@ export default function ParentDashboard() {
     } else if (due > 0 && nextDueIn != null && nextDueIn <= 7) {
       needs.push({ key: `fee-${id}`, area: "marigold", icon: <Wallet />, title: t("family.home.needFeeDue", { name, amount: f.money(due) }), hint: t("family.due.on", { date: f.dayMonth(nextDue?.dueDate) }), href: `/parent/fees?child=${id}&pay=1`, action: t("family.home.pay") });
     }
-    const hwLate = pickNum(s, "homework.overdue");
-    const hwTodo = pickNum(s, "homework.pending");
+    const hwLate = hasLeft(k) ? 0 : pickNum(s, "homework.overdue");
+    const hwTodo = hasLeft(k) ? 0 : pickNum(s, "homework.pending");
     if (hwLate > 0) {
       needs.push({ key: `hwl-${id}`, area: "sky", icon: <BookOpenCheck />, title: t("family.home.needHwLate", { name, n: f.number(hwLate) }), hint: t("family.home.needHwLateHint"), href: `/parent/homework?child=${id}` });
     } else if (hwTodo > 0) {
@@ -177,6 +182,24 @@ export default function ParentDashboard() {
           <ChildSwitcher className="mb-0" />
           {/* Phone: child, what needs you, the daily jobs, then the rest. Wide: the card beside the to-do list, jobs below. */}
           <div className="stagger grid gap-6 lg:grid-cols-5 lg:items-start">
+            {currentLeft ? (
+              <section className="surface overflow-hidden lg:col-span-3 lg:col-start-1 lg:row-start-1" aria-label={fullName(current)} data-testid="child-graduated">
+                <div className="flex items-center gap-3.5 bg-gradient-to-br from-area-violet/[.10] to-transparent px-4 pb-4 pt-5 sm:px-5">
+                  <Avatar name={fullName(current)} src={current.avatar as string | undefined} size={60} className="ring-[3px] ring-card" />
+                  <div className="min-w-0 flex-1">
+                    <h2 className="font-display truncate text-xl font-semibold leading-tight">
+                      <bdi>{fullName(current)}</bdi>
+                    </h2>
+                    <p className="mt-1">
+                      <Badge tone="primary">
+                        <GraduationCap className="h-3.5 w-3.5" aria-hidden /> {current.leftSchool === "GRADUATED" ? t("family.home.graduated") : t("family.home.leftSchool")}
+                      </Badge>
+                    </p>
+                  </div>
+                </div>
+                <p className="px-4 py-4 text-sm text-muted-foreground sm:px-5">{t("family.home.graduatedBody", { name: String(current.firstName ?? "") })}</p>
+              </section>
+            ) : (
             <ChildCard
               restDay={restDayToday(q.data)}
               key={String(current.id)}
@@ -188,6 +211,7 @@ export default function ParentDashboard() {
               familyDue={kids.length > 1 ? pickNum(d, "totals.feesOutstanding") : 0}
               feeInNeeds={needs.some((n) => n.key === `fee-${current.id}`)}
             />
+            )}
             <div className="min-w-0 space-y-6 max-lg:order-1 lg:col-span-2 lg:col-start-4 lg:row-span-2 lg:row-start-1">
               <NeedsYou items={needs} allDone={t("family.home.allDone")} />
               <TodayCards base="/parent" role="PARENT" className="grid-cols-1" />
@@ -197,6 +221,13 @@ export default function ParentDashboard() {
               <h2 id="daily-jobs" className="mb-3 text-base font-semibold">
                 {t("dash.dailyJobs")}
               </h2>
+              {currentLeft ? (
+                <TileGrid className="sm:grid-cols-3">
+                  <ActionTile area="violet" icon={<Trophy />} label={t("nav.results")} href="/parent/results" />
+                  <ActionTile area="marigold" icon={<Wallet />} label={t("nav.fees")} href="/parent/fees" />
+                  <ActionTile area="violet" icon={<FileText />} label={t("nav.reports")} href="/parent/reports" />
+                </TileGrid>
+              ) : (
               <TileGrid className="sm:grid-cols-5 xl:grid-cols-9">
                 <ActionTile area="leaf" icon={<CalendarCheck />} label={t("nav.attendance")} href="/parent/attendance" />
                 <ActionTile area="sky" icon={<BookOpenCheck />} label={t("nav.homework")} href="/parent/homework" count={pickNum(current.stats as Rec, "homework.overdue") || undefined} />
@@ -208,6 +239,7 @@ export default function ParentDashboard() {
                 <ActionTile area="slate" icon={<UserCog />} label={t("nav.teachers")} href="/parent/teachers" />
                 <ActionTile area="violet" icon={<FilePlus2 />} label={t("family.home.askReport")} href="/parent/reports?ask=1" testId="tile-ask-report" />
               </TileGrid>
+              )}
             </section>
 
           </div>

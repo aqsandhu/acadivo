@@ -10,7 +10,7 @@ import { prisma } from "../../lib/prisma";
 import { PLATFORM_TENANT_CODE } from "./platform.constants";
 import { NOT_PLATFORM } from "./platform.helpers";
 import type { AnalyticsQuery } from "./super-admin.validator";
-import { schoolDayBounds } from "../academic-common/dates";
+import { SCHOOL_TIMEZONE, schoolDayBounds } from "../academic-common/dates";
 
 const DAY = 86400000;
 
@@ -40,7 +40,7 @@ export async function getDashboard() {
     prisma.tenant.groupBy({ by: ["status"], where: tenantWhere, _count: { _all: true } }),
     prisma.user.count({ where: userWhere }),
     prisma.user.groupBy({ by: ["role"], where: userWhere, _count: { _all: true } }),
-    prisma.user.count({ where: { ...userWhere, lastLoginAt: { gte: new Date(now - DAY) } } }),
+    prisma.user.count({ where: { ...userWhere, lastLoginAt: { gte: startOfDay } } }),
     prisma.user.count({ where: { ...userWhere, lastLoginAt: { gte: new Date(now - 30 * DAY) } } }),
     prisma.message.count({ where: { createdAt: { gte: startOfDay } } }),
     prisma.notification.count({ where: { createdAt: { gte: startOfDay } } }),
@@ -96,10 +96,11 @@ async function series(table: "Tenant" | "User" | "Message" | "Notification", uni
         : Prisma.empty;
   const notExcluded =
     excluded.length && table !== "Tenant" ? Prisma.sql`AND "tenantId" NOT IN (${Prisma.join(excluded)})` : Prisma.empty;
+  // createdAt is stored in UTC: group by the school's calendar (1 January, 2 am in Pakistan is still 31 December in UTC).
   const rows = await prisma.$queryRaw<Array<{ bucket: Date; count: number }>>(Prisma.sql`
-    SELECT date_trunc(${unit}, "createdAt") AS bucket, COUNT(*)::int AS count
+    SELECT date_trunc(${unit}, "createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${SCHOOL_TIMEZONE}::text) AS bucket, COUNT(*)::int AS count
     FROM ${Prisma.raw(`"${table}"`)}
-    WHERE "createdAt" >= ${from} AND "createdAt" <= ${to} ${extra} ${notExcluded}
+    WHERE "createdAt" >= ${from} AND "createdAt" <= ${to} AND "isDeleted" = false ${extra} ${notExcluded}
     GROUP BY 1 ORDER BY 1`);
   return rows.map((r) => ({ date: r.bucket.toISOString().slice(0, 10), count: Number(r.count) }));
 }
@@ -111,6 +112,7 @@ export async function getAnalytics(q: AnalyticsQuery) {
   const tenantWhere: Prisma.TenantWhereInput = { ...NOT_PLATFORM, isDeleted: false };
   const inRange = { gte: from, lte: to };
   const now = Date.now();
+  const startOfDay = schoolDayBounds().start; // "today" = since midnight in the school time zone
 
   const [
     byStatus,
@@ -141,7 +143,7 @@ export async function getAnalytics(q: AnalyticsQuery) {
     prisma.tenant.groupBy({ by: ["subscriptionPlan"], where: tenantWhere, _count: { _all: true } }),
     prisma.user.groupBy({ by: ["role"], where: userWhere, _count: { _all: true } }),
     prisma.user.count({ where: userWhere }),
-    prisma.user.count({ where: { ...userWhere, lastLoginAt: { gte: new Date(now - DAY) } } }),
+    prisma.user.count({ where: { ...userWhere, lastLoginAt: { gte: startOfDay } } }),
     prisma.user.count({ where: { ...userWhere, lastLoginAt: { gte: new Date(now - 7 * DAY) } } }),
     prisma.user.count({ where: { ...userWhere, lastLoginAt: { gte: new Date(now - 30 * DAY) } } }),
     prisma.user.count({ where: { ...userWhere, lastLoginAt: null } }),

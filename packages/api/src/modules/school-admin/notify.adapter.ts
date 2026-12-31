@@ -27,6 +27,8 @@ export interface NotifyInput {
   senderId?: string;
   data?: Record<string, unknown>;
   sms?: boolean;
+  /** One set for a run of several calls: the same text goes to a phone number only once. */
+  smsSentTo?: Set<string>;
 }
 
 const CHUNK = 500;
@@ -50,6 +52,7 @@ export async function sendNotification(input: NotifyInput): Promise<{ delivered:
           priority: input.priority ?? "NORMAL",
           senderId: input.senderId,
           data: input.data,
+          smsSentTo: input.smsSentTo,
           channels: input.sms ? ["inApp", "push", "sms"] : ["inApp", "push"],
         });
       }

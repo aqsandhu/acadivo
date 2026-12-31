@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for "another app opens this file" when the feature tests run on a bare machine
+# (PATH="$PWD/integration_test/support/host:$PATH" flutter test …): says yes when the file is there.
+[ -s "$1" ]

@@ -71,7 +71,7 @@ export interface CashReceipt {
 export type ReversalStatus = "PENDING" | "APPROVED" | "REJECTED";
 export interface CashReversal {
   id: string;
-  kind: "FEE" | "PLAN";
+  kind: "FEE" | "PLAN" | "CANTEEN";
   paymentId: string;
   receiptNumber: string;
   amount: number;

@@ -18,7 +18,7 @@ import { ActionTile, TileGrid } from "@/components/ui/action-tile";
 import { Button } from "@/components/ui/button";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { ErrorState } from "@/components/ui/states";
-import { shown } from "@/lib/i18n/names";
+import { listComma, shown } from "@/lib/i18n/names";
 
 export default function AdminDashboard() {
   const { t } = useI18n();
@@ -44,18 +44,18 @@ export default function AdminDashboard() {
       area: "leaf",
       icon: <CalendarCheck />,
       title: t("school.dash.needMark", { n: att.notMarked.length }),
-      hint: t("school.dash.needMarkHint", { list: att.notMarked.map((s) => s.short).join("، ") }),
+      hint: t("school.dash.needMarkHint", { list: att.notMarked.map((s) => s.short).join(listComma()) }),
       href: "/admin/attendance",
       action: t("school.dash.actSee"),
     });
-  if (n("fees.pendingRecords") > 0)
+  // Late = past the due date: the same students and amount as Fees > Not paid (bills not yet due are not "late").
+  if (n("fees.lateStudents") > 0)
     needs.push({
       key: "fees",
       area: "marigold",
       icon: <Wallet />,
-      // Students, not bills (one student can have several unpaid bills).
-      title: t("school.dash.needDefaulters", { n: n("fees.pendingStudents") || n("fees.pendingRecords") }),
-      hint: t("school.dash.needDefaultersHint", { amount: f.money(n("fees.pendingAmount")) }),
+      title: t("school.dash.needDefaulters", { n: n("fees.lateStudents") }),
+      hint: t("school.dash.needDefaultersHint", { amount: f.money(n("fees.lateAmount")) }),
       href: "/admin/fees?tab=defaulters",
       action: t("school.dash.actRemind"),
     });

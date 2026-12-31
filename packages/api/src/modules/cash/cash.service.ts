@@ -295,11 +295,11 @@ async function receipts(actor: CashActor, range: Prisma.DateTimeFilter, by?: str
   } else {
     const [fees, topups, fines] = await Promise.all([
       prisma.feePayment.findMany({ where: { tenantId: t, status: { in: ["COMPLETED", "REVERSED"] }, paidAt: range, ...(by ? { receivedBy: by } : {}) }, include: { feeRecord: { select: { period: true, feeStructure: { select: { name: true } } } } }, orderBy: { paidAt: "desc" }, take }),
-      prisma.canteenWalletTxn.findMany({ where: { tenantId: t, type: "TOPUP", status: "COMPLETED", createdAt: range, ...(by ? { recordedBy: by } : {}) }, orderBy: { createdAt: "desc" }, take }),
+      prisma.canteenWalletTxn.findMany({ where: { tenantId: t, type: "TOPUP", status: { in: ["COMPLETED", "REVERSED"] }, createdAt: range, ...(by ? { recordedBy: by } : {}) }, orderBy: { createdAt: "desc" }, take }),
       prisma.libraryLoan.findMany({ where: { tenantId: t, fineStatus: "PAID", fineSettledAt: range, ...(by ? { fineSettledBy: by } : {}) }, include: { book: { select: { title: true } } }, orderBy: { fineSettledAt: "desc" }, take }),
     ]);
     for (const p of fees) out.push({ id: p.id, source: "FEE", receiptNumber: p.receiptNumber, paidAt: p.paidAt ?? p.createdAt, amount: num(p.amount), method: p.method, status: p.status, detail: [p.feeRecord.feeStructure.name, p.feeRecord.period].filter(Boolean).join(" · "), payerId: p.studentId, by: p.receivedBy });
-    for (const w of topups) out.push({ id: w.id, source: "CANTEEN_TOPUP", receiptNumber: null, paidAt: w.createdAt, amount: num(w.amount), method: w.method ?? "ONLINE", status: "COMPLETED", detail: "", payerId: w.studentId, by: w.recordedBy });
+    for (const w of topups) out.push({ id: w.id, source: "CANTEEN_TOPUP", receiptNumber: null, paidAt: w.createdAt, amount: num(w.amount), method: w.method ?? "ONLINE", status: w.status, detail: "", payerId: w.studentId, by: w.recordedBy });
     for (const l of fines) out.push({ id: l.id, source: "LIBRARY_FINE", receiptNumber: null, paidAt: l.fineSettledAt!, amount: num(l.fineAmount), method: "CASH", status: "COMPLETED", detail: l.book.title, payerId: l.borrowerId, by: l.fineSettledBy });
   }
   const [names, reversals] = await Promise.all([people(out.flatMap((r) => [r.payerId, r.by])), activeReversals(out.map((r) => r.id))]);

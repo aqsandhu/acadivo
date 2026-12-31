@@ -42,6 +42,8 @@ export interface FineRow {
 /** How a canteen top-up may be paid at the counter. */
 export const TOPUP_METHODS = ["CASH", "BANK_TRANSFER", "JAZZCASH", "EASYPAYSA"];
 const QUICK = [100, 200, 500, 1000];
+/** The most one top-up may be (the API says the same). */
+export const TOPUP_MAX = 50_000;
 
 export function CashierOther() {
   return (
@@ -149,7 +151,8 @@ function TopUpModal({ wallet: w, drawerOpen, onClose }: { wallet: WalletRow; dra
   const amount = parseAmount(amountText);
   const cash = method === "CASH";
   const needsDrawer = cash && !drawerOpen;
-  const errors = { amount: amount <= 0 ? t("cash.entry.needAmount") : undefined, reference: !cash && !reference.trim() ? t("cash.collect.needReference") : undefined };
+  const [checking, setChecking] = useState(false);
+  const errors = { amount: amount <= 0 ? t("cash.entry.needAmount") : amount > TOPUP_MAX ? t("cash.other.tooMuch", { amount: f.money(TOPUP_MAX) }) : undefined, reference: !cash && !reference.trim() ? t("cash.collect.needReference") : undefined };
   const m = useMutation(() => api.post<{ transactionId: string; balance: number }>(CASH.topup(w.studentId), { amount, method, ...(cash ? {} : { reference: reference.trim() }) }), {
     onSuccess: ({ data }) => {
       refreshCash();
@@ -164,8 +167,31 @@ function TopUpModal({ wallet: w, drawerOpen, onClose }: { wallet: WalletRow; dra
     setTouched(true);
     if (errors.amount || errors.reference || m.pending) return;
     if (needsDrawer) return setOpening(true);
-    void m.run();
+    setChecking(true);
   };
+  // The same question as for a fee: one look at the amount before it is saved.
+  if (checking && !done)
+    return (
+      <Modal
+        open
+        onOpenChange={(o) => !o && !m.pending && setChecking(false)}
+        title={t("cash.other.confirmTitle")}
+        footer={
+          <>
+            <Button variant="outline" disabled={m.pending} onClick={() => setChecking(false)}>
+              {t("common.back")}
+            </Button>
+            <Button autoFocus loading={m.pending} onClick={() => !m.pending && void m.run()} data-testid="topup-confirm">
+              {t("cash.collect.take", { amount: f.money(amount) })}
+            </Button>
+          </>
+        }
+      >
+        <FormError message={m.error?.message} />
+        <p className="num-block font-display text-3xl font-semibold leading-tight">{f.money(amount)}</p>
+        <p className="mt-2 text-[15px]">{t("cash.other.confirmLine", { amount: f.money(amount), name: w.name, method: tx(`enums.payment.${method}`) })}</p>
+      </Modal>
+    );
   if (done)
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} title={t("cash.other.topUpDoneTitle")} footer={<Button autoFocus onClick={onClose}>{t("school.fees.done")}</Button>}>

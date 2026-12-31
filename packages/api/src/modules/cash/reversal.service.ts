@@ -21,22 +21,25 @@ import { takeBackCash } from "./drawer";
 type Row = Prisma.PaymentReversalGetPayload<object>;
 
 async function present(rows: Row[]) {
-  const ids = (kind: "FEE" | "PLAN") => rows.filter((r) => r.kind === kind).map((r) => r.paymentId);
-  const [fees, plans] = await Promise.all([
+  const ids = (kind: Row["kind"]) => rows.filter((r) => r.kind === kind).map((r) => r.paymentId);
+  const [fees, plans, topups] = await Promise.all([
     prisma.feePayment.findMany({ where: { id: { in: ids("FEE") } }, include: { feeRecord: { select: { period: true, feeStructure: { select: { name: true } } } } } }),
     prisma.billingPayment.findMany({ where: { id: { in: ids("PLAN") } } }),
+    prisma.canteenWalletTxn.findMany({ where: { id: { in: ids("CANTEEN") } } }),
   ]);
   const feeBy = new Map(fees.map((p) => [p.id, p]));
   const planBy = new Map(plans.map((p) => [p.id, p]));
+  const topupBy = new Map(topups.map((p) => [p.id, p]));
   const [names, schools] = await Promise.all([
-    people([...rows.flatMap((r) => [r.requestedBy, r.decidedBy]), ...fees.map((p) => p.studentId), ...plans.map((p) => p.studentId)]),
+    people([...rows.flatMap((r) => [r.requestedBy, r.decidedBy]), ...fees.map((p) => p.studentId), ...plans.map((p) => p.studentId), ...topups.map((p) => p.studentId)]),
     prisma.tenant.findMany({ where: { id: { in: plans.map((p) => p.tenantId) }, isDeleted: {} }, select: { id: true, name: true, code: true } }),
   ]);
   const schoolBy = new Map(schools.map((s) => [s.id, s]));
   return rows.map((r) => {
     const fee = feeBy.get(r.paymentId);
     const plan = planBy.get(r.paymentId);
-    const student = names.get(fee?.studentId ?? plan?.studentId ?? "");
+    const topup = topupBy.get(r.paymentId);
+    const student = names.get(fee?.studentId ?? plan?.studentId ?? topup?.studentId ?? "");
     const school = plan ? schoolBy.get(plan.tenantId) : undefined;
     return {
       id: r.id,
@@ -44,8 +47,8 @@ async function present(rows: Row[]) {
       paymentId: r.paymentId,
       receiptNumber: fee?.receiptNumber ?? plan?.receiptNumber ?? "",
       amount: num(r.amount),
-      method: fee?.method ?? plan?.method ?? "",
-      paidAt: fee?.paidAt ?? plan?.paidAt ?? r.createdAt,
+      method: fee?.method ?? plan?.method ?? topup?.method ?? "",
+      paidAt: fee?.paidAt ?? plan?.paidAt ?? topup?.createdAt ?? r.createdAt,
       payer: { name: student?.name ?? school?.name ?? "", uniqueId: student?.uniqueId ?? school?.code ?? "" },
       detail: fee ? [fee.feeRecord.feeStructure.name, fee.feeRecord.period].filter(Boolean).join(" · ") : plan?.kind === "STUDENT_AI" ? "Student AI" : plan?.tier ?? "",
       reason: r.reason,
@@ -76,15 +79,17 @@ const notFound = () => ApiError.notFound("Receipt not found", "PAYMENT_NOT_FOUND
 
 /** The payment this person may take back (or ask to): own tenant, completed, not paid online. */
 async function loadReversible(actor: CashActor, paymentId: string) {
-  let p: { status: string; amount: number; gateway: string | null; by: string | null; receiptNumber: string | null; online: boolean };
+  let p: { kind: Row["kind"]; status: string; amount: number; by: string | null; receiptNumber: string | null; online: boolean };
   if (isPlatformSide(actor.role)) {
     const row = await prisma.billingPayment.findUnique({ where: { id: paymentId } });
     if (!row) throw notFound();
-    p = { status: row.status, amount: num(row.amount), gateway: row.gateway, by: row.recordedBy, receiptNumber: row.receiptNumber, online: row.gateway !== "OFFLINE" };
+    p = { kind: "PLAN", status: row.status, amount: num(row.amount), by: row.recordedBy, receiptNumber: row.receiptNumber, online: row.gateway !== "OFFLINE" };
   } else {
     const row = await prisma.feePayment.findFirst({ where: { id: paymentId, tenantId: actor.tenantId } });
-    if (!row) throw notFound();
-    p = { status: row.status, amount: num(row.amount), gateway: row.gateway, by: row.receivedBy, receiptNumber: row.receiptNumber, online: !!row.gateway };
+    const topup = row ? null : await prisma.canteenWalletTxn.findFirst({ where: { id: paymentId, tenantId: actor.tenantId, type: "TOPUP" } });
+    if (row) p = { kind: "FEE", status: row.status, amount: num(row.amount), by: row.receivedBy, receiptNumber: row.receiptNumber, online: !!row.gateway };
+    else if (topup) p = { kind: "CANTEEN", status: topup.status, amount: num(topup.amount), by: topup.recordedBy, receiptNumber: null, online: !!topup.gateway };
+    else throw notFound();
   }
   if (isDrawerRole(actor.role) && p.by !== actor.userId) throw ApiError.forbidden("You can only ask to take back a receipt you made yourself", "NOT_OWNER");
   if (p.status === "REVERSED") throw ApiError.conflict("This receipt was already taken back", "ALREADY_REVERSED");
@@ -98,7 +103,7 @@ export async function requestReversal(actor: CashActor, input: { paymentId: stri
   let row: Row;
   try {
     row = await prisma.paymentReversal.create({
-      data: { tenantId: actor.tenantId, kind: isPlatformSide(actor.role) ? "PLAN" : "FEE", paymentId: input.paymentId, activeKey: input.paymentId, amount: payment.amount, reason: input.reason, requestedBy: actor.userId },
+      data: { tenantId: actor.tenantId, kind: payment.kind, paymentId: input.paymentId, activeKey: input.paymentId, amount: payment.amount, reason: input.reason, requestedBy: actor.userId },
     });
   } catch (err) {
     if ((err as { code?: string }).code !== "P2002") throw err;
@@ -142,7 +147,19 @@ export async function approveReversal(actor: CashActor, id: string, note: string
       const payment = await tx.feePayment.findUniqueOrThrow({ where: { id: r.paymentId } });
       const record = await unapplyPayment(tx, payment, actor.userId);
       await takeBackCash(tx, { source: "FEE", sourceId: r.paymentId, reversalId: r.id, description: payment.receiptNumber ?? "" });
-      return { payment: { receiptNumber: payment.receiptNumber, studentId: payment.studentId, feeRecordId: payment.feeRecordId }, balance: num(record.balance), tenantId: null };
+      return { payment: { receiptNumber: payment.receiptNumber, studentId: payment.studentId, feeRecordId: payment.feeRecordId }, topup: null, balance: num(record.balance), tenantId: null };
+    }
+    if (r.kind === "CANTEEN") {
+      const flipped = await tx.canteenWalletTxn.updateMany({ where: { id: r.paymentId, tenantId: actor.tenantId, type: "TOPUP", status: "COMPLETED" }, data: { status: "REVERSED" } });
+      if (flipped.count !== 1) throw already();
+      const topup = await tx.canteenWalletTxn.findUniqueOrThrow({ where: { id: r.paymentId } });
+      // Money the child has already spent cannot come out of the wallet again.
+      const taken = await tx.canteenWallet.updateMany({ where: { id: topup.walletId, balance: { gte: topup.amount } }, data: { balance: { decrement: topup.amount } } });
+      if (taken.count !== 1) throw ApiError.conflict("This top-up cannot be taken back: part of it is already spent", "TOPUP_SPENT");
+      const wallet = await tx.canteenWallet.findUniqueOrThrow({ where: { id: topup.walletId } });
+      await tx.canteenWalletTxn.create({ data: { tenantId: actor.tenantId, walletId: topup.walletId, studentId: topup.studentId, type: "ADJUSTMENT", amount: topup.amount.negated(), balanceAfter: wallet.balance, recordedBy: actor.userId, remarks: r.reason.slice(0, 190) } });
+      await takeBackCash(tx, { source: "CANTEEN_TOPUP", sourceId: r.paymentId, reversalId: r.id, description: "Canteen top-up" });
+      return { payment: null, topup: { studentId: topup.studentId }, balance: num(wallet.balance), tenantId: null };
     }
     const flipped = await tx.billingPayment.updateMany({ where: { id: r.paymentId, status: "COMPLETED" }, data: { status: "REVERSED" } });
     if (flipped.count !== 1) throw already();
@@ -150,7 +167,7 @@ export async function approveReversal(actor: CashActor, id: string, note: string
     const planRolledBack = await undoPlanPayment(tx, payment, actor.userId);
     await tx.paymentReversal.update({ where: { id }, data: { planRolledBack } });
     await takeBackCash(tx, { source: "PLAN_PAYMENT", sourceId: r.paymentId, reversalId: r.id, description: payment.receiptNumber ?? "" });
-    return { payment: null, balance: 0, tenantId: payment.tenantId };
+    return { payment: null, topup: null, balance: 0, tenantId: payment.tenantId };
   });
   if (result.tenantId) invalidateEntitlements(result.tenantId);
   const view = (await presentRows(actor, [await prisma.paymentReversal.findUniqueOrThrow({ where: { id } })]))[0];
@@ -161,6 +178,11 @@ export async function approveReversal(actor: CashActor, id: string, note: string
     const { studentId, feeRecordId, receiptNumber } = result.payment;
     const parents = await getParentsByStudent(actor.tenantId, [studentId]);
     await tell(actor, [studentId, ...(parents.get(studentId) ?? [])], tpl("fee.paymentReversed", { receipt: receiptNumber, amount: view.amount, balance: result.balance }), { kind: "fee-record", feeRecordId, studentId });
+  }
+  if (result.topup) {
+    const { studentId } = result.topup;
+    const parents = await getParentsByStudent(actor.tenantId, [studentId]);
+    await tell(actor, [studentId, ...(parents.get(studentId) ?? [])], tpl("canteen.topUpReversed", { amount: view.amount, balance: result.balance }), { kind: "canteen-wallet", studentId });
   }
   return view;
 }

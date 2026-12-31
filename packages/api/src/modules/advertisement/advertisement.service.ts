@@ -18,6 +18,7 @@ import { ApiError } from "../../utils/ApiError";
 import { deliverNotifications } from "../super-admin/platform.delivery";
 import { resolvePlatformAudience, previewAudience } from "../super-admin/broadcast.service";
 import { INCLUDING_DELETED, writeAudit } from "../super-admin/platform.helpers";
+import { SCHOOL_TIMEZONE } from "../academic-common/dates";
 import type { AdminListQuery, AdTargeting, CreateAdInput, UpdateAdInput } from "./advertisement.validator";
 
 const DAY = 86400000;
@@ -310,7 +311,7 @@ export async function getAdStats(id: string, days = 30) {
       WHERE i."adId" = ${id} AND i."isDeleted" = false
       GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 100`,
     prisma.$queryRaw<Array<{ day: Date; type: string; count: number }>>`
-      SELECT date_trunc('day', i."createdAt") AS day, i."impressionType"::text AS type, COUNT(*)::int AS count
+      SELECT date_trunc('day', i."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${SCHOOL_TIMEZONE}::text) AS day, i."impressionType"::text AS type, COUNT(*)::int AS count
       FROM "AdImpression" i
       WHERE i."adId" = ${id} AND i."isDeleted" = false AND i."createdAt" >= ${since}
       GROUP BY 1, 2 ORDER BY 1`,

@@ -373,7 +373,7 @@ describe("taking a receipt back", () => {
     expect(await screen.findByTestId("take-back-done")).toHaveTextContent("Rs 5,000 is taken back");
   });
 
-  it("a receipt with a waiting request, a reversed one or a canteen top-up offers no take-back", async () => {
+  it("a receipt with a waiting request, a reversed one or a library fine offers no take-back", async () => {
     const { unmount } = wrap(<ReceiptSheet receipt={{ ...receipt, reversal: { id: "r1", status: "PENDING" } }} mode="cashier" scope="school" onClose={() => {}} />);
     expect(await screen.findByText(/The office has not decided yet/)).toBeInTheDocument();
     expect(screen.queryByTestId("take-back")).not.toBeInTheDocument();
@@ -382,7 +382,7 @@ describe("taking a receipt back", () => {
     expect(await screen.findByText(/This receipt was taken back/)).toBeInTheDocument();
     expect(screen.queryByTestId("take-back")).not.toBeInTheDocument();
     second.unmount();
-    wrap(<ReceiptSheet receipt={{ ...receipt, source: "CANTEEN_TOPUP" }} mode="cashier" scope="school" onClose={() => {}} />);
+    wrap(<ReceiptSheet receipt={{ ...receipt, source: "LIBRARY_FINE" }} mode="cashier" scope="school" onClose={() => {}} />);
     await screen.findByTestId("receipt-sheet");
     expect(screen.queryByTestId("take-back")).not.toBeInTheDocument();
   });

@@ -90,9 +90,13 @@ class NotificationCenter extends StateNotifier<Unread> {
   /// Fires for every new notification (lists listen to refresh themselves).
   Stream<Json> get incoming => _incoming.stream;
 
+  /// Kept from [start]: the link also drops while the app itself is being closed.
+  RealtimeService? _rt;
+
   void start() {
     if (_subs.isNotEmpty) return;
     final rt = ref.read(realtimeProvider);
+    _rt = rt;
     final push = ref.read(pushProvider);
     _subs
       ..add(rt.on(SocketEvents.notificationNew).listen(_onNotification))
@@ -109,11 +113,11 @@ class NotificationCenter extends StateNotifier<Unread> {
   }
 
   void _onLink() {
-    if (ref.read(realtimeProvider).connected.value) refresh();
+    if (_rt?.connected.value ?? false) refresh();
   }
 
   void stop() {
-    ref.read(realtimeProvider).connected.removeListener(_onLink);
+    _rt?.connected.removeListener(_onLink);
     for (final s in _subs) {
       s.cancel();
     }

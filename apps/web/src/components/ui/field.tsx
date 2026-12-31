@@ -47,7 +47,18 @@ export function Field({
     if (!form) return;
     const onSubmit = () => setDismissed(null);
     form.addEventListener("submit", onSubmit, true);
-    return () => form.removeEventListener("submit", onSubmit, true);
+    // In a dialog the send button usually sits in the footer, outside the form, so no submit event
+    // reaches the form: pressing it would look dead while the same error is still true.
+    const dialog = form.closest("[role=dialog]");
+    const onPress = (e: Event) => {
+      const button = (e.target as Element | null)?.closest?.("button");
+      if (button && !form.contains(button)) setDismissed(null);
+    };
+    dialog?.addEventListener("click", onPress, true);
+    return () => {
+      form.removeEventListener("submit", onSubmit, true);
+      dialog?.removeEventListener("click", onPress, true);
+    };
   }, []);
   const hintId = hint ? `${id}-hint` : undefined;
   const errId = shownError ? `${id}-err` : undefined;

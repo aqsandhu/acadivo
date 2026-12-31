@@ -113,7 +113,11 @@ export function PlanBilling() {
     const name = tx(`enums.plan.${p.tier}`);
     const ok = await confirm({
       title: t("ai.billing.upgradeConfirm", { plan: name, price: f.money(p.priceMonthly) }),
-      body: t("ai.billing.upgradeBody"),
+      // Said before any money moves: a paid plan that still runs is not counted against the new one.
+      body:
+        info && info.tier !== "FREE" && info.tier !== p.tier && info.renewsAt && new Date(info.renewsAt) > new Date()
+          ? `${t("ai.billing.upgradeNoCredit", { current: tx(`enums.plan.${info.tier}`), date: f.date(info.renewsAt), price: f.money(p.priceMonthly) })} ${t("ai.billing.upgradeBody")}`
+          : t("ai.billing.upgradeBody"),
       confirmLabel: t("ai.billing.goToPayment"),
     });
     if (!ok) return;

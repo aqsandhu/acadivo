@@ -183,6 +183,9 @@ describe("logout and sessions", () => {
     const list = await request(app).get("/api/v1/auth/sessions").set(auth);
     expect(list.status).toBe(200);
     expect(list.body.data).toHaveLength(2);
+    // The browser's cookie says which row is the device in the person's hand.
+    const own = await request(app).get("/api/v1/auth/sessions").set(auth).set("Cookie", `acadivo_rt=${web.refreshToken}`);
+    expect(own.body.data.filter((s: { current: boolean }) => s.current).map((s: { userAgent: string }) => s.userAgent)).toEqual(["Mozilla/5.0 Chrome"]);
     const appSession = list.body.data.find((s: { userAgent: string }) => s.userAgent.startsWith("Dart"));
     expect((await request(app).delete(`/api/v1/auth/sessions/${appSession.id}`).set(auth)).status).toBe(200);
     expect((await request(app).post("/api/v1/auth/refresh").send({ refreshToken: app2.refreshToken })).status).toBe(401);

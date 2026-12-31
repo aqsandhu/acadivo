@@ -30,8 +30,8 @@ import type { CashReceipt, CashReversal, CashScope } from "./types";
 export type ReceiptMode = "cashier" | "office";
 
 export const isReversed = (r: Pick<CashReceipt, "status" | "reversal">) => r.status === "REVERSED" || r.reversal?.status === "APPROVED";
-/** Only fee and plan receipts can be taken back here, once, and never an online payment's (the API says so too). */
-export const canTakeBack = (r: CashReceipt) => (r.source === "FEE" || r.source === "PLAN_PAYMENT") && r.status === "COMPLETED" && (!r.reversal || r.reversal.status === "REJECTED");
+/** Fees, plans and canteen top-ups can be taken back here, once, and never an online payment's: nobody received it (the API says so too). */
+export const canTakeBack = (r: CashReceipt) => r.source !== "LIBRARY_FINE" && !!r.receivedBy && r.status === "COMPLETED" && (!r.reversal || r.reversal.status === "REJECTED");
 
 /**
  * What a receipt was for, in the reader's language. The API sends a fee as "Monthly tuition — Class 5 · 2026-12":
@@ -212,7 +212,7 @@ export function ReceiptSheet({ receipt: r, mode, scope, onClose }: { receipt: Ca
               <Printer /> {t("school.fees.printReceipt")}
             </Button>
           )}
-          {files.hasPdf(r) && (
+          {files.hasPdf(r) && !(reversed && r.source === "FEE") && (
             <Button loading={files.busy === "pdf"} onClick={() => void files.pdf(r)} data-testid="receipt-pdf">
               <Download /> {t("cash.receipts.pdf")}
             </Button>
@@ -261,7 +261,7 @@ export function TakeBackModal({
   onClose,
   onBack,
 }: {
-  receipt: Pick<CashReceipt, "id" | "receiptNumber" | "amount"> & { payer?: { name: string } };
+  receipt: Pick<CashReceipt, "id" | "receiptNumber" | "amount"> & { source?: CashReceipt["source"]; payer?: { name: string } };
   mode: ReceiptMode;
   scope?: CashScope;
   onClose: () => void;
@@ -272,6 +272,7 @@ export function TakeBackModal({
   const [reason, setReason] = useState("");
   const [touched, setTouched] = useState(false);
   const [done, setDone] = useState<CashReversal | null>(null);
+  const canteen = r.source === "CANTEEN_TOPUP";
   const short = reason.trim().length < 5;
   const m = useMutation(() => api.post<CashReversal>(CASH.reversals, { paymentId: r.id, reason: reason.trim() }), {
     onSuccess: ({ data }) => {
@@ -290,7 +291,7 @@ export function TakeBackModal({
         <div role="status" className="flex flex-col items-center text-center" data-testid="take-back-done">
           <DrawnTick size={64} />
           <p className="mt-3 font-display text-lg font-semibold leading-snug">{done.status === "PENDING" ? t("cash.reversal.sentLine") : t("cash.reversal.doneLine", { amount: f.money(r.amount) })}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{done.status === "PENDING" ? t("cash.reversal.sentHint") : scope === "platform" ? t("cash.reversal.doneHintPlan") : t("cash.reversal.doneHint")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{done.status === "PENDING" ? t("cash.reversal.sentHint") : scope === "platform" ? t("cash.reversal.doneHintPlan") : canteen ? t("cash.reversal.doneHintCanteen") : t("cash.reversal.doneHint")}</p>
         </div>
       </Modal>
     );
@@ -301,7 +302,7 @@ export function TakeBackModal({
       title={mode === "cashier" ? t("cash.reversal.ask") : t("cash.reversal.takeBack")}
       description={
         <>
-          <bdi dir="ltr">{r.receiptNumber}</bdi> · {f.money(r.amount)}
+          {r.receiptNumber ? <bdi dir="ltr">{r.receiptNumber}</bdi> : canteen ? t("cash.source.CANTEEN_TOPUP") : null} · {f.money(r.amount)}
           {r.payer?.name ? <> · {r.payer.name}</> : null}
         </>
       }
@@ -318,7 +319,7 @@ export function TakeBackModal({
     >
       <form onSubmit={submit} className="space-y-4" data-testid="take-back-form">
         <FormError message={m.error?.message} />
-        <p className="rounded-2xl bg-muted/60 px-4 py-3 text-sm text-muted-foreground">{mode === "cashier" ? t("cash.reversal.askExplain") : scope === "platform" ? t("cash.reversal.takeBackExplainPlan") : t("cash.reversal.takeBackExplain")}</p>
+        <p className="rounded-2xl bg-muted/60 px-4 py-3 text-sm text-muted-foreground">{canteen ? t(mode === "cashier" ? "cash.reversal.askExplainCanteen" : "cash.reversal.takeBackExplainCanteen") : mode === "cashier" ? t("cash.reversal.askExplain") : scope === "platform" ? t("cash.reversal.takeBackExplainPlan") : t("cash.reversal.takeBackExplain")}</p>
         <Field label={t("cash.reversal.reason")} hint={t("cash.reversal.reasonHint")} error={touched && short ? t("cash.reversal.needReason") : m.fieldErrors.reason}>
           <Textarea autoFocus value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} data-testid="take-back-reason" />
         </Field>

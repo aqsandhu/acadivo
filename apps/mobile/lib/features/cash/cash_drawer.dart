@@ -65,6 +65,7 @@ class _CashDrawerScreenState extends ConsumerState<CashDrawerScreen> {
         body: ResourceView(
           key: _view,
           path: ApiConstants.cashSessionCurrent,
+          refreshOn: AppActions.moneyMoved,
           builder: (context, d, refresh) {
             final session = asJson(d.map['session']);
             final open = jStr(session, ['status']) == 'OPEN';
@@ -702,6 +703,7 @@ class DrawerHistoryScreen extends StatelessWidget {
         appBar: AreaAppBar(title: Text(context.tr('Earlier drawers'))),
         body: PagedList(
           path: ApiConstants.cashSessions,
+          refreshOn: AppActions.moneyMoved,
           hints: const ['sessions', 'items'],
           emptyBuilder: (context) => FriendlyEmpty(area: Area.marigold, message: context.tr('Each day\'s drawer appears here after you open it.')),
           itemBuilder: (context, x, _) => DrawerSummaryCard(session: x, onTap: () => push(context, DrawerDetailScreen(sessionId: jId(x)))),

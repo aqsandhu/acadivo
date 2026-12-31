@@ -138,6 +138,7 @@ class _TakeFeeScreenState extends ConsumerState<TakeFeeScreen> {
               : ResourceView(
                   key: ValueKey(_search),
                   path: ApiConstants.cashStudents,
+                  refreshOn: AppActions.moneyMoved,
                   query: {'search': _search},
                   builder: (context, d, _) {
                     final rows = d.list(const ['students', 'items']);
@@ -677,6 +678,7 @@ class _CashDuesScreenState extends ConsumerState<CashDuesScreen> {
           child: PagedList(
             key: _list,
             path: ApiConstants.feeDefaulters,
+            refreshOn: AppActions.moneyMoved,
             query: {'search': _search},
             hints: const ['items', 'defaulters'],
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -793,6 +795,7 @@ class _DayReceiptsViewState extends State<DayReceiptsView> with AutomaticKeepAli
         child: ResourceView(
           key: _view,
           path: ApiConstants.cashDaybook,
+          refreshOn: AppActions.moneyMoved,
           query: {'date': fmtApiDate(_day)},
           builder: (context, d, refresh) {
             final receipts = jList(d.map['receipts']);
@@ -859,6 +862,7 @@ class _ReversalsViewState extends State<ReversalsView> with AutomaticKeepAliveCl
     final office = widget.onDecide != null;
     return PagedList(
       path: ApiConstants.cashReversals,
+      refreshOn: AppActions.moneyMoved,
       hints: const ['reversals', 'items'],
       // Waiting ones first, then the newest.
       sort: (a, b) {
@@ -990,6 +994,7 @@ class _WalletsViewState extends ConsumerState<_WalletsView> with AutomaticKeepAl
       Expanded(
         child: PagedList(
           path: ApiConstants.cashWallets,
+          refreshOn: AppActions.moneyMoved,
           query: {'search': _search},
           hints: const ['wallets', 'items'],
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -1183,6 +1188,7 @@ class _FinesViewState extends ConsumerState<_FinesView> with AutomaticKeepAliveC
       Expanded(
         child: PagedList(
           path: ApiConstants.cashFines,
+          refreshOn: AppActions.moneyMoved,
           query: {'search': _search},
           hints: const ['fines', 'items'],
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),

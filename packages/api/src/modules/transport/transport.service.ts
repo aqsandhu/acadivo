@@ -185,7 +185,7 @@ export async function createDriver(actor: TActor, input: DriverInput) {
   });
   await audit({ tenantId: school.id, userId: actor.userId, action: AuditAction.CREATE, entityType: "Driver", entityId: user.id, event: "DRIVER_CREATED", severity: AuditSeverity.MEDIUM, meta: { uniqueId: user.uniqueId } });
   if (input.sendWelcomeSms !== false) {
-    await sendSms(phone, `Welcome to Acadivo, ${school.name}. Your driver ID is ${user.uniqueId}. Open the Acadivo app, choose "First login", enter ${user.uniqueId} and set your password with the code we text you.`).catch(() => false);
+    await sendSms(phone, `Welcome to Acadivo, ${school.name}. Your driver ID is ${user.uniqueId}. Open the Acadivo app, choose "First time here?", enter ${user.uniqueId} and set your password with the code we text you.`).catch(() => false);
   }
   return getDriver(actor, user.id);
 }

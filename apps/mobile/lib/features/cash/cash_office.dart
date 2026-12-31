@@ -87,6 +87,7 @@ class _DayBookViewState extends State<_DayBookView> with AutomaticKeepAliveClien
         child: ResourceView(
           key: _view,
           path: ApiConstants.cashDaybook,
+          refreshOn: AppActions.moneyMoved,
           query: {'date': fmtApiDate(_day)},
           builder: (context, d, refresh) {
             final x = d.map;
@@ -285,6 +286,7 @@ class _DrawersViewState extends ConsumerState<_DrawersView> with AutomaticKeepAl
     final myId = ref.watch(currentUserProvider)?.id;
     return PagedList(
       path: ApiConstants.cashSessions,
+      refreshOn: AppActions.moneyMoved,
       hints: const ['sessions', 'items'],
       sort: (a, b) => _rank(a) != _rank(b) ? _rank(a) - _rank(b) : jStr(b, ['openedAt']).compareTo(jStr(a, ['openedAt'])),
       emptyBuilder: (context) => FriendlyEmpty(
@@ -411,6 +413,7 @@ class _CashiersViewState extends ConsumerState<_CashiersView> with AutomaticKeep
       body: ResourceView(
         key: _view,
         path: ApiConstants.cashCashiers,
+        refreshOn: AppActions.moneyMoved,
         builder: (context, d, refresh) {
           final rows = d.list(const ['cashiers', 'items']);
           if (rows.isEmpty) {

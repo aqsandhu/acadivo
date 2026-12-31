@@ -287,6 +287,17 @@ describe("canteen", () => {
   });
 
   describe("reports and isolation", () => {
+    it("a top-up at 2 am in Pakistan belongs to that day, not to the day before", async () => {
+      const day = keyOf(addDays(todayDateOnly(), -40));
+      const w = await prisma.canteenWallet.findFirstOrThrow({ where: { tenantId: S.tenantId, studentId: S.s3.id } });
+      const txn = await prisma.canteenWalletTxn.findFirstOrThrow({ where: { walletId: w.id, type: "TOPUP" } });
+      const before = txn.createdAt;
+      await prisma.canteenWalletTxn.update({ where: { id: txn.id }, data: { createdAt: new Date(new Date(`${day}T00:00:00Z`).getTime() - 3 * 3600_000) } });
+      const on = await as(S.admin).get(`/reports/sales?from=${day}&to=${day}`);
+      expect(on.body.data.totals.topUps).toBe(Number(txn.amount));
+      await prisma.canteenWalletTxn.update({ where: { id: txn.id }, data: { createdAt: before } });
+    });
+
     it("sales, top items and wallet balances for the manager", async () => {
       const sales = await as(S.admin).get(`/reports/sales?from=${today()}&to=${tomorrow()}`);
       expect(sales.status).toBe(200);
@@ -298,6 +309,7 @@ describe("canteen", () => {
       const wr = await as(S.admin).get("/reports/wallets");
       expect(wr.body.data.wallets).toBeGreaterThanOrEqual(4);
       const list = await as(S.admin).get("/wallets?lowOnly=true");
+      expect(wr.body.data.lowBalance).toBe(list.body.meta?.total ?? list.body.pagination?.total ?? list.body.data.length); // report and list agree
       expect(list.body.data.map((w: any) => w.studentId)).toContain(S.s2.id);
       expect((await as(S.s1).get("/reports/sales")).status).toBe(403);
       expect((await as(S.admin).del(`/managers/${S.mathTeacher.id}`)).status).toBe(200);

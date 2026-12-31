@@ -17,7 +17,7 @@ import { useI18n } from "@/lib/i18n/I18nProvider";
 import { areaFor } from "@/lib/areas";
 import { cn } from "@/lib/utils";
 import { AreaIcon } from "@/components/ui/area-icon";
-import { bottomBarItems, isActive, isExactPageName, matchesProfile, searchJobs, searchPages, visibleGroups, type NavGroup, type NavItem } from "./nav";
+import { bottomBarItems, isActive, isExactPageName, profileScore, searchJobs, searchPages, visibleGroups, type NavGroup, type NavItem } from "./nav";
 import { countLabel, readRecent, type Badges } from "./shell-state";
 
 /** A page of the menu, a job that opens its form, or (office and principal) a student found by name. */
@@ -96,13 +96,17 @@ export function QuickSearch({ open, onOpenChange, badges }: { open: boolean; onO
       const jobs = searchJobs(user.role, groups, query).slice(0, 3);
       const hits = searchPages(groups, query);
       // "My profile" lives in the account menu, not in the side menu: offer it for profile, password, language, log out…
-      const pages: Row[] = [...hits.slice(0, 12), ...(matchesProfile(query) ? [PROFILE_ROW] : [])];
+      // Before the other pages when it fits better ("log out" is not the timetable, whose word "routine" holds "out").
+      const mine = profileScore(query);
+      const others = hits.slice(0, 12);
+      const pages: Row[] = mine === 0 ? others : mine > (hits[0]?.score ?? 0) ? [PROFILE_ROW, ...others] : [...others, PROFILE_ROW];
       const jobSection = jobs.length ? [{ title: t("shell.searchJobs"), rows: jobs.map((j) => ({ item: { href: j.job.page, label: j.job.label, icon: j.job.icon }, group: j.group, href: j.job.href })) }] : [];
       const pageSection = pages.length ? [{ title: t("shell.searchResults"), rows: pages }] : [];
-      // The page whose own name was typed ("marks") comes first, so Enter opens it and not a quick job.
-      const exact = !!hits[0] && isExactPageName(hits[0].item, query);
+      // The page whose name was typed ("marks" for "Enter marks") comes first, so Enter opens it and not a
+      // quick job that only resembles the word ("Mark attendance").
+      const pageFirst = !!hits[0] && (isExactPageName(hits[0].item, query) || hits[0].score > (jobs[0]?.score ?? 0));
       return [
-        ...(exact ? [...pageSection, ...jobSection] : [...jobSection, ...pageSection]),
+        ...(pageFirst ? [...pageSection, ...jobSection] : [...jobSection, ...pageSection]),
         ...(students.length ? [{ title: t("shell.searchStudents"), rows: students }] : []),
       ];
     }

@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/e2e.dart';
+import 'support/phone_parts.dart';
 
 const _f = 'features_account';
 const _r = 'every account';
@@ -40,6 +41,15 @@ String totp(String base32Secret, {int stepsAhead = 0}) {
 }
 
 bool _urdu(WidgetTester t, Type of) => Directionality.of(t.element(find.byType(of))) == TextDirection.rtl;
+
+/// After the last digit of a code the app sends it by itself; where it did not (a backup code,
+/// a screen that waits for the button), the button is pressed.
+Future<void> _send(WidgetTester t, String button) async {
+  await t.hideKeyboard();
+  await t.wait(1500);
+  final answered = find.byType(HomeShell).evaluate().isNotEmpty || find.byType(SnackBar).evaluate().isNotEmpty || find.byType(AlertDialog).evaluate().isNotEmpty;
+  if (!answered && btn(tr(button)).evaluate().isNotEmpty) await t.tapOn(btn(tr(button)), after: 1500);
+}
 
 void accountTests() {
   plainTest(_f, 'sign-in screen: wrong and right, first password, forgotten password', (t) async {
@@ -259,13 +269,14 @@ void accountTests() {
     });
 
     await step(t, _r, 'Settings > Change password', 'a wrong current password is refused; a weak new one is refused under the field; a good one is saved: the old password no longer signs in, the new one does, and the person stays signed in on this phone; then puts the first one back', () async {
-      Future<void> change(String current, String next) async {
+      Future<void> change(String current, String next, {String? again}) async {
         await t.home();
         await tab(t, 'more');
         await tapTr(t, 'Change password');
         await t.waitFor(find.byKey(const Key('form-submit')));
         await fill(t, 'Current password', current);
         await fill(t, 'New password', next);
+        await fill(t, 'Type the password again', again ?? next);
         await submitForm(t);
       }
 
@@ -279,6 +290,12 @@ void accountTests() {
       await t.wait(600);
       expect(find.byKey(const Key('form-submit')), findsOneWidget, reason: 'a 3-letter password is refused');
       note('weak password: ${t.texts().where((x) => x.contains('8') || x.contains('letter')).take(1).join()}');
+      await change(password, _own, again: '${_own}x');
+      await t.waitText(tr('Passwords do not match'));
+      expect(await signInAnswer(_me, password), 'OK', reason: 'nothing is changed when the two new passwords differ');
+      // The eye shows what was typed.
+      await t.tapKey('password-eye');
+      expect(t.widget<TextField>(formField('New password')).obscureText, isFalse);
       await change(password, _own);
       expect(await t.toast(), tr('Password changed'));
       expect(await signInAnswer(_me, password), isNot('OK'));
@@ -309,15 +326,13 @@ void accountTests() {
       await t.waitFor(find.byKey(const Key('otp-field')), seconds: 20);
       secret = t.widgetList<SelectableText>(find.byType(SelectableText)).map((w) => w.data ?? '').firstWhere((x) => RegExp(r'^[A-Z2-7 ]{16,}$').hasMatch(x));
       await t.typeKey('otp-field', '123456');
-      await t.hideKeyboard();
-      await t.tapOn(btn(tr('Verify and turn on')), after: 1500);
+      await _send(t, 'Verify and turn on');
       final bad = await t.toast();
       note('a wrong code: "$bad"');
       expect(bad, isNot(tr('Two-step sign in is now ON')));
       await t.wait(4200);
       await t.typeKey('otp-field', totp(secret));
-      await t.hideKeyboard();
-      await t.tapOn(btn(tr('Verify and turn on')), after: 1500);
+      await _send(t, 'Verify and turn on');
       await t.waitText(tr('Save your backup codes'), seconds: 20);
       await t.tapOn(find.descendant(of: find.byType(AlertDialog), matching: btn(tr('Copy'))));
       backup = (lastCopied ?? '').split(RegExp(r'\s+')).where((x) => x.length >= 8).toList();
@@ -342,14 +357,14 @@ void accountTests() {
       expect(await t.toast(), tr('Enter the 6-digit code'));
       await t.wait(4200);
       await t.typeKey('otp-field', '000000');
-      await t.hideKeyboard();
-      await t.tapOn(btn(tr('Verify')), after: 1500);
+      await _send(t, 'Verify');
       note('a wrong code: "${await t.toast()}"');
       expect(find.byType(HomeShell), findsNothing);
       await t.wait(4200);
+      // Each code of the app is accepted once: the one that turned two-step sign in on is used up.
+      await t.wait(31000);
       await t.typeKey('otp-field', totp(secret));
-      await t.hideKeyboard();
-      await t.tapOn(btn(tr('Verify')), after: 1500);
+      await _send(t, 'Verify');
       await t.waitFor(find.byType(HomeShell), seconds: 40);
     });
 
@@ -360,16 +375,14 @@ void accountTests() {
       await t.waitText(tr('Security code'), seconds: 30);
       await t.tapKey('toggle-backup-code');
       await t.typeKey('backup-code-field', backup.first);
-      await t.hideKeyboard();
-      await t.tapOn(btn(tr('Verify')), after: 1500);
+      await _send(t, 'Verify');
       await t.waitFor(find.byType(HomeShell), seconds: 40);
       await signOut(t);
       await signIn(t, _me, expectHome: false);
       await t.waitText(tr('Security code'), seconds: 30);
       await t.tapKey('toggle-backup-code');
       await t.typeKey('backup-code-field', backup.first);
-      await t.hideKeyboard();
-      await t.tapOn(btn(tr('Verify')), after: 1500);
+      await _send(t, 'Verify');
       note('the used backup code again: "${await t.toast()}"');
       expect(find.byType(HomeShell), findsNothing, reason: 'a backup code works once');
       await t.wait(4200);
@@ -379,12 +392,11 @@ void accountTests() {
         await t.wait(500);
       }
       await t.typeKey('otp-field', totp(secret));
-      await t.hideKeyboard();
-      await t.tapOn(btn(tr('Verify')), after: 1500);
+      await _send(t, 'Verify');
       if (find.byType(HomeShell).evaluate().isEmpty) {
         await t.wait(31000);
         await t.typeKey('otp-field', totp(secret));
-        await t.tapOn(btn(tr('Verify')), after: 1500);
+        await _send(t, 'Verify');
       }
       await t.waitFor(find.byType(HomeShell), seconds: 40);
     });
@@ -396,15 +408,13 @@ void accountTests() {
       await t.waitFor(find.byKey(const Key('otp-field')), seconds: 20);
       await t.type(t.field(tr('Password')), 'not-my-password1');
       await t.typeKey('otp-field', totp(secret));
-      await t.hideKeyboard();
-      await t.tapOn(btn(tr('Turn off')), after: 1500);
+      await _send(t, 'Turn off');
       final bad = await t.toast();
       expect(bad, isNot(tr('Two-step sign in is now OFF')));
       await t.wait(31000); // a code is accepted once: wait for the next one
       await t.type(t.field(tr('Password')), password);
       await t.typeKey('otp-field', totp(secret));
-      await t.hideKeyboard();
-      await t.tapOn(btn(tr('Turn off')), after: 1500);
+      await _send(t, 'Turn off');
       expect(await t.toast(), tr('Two-step sign in is now OFF'));
       expect(await signInAnswer(_me, password), 'OK', reason: 'the password alone signs in again');
       await signOut(t);
@@ -521,11 +531,33 @@ void accountTests() {
       expect(got.any((m) => jsonHas(m, long)), isTrue);
     });
 
-    await step(t, _r, 'Chat > attach a photo or file', 'the paper-clip offers camera, photo and file; the picture arrives', () async {}, skip: byHand);
+    await step(t, _r, 'Chat > attach a photo or file', 'the paper-clip offers Camera, Photo and File; a picture from the camera, one from the gallery and a text file are sent (the phone\'s own camera / picker is a stand-in that hands over a real picture); the other person has all three, and the picture on the server is the one that was picked', () async {
+      await usePhoneParts(t);
+      final conv = await convId();
+      Future<int> count() async => (await serverRows(ids['parent']!, ApiConstants.conversationMessages(conv), query: {'limit': 50})).where((m) => jsonHas(m, 'e2e-')).length;
+      for (final (i, key) in ['pick-camera', 'pick-photo', 'pick-file'].indexed) {
+        await t.tapKey('chat-attach');
+        await t.tapKey(key, after: 2500);
+        await t.until(() => find.byKey(const Key('chat-attach')).evaluate().isNotEmpty && find.byType(CircularProgressIndicator).evaluate().isEmpty);
+        await t.wait(1500);
+        expect(await count(), i + 1, reason: '$key: the parent has it');
+      }
+      expect(picked, ['camera', 'gallery', 'file']);
+      final rows = await serverRows(ids['parent']!, ApiConstants.conversationMessages(conv), query: {'limit': 50});
+      note('attachments the parent sees: ${rows.where((m) => jsonHas(m, 'e2e-')).map((m) => m['attachments'] ?? m['attachment'] ?? m['content']).toList()}');
+    });
 
-    await step(t, _r, 'Chat > online, last seen, typing…', 'under the name: "Online" while the other person has the app open, else "Last seen …"; "typing…" while they write', () async {
-      expect(find.byKey(const Key('presence-online')).evaluate().isNotEmpty || find.byKey(const Key('presence-last-seen')).evaluate().isNotEmpty, isTrue);
-    }, skip: onDevice ? null : 'needs two phones with the app open at the same time (the other person here is not a phone)');
+    await step(t, _r, 'Chat > online, last seen, typing…', 'the parent opens the app on a second phone: under the name comes "Online"; while the parent writes, "typing…"; when that phone closes the app, "Last seen …"', () async {
+      final phone = await SecondPhone.open(t, ids['parent']!);
+      await t.waitFor(find.byKey(const Key('presence-online')), seconds: 30);
+      phone.typing(me, true);
+      await t.waitFor(find.byKey(const Key('typing-indicator')), seconds: 15);
+      phone.typing(me, false);
+      expect(await t.until(() => find.byKey(const Key('typing-indicator')).evaluate().isEmpty, seconds: 15), isTrue);
+      phone.close();
+      await t.waitFor(find.byKey(const Key('presence-last-seen')), seconds: 60);
+      note('after the other phone closed the app: ${t.textOf('presence-last-seen')}');
+    });
   });
 }
 

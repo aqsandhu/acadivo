@@ -8,10 +8,11 @@
 // Amounts are PKR, stored as Decimal(10,2), returned as numbers.
 // ═══════════════════════════════════════════════
 
-import { FeeFrequency, FeeStatus, FeeType, PaymentMethod, Prisma } from "@prisma/client";
+import { AuditAction, FeeFrequency, FeeStatus, FeeType, PaymentMethod, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { logger } from "../../utils/logger";
+import { audit } from "../auth/auth.audit";
 import {
   Actor,
   assertClassSection,
@@ -34,7 +35,7 @@ import { activeReversals } from "../cash/reversal.lookup";
 
 export const money = (x: number) => Math.round(x * 100) / 100;
 const num = (d: Prisma.Decimal | number | null | undefined) => (d == null ? 0 : Number(d));
-const pkr = (x: number) => `Rs. ${money(x).toLocaleString("en-PK")}`;
+const pkr = (x: number) => `Rs. ${money(x).toLocaleString("en-PK", { minimumFractionDigits: Number.isInteger(money(x)) ? 0 : 2 })}`;
 
 export const METHOD_LABEL: Record<PaymentMethod, string> = {
   CASH: "Cash",
@@ -749,32 +750,80 @@ export async function getRecord(actor: Actor, id: string) {
   return formatRecord(await loadRecord(actor, id));
 }
 
-export async function updateRecord(actor: Actor, id: string, input: { discountAmount?: number; discountReason?: string | null; fineAmount?: number; fineReason?: string | null; dueDate?: string; remarks?: string | null }) {
+export interface RecordCorrection {
+  amount?: number;
+  discountAmount?: number;
+  discountReason?: string | null;
+  fineAmount?: number;
+  fineReason?: string | null;
+  dueDate?: string;
+  remarks?: string | null;
+  /** Why the office corrected the bill: the family reads it, and it stays in the audit log. */
+  reason?: string;
+}
+
+/** The office corrects a bill (fee, discount, fine, due date). Never below what is already paid. */
+export async function updateRecord(actor: Actor, id: string, input: RecordCorrection) {
   requireStaff(actor);
-  const r = await loadRecord(actor, id, {});
-  if (r.status === "WAIVED") throw ApiError.badRequest("This fee has been waived", "FEE_WAIVED");
-  const discountAmount = input.discountAmount ?? num(r.discountAmount);
-  const fineAmount = input.fineAmount ?? num(r.fineAmount);
-  const finalAmount = money(num(r.amount) - discountAmount + fineAmount);
-  if (finalAmount < num(r.paidAmount)) throw ApiError.badRequest(`Payable amount cannot drop below what is already paid (${pkr(num(r.paidAmount))})`, "BELOW_PAID");
-  if (finalAmount < 0) throw ApiError.badRequest("Discount cannot exceed the fee", "INVALID_DISCOUNT");
-  const dueDate = input.dueDate ? toDateOnly(input.dueDate) : r.dueDate;
-  const updated = await prisma.feeRecord.update({
-    where: { id },
-    data: {
-      discountAmount,
-      fineAmount,
-      finalAmount,
-      balance: money(finalAmount - num(r.paidAmount)),
-      dueDate,
-      status: computeStatus(finalAmount, num(r.paidAmount), dueDate, r.status),
-      ...(input.discountReason !== undefined ? { discountReason: input.discountReason } : {}),
-      ...(input.fineReason !== undefined ? { fineReason: input.fineReason } : {}),
-      ...(input.remarks !== undefined ? { remarks: input.remarks } : {}),
-      updatedBy: actor.userId,
-    },
+  await loadRecord(actor, id, {});
+  const { before, after } = await prisma.$transaction(async (tx) => {
+    // The same lock as a payment: a fee being paid at the counter this second is seen here.
+    await tx.$queryRaw`SELECT "id" FROM "FeeRecord" WHERE "id" = ${id} FOR UPDATE`;
+    const r = await tx.feeRecord.findUniqueOrThrow({ where: { id }, include: { feeStructure: { select: { name: true, lateFeePerDay: true } } } });
+    if (r.status === "WAIVED") throw ApiError.badRequest("This fee has been waived", "FEE_WAIVED");
+    const amount = input.amount ?? num(r.amount);
+    const discountAmount = input.discountAmount ?? num(r.discountAmount);
+    const dueDate = input.dueDate ? toDateOnly(input.dueDate) : r.dueDate;
+    let fineAmount = input.fineAmount ?? num(r.fineAmount);
+    let fineReason = input.fineReason !== undefined ? input.fineReason : r.fineReason;
+    // A late fee that was added by itself follows the corrected fee and date.
+    if (input.fineAmount === undefined && fineAmount > 0 && (r.fineReason ?? "").startsWith(LATE_FEE_PREFIX) && (amount !== num(r.amount) || dueDate.getTime() !== r.dueDate.getTime())) {
+      const perDay = num(r.feeStructure.lateFeePerDay);
+      const late = lateFeeFor(amount, perDay, dueDate, todayDateOnly());
+      fineAmount = late.fine;
+      fineReason = late.fine > 0 ? `${LATE_FEE_PREFIX}: ${late.days} days x Rs ${perDay}` : null;
+    }
+    if (discountAmount > amount) throw ApiError.badRequest("Discount cannot exceed the fee", "INVALID_DISCOUNT");
+    const finalAmount = money(amount - discountAmount + fineAmount);
+    if (finalAmount < num(r.paidAmount)) throw ApiError.badRequest(`Payable amount cannot drop below what is already paid (${pkr(num(r.paidAmount))})`, "BELOW_PAID");
+    const after = await tx.feeRecord.update({
+      where: { id },
+      data: {
+        amount,
+        discountAmount,
+        fineAmount,
+        fineReason,
+        finalAmount,
+        balance: money(finalAmount - num(r.paidAmount)),
+        dueDate,
+        status: computeStatus(finalAmount, num(r.paidAmount), dueDate, r.status),
+        ...(input.discountReason !== undefined ? { discountReason: input.discountReason } : {}),
+        ...(input.remarks !== undefined ? { remarks: input.remarks } : {}),
+        updatedBy: actor.userId,
+      },
+    });
+    if (dueDate.getTime() !== r.dueDate.getTime()) {
+      // A bill in instalments is due when its next open instalment is due: the two dates move together.
+      const next = await tx.installment.findFirst({ where: { feeRecordId: id, isDeleted: false, status: { notIn: ["PAID", "WAIVED"] } }, orderBy: { dueDate: "asc" } });
+      if (next) await tx.installment.update({ where: { id: next.id }, data: { dueDate, status: computeStatus(num(next.amount), num(next.paidAmount), dueDate, next.status) } });
+    }
+    return { before: r, after };
   });
-  await rebalanceInstallments(updated.id);
+  await rebalanceInstallments(id);
+  const figures = (r: { amount: unknown; discountAmount: unknown; fineAmount: unknown; finalAmount: unknown; dueDate: Date }) => ({
+    amount: Number(r.amount), discount: Number(r.discountAmount), fine: Number(r.fineAmount), final: Number(r.finalAmount), dueDate: keyOf(r.dueDate),
+  });
+  const was = figures(before);
+  const now = figures(after);
+  await audit({ tenantId: actor.tenantId, userId: actor.userId, action: AuditAction.UPDATE, entityType: "FeeRecord", entityId: id, event: "FEE_BILL_CORRECTED", severity: "HIGH", meta: { reason: input.reason ?? null, before: was, after: now } });
+  if (was.final !== now.final || was.dueDate !== now.dueDate) {
+    await notifyStudentAndParents(actor.tenantId, before.studentId, {
+      template: tpl("fee.corrected", { fee: before.feeStructure.name, period: before.period ?? null, amount: now.final, balance: num(after.balance), dueDate: now.dueDate, reason: input.reason ?? null }),
+      type: "FEE_DUE",
+      senderId: actor.userId,
+      data: { kind: "fee-record", feeRecordId: id, studentId: before.studentId },
+    });
+  }
   return getRecord(actor, id);
 }
 
@@ -1079,7 +1128,10 @@ export async function recordPayment(actor: Actor, recordId: string, input: Payme
   if (r.status === "WAIVED") throw ApiError.badRequest("This fee has been waived", "FEE_WAIVED");
   if (num(r.balance) <= 0) throw ApiError.badRequest("This fee is already fully paid", "ALREADY_PAID");
   // Cash at a cashier's counter is always taken now: a drawer cannot be back-dated.
-  const paidAt = input.paidAt && !(cashier && input.method === "CASH") ? new Date(input.paidAt) : new Date();
+  // The office picks a day, not a time: "today" is this moment, so lists stay in the order money came in.
+  const now = new Date();
+  const chosen = input.paidAt && !(cashier && input.method === "CASH") ? new Date(input.paidAt) : now;
+  const paidAt = pkDateKey(chosen) === pkDateKey(now) ? now : chosen;
   if (paidAt.getTime() > Date.now() + 60_000) throw ApiError.badRequest("Payment date cannot be in the future", "FUTURE_DATE");
 
   let attempt = 0;
@@ -1144,10 +1196,10 @@ export async function listPayments(actor: Actor, f: { studentId?: string; feeRec
       take: f.limit,
     }),
     prisma.feePayment.count({ where }),
-    prisma.feePayment.aggregate({ where: { AND: [where, { status: f.status ?? "COMPLETED" }] }, _sum: { amount: true } }),
+    prisma.feePayment.aggregate({ where: { AND: [where, { status: f.status ?? "COMPLETED" }] }, _sum: { amount: true }, _count: { _all: true } }),
   ]);
   const reversals = desk ? await activeReversals(items.map((p) => p.id)) : null;
-  return { items: items.map((p) => ({ ...formatPayment(p), ...(reversals ? { reversal: reversals.get(p.id) ?? null } : {}) })), total, totalAmount: num(agg._sum.amount) };
+  return { items: items.map((p) => ({ ...formatPayment(p), ...(reversals ? { reversal: reversals.get(p.id) ?? null } : {}) })), total, totalAmount: num(agg._sum.amount), counted: agg._count._all };
 }
 
 async function loadPayment(actor: Actor, id: string) {
@@ -1600,6 +1652,8 @@ export async function remindDefaultersNow(actor: Actor, input: { classId?: strin
   const { sendNotification } = require("../school-admin/notify.adapter") as typeof import("../school-admin/notify.adapter");
   let notifications = 0;
   let records = 0;
+  // The office's own words name no child: a phone shared by brothers and sisters gets them once.
+  const texted = input.message ? new Set<string>() : undefined;
   for (const g of groups) {
     const amount = money(num(g._sum.balance));
     records += g._count._all;
@@ -1611,6 +1665,7 @@ export async function remindDefaultersNow(actor: Actor, input: { classId?: strin
       priority: "HIGH",
       senderId: actor.userId,
       sms: !!input.sms,
+      smsSentTo: texted,
       data: { kind: "fee-reminder", studentId: g.studentId, outstanding: amount, overdue: true },
     });
     notifications += res.delivered;

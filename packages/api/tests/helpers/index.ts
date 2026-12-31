@@ -41,6 +41,8 @@ async function passwordHash(password = TEST_PASSWORD): Promise<string> {
 }
 
 const rnd = (n = 6) => crypto.randomBytes(n).toString("hex").toUpperCase().slice(0, n);
+let tenantSeq = Math.floor(Math.random() * 30_000_000);
+const tenantCode = () => `T${(tenantSeq++).toString(36).toUpperCase().padStart(5, "0")}`; // never the same twice in a run
 let phoneSeq = Math.floor(Math.random() * 800000);
 export const uniquePhone = () => `+92300${String(1000000 + (phoneSeq++ % 8999999)).padStart(7, "0")}`;
 
@@ -50,7 +52,7 @@ export const resetDb = truncateAll;
 // ── Tenants ──────────────────────────────────────
 
 export async function createTenant(overrides: Partial<Prisma.TenantUncheckedCreateInput> = {}): Promise<Tenant> {
-  const code = overrides.code ?? `T${rnd(5)}`;
+  const code = overrides.code ?? tenantCode();
   return prisma.tenant.create({
     data: {
       name: `Test School ${code}`,

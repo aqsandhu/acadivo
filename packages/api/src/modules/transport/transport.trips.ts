@@ -16,6 +16,7 @@ import { logger } from "../../utils/logger";
 import { academicNotify } from "../academic-common/notify";
 import { tpl, TemplateRef } from "../../i18n/notificationTemplates";
 import { getParentChildIds, getParentsByStudent } from "../academic-common/access";
+import { schoolDayBounds, schoolDayStart } from "../academic-common/dates";
 import { emitToRole, emitToRoom, emitToUsers, getIO, rooms, SOCKET_EVENTS } from "../../realtime";
 import { estimateEta, haversineMeters } from "./transport.geo";
 import { isTransportStaff, peopleById, TActor } from "./transport.service";
@@ -210,13 +211,16 @@ function assertActive(trip: { status: string }) {
   if (trip.status !== "ACTIVE") throw ApiError.conflict("This trip has ended", "TRIP_NOT_ACTIVE");
 }
 
-async function finishTrip(trip: TripRow, status: "COMPLETED" | "CANCELLED", reason: string | null) {
+/** Stored as the trip's reason when the office ends a trip while children are still on board (V14). Clients show it in their language. */
+export const ENDED_BY_OFFICE_ON_BOARD = "Trip ended by the office with children still on board";
+
+async function finishTrip(trip: TripRow, status: "COMPLETED" | "CANCELLED", reason: string | null, opts: { assumeArrived?: boolean } = {}) {
   const now = new Date();
   const closed = await prisma.transportTrip.updateMany({ where: { id: trip.id, tenantId: trip.tenantId, status: "ACTIVE" }, data: { status, endedAt: now, endedReason: reason } });
   if (closed.count === 0) return null;
   // Morning pickup that reached school: everyone still on board has arrived.
   let arrived: string[] = [];
-  if (status === "COMPLETED" && trip.type === "PICKUP") {
+  if (status === "COMPLETED" && trip.type === "PICKUP" && opts.assumeArrived !== false) {
     arrived = trip.riders.filter((r) => r.status === "BOARDED").map((r) => r.studentId);
     if (arrived.length > 0) await prisma.transportTripRider.updateMany({ where: { tenantId: trip.tenantId, tripId: trip.id, status: "BOARDED" }, data: { status: "DROPPED", droppedAt: now } });
   }
@@ -229,9 +233,32 @@ async function finishTrip(trip: TripRow, status: "COMPLETED" | "CANCELLED", reas
   return ended;
 }
 
-export async function endTrip(actor: TActor, tripId: string, reason?: string | null) {
+export async function endTrip(actor: TActor, tripId: string, reason?: string | null, confirmOnBoard = false) {
   const trip = await loadDriverTrip(actor, tripId);
   assertActive(trip);
+  if (actor.role !== "DRIVER") {
+    // The office is not in the van: it cannot know where the children on board are. It must see their
+    // names and confirm; the trip then reads "ended by the office" (not "completed"), the children
+    // are not marked as arrived, and their parents are told to contact the school.
+    const onBoard = trip.riders.filter((r) => r.status === "BOARDED").map((r) => r.studentId);
+    if (onBoard.length > 0) {
+      const people = await peopleById(actor.tenantId, onBoard);
+      const students = onBoard.map((id) => ({ studentId: id, name: people.get(id)?.name ?? "" }));
+      if (!confirmOnBoard) {
+        throw new ApiError("Children are still on board this van. Confirm to end the trip anyway.", 409, true, "CHILDREN_ON_BOARD", { students });
+      }
+      const ended = await finishTrip(trip, "CANCELLED", ENDED_BY_OFFICE_ON_BOARD, { assumeArrived: false });
+      if (!ended) throw ApiError.conflict("This trip has ended", "TRIP_NOT_ACTIVE");
+      await notifyParents(
+        actor.tenantId,
+        onBoard,
+        (name) => tpl("transport.endedByOffice", { name, tripType: trip.type, van: labelOf(trip.vehicle) }),
+        { event: "trip_ended_by_office", tripId: trip.id, vehicleId: trip.vehicleId, tripType: trip.type },
+        { senderId: actor.userId, priority: "HIGH" }
+      );
+      return { id: trip.id, status: "CANCELLED", endedAt: ended.endedAt, endedReason: ENDED_BY_OFFICE_ON_BOARD, onBoard: students };
+    }
+  }
   const ended = await finishTrip(trip, "COMPLETED", reason ?? (actor.role === "DRIVER" ? null : "Ended by the school office"));
   if (!ended) throw ApiError.conflict("This trip has ended", "TRIP_NOT_ACTIVE");
   return { id: trip.id, status: "COMPLETED", endedAt: ended.endedAt };
@@ -554,7 +581,7 @@ export async function listTrips(actor: TActor, q: { page?: number; limit?: numbe
     ...(q.status ? { status: q.status } : {}),
     ...(q.vehicleId ? { vehicleId: q.vehicleId } : {}),
     ...(q.routeId ? { routeId: q.routeId } : {}),
-    ...(q.from || q.to ? { startedAt: { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lte: endOfDay(q.to) } : {}) } } : {}),
+    ...(q.from || q.to ? { startedAt: { ...(q.from ? { gte: startOfDay(q.from) } : {}), ...(q.to ? { lte: endOfDay(q.to) } : {}) } } : {}),
   };
   const [rows, total] = await Promise.all([
     prisma.transportTrip.findMany({ where, include: tripInclude, orderBy: { startedAt: "desc" }, skip: (page - 1) * limit, take: limit }),
@@ -563,11 +590,13 @@ export async function listTrips(actor: TActor, q: { page?: number; limit?: numbe
   return { items: await presentTripsForStaff(actor.tenantId, rows, false), total, page, limit };
 }
 
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+/** A bare date means the school's own day (midnight to midnight in Pakistan), not the UTC day. */
+function startOfDay(v: string): Date {
+  return DATE_ONLY.test(v) ? schoolDayStart(v) : new Date(v);
+}
 function endOfDay(v: string): Date {
-  const d = new Date(v);
-  // A bare date means "through the end of that day".
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) d.setUTCHours(23, 59, 59, 999);
-  return d;
+  return DATE_ONLY.test(v) ? new Date(schoolDayBounds(v).end.getTime() - 1) : new Date(v);
 }
 
 /**
@@ -612,7 +641,7 @@ export async function getTrip(actor: TActor, tripId: string) {
 /** "Attendance on van": who boarded / was dropped / was absent, per trip, with a per-student summary. */
 export async function vanAttendanceReport(actor: TActor, q: { from?: string; to?: string; routeId?: string; studentId?: string }) {
   const to = q.to ? endOfDay(q.to) : new Date();
-  const from = q.from ? new Date(q.from) : new Date(to.getTime() - 30 * 86400000);
+  const from = q.from ? startOfDay(q.from) : new Date(to.getTime() - 30 * 86400000);
   if (to.getTime() - from.getTime() > 186 * 86400000) throw ApiError.badRequest("Choose a period of at most 6 months", "RANGE_TOO_LONG");
   const rows = await prisma.transportTripRider.findMany({
     where: { tenantId: actor.tenantId, ...(q.studentId ? { studentId: q.studentId } : {}), trip: { startedAt: { gte: from, lte: to }, ...(q.routeId ? { routeId: q.routeId } : {}) } },

@@ -27,7 +27,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
 import { iso, NoClassesYet, SplitBar, useNoClasses } from "../_lib/parts";
-import { classSection, shown } from "@/lib/i18n/names";
+import { listComma, classSection, shown } from "@/lib/i18n/names";
 import { DateField } from "@/components/ui/date-field";
 
 const STATUSES = ["PRESENT", "ABSENT", "LATE", "LEAVE"] as const;
@@ -194,7 +194,7 @@ export default function TeacherAttendance() {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-3">
           <span className="inline-flex items-center gap-2 text-sm font-medium">
             <CalendarDays className="h-4 w-4 text-area-leaf" aria-hidden />
-            {isToday ? `${t("common.today")}، ` : ""}
+            {isToday ? `${t("common.today")}${listComma()}` : ""}
             {f.longDay(`${date}T12:00:00`)}
           </span>
           {pickDate ? (
@@ -409,7 +409,7 @@ export default function TeacherAttendance() {
 
       {unsaved.dialog}
       {saved && (
-        <Modal open onOpenChange={(o) => !o && setSaved(null)} size="sm" title={t("classroom.attendance.savedTitle", { class: iso(saved.label) })} description={`${isToday ? `${t("common.today")}، ` : ""}${f.longDay(`${date}T12:00:00`)}`}>
+        <Modal open onOpenChange={(o) => !o && setSaved(null)} size="sm" title={t("classroom.attendance.savedTitle", { class: iso(saved.label) })} description={`${isToday ? `${t("common.today")}${listComma()}` : ""}${f.longDay(`${date}T12:00:00`)}`}>
           <div className="flex flex-col items-center gap-4 pb-1 text-center" data-testid="attendance-saved">
             <DrawnTick size={76} />
             <div className="flex flex-wrap justify-center gap-2">

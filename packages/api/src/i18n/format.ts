@@ -119,7 +119,9 @@ export function formatNumber(value: unknown, _lang?: Lang, maxFractionDigits = 2
 
 /** "Rs 4,500" / "4,500 روپے". */
 export function formatAmount(value: unknown, lang: Lang): string {
-  const n = formatNumber(value, lang);
+  const x = Number(value);
+  // Paisa always with two digits, as on the screens and receipts: "Rs 500.50", never "Rs 500.5".
+  const n = Number.isFinite(x) && Math.round(x * 100) % 100 !== 0 ? x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : formatNumber(value, lang);
   return lang === "ur" ? `${n} روپے` : `Rs ${n}`;
 }
 

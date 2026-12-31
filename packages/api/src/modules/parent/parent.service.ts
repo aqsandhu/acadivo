@@ -37,6 +37,11 @@ export async function children(actor: Actor) {
     avatar: l.student.user.avatar,
     rollNumber: l.student.rollNumber,
     status: l.student.status,
+    /**
+     * The child is no longer a current student (moved to the alumni network, V19): "GRADUATED" or "LEFT".
+     * Clients show that instead of the daily school items (today's attendance, homework, timetable, van).
+     */
+    leftSchool: l.student.user.role === "ALUMNI" || l.student.status === "GRADUATED" ? (l.student.status === "GRADUATED" ? "GRADUATED" : "LEFT") : null,
     class: l.student.class,
     section: l.student.section,
     relation: l.relation,

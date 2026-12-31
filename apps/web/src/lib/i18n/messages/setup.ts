@@ -70,6 +70,7 @@ export const setup = {
   staffSub: ["Administration accounts: the people in the office who add students, collect fees and keep records.", "انتظامیہ کے اکاؤنٹ: دفتر کے وہ لوگ جو طلبہ شامل کرتے، فیس لیتے اور ریکارڈ رکھتے ہیں۔"],
   staffFact: ["{n} office {n|account|accounts}", "{n} دفتری اکاؤنٹ"],
   staffAdd: ["Add office staff", "دفتری عملہ شامل کریں"],
+  staffDeactivateBody: ["{name} will not be able to log in. Nothing is deleted, and you can activate the account again here at any time.", "{name} لاگ اِن نہیں کر سکیں گے۔ کچھ حذف نہیں ہوگا، اور آپ یہیں سے اکاؤنٹ کسی بھی وقت دوبارہ فعال کر سکتے ہیں۔"],
   staffEdit: ["Edit office staff", "دفتری عملے میں ترمیم"],
   staffEmptyTitle: ["No office account yet", "ابھی کوئی دفتری اکاؤنٹ نہیں"],
   staffEmptyBody: ["Give your office clerk or accountant their own login. Their ID (ADM-…) is made automatically.", "اپنے دفتری کلرک یا اکاؤنٹنٹ کو ان کی اپنی لاگ اِن دیں۔ ان کی آئی ڈی (ADM-…) خود بن جاتی ہے۔"],

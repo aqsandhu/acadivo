@@ -39,6 +39,18 @@ describe("Parent — multiple children", () => {
   it("only parents can use /parent", async () => {
     expect((await request(app).get("/api/v1/parent/children").set(auth(sc.s1))).status).toBe(403);
   });
+
+  it("V19: a child moved to the alumni network is marked as graduated for the parent", async () => {
+    const school = await makeSchool();
+    const before = await request(app).get("/api/v1/parent/children").set(auth(school.parent1));
+    expect(before.body.data.every((c: any) => c.leftSchool === null)).toBe(true);
+    await prisma.user.update({ where: { id: school.s1.id }, data: { role: "ALUMNI" } });
+    await prisma.student.update({ where: { userId: school.s1.id }, data: { status: "GRADUATED" } });
+    const after = await request(app).get("/api/v1/parent/dashboard").set(auth(school.parent1));
+    expect(after.status).toBe(200);
+    expect(after.body.data.children.find((c: any) => c.id === school.s1.id).leftSchool).toBe("GRADUATED");
+    expect(after.body.data.children.filter((c: any) => c.id !== school.s1.id).every((c: any) => c.leftSchool === null)).toBe(true);
+  });
 });
 
 describe("Parent — child views with ownership checks", () => {

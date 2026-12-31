@@ -253,6 +253,8 @@ function Fact({ icon, label, call, children }: { icon: React.ReactNode; label: s
 /** On a morning pickup "DROPPED" means the child got off at school: say so, as the driver's screen does. */
 export function historyStatus(r: Rec, t: TFn, tx: (k: string, fallback?: string) => string): string {
   if (r.status === "DROPPED" && r.type === "PICKUP") return t("transport.driverHome.reachedSchool");
+  // The trip is over but nobody marked the drop (the office ended it): never "On board" for ever (V14).
+  if (r.status === "BOARDED" && r.tripStatus && r.tripStatus !== "ACTIVE") return t("transport.rider.endedOnBoard");
   return tx(`transport.rider.${r.status}`, String(r.status));
 }
 

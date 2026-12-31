@@ -54,7 +54,7 @@ export async function assertReferenceUnused(payment: OfflinePaymentInput, allowD
   });
   if (existing) {
     throw new ApiError(
-      `This ${payment.method.replace("_", " ").toLowerCase()} reference was already recorded. Send allowDuplicateReference=true if one payment covers several plans.`,
+      "This reference number is already used on another payment.",
       409,
       true,
       "DUPLICATE_PAYMENT_REFERENCE",
@@ -133,7 +133,8 @@ export async function presentPayments(rows: PaymentRow[]) {
     status: r.status,
     gateway: r.gateway,
     method: r.method,
-    reference: r.reference,
+    // An online payment has no typed reference: the payment company's own transaction number is shown.
+    reference: r.reference ?? r.transactionId ?? r.gatewayRef,
     note: r.note,
     paidAt: r.paidAt,
     recordedBy: r.recordedBy ? u.get(r.recordedBy) ?? null : null,

@@ -37,7 +37,7 @@ import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, Spinner } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
-import { shown } from "@/lib/i18n/names";
+import { listComma, shown } from "@/lib/i18n/names";
 import { DateField } from "@/components/ui/date-field";
 
 type Kind = "TEACHER" | "STUDENT" | "PARENT";
@@ -102,7 +102,7 @@ export function AdminPeople({ kind }: { kind: Kind }) {
     }
   };
   const resetPassword = async (r: Rec) => {
-    if (await confirm({ title: t("school.people.resetPassword"), body: `${fullName(r)} · ${String(r.uniqueId)}` }))
+    if (await confirm({ title: t("school.people.resetPassword"), body: `${fullName(r)} · ${String(r.uniqueId)}`, confirmLabel: t("school.people.resetPassword") }))
       void action(
         () => api.post(E.schoolAdmin.userResetPassword(String(r.id))),
         (d) => {
@@ -437,7 +437,7 @@ export function CredentialsModal({ creds, onClose, onAddAnother }: { creds: { it
     <Modal
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t("common.generatedIds")}
+      title={creds.created ? t("common.generatedIds") : t("common.newTempPassword")}
       footer={
         <>
           {creds.created && onAddAnother && (
@@ -484,7 +484,7 @@ export function PendingPasswords({ onShowAll }: { onShowAll: () => void }) {
     kind === "STUDENT"
       ? [classOf(r), rollOf(r) ? `${t("school.people.rollNo")} ${rollOf(r)}` : ""].filter(Boolean).join(" · ")
       : kind === "PARENT"
-        ? asList<Rec>(r.children).map((c) => String(c.fullName ?? fullName(c))).join("، ")
+        ? asList<Rec>(r.children).map((c) => String(c.fullName ?? fullName(c))).join(listComma())
         : pickStr(r, "teacher.specialization", "specialization");
   /** The sign-in code goes to the parent's phone for a child, to the person's own phone otherwise. */
   const codePhone = (r: Rec, kind: Kind) => String((kind === "STUDENT" ? asList<Rec>(r.parents).find((p) => p.phone)?.phone : undefined) ?? r.phone ?? "") || undefined;

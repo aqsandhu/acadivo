@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { BookOpenCheck, CalendarCheck, CalendarDays, ChevronRight, FileText, GraduationCap, MessagesSquare, PenSquare, Send, Star, Trophy, Video } from "lucide-react";
+import { BookOpenCheck, CalendarCheck, CalendarDays, ChevronRight, FileText, GraduationCap, MessagesSquare, PenSquare, Send, Star, Sun, Trophy, Video } from "lucide-react";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
 import { asList, fullName, pickNum, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { restDayToday } from "@/lib/school-day";
+import { dayAtNoon, restDayToday } from "@/lib/school-day";
 import { todayISODate } from "@/lib/utils";
 import { Hero } from "@/components/feature/Hero";
 import { NeedsYou, type NeedItem } from "@/components/feature/dashboard/NeedsYou";
@@ -21,7 +21,7 @@ import { DrawnTick } from "@/components/ui/drawn-tick";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
 import { classOnNow, Dots, pairLabel, SectionTitle } from "./_lib/parts";
-import { shown } from "@/lib/i18n/names";
+import { listComma, shown } from "@/lib/i18n/names";
 
 const MAX_ROWS = 3;
 
@@ -31,7 +31,9 @@ export default function TeacherDashboard() {
   const q = useApi<Rec>(E.teacher.dashboard);
   const d = q.data;
   const loading = q.initialLoading;
-  const today = asList<Rec>(d?.today?.classes);
+  // A holiday or the weekly day off: the home says "No school today" and lists no periods as if they ran (O35).
+  const restDay = restDayToday(d);
+  const today = restDay ? [] : asList<Rec>(d?.today?.classes);
   const classes = asList<Rec>(d?.classes);
   const questions = asList<Rec>(d?.pendingQuestions);
   const reports = asList<Rec>(d?.pendingReportRequests);
@@ -204,6 +206,16 @@ export default function TeacherDashboard() {
             </SectionTitle>
             {loading ? (
               <Skeleton className="h-20 w-full rounded-2xl" />
+            ) : restDay ? (
+              <div className="surface flex min-h-[64px] items-center gap-3 border-area-marigold/30 bg-area-marigold/[.06] px-4 py-3" role="status" data-testid="no-school-today">
+                <AreaIcon area="marigold" size={42}>
+                  <Sun />
+                </AreaIcon>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium leading-snug">{restDay.holidayName ? t("family.home.holidayToday", { name: shown.holiday(restDay.holidayName) }) : t("family.home.noSchoolToday")}</span>
+                  {restDay.nextSchoolDay && <span className="mt-0.5 block text-[13px] text-muted-foreground">{t("family.home.noSchoolTodayHint", { day: f.longDay(dayAtNoon(restDay.nextSchoolDay)) })}</span>}
+                </span>
+              </div>
             ) : today.length === 0 ? (
               <Link href="/teacher/timetable" className="surface group flex min-h-[64px] items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50" data-testid="no-class-today">
                 <AreaIcon area="indigo" size={42}>
@@ -295,7 +307,7 @@ export default function TeacherDashboard() {
                               )}
                             </p>
                             <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted-foreground">
-                              <span>{asList<Rec>(c.subjects).map((s) => shown.subject(s.name)).join(", ")}</span>
+                              <span>{asList<Rec>(c.subjects).map((s) => shown.subject(s.name)).join(listComma())}</span>
                               <span aria-hidden>·</span>
                               <span className="inline-flex items-center gap-1">
                                 <GraduationCap className="h-3.5 w-3.5" aria-hidden /> {t("classroom.tdash.studentsCount", { n: f.number(pickNum(c, "studentCount")) })}

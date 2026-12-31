@@ -73,14 +73,16 @@ export const createRecordSchema = z.object({
 });
 export const updateRecordSchema = z
   .object({
+    amount: amount.optional(),
     discountAmount: amount.optional(),
     discountReason: z.string().trim().max(190).nullable().optional(),
     fineAmount: amount.optional(),
     fineReason: z.string().trim().max(190).nullable().optional(),
     dueDate: dateInput.optional(),
     remarks: z.string().trim().max(1000).nullable().optional(),
+    reason: z.string().trim().min(3).max(190).optional(),
   })
-  .refine((b) => Object.keys(b).length > 0, { message: "Nothing to update" });
+  .refine((b) => Object.keys(b).some((k) => k !== "reason"), { message: "Nothing to update" });
 export const waiveSchema = z.object({ reason: z.string().trim().min(3).max(190) });
 export const recordQuery = z.object({
   studentId: uuid.optional(),

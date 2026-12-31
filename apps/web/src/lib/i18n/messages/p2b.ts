@@ -120,7 +120,7 @@ export const library = {
     good: ["Good", "ٹھیک"],
     damagedOpt: ["Damaged", "خراب"],
     returned: ["Book returned", "کتاب واپس آ گئی"],
-    returnedFine: ["Returned {days} day(s) late · fine {amount}", "{days} دن تاخیر سے واپس · جرمانہ {amount}"],
+    returnedFine: ["Returned {days} {days|day|days} late · fine {amount}", "{days} دن تاخیر سے واپس · جرمانہ {amount}"],
     renew: ["Renew", "تجدید کریں"],
     renewed: ["Loan renewed", "مدت بڑھا دی گئی"],
     lost: ["Mark lost", "گم شدہ قرار دیں"],

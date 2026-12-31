@@ -516,9 +516,13 @@ function DevicesPanel() {
                     {r.ipAddress ? <span className="ltr-nums"> · {String(r.ipAddress)}</span> : null}
                   </p>
                 </div>
-                <Button variant="outline" size="sm" loading={busyId === String(r.id)} onClick={() => void signOut(String(r.id))}>
-                  {t("comms.profile.deviceSignOut")}
-                </Button>
+                {r.current ? (
+                  <Badge tone="success">{t("comms.profile.deviceThis")}</Badge>
+                ) : (
+                  <Button variant="outline" size="sm" loading={busyId === String(r.id)} onClick={() => void signOut(String(r.id))}>
+                    {t("comms.profile.deviceSignOut")}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

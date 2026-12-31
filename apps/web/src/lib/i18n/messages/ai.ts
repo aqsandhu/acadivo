@@ -200,6 +200,10 @@ export const ai = {
       "You will be taken to the payment page. The plan starts as soon as the payment is done.",
       "آپ کو ادائیگی کے صفحے پر لے جایا جائے گا۔ ادائیگی ہوتے ہی پلان شروع ہو جائے گا۔",
     ],
+    upgradeNoCredit: [
+      "Your {current} plan still runs until {date}. If you change now, the full price of {price} is charged for one month from today, and nothing is given back for the days left on {current}.",
+      "آپ کا {current} پلان {date} تک چل رہا ہے۔ ابھی بدلنے پر آج سے ایک مہینے کی پوری قیمت {price} لی جائے گی، اور {current} کے بچے ہوئے دنوں کی رقم واپس یا کم نہیں ہوگی۔",
+    ],
     goToPayment: ["Go to payment", "ادائیگی پر جائیں"],
     cancel: ["Cancel plan", "پلان ختم کریں"],
     cancelConfirm: ["Move back to the Free plan?", "کیا مفت پلان پر واپس جائیں؟"],

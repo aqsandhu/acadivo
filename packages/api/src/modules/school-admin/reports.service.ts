@@ -95,6 +95,16 @@ export async function dashboard(actor: Actor) {
       // One student can have several unpaid bills: "n students have not paid" must count students, not bills.
       pendingStudents: (await prisma.feeRecord.groupBy({ by: ["studentId"], where: { tenantId, status: { in: ["UNPAID", "PARTIAL", "OVERDUE"] } } })).length,
       pendingAmount: Number(feeDue._sum.balance ?? 0),
+      // "n students are late with their fee": only bills past their due date, the same students and amount as
+      // Fees > Not paid and the principal's dashboard (a bill due next week is not late).
+      ...(await (async () => {
+        const late = await prisma.feeRecord.groupBy({
+          by: ["studentId"],
+          where: { tenantId, status: { in: ["UNPAID", "PARTIAL", "OVERDUE"] }, balance: { gt: 0 }, dueDate: { lt: todayDateOnly() } },
+          _sum: { balance: true },
+        });
+        return { lateStudents: late.length, lateAmount: late.reduce((sum, g) => sum + Number(g._sum.balance ?? 0), 0) };
+      })()),
     },
     noticeboard: { pinned },
     accounts: { locked: lockedUsers, awaitingPasswordSetup: pendingSetup },

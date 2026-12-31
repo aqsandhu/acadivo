@@ -57,7 +57,8 @@ export function usePeriodLabel() {
   const { locale, t } = useI18n();
   return (period?: unknown) => {
     const p = String(period ?? "");
-    if (p === "ONE_TIME") return t("school.fees.periodOneTime");
+    // A library bill carries the loan's internal number: it says nothing to a reader.
+    if (p === "ONE_TIME" || /^LIB-/.test(p)) return t("school.fees.periodOneTime");
     return /^\d{4}-\d{2}$/.test(p) ? monthLabel(p, locale) : p;
   };
 }

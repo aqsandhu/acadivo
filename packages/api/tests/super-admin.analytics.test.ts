@@ -26,6 +26,14 @@ describe("super-admin: analytics, users data, announcements, audit", () => {
       expect(Array.isArray(d.body.data.recentSchools)).toBe(true);
     });
 
+    it("counts days in Pakistan's calendar: 1 January 2 am belongs to 1 January", async () => {
+      const s = await createSchool();
+      await prisma.user.update({ where: { id: s.teacher.id }, data: { createdAt: new Date("2027-01-31T21:20:00.000Z") } }); // 1 Feb, 2:20 am in Pakistan
+      await prisma.user.update({ where: { id: s.students[0].id }, data: { createdAt: new Date("2027-01-31T21:21:00.000Z"), isDeleted: true } });
+      const a = await request(app).get(`${SA}/analytics`).query({ from: "2027-01-31T19:00:00.000Z", to: "2027-02-01T18:59:59.000Z" }).set(auth(owner)).expect(200);
+      expect(a.body.data.growth.users).toEqual([{ date: "2027-02-01", count: a.body.data.users.newInRange }]);
+    });
+
     it("breaks schools down by city / province / type / plan and shows growth and locations", async () => {
       const city = `Skardu${rnd(3)}`;
       await createSchool({ city, province: "Gilgit-Baltistan", type: "UNIVERSITY" });

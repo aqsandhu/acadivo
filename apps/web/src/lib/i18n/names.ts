@@ -835,3 +835,8 @@ export const shown: Names = {
   holiday: (n) => holidayName(n, screenLocale),
   any: (n) => displayName(n, screenLocale),
 };
+
+/** The comma between names in a list, in the screen's language: "5-A, 5-B" / "5-A، 5-B". */
+export function listComma(): string {
+  return screenLocale === "ur" ? "، " : ", ";
+}

@@ -24,6 +24,7 @@ import { disconnectUser } from "../../realtime";
 import { academicNotify } from "../academic-common/notify";
 import { tpl, TemplateRef } from "../../i18n/notificationTemplates";
 import { getParentUserIds } from "../academic-common/access";
+import { schoolDateKey } from "../academic-common/dates";
 import { removeStudentFromTransport } from "../transport/transport.service";
 
 export interface AActor {
@@ -307,6 +308,9 @@ function visibilityWhere(actor: AActor): Prisma.AlumniPostWhereInput {
   return { ...base, status: "APPROVED", kind: { in: JOB_KINDS } };
 }
 
+/** An event is over once its day (in Pakistan) has passed: nobody is asked "will you come?" any more. */
+const eventOver = (p: { kind: string; eventAt: Date | null }) => p.kind === "EVENT" && !!p.eventAt && schoolDateKey(p.eventAt) < schoolDateKey();
+
 type PostRow = Prisma.AlumniPostGetPayload<{ include: { _count: { select: { comments: true; rsvps: true } } } }>;
 
 async function presentPosts(actor: AActor, rows: PostRow[]) {
@@ -329,6 +333,7 @@ async function presentPosts(actor: AActor, rows: PostRow[]) {
       title: r.title,
       content: r.body,
       eventAt: r.eventAt,
+      eventOver: eventOver(r),
       location: r.location,
       company: r.company,
       applyUrl: r.applyUrl,
@@ -485,6 +490,7 @@ export async function deleteComment(actor: AActor, id: string) {
 export async function rsvp(actor: AActor, postId: string, status: AlumniRsvpStatus) {
   const post = await loadVisiblePost(actor, postId);
   if (post.kind !== "EVENT" || post.status !== "APPROVED") throw ApiError.badRequest("You can only RSVP to an event", "NOT_AN_EVENT");
+  if (eventOver(post)) throw ApiError.badRequest("This event is over", "EVENT_OVER");
   await prisma.alumniRsvp.upsert({ where: { postId_userId: { postId, userId: actor.userId } }, update: { status }, create: { tenantId: actor.tenantId, postId, userId: actor.userId, status } });
   const goingCount = await prisma.alumniRsvp.count({ where: { tenantId: actor.tenantId, postId, status: "GOING" } });
   return { postId, myRsvp: status, goingCount };

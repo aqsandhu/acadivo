@@ -693,7 +693,7 @@ export async function adminResetPassword(targetUserId: string, actor: { id: stri
   await tokens.revokeAllForUser(user.id, "admin_reset");
   const phone = normalizePkPhone(user.phone);
   if (phone) {
-    await sendSms(phone, `Acadivo: your password was reset by your school. Open Acadivo, enter your ID ${user.uniqueId} and tap "First login / Set password" to choose a new one.`);
+    await sendSms(phone, `Acadivo: your password was reset by your school. Open Acadivo, enter your ID ${user.uniqueId} and tap "First time here?" to choose a new one.`);
   }
   await audit({
     tenantId: user.tenantId,

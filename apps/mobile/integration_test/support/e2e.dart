@@ -243,7 +243,13 @@ extension E2ETester on WidgetTester {
   /// What the Text / SelectableText with [key] says, without the invisible direction marks.
   String textOf(String key) {
     if (find.byKey(Key(key)).evaluate().isEmpty) return '';
-    final w = widget(find.byKey(Key(key)).first);
+    var w = widget(find.byKey(Key(key)).first);
+    if (w is! Text && w is! SelectableText) {
+      // The key sits on the app's own widget (an amount, a card): the first text inside it.
+      final inside = find.descendant(of: find.byKey(Key(key)).first, matching: find.byWidgetPredicate((x) => x is Text || x is SelectableText));
+      if (inside.evaluate().isEmpty) return '';
+      w = widget(inside.first);
+    }
     final s = w is Text ? (w.data ?? w.textSpan?.toPlainText() ?? '') : w is SelectableText ? (w.data ?? '') : '';
     return clean(s);
   }
@@ -339,14 +345,35 @@ extension E2ETester on WidgetTester {
 
 // ── The shell ──────────────────────────────────────────────────────────────
 
-/// 0 = Home, last = More; Messages and Alerts between them where the role has them.
+/// Home is the first cell and More the last. Messages and Alerts have a cell of their own for some
+/// roles; for the others (their bar holds the everyday jobs) they are the first rows of More.
 Future<void> tab(WidgetTester t, String which) async {
   final d = find.byType(NavigationDestination);
   await t.waitFor(d);
   final n = d.evaluate().length;
-  final i = switch (which) { 'home' => 0, 'more' => n - 1, 'alerts' => n - 2, 'messages' => 1, _ => 0 };
-  await t.tap(d.at(i), warnIfMissed: false);
+  Future<void> cell(int i) async {
+    await t.tap(d.at(i), warnIfMissed: false);
+    await t.wait(600);
+  }
+
+  if (which == 'home') return cell(0);
+  if (which == 'more') return cell(n - 1);
+  final word = tr(which == 'messages' ? 'Messages' : 'Alerts');
+  final cells = t.widgetList<NavigationDestination>(d).toList();
+  final i = cells.indexWhere((c) => c.label == word);
+  if (i >= 0) return cell(i);
+  await cell(n - 1);
+  final row = find.byKey(Key(which == 'messages' ? 'more-messages' : 'more-notifications'));
+  final list = find.descendant(of: find.byType(IndexedStack), matching: find.byType(Scrollable)).hitTestable();
+  for (var k = 0; k < 4 && row.evaluate().isEmpty; k++) {
+    await t.drag(list.last, const Offset(0, 2500), warnIfMissed: false);
+    await t.wait(80);
+  }
+  await t.waitFor(row, seconds: 5, why: 'the row "$word" on top of More');
+  await t.show(row);
+  await t.tap(row, warnIfMissed: false);
   await t.wait(600);
+  await t.loaded();
 }
 
 /// Opens a feature from the "All features" list of the More tab by its id (`more-feature-<id>`).
@@ -592,7 +619,20 @@ Future<void> pickFromSheet(WidgetTester t, String value) async {
 /// The chip (choice or filter) that shows [enText] in the language under test.
 Finder chipOf(String enText) => find.ancestor(of: label(tr(enText)), matching: find.byWidgetPredicate((w) => w is ChoiceChip || w is FilterChip || w is InputChip || w is ActionChip));
 
-Future<void> tapChip(WidgetTester t, String enText) => t.tapOn(chipOf(enText).first, after: 700);
+Future<void> tapChip(WidgetTester t, String enText) async {
+  await t.waitFor(chipOf(enText));
+  await swipeTo(t, chipOf(enText).first);
+  await t.tapOn(chipOf(enText).first, after: 700);
+}
+
+/// A chip further along a row that is wider than the phone: swiped into view, as a finger does.
+Future<void> swipeTo(WidgetTester t, Finder f) async {
+  await t.waitFor(f);
+  final row = Scrollable.maybeOf(f.evaluate().first);
+  if (row == null || axisDirectionToAxis(row.axisDirection) != Axis.horizontal) return;
+  await t.ensureVisible(f);
+  await t.wait(300);
+}
 
 /// Taps the text [en] as the app shows it now.
 Future<void> tapTr(WidgetTester t, String en, {int after = 500}) => t.tapText(tr(en), after: after);

@@ -54,7 +54,7 @@ function presentClass(c: Prisma.ClassGetPayload<{ include: typeof classInclude }
   };
 }
 
-export async function createClass(actor: Actor, input: { name: string; grade: string; academicYear: string; roomNumber?: string; capacity?: number; sections?: string[] }) {
+export async function createClass(actor: Actor, input: { name: string; grade?: string; academicYear: string; roomNumber?: string; capacity?: number; sections?: string[] }) {
   const dup = await prisma.class.findFirst({ where: { tenantId: actor.tenantId, name: input.name, academicYear: input.academicYear } });
   if (dup) throw ApiError.conflict("A class with this name already exists for this academic year", "CLASS_EXISTS");
   const sections = Array.from(new Set((input.sections ?? []).map((s) => s.trim().toUpperCase())));
@@ -62,7 +62,7 @@ export async function createClass(actor: Actor, input: { name: string; grade: st
     data: {
       tenantId: actor.tenantId,
       name: input.name,
-      grade: input.grade,
+      grade: input.grade?.trim() || input.name.slice(0, 20),
       academicYear: input.academicYear,
       roomNumber: input.roomNumber ?? null,
       capacity: input.capacity ?? 30,
@@ -145,8 +145,13 @@ export async function listSections(actor: Actor, q: { classId?: string }) {
   });
 }
 
-export async function updateSection(actor: Actor, id: string, input: Partial<{ name: string; capacity: number; roomNumber: string; isActive: boolean }>) {
-  await loadSection(actor, id);
+export async function updateSection(actor: Actor, id: string, input: Partial<{ name: string; capacity: number; roomNumber: string | null; isActive: boolean }>) {
+  const section = await loadSection(actor, id);
+  const name = input.name?.trim().toUpperCase();
+  if (name && name !== section.name) {
+    const dup = await prisma.section.findFirst({ where: { tenantId: actor.tenantId, classId: section.classId, name, id: { not: id } }, select: { id: true } });
+    if (dup) throw ApiError.conflict("This class already has a section with this name", "SECTION_EXISTS");
+  }
   return prisma.section.update({
     where: { id },
     data: { ...input, ...(input.name ? { name: input.name.trim().toUpperCase() } : {}), updatedBy: actor.id },

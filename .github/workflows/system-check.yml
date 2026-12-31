@@ -187,12 +187,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        file: [account, super, principal, office, teacher, student, parent, van, campus, alumni]
+        file: [account, super, principal, office, teacher, student, parent, van, campus, alumni, cash]
         lang: [en]
         include:
           - { file: teacher, lang: ur }
           - { file: parent, lang: ur }
           - { file: account, lang: ur }
+          - { file: cash, lang: ur }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

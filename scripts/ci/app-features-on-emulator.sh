@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs one feature test file of apps/mobile/integration_test on the running emulator (cwd: apps/mobile):
-#   app-features-on-emulator.sh <name> <en|ur>     name = account | super | principal | office | teacher | student | parent | van | campus | alumni …
+#   app-features-on-emulator.sh <name> <en|ur>     name = account | super | principal | office | teacher | student | parent | van | campus | alumni | cash
 # Every action is done on the app's real screens and checked on the server (see integration_test/support/e2e.dart).
 set -uo pipefail
 name=$1

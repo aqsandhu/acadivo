@@ -3,6 +3,7 @@
  * @description Zod validators for the alumni network endpoints.
  */
 import { z } from "zod";
+import { schoolDayBounds } from "../academic-common/dates";
 
 const uuid = z.string().uuid();
 const page = z.coerce.number().int().min(1).default(1);
@@ -86,7 +87,8 @@ const postBase = z.object({
 export const postCreate = postBase
   .refine((v) => v.kind !== "EVENT" || !!v.eventAt, { message: "An event needs a date and time", path: ["eventAt"] })
   // A new event in the past is a typing slip (wrong year): alumni would be invited to something already over.
-  .refine((v) => v.kind !== "EVENT" || !v.eventAt || Date.parse(v.eventAt) >= Date.now() - 24 * 3600 * 1000, { message: "The event date is in the past", path: ["eventAt"] });
+  // Earlier today is still allowed (a note about an event that is running).
+  .refine((v) => v.kind !== "EVENT" || !v.eventAt || Date.parse(v.eventAt) >= schoolDayBounds().start.getTime(), { message: "The event date is in the past", path: ["eventAt"] });
 export const postUpdate = postBase.omit({ kind: true }).partial().refine((v) => Object.keys(v).length > 0, "Nothing to update");
 
 export const postQuery = z.object({

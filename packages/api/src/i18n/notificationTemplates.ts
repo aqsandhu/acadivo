@@ -11,8 +11,9 @@
  * `data.templateKey` + `data.templateParams` so a client could render it again later.
  *
  * Rules for params: plain JSON values (Dates become ISO strings and are formatted here, in
- * Pakistan time). Names, titles, subjects, notes and other words people typed are passed
- * through unchanged — only the sentence around them is translated.
+ * Pakistan time). Names, titles, notes and other words people typed are passed
+ * through unchanged — only the sentence around them is translated. Well-known subject and class
+ * names are the exception in Urdu ("Mathematics" → "ریاضی", see names.ur.ts).
  *
  * Urdu style: plain Pakistani-school Urdu; people are referred to with gender-neutral
  * constructions (passive voice or nouns) because the API does not know a person's gender.
@@ -20,6 +21,7 @@
 
 import { formatterFor, Formatter } from "./format";
 import type { Lang } from "./lang";
+import { classUr, subjectUr } from "./names.ur";
 
 export type TemplateParams = Record<string, unknown>;
 export interface RenderedText {
@@ -58,9 +60,9 @@ export function periodLabel(period: unknown, f: Formatter): string {
 }
 
 const TERM: Record<string, [string, string]> = {
-  FIRST: ["First term", "پہلا ٹرم"],
-  SECOND: ["Second term", "دوسرا ٹرم"],
-  THIRD: ["Third term", "تیسرا ٹرم"],
+  FIRST: ["First term", "پہلی ٹرم"],
+  SECOND: ["Second term", "دوسری ٹرم"],
+  THIRD: ["Third term", "تیسری ٹرم"],
   FINAL: ["Final term", "فائنل ٹرم"],
 };
 const RESULT_STATUS: Record<string, [string, string]> = {
@@ -157,6 +159,11 @@ export const NOTIFICATION_TEMPLATES = {
     (p) => ({ title: "Timetable updated", body: `${s(p.sections)}: new timetable published` }),
     (p) => ({ title: "ٹائم ٹیبل میں تبدیلی", body: `${s(p.sections)}: نیا ٹائم ٹیبل جاری کر دیا گیا` })
   ),
+  // Several changes for the same class within half an hour: one notice that is refreshed, not one per period.
+  "timetable.changedSeveral": t(
+    (p) => ({ title: "Timetable updated", body: `${s(p.sections)}: the timetable was changed (${p.count} changes). Open the timetable to see it as it is now.` }),
+    (p) => ({ title: "ٹائم ٹیبل میں تبدیلی", body: `${s(p.sections)}: ٹائم ٹیبل میں ${p.count} تبدیلیاں ہوئی ہیں۔ نیا ٹائم ٹیبل دیکھنے کے لیے اسے کھولیں۔` })
+  ),
   "timetable.periodsAdded": t(
     (p) => ({ title: "Timetable updated", body: `${s(p.sections)}: ${p.count} period(s) added` }),
     (p) => ({ title: "ٹائم ٹیبل میں تبدیلی", body: `${s(p.sections)}: ${p.count} پیریڈ شامل کیے گئے` })
@@ -188,6 +195,10 @@ export const NOTIFICATION_TEMPLATES = {
   "fee.waived": t(
     (p, f) => ({ title: "Fee waived", body: `${f.amount(p.amount)} has been waived. Reason: ${s(p.reason)}` }),
     (p, f) => ({ title: "فیس معاف", body: `${f.amount(p.amount)} معاف کر دیے گئے ہیں۔ وجہ: ${s(p.reason)}` })
+  ),
+  "fee.corrected": t(
+    (p, f) => ({ title: "Fee bill corrected", body: `${s(p.fee)}${has(p.period) ? ` (${periodLabel(p.period, f)})` : ""}: the total is now ${f.amount(p.amount)}${Number(p.balance) > 0 ? `, ${f.amount(p.balance)} to pay by ${f.date(p.dueDate)}` : ", nothing left to pay"}.${has(p.reason) ? ` Reason: ${s(p.reason)}` : ""}` }),
+    (p, f) => ({ title: "فیس کا بل درست کیا گیا", body: `${s(p.fee)}${has(p.period) ? ` (${periodLabel(p.period, f)})` : ""}: اب کل رقم ${f.amount(p.amount)} ہے${Number(p.balance) > 0 ? `، ${f.amount(p.balance)} ${f.date(p.dueDate)} تک دینے ہیں` : "، کچھ باقی نہیں"}۔${has(p.reason) ? ` وجہ: ${s(p.reason)}` : ""}` })
   ),
   "fee.installmentPlan": t(
     (p, f) => {
@@ -223,12 +234,12 @@ export const NOTIFICATION_TEMPLATES = {
     (p, f) => ({ title: "آپ کے کیش کی تصدیق ہو گئی", body: `دراز ${s(p.number)} کے ${f.amount(p.received)} وصول ہو گئے۔${Number(p.difference) ? ` یہ آپ کی گنتی سے ${f.amount(Math.abs(Number(p.difference)))} ${Number(p.difference) < 0 ? "کم" : "زیادہ"} ہیں۔` : ""}` })
   ),
   "cash.reversalAsked": t(
-    (p, f) => ({ title: "Request to take back a receipt", body: `${s(p.cashier)}: receipt ${s(p.receipt)}, ${f.amount(p.amount)}${colon(p.reason)}` }),
-    (p, f) => ({ title: "رسید واپس لینے کی درخواست", body: `${s(p.cashier)}: رسید نمبر ${s(p.receipt)}، ${f.amount(p.amount)}${colon(p.reason)}` })
+    (p, f) => ({ title: "Request to take back a receipt", body: `${s(p.cashier)}: ${has(p.receipt) ? `receipt ${s(p.receipt)}` : "canteen top-up"}, ${f.amount(p.amount)}${colon(p.reason)}` }),
+    (p, f) => ({ title: "رسید واپس لینے کی درخواست", body: `${s(p.cashier)}: ${has(p.receipt) ? `رسید نمبر ${s(p.receipt)}` : "کینٹین ٹاپ اپ"}، ${f.amount(p.amount)}${colon(p.reason)}` })
   ),
   "cash.reversalDecided": t(
-    (p) => ({ title: p.approved ? "Receipt taken back" : "Receipt stays", body: `Receipt ${s(p.receipt)}: your request was ${p.approved ? "approved" : "not approved"}${colon(p.note)}` }),
-    (p) => ({ title: p.approved ? "رسید واپس لے لی گئی" : "رسید برقرار ہے", body: `رسید نمبر ${s(p.receipt)}: آپ کی درخواست ${p.approved ? "منظور ہو گئی" : "منظور نہیں ہوئی"}${colon(p.note)}` })
+    (p) => ({ title: p.approved ? "Receipt taken back" : "Receipt stays", body: `${has(p.receipt) ? `Receipt ${s(p.receipt)}` : "Canteen top-up"}: your request was ${p.approved ? "approved" : "not approved"}${colon(p.note)}` }),
+    (p) => ({ title: p.approved ? "رسید واپس لے لی گئی" : "رسید برقرار ہے", body: `${has(p.receipt) ? `رسید نمبر ${s(p.receipt)}` : "کینٹین ٹاپ اپ"}: آپ کی درخواست ${p.approved ? "منظور ہو گئی" : "منظور نہیں ہوئی"}${colon(p.note)}` })
   ),
   "fee.onlinePaymentStaff": t(
     (p, f) => ({ title: "Online fee payment received", body: `${f.amount(p.amount)} from ${s(p.name)} (${s(p.uniqueId)}). Receipt ${s(p.receipt)}.` }),
@@ -405,6 +416,10 @@ export const NOTIFICATION_TEMPLATES = {
     (p, f) => ({ title: "Canteen wallet topped up", body: p.online ? `${f.amount(p.amount)} added online. New balance: ${f.amount(p.balance)}.` : `${f.amount(p.amount)} added to the canteen wallet. New balance: ${f.amount(p.balance)}.` }),
     (p, f) => ({ title: "کینٹین والٹ میں رقم جمع", body: p.online ? `آن لائن ${f.amount(p.amount)} جمع ہو گئے۔ نیا بیلنس: ${f.amount(p.balance)}۔` : `کینٹین والٹ میں ${f.amount(p.amount)} جمع ہو گئے۔ نیا بیلنس: ${f.amount(p.balance)}۔` })
   ),
+  "canteen.topUpReversed": t(
+    (p, f) => ({ title: "Canteen top-up corrected", body: `A top-up of ${f.amount(p.amount)} no longer counts. New balance: ${f.amount(p.balance)}. Please contact the school office if you have a question.` }),
+    (p, f) => ({ title: "کینٹین کی رقم درست کی گئی", body: `${f.amount(p.amount)} کا ٹاپ اپ اب شمار نہیں ہوگا۔ نیا بیلنس: ${f.amount(p.balance)}۔ کوئی سوال ہو تو براہِ کرم اسکول کے دفتر سے رابطہ کریں۔` })
+  ),
   "canteen.orderCancelled": t(
     (p, f) => ({ title: "Lunch order cancelled", body: `Order ${s(p.order)} for ${f.date(p.forDate)} was cancelled by the canteen${has(p.reason) ? ` (${s(p.reason)})` : ""}. ${f.amount(p.refund)} refunded to the wallet.` }),
     (p, f) => ({ title: "لنچ آرڈر منسوخ", body: `${f.date(p.forDate)} کا آرڈر ${s(p.order)} کینٹین نے منسوخ کر دیا${has(p.reason) ? ` (${s(p.reason)})` : ""}۔ ${f.amount(p.refund)} والٹ میں واپس کر دیے گئے۔` })
@@ -450,6 +465,11 @@ export const NOTIFICATION_TEMPLATES = {
       title: "اسکول وین قریب پہنچ گئی",
       body: p.tripType === "PICKUP" ? `وین ${s(p.stop)} سے تقریباً ${p.minutes} منٹ کے فاصلے پر ہے۔ براہِ کرم ${childOr(p.name, "ur")} کو تیار رکھیں۔` : `وین ${s(p.stop)} سے تقریباً ${p.minutes} منٹ کے فاصلے پر ہے۔ براہِ کرم ${childOr(p.name, "ur")} کو لینے کے لیے وہاں موجود رہیں۔`,
     })
+  ),
+  // The office ended the trip while the child was still marked "on board": nobody confirmed the drop.
+  "transport.endedByOffice": t(
+    (p) => ({ title: "Van trip ended by the school office", body: `The school office ended the trip of ${van(p.van, "en")} while ${childOr(p.name, "en")} was still marked as on board. Please contact the school to confirm where ${childOr(p.name, "en")} is.` }),
+    (p) => ({ title: "وین کا سفر اسکول کے دفتر نے ختم کر دیا", body: `اسکول کے دفتر نے ${van(p.van, "ur")} کا سفر اس وقت ختم کیا جب ${childOr(p.name, "ur")} ابھی وین میں سوار درج تھا۔ براہِ کرم اسکول سے رابطہ کر کے تصدیق کر لیں۔` })
   ),
   "transport.delay": t(
     (p) => ({ title: "School van is delayed", body: `${van(p.van, "en", true)} is running about ${p.minutes} min late${has(p.note) ? `: ${s(p.note)}` : "."}` }),
@@ -648,7 +668,13 @@ export function isTemplateKey(key: unknown): key is NotificationTemplateKey {
 export function renderTemplate(ref: TemplateRef, lang: Lang): RenderedText {
   if (!isTemplateKey(ref.key)) throw new Error(`Unknown notification template: ${String(ref.key)}`);
   const tmpl: NotificationTemplate = NOTIFICATION_TEMPLATES[ref.key];
-  const out = (lang === "ur" ? tmpl.ur : tmpl.en)(toJsonParams(ref.params), formatterFor(lang));
+  const params = toJsonParams(ref.params);
+  if (lang === "ur") {
+    // "Mathematics" and "Class 5" read as "ریاضی" and "کلاس 5" on every Urdu screen, so also here.
+    if (typeof params.subject === "string") params.subject = subjectUr(params.subject);
+    for (const k of ["className", "sections"]) if (typeof params[k] === "string") params[k] = classUr(params[k]);
+  }
+  const out = (lang === "ur" ? tmpl.ur : tmpl.en)(params, formatterFor(lang));
   return { title: out.title.trim(), body: out.body.trim() };
 }
 

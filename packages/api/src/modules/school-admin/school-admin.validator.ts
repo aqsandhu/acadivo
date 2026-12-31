@@ -185,7 +185,8 @@ export const updateParentSchema = parentInputSchema.omit({ relation: true }).par
 
 export const createClassSchema = z.object({
   name: z.string().trim().min(1).max(50),
-  grade: z.string().trim().min(1).max(20),
+  /** Optional (O4): a class without a grade / level takes its own name as the level. */
+  grade: emptyToUndef(z.string().trim().max(20)),
   academicYear: z.string().trim().regex(/^\d{4}(-\d{2,4})?$/, "Academic year like 2026-27"),
   roomNumber: emptyToUndef(z.string().trim().max(20)),
   capacity: z.coerce.number().int().min(1).max(500).optional(),
@@ -200,7 +201,11 @@ export const createSectionSchema = z.object({
   capacity: z.coerce.number().int().min(1).max(500).optional(),
   roomNumber: emptyToUndef(z.string().trim().max(20)),
 });
-export const updateSectionSchema = createSectionSchema.omit({ classId: true }).partial().extend({ isActive: z.boolean().optional() });
+export const updateSectionSchema = createSectionSchema
+  .omit({ classId: true })
+  .partial()
+  // An emptied room box clears the room (O5: a section can be edited after it is made).
+  .extend({ isActive: z.boolean().optional(), roomNumber: z.preprocess((v) => (v === "" ? null : v), z.string().trim().max(20).nullable().optional()) });
 export const sectionsQuery = z.object({ classId: uuid.optional() });
 
 export const createSubjectSchema = z.object({

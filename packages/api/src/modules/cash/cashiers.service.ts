@@ -51,6 +51,12 @@ async function assertEmailFree(actor: CashActor, email: string | null | undefine
   if (clash) throw ApiError.conflict("This email is already used by another account", "EMAIL_EXISTS");
 }
 
+/** The sign-in code goes to this number: two cashiers on one phone could open each other's drawer. */
+async function assertPhoneFree(actor: CashActor, phone: string, exceptId?: string) {
+  const clash = await prisma.user.findFirst({ where: { tenantId: actor.tenantId, role: roleFor(actor), phone, isActive: true, ...(exceptId ? { NOT: { id: exceptId } } : {}) }, select: { id: true } });
+  if (clash) throw ApiError.conflict("Another cashier already uses this mobile number. Each cashier needs an own number for the sign-in code.", "CASHIER_PHONE_EXISTS");
+}
+
 export async function createCashier(actor: CashActor, input: CashierInput) {
   const platform = isPlatformSide(actor.role);
   // No text message goes out for platform accounts, so they start with a temporary password.
@@ -59,6 +65,7 @@ export async function createCashier(actor: CashActor, input: CashierInput) {
   const phone = phoneOf(input.phone);
   const email = input.email ? input.email.toLowerCase() : null;
   await assertEmailFree(actor, email);
+  await assertPhoneFree(actor, phone);
   const school = await prisma.tenant.findUniqueOrThrow({ where: { id: actor.tenantId }, select: { code: true, name: true } });
   const passwordHash = input.password ? await hashPassword(input.password) : NO_PASSWORD;
   const user = await prisma.$transaction(async (tx) =>
@@ -73,7 +80,7 @@ export async function createCashier(actor: CashActor, input: CashierInput) {
   );
   await audit({ tenantId: actor.tenantId, userId: actor.userId, action: AuditAction.CREATE, entityType: "Cashier", entityId: user.id, event: "CASHIER_CREATED", severity: "HIGH", meta: { uniqueId: user.uniqueId, role } });
   if (!input.password) {
-    await sendSms(phone, `Welcome to Acadivo, ${school.name}. Your cashier ID is ${user.uniqueId}. Open the Acadivo app or website, choose "First login", enter ${user.uniqueId} and set your password with the code we text you.`).catch(() => false);
+    await sendSms(phone, `Welcome to Acadivo, ${school.name}. Your cashier ID is ${user.uniqueId}. Open the Acadivo app or website, choose "First time here?", enter ${user.uniqueId} and set your password with the code we text you.`).catch(() => false);
   }
   return (await present([user]))[0];
 }
@@ -85,6 +92,7 @@ export async function updateCashier(actor: CashActor, id: string, input: Partial
     throw ApiError.conflict("This cashier's drawer is still open. It has to be counted and closed first.", "DRAWER_STILL_OPEN");
   }
   if (input.email !== undefined) await assertEmailFree(actor, input.email, id);
+  if (input.phone !== undefined && phoneOf(input.phone) !== before.phone) await assertPhoneFree(actor, phoneOf(input.phone), id);
   const user = await prisma.user.update({
     where: { id },
     data: {

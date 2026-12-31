@@ -37,7 +37,7 @@ const retryOf = (d: any): number | undefined => {
 
 const ORDER_STATUS: Record<string, string> = { placed: "موصول", preparing: "تیار ہو رہا", ready: "تیار", collected: "وصول", cancelled: "منسوخ" };
 const COPY_STATUS: Record<string, string> = { "on loan": "جاری شدہ", lost: "گم شدہ", damaged: "خراب", "on hold": "محفوظ", withdrawn: "واپس لی گئی", available: "دستیاب", reserved: "محفوظ" };
-const TERM_UR: Record<string, string> = { First: "پہلا ٹرم", Second: "دوسرا ٹرم", Third: "تیسرا ٹرم", Final: "فائنل ٹرم" };
+const TERM_UR: Record<string, string> = { First: "پہلی ٹرم", Second: "دوسری ٹرم", Third: "تیسری ٹرم", Final: "فائنل ٹرم" };
 
 /** A Latin name or time kept in reading order inside the Urdu sentence (LRI … PDI, invisible). */
 const ltr = (v: string) => `\u2066${v}\u2069`;
@@ -105,6 +105,7 @@ const PATTERNS: Array<[RegExp, (m: RegExpMatchArray, details: Details) => string
   [/^(.+) double-booked on (\w+day) (\d{1,2}:\d{2})$/, (m) => `${m[1].startsWith("Room ") ? `کمرہ ${ltr(m[1].slice(5))}` : ltr(m[1])} ${dayUr(m[2])} کو ${ltr(m[3])} پر دو جگہ درج ہے۔`],
   [/^(.+) has overlapping periods on (\w+day)$/, (m) => `${ltr(m[1])} کے ${dayUr(m[2])} کے پیریڈ ایک دوسرے سے ٹکرا رہے ہیں۔`],
   [/^Grade bands '(.+)' and '(.+)' leave a gap$/, (m) => `گریڈ ${ltr(m[1])} اور ${ltr(m[2])} کے درمیان خلا ہے: ان نمبروں کو کوئی گریڈ نہیں ملے گا۔ حدیں ملا دیں۔`],
+  [/^Duplicate grade '(.+)'$/, (m) => `گریڈ ${ltr(m[1])} دو بار لکھا ہے۔`],
   [/^Grade bands '(.+)' and '(.+)' overlap$/, (m) => `گریڈ ${ltr(m[1])} اور ${ltr(m[2])} کی حدیں ایک دوسرے پر چڑھ رہی ہیں۔`],
   [/^Teacher is not active$/, () => "یہ استاد فعال نہیں۔"],
   [/^Teacher is not assigned to this subject for this section/, () => "یہ استاد اس سیکشن میں اس مضمون کے لیے مقرر نہیں (مضمون مقرر کریں تاکہ استاد ہوم ورک اور نمبر درج کر سکے)۔"],
@@ -212,6 +213,8 @@ const CODE_UR: Record<string, CodeText> = {
   OVERPAYMENT: "رقم باقی واجبات سے زیادہ ہے۔",
   NOTHING_DUE: "کوئی رقم واجب الادا نہیں۔",
   FEE_RECORD_EXISTS: "اس طالب علم کا یہ فیس ریکارڈ پہلے سے موجود ہے۔",
+  CASHIER_PHONE_EXISTS: "یہ موبائل نمبر پہلے ہی کسی دوسرے کیشیئر کا ہے۔ سائن اِن کوڈ کے لیے ہر کیشیئر کا اپنا نمبر چاہیے۔",
+  TOPUP_SPENT: "یہ رقم واپس نہیں لی جا سکتی: بچہ اس میں سے خرچ کر چکا ہے۔",
   DUPLICATE_PAYMENT_REFERENCE: "یہ ادائیگی کا حوالہ نمبر پہلے ہی درج ہو چکا ہے۔",
   // live classes and meetings
   LIVE_CLASS_NOT_OPEN: (d) => (d?.opensAt ? `آپ ${formatDateTime(d.opensAt, "ur")} سے شامل ہو سکیں گے۔` : "یہ آن لائن کلاس ابھی شروع نہیں ہوئی۔"),

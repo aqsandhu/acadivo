@@ -41,6 +41,28 @@ import { DateField } from "@/components/ui/date-field";
 type Tab = "live" | "vehicles" | "drivers" | "routes" | "students" | "trips" | "report";
 const TRANSPORT_TABS: readonly Tab[] = ["live", "drivers", "vehicles", "routes", "students", "trips", "report"];
 const tripTone = (s: string): Tone => (s === "ACTIVE" ? "success" : s === "COMPLETED" ? "neutral" : "warning");
+
+/** The API's fixed reason when the office ended a trip with children on board (V14). */
+export const ENDED_BY_OFFICE_ON_BOARD = "Trip ended by the office with children still on board";
+const OFFICE_REASONS: Record<string, string> = {
+  [ENDED_BY_OFFICE_ON_BOARD]: "transport.trip.endedByOfficeOnBoard",
+  "Ended by the school office": "transport.trip.endedByOffice",
+  "Closed automatically: no GPS update": "transport.trip.closedNoGps",
+};
+/** Names of the children the API says are still on board (error CHILDREN_ON_BOARD), else null. */
+export function childrenOnBoard(e: unknown): string[] | null {
+  const err = e as { code?: string; details?: { students?: Array<{ name?: string }> } } | null;
+  if (err?.code !== "CHILDREN_ON_BOARD") return null;
+  return (err.details?.students ?? []).map((x) => String(x.name ?? "").trim() || "—");
+}
+/** What the status column says: an office-ended trip with children on board is not "Completed" or "Closed early". */
+export function tripStatusKey(trip: { status: string; endedReason?: string | null }): string {
+  return trip.endedReason === ENDED_BY_OFFICE_ON_BOARD ? "transport.trip.endedByOfficeShort" : `transport.trip.${trip.status}`;
+}
+/** A stored end reason in the reader's language (unknown ones stay as written). */
+export function endedReasonKey(reason?: string | null): string | null {
+  return reason ? (OFFICE_REASONS[reason] ?? null) : null;
+}
 const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
 
 /** True when the "licence valid until" date has passed (the school should not send this driver out). */
@@ -175,12 +197,41 @@ function LiveTab({ go }: { go: (tab: Tab) => void }) {
   });
   const end = async (trip: StaffTrip) => {
     if (!(await confirm({ title: t("transport.live.endTrip"), body: t("transport.live.endTripConfirm"), danger: true, confirmLabel: t("transport.live.endTrip") }))) return;
-    try {
-      await api.post(E.transport.tripEnd(trip.id), {});
+    const done = () => {
       toast.success(t("common.savedOk"));
       invalidate(E.transport.fleetLive, E.transport.trips);
+    };
+    try {
+      await api.post(E.transport.tripEnd(trip.id), {});
+      done();
     } catch (e) {
-      toast.error((e as Error).message);
+      // Children are still marked "on board": the office sees their names and must say yes once more (V14).
+      const names = childrenOnBoard(e);
+      if (!names) return toast.error((e as Error).message);
+      const yes = await confirm({
+        title: t("transport.live.onBoardTitle", { n: names.length }),
+        body: (
+          <div className="space-y-2" data-testid="end-trip-on-board">
+            <ul className="list-disc space-y-0.5 ps-5 font-medium text-foreground">
+              {names.map((n, i) => (
+                <li key={i}>
+                  <bdi>{n}</bdi>
+                </li>
+              ))}
+            </ul>
+            <p>{t("transport.live.onBoardBody")}</p>
+          </div>
+        ),
+        danger: true,
+        confirmLabel: t("transport.live.onBoardConfirm"),
+      });
+      if (!yes) return;
+      try {
+        await api.post(E.transport.tripEnd(trip.id), { confirmOnBoard: true });
+        done();
+      } catch (e2) {
+        toast.error((e2 as Error).message);
+      }
     }
   };
 
@@ -1169,7 +1220,7 @@ function TripsTab() {
           { key: "route", header: t("transport.assign.route"), mobileHidden: true, cell: (r) => r.route.name },
           { key: "driver", header: t("transport.vehicle.driver"), mobileHidden: true, cell: (r) => r.driver?.name ?? "—" },
           { key: "riders", header: t("transport.tabs.students"), mobileHidden: true, cell: (r) => `${r.counts.boarded + r.counts.dropped}/${r.counts.total}` },
-          { key: "status", header: t("common.status"), cell: (r) => <Badge tone={tripTone(r.status)}>{tx(`transport.trip.${r.status}`, r.status)}</Badge> },
+          { key: "status", header: t("common.status"), cell: (r) => <Badge tone={r.endedReason === ENDED_BY_OFFICE_ON_BOARD ? "danger" : tripTone(r.status)}>{tx(tripStatusKey(r), r.status)}</Badge> },
         ]}
       />
       {open && <TripDetail id={open} onClose={() => setOpen(null)} />}
@@ -1192,7 +1243,7 @@ function TripDetail({ id, onClose }: { id: string; onClose: () => void }) {
             <p className="text-sm text-muted-foreground">
               {t("transport.trip.started")}: {fmt.dateTime(d.startedAt)}
               {d.endedAt ? ` · ${t("transport.trip.ended")}: ${fmt.dateTime(d.endedAt)}` : ""}
-              {d.endedReason ? ` · ${d.endedReason}` : ""}
+              {d.endedReason ? ` · ${endedReasonKey(d.endedReason) ? tx(endedReasonKey(d.endedReason)!) : d.endedReason}` : ""}
             </p>
             <ul className="divide-y rounded-xl border">
               {d.riders.map((r) => (
@@ -1201,7 +1252,7 @@ function TripDetail({ id, onClose }: { id: string; onClose: () => void }) {
                     <p className="truncate font-medium">{str(r.name)}</p>
                     <p className="truncate text-xs text-muted-foreground">{str((r.stop as Rec | null)?.name)}</p>
                   </div>
-                  <Badge tone={riderTone(str(r.status))}>{tx(`transport.rider.${r.status}`, str(r.status))}</Badge>
+                  <Badge tone={d.status !== "ACTIVE" && r.status === "BOARDED" ? "danger" : riderTone(str(r.status))}>{d.status !== "ACTIVE" && r.status === "BOARDED" ? t("transport.rider.endedOnBoard") : tx(`transport.rider.${r.status}`, str(r.status))}</Badge>
                 </li>
               ))}
             </ul>

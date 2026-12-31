@@ -117,6 +117,7 @@ class _SchoolPickScreenState extends State<SchoolPickScreen> {
           Expanded(
             child: PagedList(
               path: ApiConstants.cashPlanSchools,
+              refreshOn: AppActions.moneyMoved,
               query: {'q': _q, 'filter': 'all'},
               hints: const ['schools', 'items'],
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -723,6 +724,7 @@ class _PlanLedgerState extends State<_PlanLedger> with AutomaticKeepAliveClientM
       Expanded(
         child: PagedList(
           path: ApiConstants.cashPlanPayments,
+          refreshOn: AppActions.moneyMoved,
           query: {'q': _q, 'kind': _kind},
           hints: const ['payments', 'items'],
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
@@ -796,6 +798,7 @@ class _SchoolPlansScreenState extends State<SchoolPlansScreen> {
         Expanded(
           child: PagedList(
             path: ApiConstants.cashPlanSchools,
+            refreshOn: AppActions.moneyMoved,
             query: {'q': _q, 'filter': _filter},
             hints: const ['schools', 'items'],
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),

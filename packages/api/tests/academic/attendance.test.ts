@@ -12,6 +12,8 @@ let other: School;
 beforeAll(async () => {
   sc = await makeSchool();
   other = await makeSchool();
+  // Every weekday is a school day here, so "20 days ago" never falls on a rest day by accident.
+  await prisma.setting.create({ data: { tenantId: sc.tenantId, key: "school_days", value: "SUN,MON,TUE,WED,THU,FRI,SAT", category: "ACADEMIC" } });
 });
 
 afterAll(async () => {
@@ -131,6 +133,40 @@ describe("Attendance — marking", () => {
       .send({ classId: sc.class1.id, sectionId: sc.sectionA.id, date: pkDaysAgo(20), records: [{ studentId: sc.s1.id, status: "PRESENT" }] });
     expect(res.status).toBe(201);
     expect(res.body.data.records[0].markedBy).toBe(sc.classTeacher.id);
+  });
+
+  it("the office cannot start a register on an earlier day the school was closed; a marked one can be corrected (C2)", async () => {
+    const closed = pkDaysAgo(9);
+    await prisma.schoolHoliday.create({ data: { tenantId: sc.tenantId, name: "Winter break", startDate: day(pkDaysAgo(10)), endDate: day(pkDaysAgo(8)) } });
+    const sheet = await request(app)
+      .get(`/api/v1/attendance/class-sheet?classId=${sc.class1.id}&sectionId=${sc.sectionA.id}&date=${closed}`)
+      .set(auth(sc.admin));
+    expect(sheet.status).toBe(200);
+    expect(sheet.body.data.editable).toBe(false);
+    expect(sheet.body.data.selectedDay.holidayName).toBe("Winter break");
+    const body = { classId: sc.class1.id, sectionId: sc.sectionA.id, date: closed, records: [{ studentId: sc.s1.id, status: "ABSENT" }] };
+    const res = await request(app).post("/api/v1/attendance/mark").set(auth(sc.admin)).send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("NOT_A_SCHOOL_DAY");
+
+    // The school opened on that day after all and a register exists: the office may correct it.
+    const row = await prisma.attendance.create({
+      data: { tenantId: sc.tenantId, studentId: sc.s2.id, classId: sc.class1.id, sectionId: sc.sectionA.id, date: day(closed), status: "PRESENT", markedBy: sc.classTeacher.id, periodNumber: 0, method: "MANUAL" },
+    });
+    const sheet2 = await request(app)
+      .get(`/api/v1/attendance/class-sheet?classId=${sc.class1.id}&sectionId=${sc.sectionA.id}&date=${closed}`)
+      .set(auth(sc.admin));
+    expect(sheet2.body.data.editable).toBe(true);
+    const fix = await request(app).post("/api/v1/attendance/mark").set(auth(sc.admin)).send(body);
+    expect(fix.status).toBe(201);
+    const one = await request(app).put(`/api/v1/attendance/${row.id}`).set(auth(sc.admin)).send({ status: "LATE", remarks: "Came at 9" });
+    expect(one.status).toBe(200);
+
+    // An ordinary earlier school day is open to the admin, never the future.
+    const open = await request(app)
+      .get(`/api/v1/attendance/class-sheet?classId=${sc.class1.id}&sectionId=${sc.sectionA.id}&date=${pkDaysAgo(3)}`)
+      .set(auth(sc.admin));
+    expect(open.body.data.editable).toBe(true);
   });
 
   it("other tenant's principal cannot touch this school's sections", async () => {

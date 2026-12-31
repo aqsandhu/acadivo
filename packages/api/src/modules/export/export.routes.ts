@@ -213,7 +213,7 @@ router.get(
       { key: "class", header: "Class", value: (r) => r.class.name },
       { key: "section", header: "Section", value: (r) => r.section.name },
       { key: "status", header: "Status", value: (r) => r.status },
-      { key: "period", header: "Period", value: (r) => r.periodNumber },
+      { key: "period", header: "Period", value: (r) => r.periodNumber || "" },
       { key: "remarks", header: "Remarks", value: (r) => r.remarks },
     ];
     audit(req, tenantId, "Attendance", records.length);

@@ -62,8 +62,10 @@ export const updateCashierSchema = z
 // ── Counter ──
 export const studentsQuery = z.object({ search: text(80) });
 export const deskQuery = z.object({ search: words(80), ...page });
+/** The same limit as an online top-up: a slip of the finger must not put millions in a lunch wallet. */
+export const TOPUP_MAX = 50_000;
 export const topupSchema = z.object({
-  amount,
+  amount: amount.max(TOPUP_MAX, "At most Rs 50,000 at once"),
   method: z.string().transform((v) => (v.toUpperCase() === "EASYPAISA" ? "EASYPAYSA" : v.toUpperCase())).pipe(z.enum(["CASH", "BANK_TRANSFER", "JAZZCASH", "EASYPAYSA", "CHEQUE", "CARD"])).default("CASH"),
   reference: words(100),
   remarks: words(300),

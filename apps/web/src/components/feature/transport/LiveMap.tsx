@@ -99,6 +99,7 @@ export function LiveMap({ stops, vehicles, track, onPick, autoFit = true, classN
     });
     return () => {
       cancelled = true;
+      mapRef.current?.stop(); // a zoom still running after remove() throws "_leaflet_pos"
       mapRef.current?.remove();
       mapRef.current = null;
       layerRef.current = null;
@@ -133,8 +134,8 @@ export function LiveMap({ stops, vehicles, track, onPick, autoFit = true, classN
     const signature = `${(stops ?? []).map((s) => s.id).join(",")}|${(vehicles ?? []).map((v) => v.id).join(",")}|${track?.length ? "t" : ""}`;
     if (pts.length > 0 && fitted.current !== signature) {
       fitted.current = signature;
-      if (pts.length === 1) map.setView(pts[0]!, 15);
-      else map.fitBounds(L.latLngBounds(pts), { padding: [32, 32], maxZoom: 16 });
+      if (pts.length === 1) map.setView(pts[0]!, 15, { animate: false });
+      else map.fitBounds(L.latLngBounds(pts), { padding: [32, 32], maxZoom: 16, animate: false });
     } else if (vehicles?.length === 1 && pts.length > 0) {
       const v = vehicles[0]!;
       if (!map.getBounds().contains([v.lat, v.lng])) map.panTo([v.lat, v.lng]);

@@ -319,6 +319,32 @@ describe("transport — a morning pickup, start to end", () => {
     // the office can end a trip too
     expect((await request(app).post(`${T}/trips/${id}/end`).set(S.admin.auth)).status).toBe(200);
   });
+
+  it("V14: the office ends a trip with a child on board only after seeing the names; not 'completed', parents are told", async () => {
+    notifyLog.length = 0;
+    const res = await request(app).post(`${T}/driver/trips`).set(S.driver.auth).send({ type: "DROP" });
+    const id = res.body.data.id;
+    await request(app).post(`${T}/driver/trips/${id}/riders/${S.students[ali].user.id}`).set(S.driver.auth).send({ status: "BOARDED" });
+    const first = await request(app).post(`${T}/trips/${id}/end`).set(S.admin.auth).send({});
+    expect(first.status).toBe(409);
+    expect(first.body.error.code).toBe("CHILDREN_ON_BOARD");
+    expect(first.body.error.details.students).toHaveLength(1);
+    expect(first.body.error.details.students[0].studentId).toBe(S.students[ali].user.id);
+    expect(first.body.error.details.students[0].name.length).toBeGreaterThan(0);
+    expect(eventsFor(S.parents[ali].user.id, "trip_ended_by_office")).toHaveLength(0);
+
+    const end = await request(app).post(`${T}/trips/${id}/end`).set(S.admin.auth).send({ confirmOnBoard: true });
+    expect(end.status).toBe(200);
+    expect(end.body.data).toMatchObject({ status: "CANCELLED", endedReason: "Trip ended by the office with children still on board" });
+    const told = eventsFor(S.parents[ali].user.id, "trip_ended_by_office");
+    expect(told).toHaveLength(1);
+    expect(told[0].body).toContain("contact the school");
+    expect(eventsFor(S.parents[sara].user.id, "trip_ended_by_office")).toHaveLength(0); // was not on board
+    expect(eventsFor(S.parents[ali].user.id, "child_dropped")).toHaveLength(0);
+    const detail = await request(app).get(`${T}/trips/${id}`).set(S.admin.auth);
+    expect(detail.body.data).toMatchObject({ status: "CANCELLED", endedReason: "Trip ended by the office with children still on board" });
+    expect((await request(app).get(`${T}/fleet/live`).set(S.admin.auth)).body.data.onTrip).toBe(0);
+  });
 });
 
 describe("transport — safety nets and school isolation", () => {

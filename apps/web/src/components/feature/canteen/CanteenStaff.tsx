@@ -242,7 +242,7 @@ export function CanteenOrdersDesk() {
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {Object.entries((i.byClass ?? {}) as Record<string, number>)
-                      .map(([c, n]) => `${c}: ${n}`)
+                      .map(([c, n]) => `${shown.cls(c)}: ${n}`)
                       .join(" · ")}
                     {num(i.pending) > 0 ? ` · ${t("canteen.order.pending", { n: f.number(num(i.pending)) })}` : ""}
                   </p>

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/e2e.dart';
+import 'support/phone_parts.dart';
 
 const _f = 'features_alumni';
 const _other = 'ALM-LHR001-0032'; // Mahnoor Shah
@@ -19,7 +20,7 @@ void alumniTests() {
 
     await step(t, r, 'Home > welcome, next event', 'the welcome card, five tiles and the next event; the event card opens the events', () async {
       await t.waitFor(find.byKey(const Key('alumni-welcome')));
-      expect(find.byType(NavigationDestination), findsNWidgets(3), reason: 'Home, Alerts and More');
+      expect([for (final d in t.widgetList<NavigationDestination>(find.byType(NavigationDestination))) d.label], [for (final w in ['Home', 'Directory', 'Jobs', 'Profile', 'More']) tr(w)]);
       final next = find.byKey(const Key('alumni-next-event'));
       if (next.evaluate().isNotEmpty) {
         await t.scrollTo(next);
@@ -313,7 +314,16 @@ void alumniTests() {
       expect((await serverRows(ids['student']!, ApiConstants.alumniPosts, query: {'limit': 50})).any((p) => p['title'] == job), isFalse, reason: 'gone for students too');
     });
 
-    await step(t, r, 'Jobs & internships > Apply / learn more', 'opens the link of a job in the phone\'s browser', () async {}, skip: byHand);
+    await step(t, r, 'Jobs & internships > Apply / learn more', 'the button of a job hands its web address to the phone\'s browser (the browser is a stand-in that notes the address): it is the address on the server, https only', () async {
+      await usePhoneParts(t);
+      final posts = await serverRows(ids['alumni']!, ApiConstants.alumniPosts, query: {'limit': 50});
+      final one = posts.firstWhere((p) => '${p['applyUrl'] ?? ''}'.startsWith('https://'));
+      await openFeature(t, 'alumni-jobs');
+      await t.loaded();
+      await t.scrollTo(label('${one['title']}'));
+      await t.tapOn(find.descendant(of: cardOf(label('${one['title']}')), matching: btn(tr('Apply / learn more'))));
+      expect(openedLinks, ['${one['applyUrl']}']);
+    });
 
     await step(t, r, 'Alerts, Offers', 'notifications for the alumnus (post approved, new request); the Offers page', () async {
       await t.home();

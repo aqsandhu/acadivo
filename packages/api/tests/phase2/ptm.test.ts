@@ -226,6 +226,19 @@ describe("after the meeting, online join, reminders", () => {
     expect(notifyLog.some((n) => n.userIds.includes(sc.parent2.id))).toBe(true);
   });
 
+  it("a meeting that is over never blocks the next one with the same teacher", async () => {
+    const start = new Date(Date.now() - DAY);
+    const old = await prisma.ptmSlot.create({ data: { tenantId: sc.tenantId, teacherId: sc.mathTeacher.id, startAt: start, endAt: new Date(start.getTime() + 10 * MIN), createdBy: sc.admin.id } });
+    await prisma.ptmBooking.create({ data: { tenantId: sc.tenantId, slotId: old.id, teacherId: sc.mathTeacher.id, parentId: sc.parent1.id, studentId: sc.s1.id, activeSlotKey: old.id, activeChildKey: `open:${sc.s1.id}:${sc.mathTeacher.id}` } });
+    const mine = async () => (await request(app).get(`${API}/teachers`).query({ studentId: sc.s1.id }).set(auth(sc.parent1))).body.data.find((t: any) => t.teacherId === sc.mathTeacher.id);
+    expect((await mine()).activeBooking).toBeNull(); // the page offers "Choose a time" again
+    const slot = await request(app).post(`${API}/slots`).set(auth(sc.mathTeacher)).send({ date: dayKey(6), startTime: "15:00", durationMinutes: 10 });
+    const booked = await request(app).post(`${API}/bookings`).set(auth(sc.parent1)).send({ slotId: slot.body.data[0].id, studentId: sc.s1.id });
+    expect(booked.status).toBe(201);
+    expect((await mine()).activeBooking.id).toBe(booked.body.data.id);
+    await request(app).post(`${API}/bookings/${booked.body.data.id}/cancel`).set(auth(sc.parent1)).send({});
+  });
+
   it("reminders: a day before (if booked earlier) and an hour before, each once, to parent and teacher", async () => {
     const mk = async (inMs: number, createdAgo: number) => {
       const slot = await prisma.ptmSlot.create({ data: { tenantId: sc.tenantId, teacherId: sc.otherTeacher.id, startAt: new Date(Date.now() + inMs), endAt: new Date(Date.now() + inMs + 10 * MIN), createdBy: sc.admin.id } });

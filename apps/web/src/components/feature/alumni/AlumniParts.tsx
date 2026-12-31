@@ -197,7 +197,9 @@ export function PostCard({ post, actions, decision, canDiscuss }: { post: Rec; a
       {post.moderationNote ? <p dir="auto" className="rounded-xl bg-muted p-3 text-sm">{str(post.moderationNote)}</p> : null}
       {isEvent && post.status === "APPROVED" && (
         <div className="rounded-2xl bg-area-indigo/[.06] p-3 dark:bg-area-indigo/[.10]">
-          {user?.role === "ALUMNI" && (
+          {post.eventOver ? (
+            <p className="mb-1.5 text-sm font-semibold">{t("alumni.post.eventOver")}</p>
+          ) : user?.role === "ALUMNI" ? (
             <>
               <p className="mb-2 text-sm font-semibold">{t("alumni.post.rsvpAsk")}</p>
               <div role="group" aria-label={t("alumni.post.rsvpAsk")} className="grid grid-cols-3 gap-2">
@@ -212,8 +214,8 @@ export function PostCard({ post, actions, decision, canDiscuss }: { post: Rec; a
                 })}
               </div>
             </>
-          )}
-          <p className={cn("flex items-center gap-1.5 text-sm text-foreground/80", user?.role === "ALUMNI" && "mt-2.5")}>
+          ) : null}
+          <p className={cn("flex items-center gap-1.5 text-sm text-foreground/80", user?.role === "ALUMNI" && !post.eventOver && "mt-2.5")}>
             <Users className="h-4 w-4 shrink-0 text-area-indigo" aria-hidden />
             {t("alumni.post.going", { n: going })}
           </p>

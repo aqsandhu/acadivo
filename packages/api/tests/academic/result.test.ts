@@ -56,6 +56,7 @@ describe("Grading schemes", () => {
       .send({ name: "Bad", academicYear: sc.academicYear, grades: [{ grade: "A", minPercentage: 50, maxPercentage: 100 }, { grade: "B", minPercentage: 0, maxPercentage: 60 }] });
     expect(overlap.status).toBe(400);
     expect(overlap.body.error.code).toBe("INVALID_GRADE_BANDS");
+    expect(overlap.body.message).toMatch(/overlap/); // the office sees which grades, not "Invalid grade bands"
     const gap0 = await request(app)
       .post("/api/v1/result/grading-schemes")
       .set(auth(sc.admin))

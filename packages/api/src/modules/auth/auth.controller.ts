@@ -194,7 +194,7 @@ export const regenerateBackupCodes = asyncHandler(async (req: Request, res: Resp
 
 export const listSessions = asyncHandler(async (req: Request, res: Response) => {
   const u = me(req);
-  return ApiResponse.success(res, await service.listSessions(u.id), "Active sessions");
+  return ApiResponse.success(res, await service.listSessions(u.id, readRefreshCookie(req) ?? undefined), "Active sessions");
 });
 
 export const revokeSession = asyncHandler(async (req: Request, res: Response) => {

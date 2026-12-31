@@ -184,7 +184,8 @@ async function present(rows: Row[]) {
   const [tenants, names, plans, reversals] = await Promise.all([
     prisma.tenant.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.tenantId))] }, isDeleted: {} }, select: { id: true, name: true, code: true } }),
     people(rows.flatMap((r) => [r.studentId, r.recordedBy])),
-    prisma.platformPlan.findMany({ select: { tier: true, name: true }, orderBy: { sortOrder: "asc" } }),
+    // A level can have an older or withdrawn plan beside the one on sale: only a plan on sale names a receipt.
+    prisma.platformPlan.findMany({ where: { isActive: true }, select: { tier: true, name: true }, orderBy: { sortOrder: "asc" } }),
     activeReversals(rows.map((r) => r.id)),
   ]);
   return rows.map((r) => {
@@ -203,7 +204,7 @@ async function present(rows: Row[]) {
       period: sold ? `${sold.count} ${sold.unit === "YEAR" ? "year" : "month"}${sold.count === 1 ? "" : "s"}` : null,
       amount: num(r.amount),
       method: r.method ?? "ONLINE",
-      reference: r.reference,
+      reference: r.reference ?? r.transactionId ?? r.gatewayRef,
       note: r.note,
       status: r.status,
       gateway: r.gateway,
@@ -251,9 +252,10 @@ export async function listPlanPayments(q: PlanPaymentsQuery) {
   const [rows, total, good] = await Promise.all([
     prisma.billingPayment.findMany({ where, orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }], skip: (q.page - 1) * q.limit, take: q.limit }),
     prisma.billingPayment.count({ where }),
-    prisma.billingPayment.aggregate({ where: { AND: [...and, { status: "COMPLETED" }] }, _sum: { amount: true } }),
+    prisma.billingPayment.aggregate({ where: { AND: [...and, { status: "COMPLETED" }] }, _sum: { amount: true }, _count: { _all: true } }),
   ]);
-  return { items: await present(rows), meta: { ...pageMeta(q.page, q.limit, total), totalAmount: num(good._sum.amount) } };
+  // `counted`: the payments behind totalAmount (receipts that were taken back are listed, not counted).
+  return { items: await present(rows), meta: { ...pageMeta(q.page, q.limit, total), totalAmount: num(good._sum.amount), counted: good._count._all } };
 }
 
 export async function planReceiptPdf(id: string) {

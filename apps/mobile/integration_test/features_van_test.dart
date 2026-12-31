@@ -1,12 +1,15 @@
 // The school van: the driver runs a trip from his phone (start, children on and off, delay, end),
 // the parent follows it, the office watches all vans and can end a trip.
 // Every action is done on screen and checked on the server or as the parent.
+import 'dart:convert';
+
 import 'package:acadivo/constants/api_constants.dart';
 import 'package:acadivo/features/transport/van_map.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/e2e.dart';
+import 'support/phone_parts.dart';
 
 const _f = 'features_van';
 
@@ -23,6 +26,7 @@ void vanTests() {
     const r = 'driver';
     final kid = await idOf('student');
     final kid2 = await idOf('student2');
+    final gps = useDrivingPhone(); // a bare machine has no GPS: positions of a driving van come from a stand-in
     Future<bool> told(String who, String what) async => (await serverRows(ids[who] ?? who, ApiConstants.notifications, query: {'limit': 30})).any((n) => jsonHas(n, what));
 
     await step(t, r, 'Home > my van, route, stops', 'the van and its number, the route with the number of children, every stop with its time and the children who get on there; the two start buttons', () async {
@@ -46,9 +50,20 @@ void vanTests() {
       expect(await told('parent', 'van') || await told('parent', 'Van') || await told('parent', 'trip'), isTrue, reason: 'the parent got a "van has started" notification');
     });
 
-    await step(t, r, 'Trip > GPS sharing', 'the green strip "Sharing the van location with parents" and a position on the server', () async {
+    await step(t, r, 'Trip > GPS sharing', 'the green strip "Sharing the van location with parents"; the positions of the phone reach the server and move: the parent gets the newest one (without a phone the positions come from a stand-in for the GPS)', () async {
       await t.waitFor(find.byKey(const Key('gps-ok')), seconds: 40);
-    }, needsDevice: true);
+      Future<String> where() async {
+        final my = await serverGet(ids['parent']!, ApiConstants.transportMy, query: {'studentId': kid});
+        return RegExp(r'"lat(?:itude)?":[0-9.]+').allMatches(jsonEncode(my)).map((m) => m.group(0)).join(' ');
+      }
+
+      final first = await where();
+      await t.wait(20000);
+      final second = await where();
+      note('sent by the phone: ${gps?.positions ?? 'real GPS'} positions; the parent has $first, later $second');
+      expect(second, isNotEmpty);
+      if (gps != null) expect(second, isNot(first), reason: 'the van moves for the parent');
+    });
 
     await step(t, r, 'Trip > Boarded, Undo, Boarded', 'marks the first child on board (the counter goes up, the parent\'s app says "on the van"), undoes it, marks again', () async {
       await t.tapKey('rider-$kid-BOARDED', after: 1200);
@@ -170,7 +185,16 @@ void vanTests() {
       await t.scrollTo(label(tr('Recent trips')));
     });
 
-    await step(t, r, 'School van > Call the driver', 'opens the phone\'s dialer with the driver\'s number', () async {}, skip: byHand);
+    await step(t, r, 'School van > Call the driver', '"Call the driver" hands the driver\'s own number to the phone\'s dialer (a stand-in notes it)', () async {
+      await usePhoneParts(t);
+      final my = await serverGet(ids['parent']!, ApiConstants.transportMy);
+      await openFeature(t, 'transport');
+      await t.scrollTo(find.byKey(const Key('call-driver')), by: 300);
+      await t.tapKey('call-driver');
+      expect(openedLinks, hasLength(1));
+      expect(openedLinks.single, startsWith('tel:'));
+      expect(jsonHas(my, Uri.decodeComponent(openedLinks.single.substring(4))), isTrue, reason: 'it is the driver\'s number on the server: ${openedLinks.single}');
+    });
 
     await step(t, r, 'School van > map tiles', 'real map pictures under the van', () async {}, skip: 'needs the internet for the map pictures: checked by app_test.dart on the emulator');
   });

@@ -195,7 +195,7 @@ describe("cash office: access", () => {
       expect((await as(owner).patch(`/cash/cashiers/${K.id}`, { isActive: false, ...body })).status).toBe(404);
       expect((await as(owner).patch(`/cash/cashiers/${K.id}`, { firstName: "Renamed" }).set("x-tenant-id", S.tenantId)).status).toBe(404);
       // a cashier account made "for" a school is still a platform account
-      const made = await as(owner).post("/cash/cashiers", { firstName: "Sadia", phone: "03001112223", email: `sc-${rnd(8).toLowerCase()}@acadivo.test`, password: "Temp@12345", ...body });
+      const made = await as(owner).post("/cash/cashiers", { firstName: "Sadia", phone: `0300${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`, email: `sc-${rnd(8).toLowerCase()}@acadivo.test`, password: "Temp@12345", ...body });
       expect(made.status).toBe(201);
       expect(made.body.data.uniqueId).toMatch(/^SC-\d{4,}$/);
       const row = await prisma.user.findUniqueOrThrow({ where: { id: made.body.data.id } });
@@ -517,13 +517,15 @@ describe("cash office: access", () => {
       expect(missing.status).toBe(400);
       expect((await as(owner).post("/cash/cashiers", { firstName: "Sana", phone: "03001234567", email: `a-${rnd(6).toLowerCase()}@acadivo.test` })).status).toBe(400);
       const email = `sc-${rnd(8).toLowerCase()}@acadivo.test`;
-      const res = await as(owner).post("/cash/cashiers", { firstName: "Sana", lastName: "Riaz", phone: "0333 1234567", email, password: "Temp@12345" });
+      // The platform's accounts stay in the database between runs, and no two cashiers share a number.
+      const own7 = String(Date.now()).slice(-7);
+      const res = await as(owner).post("/cash/cashiers", { firstName: "Sana", lastName: "Riaz", phone: `0333 ${own7}`, email, password: "Temp@12345" });
       expect(res.status).toBe(201);
-      expect(res.body.data).toMatchObject({ name: "Sana Riaz", phone: "+923331234567", email, isActive: true, passwordSetupRequired: false, mustChangePassword: true, openSession: null });
+      expect(res.body.data).toMatchObject({ name: "Sana Riaz", phone: `+92333${own7}`, email, isActive: true, passwordSetupRequired: false, mustChangePassword: true, openSession: null });
       expect(res.body.data.uniqueId).toMatch(/^SC-\d{4}$/);
-      const next = await as(owner).post("/cash/cashiers", { firstName: "Saad", phone: "03331234568", email: `sc-${rnd(8).toLowerCase()}@acadivo.test`, password: "Temp@12345" });
+      const next = await as(owner).post("/cash/cashiers", { firstName: "Saad", phone: `0334${own7}`, email: `sc-${rnd(8).toLowerCase()}@acadivo.test`, password: "Temp@12345" });
       expect(Number(next.body.data.uniqueId.slice(3))).toBe(Number(res.body.data.uniqueId.slice(3)) + 1);
-      expect(code(await as(owner).post("/cash/cashiers", { firstName: "Copy", phone: "03331234569", email: email.toUpperCase(), password: "Temp@12345" }))).toBe("EMAIL_EXISTS");
+      expect(code(await as(owner).post("/cash/cashiers", { firstName: "Copy", phone: `0335${own7}`, email: email.toUpperCase(), password: "Temp@12345" }))).toBe("EMAIL_EXISTS");
 
       const temp = await loginViaApi(res.body.data.uniqueId, "Temp@12345");
       expect(temp.res.status).toBe(403);
@@ -554,7 +556,7 @@ describe("cash office: access", () => {
       expect((await as(N.principal).patch(`/cash/cashiers/${N.admin.id}`, { isActive: false })).status).toBe(404);
       expect((await as(N.principal).patch(`/cash/cashiers/${N.classTeacher.id}`, { password: "Taken@12345" })).status).toBe(404);
       const before = await prisma.user.count({ where: { role: "SUPER_CASHIER" } });
-      const tried = await as(N.principal).post("/cash/cashiers", { firstName: "Sneaky", phone: "03001234567", email: `x-${rnd(6).toLowerCase()}@school.test`, password: "Temp@12345", role: "SUPER_CASHIER", tenantId: N.tenantId });
+      const tried = await as(N.principal).post("/cash/cashiers", { firstName: "Sneaky", phone: "03001234599", email: `x-${rnd(6).toLowerCase()}@school.test`, password: "Temp@12345", role: "SUPER_CASHIER", tenantId: N.tenantId });
       expect(tried.status).toBe(201);
       expect(tried.body.data.uniqueId).toMatch(new RegExp(`^CSH-${N.code}-`));
       expect(await prisma.user.count({ where: { role: "SUPER_CASHIER" } })).toBe(before);

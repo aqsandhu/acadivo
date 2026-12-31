@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/e2e.dart';
+import 'support/phone_parts.dart';
 
 const _r = 'principal';
 const _f = 'features_principal';
@@ -56,7 +57,7 @@ void principalTests() {
           await t.drag(lists.last, const Offset(0, -500), warnIfMissed: false);
           await t.wait(200);
         }
-        note('${t.texts().where((x) => RegExp(r'\d').hasMatch(x)).take(6).join(' | ')}');
+        note(t.texts().where((x) => RegExp(r'\d').hasMatch(x)).take(6).join(' | '));
       });
     }
 
@@ -303,7 +304,7 @@ void principalTests() {
       await t.loaded();
       await t.tapOn(labelHas(tr('Saturday')).first, after: 600);
       await t.tapOn(label(subj('$subject II')));
-      await t.waitFor(find.byKey(const Key('period-delete')));
+      await t.waitFor(find.byKey(const Key('period-save')));
       await t.scrollTo(find.byKey(const Key('period-delete')));
       await t.tapKey('period-delete');
       await t.confirmYes();
@@ -442,7 +443,32 @@ void principalTests() {
       expect(jsonHas(await serverGet(ids['principal']!, ApiConstants.adminProfile), '042-35761234'), isTrue);
     });
 
-    await step(t, _r, 'School settings > Upload logo', 'picks a picture from the phone as the school logo', () async {}, skip: byHand);
+    await step(t, _r, 'School settings > Upload logo', '"Upload logo" > Photo: the picture (handed over by a stand-in for the phone\'s gallery) is uploaded and shown; saved with the profile: the server gives exactly this picture; "Remove logo" and Save takes it away again', () async {
+      await usePhoneParts(t);
+      Future<String> logo() async => '${(await serverGet(ids['principal']!, ApiConstants.adminProfile) as Map)['logo'] ?? ''}';
+      final before = await logo();
+      await openFeature(t, 'settings');
+      await t.loaded();
+      await t.scrollTo(find.byKey(const Key('school-logo-pick')));
+      await t.tapKey('school-logo-pick');
+      expect(find.byKey(const Key('pick-file')), findsNothing, reason: 'a logo is a picture: no "File"');
+      await t.tapKey('pick-photo', after: 2500);
+      await t.waitText(tr('Remove logo'));
+      await t.scrollTo(find.byKey(const Key('school-profile-save')));
+      await t.tapKey('school-profile-save', after: 1500);
+      expect(await t.toast(), tr('School profile saved'));
+      final now = await logo();
+      expect(now, isNot(before));
+      expect(now, isNotEmpty);
+      expect(await sizeAt(now), greaterThan(100), reason: 'the picture is at $now');
+      await t.wait(4200);
+      await t.scrollTo(label(tr('Remove logo')), by: 300);
+      await tapTr(t, 'Remove logo');
+      await t.scrollTo(find.byKey(const Key('school-profile-save')));
+      await t.tapKey('school-profile-save', after: 1500);
+      expect(await t.toast(), tr('School profile saved'));
+      expect(await logo(), isEmpty);
+    });
 
     await step(t, _r, 'Online classes > overview, Observe', 'live now / upcoming / held and average attendance; the coming classes of every teacher with "Observe"', () async {
       await openFeature(t, 'live-classes');

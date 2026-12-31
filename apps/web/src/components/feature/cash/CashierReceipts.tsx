@@ -99,7 +99,7 @@ function Mine() {
       )}
       {rows && rows.length > 0 && (
         <p className="mb-3 px-1 text-sm text-muted-foreground" data-testid="receipts-total">
-          {t("cash.receipts.dayLine", { n: rows.length, amount: f.money(total) })}
+          {t("cash.receipts.dayLine", { n: rows.filter((r) => !isReversed(r)).length, amount: f.money(total) })}
         </p>
       )}
       <ReceiptsTable

@@ -50,7 +50,7 @@ The caller's own tenant decides whose cash it is: SA and SC only ever see the pl
 
 ### Reversals
 
-`Reversal` = `{ id, kind: "FEE"|"PLAN", paymentId, receiptNumber, amount, method, paidAt, payer: { name, uniqueId }, detail, reason, status: "PENDING"|"APPROVED"|"REJECTED", requestedBy: {id,name}, createdAt, decidedBy: {id,name}|null, decidedAt, decisionNote, planRolledBack: boolean|null }`
+`Reversal` = `{ id, kind: "FEE"|"PLAN"|"CANTEEN" (a canteen top-up; 409 `TOPUP_SPENT` when the child already spent it), paymentId, receiptNumber, amount, method, paidAt, payer: { name, uniqueId }, detail, reason, status: "PENDING"|"APPROVED"|"REJECTED", requestedBy: {id,name}, createdAt, decidedBy: {id,name}|null, decidedAt, decisionNote, planRolledBack: boolean|null }`
 
 | | | | |
 |---|---|---|---|

@@ -75,6 +75,8 @@ export interface NotifyInput {
   channels?: NotificationChannel[];
   /** Shorthand to switch push off (`push: false`) without listing channels. */
   push?: boolean;
+  /** Numbers already texted in a longer run (one set for all its calls): the same text goes to a number once. */
+  smsSentTo?: Set<string>;
   /** Never notify these users (e.g. the sender). */
   excludeUserIds?: string[];
   /** Skip recipient validation against the tenant (cross-tenant platform broadcasts pass their own verified ids). */
@@ -357,7 +359,7 @@ export async function notify(input: NotifyInput, db: PrismaClient = defaultPrism
   if (channels.has("sms") && !input.skipTenantCheck && !(await hasFeature(input.tenantId, "SMS").catch(() => true))) channels.delete("sms");
   if (channels.has("sms")) {
     // A child often carries the parent's phone number: the same text goes to a number only once.
-    const texted = new Set<string>();
+    const texted = input.smsSentTo ?? new Set<string>();
     for (const u of users) {
       const p = prefByUser.get(u.id);
       if (p && p.smsEnabled === false && !urgent) continue;

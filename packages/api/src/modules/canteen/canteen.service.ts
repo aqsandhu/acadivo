@@ -21,7 +21,7 @@ import { logger } from "../../utils/logger";
 import { Actor, assertStudentAccess, fullName, getParentChildIds, getParentsByStudent } from "../academic-common/access";
 import { academicNotify } from "../academic-common/notify";
 import { tpl, TemplateRef } from "../../i18n/notificationTemplates";
-import { addDays, dateFromKey, keyOf, schoolTzOffsetMs, toDateOnly, todayDateOnly } from "../academic-common/dates";
+import { addDays, dateFromKey, keyOf, schoolDayBounds, schoolDayStart, schoolTzOffsetMs, toDateOnly, todayDateOnly } from "../academic-common/dates";
 import { canRun, requireDuty, requireSchoolStaff } from "../duties/staff-duties.service";
 import { getPaymentGateway, OnlineMethod } from "../fee/payment.gateway";
 
@@ -812,7 +812,7 @@ export async function salesReport(actor: Actor, f: { from?: string; to?: string 
     }
   }
   const list = [...days.values()];
-  const topups = await prisma.canteenWalletTxn.aggregate({ where: { tenantId: actor.tenantId, type: "TOPUP", status: "COMPLETED", createdAt: { gte: from, lt: addDays(to, 1) } }, _sum: { amount: true } });
+  const topups = await prisma.canteenWalletTxn.aggregate({ where: { tenantId: actor.tenantId, type: "TOPUP", status: "COMPLETED", createdAt: { gte: schoolDayStart(keyOf(from)), lt: schoolDayBounds(keyOf(to)).end } }, _sum: { amount: true } });
   return {
     from: keyOf(from),
     to: keyOf(to),
@@ -840,7 +840,8 @@ export async function walletReport(actor: Actor) {
   await requireManager(actor);
   const settings = await loadSettings(actor.tenantId);
   const agg = await prisma.canteenWallet.aggregate({ where: { tenantId: actor.tenantId }, _sum: { balance: true }, _count: { _all: true } });
-  const low = await prisma.canteenWallet.count({ where: { tenantId: actor.tenantId, balance: { lt: settings.lowBalanceThreshold } } });
+  // Same count as the wallet list with "Low balance only": every current pupil, also one who never topped up (Rs 0).
+  const { total: low } = await listWallets(actor, { lowOnly: true, page: 1, limit: 1 });
   const pending = await prisma.canteenWalletTxn.count({ where: { tenantId: actor.tenantId, status: "PENDING" } });
   return { wallets: agg._count._all, totalBalance: num(agg._sum.balance), lowBalance: low, lowBalanceThreshold: settings.lowBalanceThreshold, pendingOnlineTopups: pending };
 }

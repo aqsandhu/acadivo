@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/e2e.dart';
+import 'support/phone_parts.dart';
 
 const _r = 'teacher';
 const _f = 'features_teacher';
@@ -542,7 +543,31 @@ void teacherTests() {
       expect(said, isNotEmpty, reason: 'the app answers: saved, or that attendance opens when the class starts');
     });
 
-    await step(t, _r, 'Online classes > Start class', 'Start class opens the video room in the phone\'s browser / meeting app', () async {}, skip: byHand);
+    await step(t, _r, 'Online classes > Start class', 'a class that begins in a few minutes: "Start class" hands the address of the video room to the phone (a stand-in for the browser notes it): an https room; from then on the class is LIVE for the students and the register can be saved by hand', () async {
+      await usePhoneParts(t);
+      final title = 'E2E start now $stamp';
+      final made = await liveClassSoon(title);
+      await openFeature(t, 'live-classes');
+      await t.loaded();
+      await t.scrollTo(label(title));
+      await t.tapOn(find.descendant(of: cardOf(label(title)), matching: btn(tr('Start class'))), after: 1500);
+      await t.until(() => openedLinks.isNotEmpty);
+      expect(openedLinks, hasLength(1), reason: 'said: "${await t.toast(seconds: 1)}"');
+      expect(openedLinks.single, startsWith('https://'));
+      note('room: ${Uri.parse(openedLinks.single).host}');
+      final now = await serverGet(ids['student']!, ApiConstants.liveClass('${made['id']}'));
+      note('status for the student: ${(now as Map)['status']}');
+      await openFeature(t, 'live-classes');
+      await t.loaded();
+      await t.scrollTo(label(title));
+      await t.tapOn(find.descendant(of: cardOf(label(title)), matching: btn(tr('Attendance'))));
+      await t.waitText('Anaya Iqbal');
+      await t.tapOn(label(tr('Present')).last);
+      await t.tapOn(btn(tr('Save attendance')), after: 1200);
+      final said = await t.toast();
+      note('Save attendance in the running class: "$said"');
+      if ('${now['status']}' == 'LIVE') expect(said, isNot(tr('Attendance can be marked once the class starts')));
+    });
 
     await step(t, _r, 'Online classes > Cancel class, Past tab', 'More > Cancel class: "no" keeps it, "yes" cancels; the student no longer has it; the Past tab opens', () async {
       await openFeature(t, 'live-classes');

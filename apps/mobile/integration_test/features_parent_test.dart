@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/e2e.dart';
+import 'support/phone_parts.dart';
 
 const _r = 'parent';
 const _f = 'features_parent';
@@ -144,7 +145,18 @@ void parentTests() {
       }
     });
 
-    await step(t, _r, 'Reports > Download report (PDF)', 'saves the PDF on the phone and opens it', () async {}, skip: byHand);
+    await step(t, _r, 'Reports > Download report (PDF)', 'the teacher finishes a report (done as the teacher); the parent\'s Download saves a whole PDF on the phone and hands it to the phone\'s PDF viewer (a stand-in)', () async {
+      await usePhoneParts(t);
+      final wrote = await (await apiAs(ids['teacher']!)).post<dynamic>(ApiConstants.reportProgress, data: {
+        'studentId': kid, 'reportType': 'PROGRESS', 'behaviourRating': 5, 'behaviourLabel': 'Excellent', 'teacherRemarks': 'E2E for the parent $stamp', 'remarks': 'E2E for the parent $stamp',
+      });
+      expect(wrote.statusCode, lessThan(300), reason: '${wrote.data}');
+      await openFeature(t, 'reports');
+      await t.loaded();
+      await t.scrollTo(find.byKey(const Key('report-download')));
+      await t.tapOn(find.byKey(const Key('report-download')).first, after: 300);
+      expect(await savedPdf(t), greaterThan(2000));
+    }, skip: needsViewer);
 
     await step(t, _r, 'Timetable', 'the child\'s periods for each weekday', () async {
       await openFeature(t, 'timetable');
@@ -186,7 +198,22 @@ void parentTests() {
       await t.loaded();
     });
 
-    await step(t, _r, 'Online classes > Join', 'opens the video room as the child', () async {}, skip: byHand);
+    await step(t, _r, 'Online classes > Join', 'a class that begins in a few minutes: "Join as Anaya" hands the address of the video room to the phone (a stand-in for the browser notes it); the teacher\'s register shows that the child came', () async {
+      await usePhoneParts(t);
+      final title = 'E2E parent join $stamp';
+      final made = await liveClassSoon(title);
+      await openFeature(t, 'live-classes');
+      await t.loaded();
+      await t.scrollTo(label(title));
+      note('the card: ${t.texts().take(40).join(' | ')}');
+      await t.tapOn(find.descendant(of: cardOf(label(title)), matching: btn(tr('Join as {name}', {'name': 'Anaya'}))), after: 1500);
+      await t.until(() => openedLinks.isNotEmpty);
+      expect(openedLinks, hasLength(1), reason: 'said: "${await t.toast(seconds: 1)}"');
+      expect(openedLinks.single, startsWith('https://'));
+      final register = rowsIn(await serverGet(ids['teacher']!, ApiConstants.liveClassAttendance('${made['id']}')));
+      final child = register.firstWhere((r) => jsonHas(r, ids['student']!));
+      expect(child['joinedAt'] != null || '${child['status']}' == 'PRESENT', isTrue, reason: 'the register has the child: $child');
+    });
   });
 
   roleTest(_f, 'parent: meetings, canteen, van, alerts', 'parent', (t) async {

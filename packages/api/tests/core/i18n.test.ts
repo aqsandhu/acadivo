@@ -61,7 +61,7 @@ describe("i18n: formatting (Pakistan time)", () => {
   it("formats money the Pakistani way", () => {
     expect(formatAmount(4500, "en")).toBe("Rs 4,500");
     expect(formatAmount(4500, "ur")).toBe("4,500 روپے");
-    expect(formatAmount("1250.5", "en")).toBe("Rs 1,250.5");
+    expect(formatAmount("1250.5", "en")).toBe("Rs 1,250.50");
   });
 
   it("names fee periods", () => {
@@ -198,7 +198,7 @@ describe("i18n: notify() renders for each recipient", () => {
     });
     expect(notifyLog[0]).toMatchObject({ title: "New homework: Science", body: "Read chapter 3 — due Wed 6 Jan, 4:30 PM" });
     const rows = await prisma.notification.findMany({ where: { tenantId, type: "HOMEWORK", userId: { in: [urduParent.user.id, englishParent.user.id] } } });
-    expect(rows.find((r) => r.userId === urduParent.user.id)!.title).toBe("نیا ہوم ورک: Science");
+    expect(rows.find((r) => r.userId === urduParent.user.id)!.title).toBe("نیا ہوم ورک: سائنس");
     expect(rows.find((r) => r.userId === englishParent.user.id)!.title).toBe("New homework: Science");
   });
 
@@ -352,5 +352,18 @@ describe("i18n: API error messages", () => {
     };
     walk(root);
     expect(missing).toEqual([]);
+  });
+});
+
+describe("well-known names inside an Urdu notification", () => {
+  it("subjects and classes read in Urdu; unknown names and English texts stay as typed", () => {
+    const hw = (subject: string, lang: "en" | "ur") => renderTemplate({ key: "homework.assigned", params: { subject, title: "Ex 4.2", dueAt: "2027-01-02T15:00:00.000Z" } }, lang).title;
+    expect(hw("Mathematics", "ur")).toBe("نیا ہوم ورک: ریاضی");
+    expect(hw("Pak. Studies", "ur")).toBe("نیا ہوم ورک: مطالعہ پاکستان");
+    expect(hw("Robotics", "ur")).toBe("نیا ہوم ورک: Robotics");
+    expect(hw("Mathematics", "en")).toBe("New homework: Mathematics");
+    const tt = renderTemplate({ key: "timetable.changedSeveral", params: { sections: "Class 5-A, Class 8-A", count: 3 } }, "ur").body;
+    expect(tt).toContain("کلاس 5-A");
+    expect(tt).toContain("کلاس 8-A");
   });
 });

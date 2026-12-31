@@ -15,6 +15,7 @@ import type { Rec } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
+import { listComma, shown } from "@/lib/i18n/names";
 import { SOCKET_EVENTS, useRealtime, useSocketEvent } from "@/lib/realtime/RealtimeProvider";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
@@ -123,11 +124,12 @@ function useWhoLine(people: People) {
   return useCallback(
     (p: Rec | undefined, children?: Rec[]): string => {
       if (!p) return "";
+      const comma = listComma();
       const w = people.get(String(p.id ?? ""));
       const kids = children?.length ? children.map((c) => fullName(c)).filter(Boolean) : (w?.children ?? []);
-      if (kids.length) return t("comms.compose.parentOf", { names: kids.join("، ") });
+      if (kids.length) return t("comms.compose.parentOf", { names: kids.join(comma) });
       const role = p.role ? tx(`enums.role.${p.role}`) : "";
-      if (w?.subjects.length) return `${role} · ${w.subjects.slice(0, 2).join("، ")}${w.subjects.length > 2 ? " …" : ""}`;
+      if (w?.subjects.length) return `${role} · ${w.subjects.slice(0, 2).map((x) => shown.subject(x)).join(comma)}${w.subjects.length > 2 ? " …" : ""}`;
       return role;
     },
     [people, t, tx]

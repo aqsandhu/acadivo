@@ -928,6 +928,7 @@ class _AlumniProfileScreenState extends ConsumerState<AlumniProfileScreen> {
       body: ResourceView(
         key: _view,
         path: ApiConstants.alumniMe,
+        refreshOnShow: false, // a form: what was typed stays
         builder: (context, data, _) {
           _fill(data.map);
           final listed = _flags['showInDirectory'] == true;

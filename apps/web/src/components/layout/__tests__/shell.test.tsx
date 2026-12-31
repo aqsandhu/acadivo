@@ -148,6 +148,25 @@ describe("find a page dialog", () => {
     expect(again[again.length - 1]).toHaveAttribute("aria-selected", "true");
   });
 
+  it("Enter opens what was named, not a job or page that only resembles it", () => {
+    auth.user = { ...auth.user, role: "TEACHER" };
+    for (const [typed, page] of [["marks", "/teacher/marks"], ["log out", "/profile"], ["give homework", "/teacher/homework?new=1"], ["attendance", "/teacher/attendance"]] as const) {
+      nav.push.mockClear();
+      const { unmount } = render(<QuickSearch open onOpenChange={() => undefined} badges={badges} />);
+      const box = screen.getByRole("combobox", { name: "Find a page" });
+      fireEvent.change(box, { target: { value: typed } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      expect(nav.push, typed).toHaveBeenCalledWith(page);
+      unmount();
+    }
+    auth.user = { ...auth.user, role: "ADMIN" };
+    render(<QuickSearch open onOpenChange={() => undefined} badges={badges} />);
+    const box = screen.getByRole("combobox", { name: "Find a page" });
+    fireEvent.change(box, { target: { value: "collect fee" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(nav.push).toHaveBeenCalledWith("/admin/fees?tab=collect");
+  });
+
   it("says so when nothing fits", () => {
     render(<QuickSearch open onOpenChange={() => undefined} badges={badges} />);
     fireEvent.change(screen.getByRole("combobox", { name: "Find a page" }), { target: { value: "zzzz" } });

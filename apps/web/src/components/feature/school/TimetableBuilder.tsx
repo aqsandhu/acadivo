@@ -114,7 +114,7 @@ export function TimetableBuilder() {
           )}
           {pickedLabel && sectionId && !q.initialLoading && (
             <p className="mb-3 flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground" data-testid="timetable-summary">
-              <span className="font-display text-base font-semibold text-foreground">{pickedLabel}</span>
+              <span className="font-display text-base font-semibold text-foreground">{shown.cls(pickedLabel)}</span>
               <span>{entries.length ? t("classroom.timetable.weeklyPeriods", { n: entries.length }) : t("school.structure.ttEmptyHint")}</span>
             </p>
           )}

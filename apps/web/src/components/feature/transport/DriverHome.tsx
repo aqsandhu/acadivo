@@ -632,7 +632,8 @@ function DelayDialog({ open, onOpenChange, tripId, current, onDone }: { open: bo
     setBusy(true);
     try {
       const res = await api.post<{ notified?: number }>(E.transport.driverTripDelay(tripId), { minutes: Number(minutes), note: note.trim() || undefined });
-      toast.success(t("transport.driverHome.delaySent", { n: res.data?.notified ?? 0 }));
+      const told = res.data?.notified ?? 0;
+      toast.success(told > 0 ? t("transport.driverHome.delaySent", { n: told }) : t("transport.driverHome.delayNobody"));
       onOpenChange(false);
       setNote("");
       await onDone();

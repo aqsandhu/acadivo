@@ -41,7 +41,7 @@ export const recordPayment = asyncHandler(async (req, res) => ok(res, await S.re
 export const listPayments = asyncHandler(async (req: Request, res: Response) => {
   const f = q(req);
   const data = await S.listPayments(getActor(req), f);
-  return ApiResponse.success(res, data.items, "Payments", 200, { ...pageMeta(f.page, f.limit, data.total), totalAmount: data.totalAmount } as any);
+  return ApiResponse.success(res, data.items, "Payments", 200, { ...pageMeta(f.page, f.limit, data.total), totalAmount: data.totalAmount, counted: data.counted } as any);
 });
 export const receipt = asyncHandler(async (req, res) => ok(res, await S.getReceipt(getActor(req), req.params.paymentId), "Receipt"));
 export const receiptPdf = asyncHandler(async (req: Request, res: Response) => {

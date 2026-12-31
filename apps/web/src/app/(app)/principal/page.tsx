@@ -6,6 +6,7 @@ import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
 import { asList, pickNum } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
+import { listComma } from "@/lib/i18n/names";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { Hero } from "@/components/feature/Hero";
@@ -37,7 +38,7 @@ export default function PrincipalDashboard() {
       area: "leaf",
       icon: <CalendarCheck />,
       title: t("school.dash.needMark", { n: att.notMarked.length }),
-      hint: t("school.dash.needMarkHint", { list: att.notMarked.map((s) => s.short).join("، ") }),
+      hint: t("school.dash.needMarkHint", { list: att.notMarked.map((s) => s.short).join(listComma()) }),
       href: "/principal/attendance",
       action: t("school.dash.actSee"),
     });

@@ -4,6 +4,7 @@
 /// and payloads are covered by `test/live_api_test.dart` against a real API.
 library;
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../constants/api_constants.dart';
@@ -28,6 +29,16 @@ class AppActions {
 
   /// Needed only for writes that may be queued offline.
   final DataRepo? repo;
+
+  /// Goes up after every saved money write (a payment, the drawer, a receipt taken back). Screens
+  /// kept alive behind another tab listen to it, so none goes on showing yesterday's total.
+  static final moneyMoved = ValueNotifier<int>(0);
+
+  Future<ApiResult> _money(String path, {Object? body}) async {
+    final r = await api.post(path, body: body);
+    moneyMoved.value++;
+    return r;
+  }
 
   Future<bool> _queueable(String path, Json body, String label) async {
     final r = repo;
@@ -263,7 +274,7 @@ class AppActions {
   // ── Fees ───────────────────────────────────────────────────────────────
   /// [values]: amount, method, transactionId?, remarks?.
   Future<Json> receivePayment(String recordId, Json values) async =>
-      (await api.post(ApiConstants.feeRecordPayments(recordId), body: values)).map;
+      (await _money(ApiConstants.feeRecordPayments(recordId), body: values)).map;
 
   Future<void> remindDefaulter(String studentId, {required bool principal}) => principal
       ? api.post(ApiConstants.principalDefaultersRemind, body: {
@@ -637,7 +648,7 @@ class AppActions {
       api.post(ApiConstants.alumniRequestDecide(id), body: {'decision': approve ? 'APPROVE' : 'REJECT', 'note': note.trim().isEmpty ? null : note.trim()});
 
   // ── Cash office (docs/CASH_OFFICE_CONTRACT.md) ─────────────────────────
-  Future<Json> openCashDrawer(num openingFloat, {String note = ''}) async => (await api.post(ApiConstants.cashSessionOpen, body: {
+  Future<Json> openCashDrawer(num openingFloat, {String note = ''}) async => (await _money(ApiConstants.cashSessionOpen, body: {
         'openingFloat': openingFloat,
         if (note.trim().isNotEmpty) 'note': note.trim(),
       }))
@@ -645,7 +656,7 @@ class AppActions {
 
   /// Closes the drawer with a note-by-note count ([denominations]: note → how many) or one counted sum.
   Future<Json> closeCashDrawer({Map<int, int>? denominations, num? countedAmount, String note = ''}) async =>
-      (await api.post(ApiConstants.cashSessionClose, body: {
+      (await _money(ApiConstants.cashSessionClose, body: {
         if (denominations != null && denominations.values.any((n) => n > 0))
           'denominations': {for (final e in denominations.entries) if (e.value > 0) '${e.key}': e.value}
         else
@@ -656,7 +667,7 @@ class AppActions {
 
   /// Office: what was really received from a closed drawer.
   Future<Json> confirmCashDrawer(String sessionId, num receivedAmount, {String note = ''}) async =>
-      (await api.post(ApiConstants.cashSessionConfirm(sessionId), body: {
+      (await _money(ApiConstants.cashSessionConfirm(sessionId), body: {
         'receivedAmount': receivedAmount,
         if (note.trim().isNotEmpty) 'note': note.trim(),
       }))
@@ -664,7 +675,7 @@ class AppActions {
 
   /// Cash in or out of the open drawer. [source]: OTHER_INCOME | EXPENSE | BANK_DEPOSIT | REFUND.
   Future<Json> addCashEntry({required String source, required num amount, required String description, String partyName = '', String reference = ''}) async =>
-      (await api.post(ApiConstants.cashEntries, body: {
+      (await _money(ApiConstants.cashEntries, body: {
         'source': source,
         'amount': amount,
         'description': description.trim(),
@@ -675,9 +686,9 @@ class AppActions {
 
   /// A cashier asks to take a receipt back; the office does it at once.
   Future<Json> requestReversal(String paymentId, String reason) async =>
-      (await api.post(ApiConstants.cashReversals, body: {'paymentId': paymentId, 'reason': reason.trim()})).map;
+      (await _money(ApiConstants.cashReversals, body: {'paymentId': paymentId, 'reason': reason.trim()})).map;
   Future<Json> decideReversal(String id, {required bool approve, String note = ''}) async =>
-      (await api.post(approve ? ApiConstants.cashReversalApprove(id) : ApiConstants.cashReversalReject(id), body: {
+      (await _money(approve ? ApiConstants.cashReversalApprove(id) : ApiConstants.cashReversalReject(id), body: {
         if (note.trim().isNotEmpty) 'note': note.trim(),
       }))
           .map;
@@ -688,7 +699,7 @@ class AppActions {
 
   /// A fee taken at the counter. Cash is dated now; other methods carry their [reference].
   Future<Json> takeFee(String recordId, {required num amount, required String method, String reference = '', String remarks = '', DateTime? paidAt}) async =>
-      (await api.post(ApiConstants.feeRecordPayments(recordId), body: {
+      (await _money(ApiConstants.feeRecordPayments(recordId), body: {
         'amount': amount,
         'method': method,
         if (reference.trim().isNotEmpty) 'transactionId': reference.trim(),
@@ -699,14 +710,14 @@ class AppActions {
   Future<void> remindFeeRecord(String recordId) => api.post(ApiConstants.feeRecordRemind(recordId), body: const <String, dynamic>{});
 
   Future<Json> cashTopUpWallet(String studentId, {required num amount, required String method, String reference = '', String remarks = ''}) async =>
-      (await api.post(ApiConstants.cashWalletTopup(studentId), body: {
+      (await _money(ApiConstants.cashWalletTopup(studentId), body: {
         'amount': amount,
         'method': method,
         if (reference.trim().isNotEmpty) 'reference': reference.trim(),
         if (remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
       }))
           .map;
-  Future<Json> payLibraryFine(String loanId) async => (await api.post(ApiConstants.cashFinePay(loanId), body: const <String, dynamic>{})).map;
+  Future<Json> payLibraryFine(String loanId) async => (await _money(ApiConstants.cashFinePay(loanId), body: const <String, dynamic>{})).map;
 
   Json _planPayment({required String method, required num amount, String reference = '', String note = ''}) => {
         'method': method,
@@ -718,7 +729,7 @@ class AppActions {
   /// A school pays for its plan: the amount must be the plan's price × [periods].
   Future<Json> receiveSchoolPlanPayment(
           {required String schoolId, required String planId, required String billingCycle, required int periods, required String method, required num amount, String reference = '', String note = ''}) async =>
-      (await api.post(ApiConstants.cashPlanSchoolPayments, body: {
+      (await _money(ApiConstants.cashPlanSchoolPayments, body: {
         'schoolId': schoolId,
         'planId': planId,
         'billingCycle': billingCycle,
@@ -729,7 +740,7 @@ class AppActions {
   Future<Json> lookupPlanStudent(String student) async =>
       (await api.get(ApiConstants.cashPlanStudentLookup, query: {'student': student.trim().toUpperCase()})).map;
   Future<Json> receiveStudentPlanPayment({required String student, required int months, required String method, required num amount, String reference = '', String note = ''}) async =>
-      (await api.post(ApiConstants.cashPlanStudentPayments, body: {
+      (await _money(ApiConstants.cashPlanStudentPayments, body: {
         'student': student.trim().toUpperCase(),
         'months': months,
         'payment': _planPayment(method: method, amount: amount, reference: reference, note: note),

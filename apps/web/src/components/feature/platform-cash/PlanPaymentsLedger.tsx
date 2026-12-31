@@ -65,7 +65,7 @@ export function PlanPaymentsLedger() {
   });
   const requests = useApi<Reversal[]>(PC.reversals, { page: 1, limit: 50 });
   const waiting = (requests.data ?? []).filter((r) => r.status === "PENDING").length;
-  const meta = q.meta as (PageMeta & { totalAmount?: number }) | undefined;
+  const meta = q.meta as (PageMeta & { totalAmount?: number; counted?: number }) | undefined;
   const reset =
     <T,>(fn: (v: T) => void) =>
     (v: T) => {
@@ -134,7 +134,7 @@ export function PlanPaymentsLedger() {
                   {t("platformCash.ledger.total")} · {periodLabel[period]}
                 </p>
                 {q.initialLoading ? <Skeleton className="mt-1 h-10 w-40" /> : <p className="num-block font-display text-[32px] font-semibold leading-tight tracking-tight sm:text-[38px]">{f.money(meta?.totalAmount ?? 0)}</p>}
-                <p className="mt-0.5 text-[13px] text-muted-foreground">{t("platformCash.ledger.countLine", { n: f.number(meta?.total ?? 0) })}</p>
+                <p className="mt-0.5 text-[13px] text-muted-foreground">{t("platformCash.ledger.countLine", { n: f.number(meta?.counted ?? meta?.total ?? 0) })}</p>
               </div>
             </div>
             <div className="border-t px-5 py-3 sm:px-6">

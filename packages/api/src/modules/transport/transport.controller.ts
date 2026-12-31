@@ -67,7 +67,7 @@ export const attendanceReport = asyncHandler(async (req: Request, res: Response)
 // Driver
 export const driverHome = asyncHandler(async (req: Request, res: Response) => ApiResponse.success(res, await T.driverHome(actorOf(req)), "Driver home"));
 export const startTrip = asyncHandler(async (req: Request, res: Response) => ApiResponse.success(res, await T.startTrip(actorOf(req), req.body), "Trip started", 201));
-export const endTrip = asyncHandler(async (req: Request, res: Response) => ApiResponse.success(res, await T.endTrip(actorOf(req), req.params.id, req.body?.reason), "Trip ended"));
+export const endTrip = asyncHandler(async (req: Request, res: Response) => ApiResponse.success(res, await T.endTrip(actorOf(req), req.params.id, req.body?.reason, req.body?.confirmOnBoard === true), "Trip ended"));
 export const recordLocation = asyncHandler(async (req: Request, res: Response) => ApiResponse.success(res, await T.recordLocation(actorOf(req), req.params.id, req.body), "Location received"));
 export const markRider = asyncHandler(async (req: Request, res: Response) => ApiResponse.success(res, await T.markRider(actorOf(req), req.params.id, req.params.studentId, req.body.status), "Student marked"));
 export const reportDelay = asyncHandler(async (req: Request, res: Response) => ApiResponse.success(res, await T.reportDelay(actorOf(req), req.params.id, req.body), "Delay sent to parents"));

@@ -216,7 +216,7 @@ async function welcomeSms(phone: string | null, text: string) {
 }
 
 function firstLoginHint(uniqueId: string) {
-  return `Open the Acadivo app or website, choose "First login", enter ${uniqueId} and set your password with the code we text you.`;
+  return `Open the Acadivo app or website, choose "First time here?", enter ${uniqueId} and set your password with the code we text you.`;
 }
 
 async function loadUserInTenant(tenantId: string, id: string, role?: UserRole | UserRole[]) {
