@@ -486,7 +486,7 @@ const Map<String, String> urduStrings = {
   'Total paid': 'کل ادا شدہ',
   'Fee records': 'فیس کا ریکارڈ',
   'No fee records yet': 'ابھی فیس کا کوئی ریکارڈ نہیں',
-  'Payments received': 'وصول شدہ ادائیگیاں',
+  'Payments received': 'موصول شدہ ادائیگیاں',
   'Fee': 'فیس',
   'Discount': 'رعایت',
   'Late fine': 'تاخیر کا جرمانہ',

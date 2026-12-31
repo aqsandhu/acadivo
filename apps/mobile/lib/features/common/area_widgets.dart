@@ -99,7 +99,8 @@ class FeatureTile extends StatelessWidget {
     final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
     final line = context.isUrdu ? 14 * 1.75 : 13 * 1.25;
     // Larger text: Nastaliq needs a little more than its line box, or the second line is cut.
-    final slack = context.isUrdu ? (scale - 1).clamp(0.0, 1.0) * 28 : 0.0;
+    // Even at the normal size a deep tail (the «ں» of «ادائیگیاں») reaches below the second line.
+    final slack = context.isUrdu ? 4 + (scale - 1).clamp(0.0, 1.0) * 28 : 0.0;
     return 14 + (solid ? 56 : 48) + 8 + 2 * line * scale + 10 + slack;
   }
 
@@ -127,7 +128,7 @@ class FeatureTile extends StatelessWidget {
               borderRadius: BorderRadius.circular(18),
               splashColor: context.area(area).soft,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(6, 14, 6, 8),
+                padding: EdgeInsets.fromLTRB(6, 14, 6, context.isUrdu ? 1 : 8),
                 child: Column(children: [
                   Stack(clipBehavior: Clip.none, children: [
                     AreaIcon(area, icon, size: size, solid: solid),
