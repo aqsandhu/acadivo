@@ -165,7 +165,7 @@ export function AdminPeople({ kind }: { kind: Kind }) {
     );
   if (kind === "TEACHER")
     columns.push(
-      { key: "spec", header: t("school.people.specialization"), meta: true, cell: (r) => pickStr(r, "teacher.specialization", "specialization") || "—" },
+      { key: "spec", header: t("school.people.specialization"), meta: true, cell: (r) => shown.subject(pickStr(r, "teacher.specialization", "specialization")) || "—" },
       { key: "emp", header: t("school.people.employeeId"), cell: (r) => pickStr(r, "teacher.employeeId", "employeeId") || "—", mobileHidden: true }
     );
   if (kind === "PARENT")
@@ -645,7 +645,7 @@ export function PersonSheet({
   if (kind === "TEACHER") {
     const spec = pickStr(r, "teacher.specialization", "specialization");
     const emp = pickStr(r, "teacher.employeeId", "employeeId");
-    if (spec) facts.push([t("school.people.specialization"), spec]);
+    if (spec) facts.push([t("school.people.specialization"), shown.subject(spec)]);
     if (emp) facts.push([t("school.people.employeeId"), <span key="emp" className="ltr-nums">{emp}</span>]);
   }
   if (r.cnicMasked) facts.push([kind === "STUDENT" ? t("school.people.bForm") : t("common.cnic"), <span key="cnic" className="font-mono text-[13px] ltr-nums">{String(r.cnicMasked)}</span>]);

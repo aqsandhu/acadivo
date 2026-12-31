@@ -220,6 +220,7 @@ class ApiConstants {
   static String superAdminStatus(String id) => '/super-admin/admins/$id/status';
   static const String superUsers = '/super-admin/users';
   static String superUser(String id) => '/super-admin/users/$id';
+  static String superUserData(String id) => '/super-admin/users/$id/data';
   static const String superAuditLogs = '/super-admin/audit-logs';
 
   // ── AI + billing (wave 4: docs/AI_AND_BILLING_CONTRACT.md) ─────────────

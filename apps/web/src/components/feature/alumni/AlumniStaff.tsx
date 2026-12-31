@@ -3,6 +3,7 @@
  * Alumni network console for the principal and the administration: move students to alumni,
  * post events and news, review alumni job posts, approve mentorship requests.
  */
+import { useUrlTab } from "@/lib/hooks/useUrlTab";
 import { useMemo, useState } from "react";
 import { Check, ChevronRight, ClipboardCheck, GraduationCap, HeartHandshake, Megaphone, Pencil, Plus, Trash2, Undo2, Users, X } from "lucide-react";
 import { api } from "@/lib/api/client";
@@ -35,7 +36,7 @@ type Tab = "members" | "posts" | "review" | "mentorship";
 
 export function AlumniStaff() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<Tab>("members");
+  const [tab, setTab] = useUrlTab<Tab>("members", ["members", "posts", "review", "mentorship"]);
   const pending = useApi<Rec[]>(E.alumni.posts, { status: "PENDING", limit: 1 });
   const waiting = useApi<Rec[]>(E.alumni.requests, { status: "PENDING_ADMIN", limit: 1 });
   const nPosts = pending.meta?.total ?? 0;

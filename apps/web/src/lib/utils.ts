@@ -5,14 +5,33 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-/** Initials for avatars: "Ayesha Khan" -> "AK". */
+/**
+ * Initials for avatars: "Ayesha Khan" -> "AK". Only words that start with a letter or digit
+ * count, and anything in brackets is a note, not the name:
+ * "Dummy College Karachi (edited)" -> "DK", never "D(".
+ */
 export function initials(name?: string | null): string {
   if (!name) return "?";
-  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const plain = name.replace(/[([{（][^)\]}）]*[)\]}）]?/g, " ");
+  const words = (s: string) => s.trim().split(/\s+/).map((w) => w.replace(/^[^\p{L}\p{N}]+/u, "")).filter(Boolean);
+  let parts = words(plain);
+  if (parts.length === 0) parts = words(name);
   if (parts.length === 0) return "?";
   const first = parts[0]?.[0] ?? "";
   const last = parts.length > 1 ? parts[parts.length - 1]?.[0] ?? "" : "";
   return (first + last).toUpperCase();
+}
+
+/**
+ * The short mark on a class card: the class number ("5" for "Class 5"), else the grade the school
+ * set for it ("3" for "Dummy Class 3" with grade 3), else null (the card shows a school icon).
+ * Never the first letters of the name: "Dum" says nothing and was clipped.
+ */
+export function classBadge(name?: string | null, grade?: string | number | null): string | null {
+  const own = /^(?:class|grade|year|جماعت|کلاس)?\s*(\d{1,2})(?:st|nd|rd|th)?$/i.exec(String(name ?? "").trim());
+  if (own) return own[1]!;
+  const g = /^(?:class|grade|year)?\s*(\d{1,2})$/i.exec(String(grade ?? "").trim());
+  return g ? g[1]! : null;
 }
 
 /** Build a query string, skipping empty values. */

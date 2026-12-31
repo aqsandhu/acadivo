@@ -165,9 +165,7 @@ export default function SchoolSettings() {
               <ChevronDown className="h-5 w-5 shrink-0 text-muted-foreground transition group-open:rotate-180" aria-hidden />
             </summary>
             <div className="space-y-3 px-5 pb-5">
-              {extra.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{t("school.settings.noOther")}</p>
-              ) : (
+              {extra.length === 0 ? null : (
                 <div className="space-y-2">
                   {extra.map((e, i) => (
                     <div key={i} className="flex gap-2">

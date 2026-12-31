@@ -174,6 +174,21 @@ describe("request", () => {
     expect(e.isNetwork).toBe(true);
     expect(e.code).toBe("NETWORK_ERROR");
   });
+
+  it("says 'no connection' in the reader's language (the API cannot answer when it is not reached)", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const en = (await api.get("/x").catch((err: unknown) => err)) as ApiError;
+    expect(en.message).toBe("Could not reach Acadivo. Check your internet connection and try again.");
+    document.documentElement.lang = "ur";
+    try {
+      fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      const ur = (await api.get("/x").catch((err: unknown) => err)) as ApiError;
+      expect(ur.message).toMatch(/انٹرنیٹ/);
+      expect(ur.message).not.toMatch(/[A-Za-z]/);
+    } finally {
+      document.documentElement.lang = "en";
+    }
+  });
 });
 
 describe("apiOrigin (where Socket.io connects)", () => {

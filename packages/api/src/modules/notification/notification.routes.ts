@@ -23,6 +23,7 @@ import { asyncHandler } from "../../utils/asyncHandler";
 import { validate } from "../../middleware/validate";
 import * as Notifications from "../../services/notification.service";
 import * as Push from "../../services/push.service";
+import { requestLang } from "../../i18n/lang";
 
 const router = Router();
 
@@ -82,6 +83,7 @@ router.get(
       limit,
       unreadOnly: q.unreadOnly === "true" || q.unreadOnly === "1",
       type: q.type,
+      lang: requestLang(req),
     });
     return res.status(200).json({
       success: true,

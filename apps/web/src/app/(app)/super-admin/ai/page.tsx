@@ -1,5 +1,6 @@
 "use client";
 
+import { useUrlTab } from "@/lib/hooks/useUrlTab";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Bot, Check, Coins, FlaskConical, GraduationCap, Radio, RotateCcw, Save, Sparkles, Zap } from "lucide-react";
@@ -33,7 +34,7 @@ import { MoreOptions, PlanPill, rich, SectionTitle, slot, tierArea } from "../_p
 
 export default function AiPricingPage() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<"settings" | "usage">("settings");
+  const [tab, setTab] = useUrlTab<"settings" | "usage">("settings", ["settings", "usage"]);
   return (
     <div className="page-container">
       <PageHeader icon={<Bot />} title={t("ai.admin.title")} description={t("ai.admin.subtitle")} />

@@ -41,6 +41,18 @@ const hashOf = (s: string) => {
  * area colours (the same book always gets the same colour), with a spine, two gilt rules and the
  * title, or its first letter on small covers. Only http(s) images are shown.
  */
+/**
+ * The drawn cover is about 66px wide inside: a word of ten letters or more ("Encyclopedia") does not
+ * fit at the usual size and used to be cut in the middle ("Encycloped / ia"). Long words get smaller
+ * letters instead, so the word stays whole.
+ */
+export function coverTitleSize(title: string): string {
+  const longest = Math.max(0, ...title.split(/[\s\-–—/]+/).map((w) => Array.from(w).length));
+  if (longest >= 13) return "text-[7.5px] tracking-tight";
+  if (longest >= 10) return "text-[9px] tracking-tight";
+  return "text-[11px]";
+}
+
 export function Cover({ url, title, className, size = "md" }: { url?: string | null; title?: string; className?: string; size?: "sm" | "md" | "lg" }) {
   const safe = typeof url === "string" && /^https?:\/\//i.test(url) ? url : null;
   const name = String(title ?? "").trim();
@@ -70,7 +82,7 @@ export function Cover({ url, title, className, size = "md" }: { url?: string | n
         <span className="relative flex h-full flex-col justify-between py-2.5 pe-2 ps-[calc(11%+8px)]">
           <span className="h-px w-full bg-white/55" />
           {/* Drawn with CSS so the title is on the page once (reading aloud, find-in-page). */}
-          <span dir="auto" data-title={name} className="line-clamp-4 text-center font-display text-[11px] [overflow-wrap:anywhere] font-semibold leading-[1.35] before:content-[attr(data-title)] rtl:leading-[1.9]" />
+          <span dir="auto" data-title={name} className={cn("line-clamp-4 hyphens-auto text-center font-display [overflow-wrap:anywhere] font-semibold leading-[1.35] before:content-[attr(data-title)] rtl:leading-[1.9]", coverTitleSize(name))} />
           <span className="flex flex-col items-center gap-1">
             <span className={cn("h-1.5 w-1.5 rotate-45 bg-white/70", h % 2 && "rounded-full")} />
             <span className="h-px w-full bg-white/55" />

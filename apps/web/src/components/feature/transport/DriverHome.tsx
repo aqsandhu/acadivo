@@ -7,7 +7,7 @@
  * works. The mobile app does the same with background GPS.
  */
 import { useMemo, useState } from "react";
-import { AlertTriangle, Bus, Check, Clock, Loader2, LocateFixed, LogIn, LogOut, MapPin, Navigation, RotateCcw, School, Smartphone, StopCircle, Sunrise, User, UserX } from "lucide-react";
+import { AlertTriangle, Bus, Check, Clock, Loader2, LocateFixed, LogIn, LogOut, MapPin, Navigation, RotateCcw, Route as RouteIcon, School, Smartphone, StopCircle, Sunrise, User, UserX } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
@@ -144,6 +144,11 @@ export function DriverHome() {
                       </p>
                     </div>
                   </div>
+                  {v.routes.length === 0 && (
+                    <div data-testid="van-no-route" className="rounded-2xl border border-dashed border-border bg-card p-4">
+                      <EmptyState compact area="marigold" icon={<RouteIcon className="h-6 w-6" aria-hidden />} title={t("transport.driverHome.noRoute")} description={t("transport.driverHome.noRouteHint")} />
+                    </div>
+                  )}
                   {v.routes.map((r) => (
                     <RouteCard key={r.id} vehicleId={v.id} route={r} reload={home.reload} onStarted={() => setSummary(null)} />
                   ))}

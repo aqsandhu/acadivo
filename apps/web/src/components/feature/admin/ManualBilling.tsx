@@ -651,7 +651,8 @@ export function PaymentsLedger() {
             header: t("platform.payments.for"),
             primary: true,
             cell: (r) => (
-              <div className="flex items-center gap-3">
+              // A floor for the name: "break anywhere" otherwise lets a narrow table squeeze it to one word a line.
+              <div className="flex items-center gap-3 md:min-w-[230px]">
                 <AreaIcon area={r.kind === "STUDENT_AI" ? "violet" : "marigold"} size={38}>
                   {r.kind === "STUDENT_AI" ? <Sparkles /> : <Building2 />}
                 </AreaIcon>

@@ -622,3 +622,59 @@ export function renderTemplate(ref: TemplateRef, lang: Lang): RenderedText {
   const out = (lang === "ur" ? tmpl.ur : tmpl.en)(toJsonParams(ref.params), formatterFor(lang));
   return { title: out.title.trim(), body: out.body.trim() };
 }
+
+// ── Reading a stored notification in the reader's language ───────────────
+
+const ANY = "\u0000";
+let fixedTitles: { en: Map<string, string>; ur: Map<string, string> } | null = null;
+
+/**
+ * Titles that are the same for every notification of a template ("Your question was answered"),
+ * English ↔ Urdu. Built once by rendering each template with empty params and with a stand-in
+ * for every param; a title that contains a param is not fixed and is left out.
+ */
+function fixedTitleMaps() {
+  if (fixedTitles) return fixedTitles;
+  const en = new Map<string, string>();
+  const ur = new Map<string, string>();
+  const anyParams = () => new Proxy({}, { get: (_t, k) => (typeof k === "string" ? ANY : undefined) });
+  for (const tmpl of Object.values(NOTIFICATION_TEMPLATES) as NotificationTemplate[]) {
+    for (const params of [{}, anyParams()]) {
+      try {
+        const e = tmpl.en(params, formatterFor("en")).title.trim();
+        const u = tmpl.ur(params, formatterFor("ur")).title.trim();
+        if (!e || !u || e.includes(ANY) || u.includes(ANY)) continue;
+        if (!en.has(e)) en.set(e, u);
+        if (!ur.has(u)) ur.set(u, e);
+      } catch {
+        /* this template needs real params: its title is not a fixed one */
+      }
+    }
+  }
+  fixedTitles = { en, ur };
+  return fixedTitles;
+}
+
+/**
+ * A stored notification's title and body in `lang`. The row was written in the language the
+ * person had at that moment; someone who reads in Urdu today must not see English titles.
+ *  1. Rows that kept their template (`data.templateKey` + `data.templateParams`) are rendered again.
+ *  2. Older rows: a known fixed title is swapped for the same title in the other language.
+ *  3. Anything else (text a person typed) stays exactly as stored.
+ */
+export function localizeStoredNotification<T extends { title: string; body: string; data?: unknown }>(row: T, lang: Lang): T {
+  const data = row.data && typeof row.data === "object" ? (row.data as Record<string, unknown>) : null;
+  if (data && isTemplateKey(data.templateKey)) {
+    try {
+      const params = data.templateParams && typeof data.templateParams === "object" ? (data.templateParams as TemplateParams) : {};
+      const out = renderTemplate({ key: data.templateKey, params }, lang);
+      if (out.title) return { ...row, title: out.title, body: out.body || row.body };
+    } catch {
+      /* fall through to the stored text */
+    }
+  }
+  const maps = fixedTitleMaps();
+  const title = row.title.trim();
+  const other = lang === "ur" ? maps.en.get(title) : maps.ur.get(title);
+  return other ? { ...row, title: other } : row;
+}

@@ -55,6 +55,15 @@ const BY_CODE: Record<string, Text> = {
     "Too many code requests. Please wait a few minutes and try again.",
     "کوڈ کی بہت زیادہ درخواستیں۔ براہِ کرم چند منٹ بعد دوبارہ کوشش کریں۔",
   ],
+  // Made by this app when the request never reached the server (no code from the API).
+  NETWORK_ERROR: [
+    "Could not reach Acadivo. Check your internet connection and try again.",
+    "اکاڈیوو تک رسائی نہیں ہو سکی۔ اپنا انٹرنیٹ دیکھیں اور دوبارہ کوشش کریں۔",
+  ],
+  REQUEST_TIMEOUT: [
+    "This is taking too long. Check your internet connection and try again.",
+    "اس میں بہت دیر لگ رہی ہے۔ اپنا انٹرنیٹ دیکھیں اور دوبارہ کوشش کریں۔",
+  ],
   INVALID_CREDENTIALS: [
     "The ID or password is not correct. First time here? Use “First login / Set password”.",
     "آئی ڈی یا پاس ورڈ درست نہیں۔ پہلی بار آئے ہیں؟ ”پہلی بار لاگ ان / پاس ورڈ بنائیں“ استعمال کریں۔",

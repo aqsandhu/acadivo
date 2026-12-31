@@ -3,6 +3,7 @@
  * Transport for the principal and the administration: live fleet map, vehicles, drivers,
  * routes with ordered stops, student ↔ stop assignment, trip history and van attendance.
  */
+import { useUrlTab } from "@/lib/hooks/useUrlTab";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, Bus, Check, ChevronRight, IdCard, MapPin, Pencil, Plus, Power, Radio, Route as RouteIcon, StopCircle, Trash2, UserPlus, Users } from "lucide-react";
 import { api } from "@/lib/api/client";
@@ -28,7 +29,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
-import { EmptyState } from "@/components/ui/states";
+import { EmptyState, NoMatchState } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toaster";
 import { LiveMap, type MapStop } from "./LiveMap";
@@ -38,12 +39,13 @@ import { shown } from "@/lib/i18n/names";
 import { DateField } from "@/components/ui/date-field";
 
 type Tab = "live" | "vehicles" | "drivers" | "routes" | "students" | "trips" | "report";
+const TRANSPORT_TABS: readonly Tab[] = ["live", "drivers", "vehicles", "routes", "students", "trips", "report"];
 const tripTone = (s: string): Tone => (s === "ACTIVE" ? "success" : s === "COMPLETED" ? "neutral" : "warning");
 const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
 
 export function TransportStaff() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<Tab>("live");
+  const [tab, setTab] = useUrlTab<Tab>("live", TRANSPORT_TABS);
   return (
     <div className="page-container">
       <PageHeader icon={<Bus />} area="marigold" title={t("transport.title")} description={t("transport.subStaff")} />
@@ -450,6 +452,9 @@ function DriversTab() {
         rowKey={(r) => str(r.id)}
         onRowClick={(r) => setEdit(r)}
         empty={
+          search.trim() ? (
+            <NoMatchState area="marigold" onClear={() => setSearch("")} />
+          ) : (
           <EmptyState
             area="marigold"
             icon={<IdCard className="h-7 w-7" aria-hidden />}
@@ -461,6 +466,7 @@ function DriversTab() {
               </Button>
             }
           />
+          )
         }
         columns={[
           {
@@ -896,6 +902,17 @@ function StudentsTab() {
         onPage={setPage}
         rowKey={(r) => str(r.id)}
         empty={
+          search.trim() || routeId ? (
+            <NoMatchState
+              area="marigold"
+              filterOnly={!search.trim()}
+              onClear={() => {
+                setSearch("");
+                setRouteId("");
+                setPage(1);
+              }}
+            />
+          ) : (
           <EmptyState
             area="marigold"
             icon={<Users className="h-7 w-7" aria-hidden />}
@@ -907,6 +924,7 @@ function StudentsTab() {
               </Button>
             }
           />
+          )
         }
         columns={[
           {
@@ -1117,7 +1135,20 @@ function TripsTab() {
         onPage={setPage}
         rowKey={(r) => r.id}
         onRowClick={(r) => setOpen(r.id)}
-        empty={<EmptyState area="marigold" icon={<RouteIcon className="h-7 w-7" aria-hidden />} title={t("transport.trip.none")} description={t("transport.live.noTripsHint")} />}
+        empty={
+          status ? (
+            <NoMatchState
+              area="marigold"
+              filterOnly
+              onClear={() => {
+                setStatus("");
+                setPage(1);
+              }}
+            />
+          ) : (
+            <EmptyState area="marigold" icon={<RouteIcon className="h-7 w-7" aria-hidden />} title={t("transport.trip.none")} description={t("transport.live.noTripsHint")} />
+          )
+        }
         columns={[
           { key: "date", header: t("transport.trip.started"), primary: true, cell: (r) => fmt.dateTime(r.startedAt) },
           { key: "type", header: t("common.type"), cell: (r) => tx(`transport.trip.${r.type}`, r.type) },

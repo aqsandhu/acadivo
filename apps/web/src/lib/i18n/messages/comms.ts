@@ -151,7 +151,7 @@ export const comms = {
     notifBodyPh: ["Write the details here…", "تفصیل یہاں لکھیں…"],
     priority: ["Importance", "اہمیت"],
     sendNow: ["Send now", "ابھی بھیجیں"],
-    sentTo: ["Sent to {n} {n|person|people}", "{n} افراد کو بھیج دیا گیا"],
+    sentTo: ["Sent to {n} {n|person|people}", "{n} {n|فرد|افراد} کو بھیج دیا گیا"],
     parentOf: ["Parent of {names}", "{names} کے والدین"],
     preview: ["Preview", "پیش منظر"],
     recent: ["Recently sent", "حال ہی میں بھیجی گئی"],

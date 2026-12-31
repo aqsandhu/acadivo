@@ -3,13 +3,28 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, KeyRound, MessageCircle, Printer, Share2 } from "lucide-react";
+import { useAuthOptional } from "@/lib/auth/AuthProvider";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import { initials } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
 export interface Credential {
   label: string;
   uniqueId: string;
   password?: string | null;
+}
+
+export interface SlipSchool {
+  name?: string | null;
+  logo?: string | null;
+}
+
+/** What the printed slip shows at the top: the school's name, and its logo only when it is a real web picture. */
+export function slipSchool(school?: SlipSchool | null): { name: string; logo: string | null } | null {
+  const name = String(school?.name ?? "").trim();
+  if (!name) return null;
+  const logo = typeof school?.logo === "string" && /^https?:\/\//i.test(school.logo) ? school.logo : null;
+  return { name, logo };
 }
 
 /** 0300-1234567 / +92 300 1234567 → 923001234567 (what wa.me expects); "" when it is not a Pakistani mobile number. */
@@ -27,8 +42,12 @@ export function waNumber(phone?: string | null): string {
  * `hideTitle`: the surrounding modal already says "Login IDs created".
  * `phone`: the number the sign-in code goes to; it is named in the hint and opens WhatsApp for that number.
  */
-export function CredentialsCard({ items, hideTitle, phone }: { items: Credential[]; hideTitle?: boolean; phone?: string | null }) {
+export function CredentialsCard({ items, hideTitle, phone, school }: { items: Credential[]; hideTitle?: boolean; phone?: string | null; school?: SlipSchool | null }) {
   const { t } = useI18n();
+  // The slip is handed to a family: it must say which school it is from. The office's own school
+  // by default; the super admin passes the school the account was made for.
+  const tenant = useAuthOptional()?.user?.tenant;
+  const from = slipSchool(school ?? (tenant ? { name: tenant.name, logo: tenant.logo } : null));
   const [copied, setCopied] = useState<string | null>(null);
   const [canShare, setCanShare] = useState(false);
   const [origin, setOrigin] = useState("");
@@ -123,6 +142,21 @@ export function CredentialsCard({ items, hideTitle, phone }: { items: Credential
       {origin &&
         createPortal(
           <div ref={slip} className="hidden p-8 text-black print:block" dir="auto">
+            {from && (
+              <div data-testid="slip-school" className="mb-5 flex items-center gap-3 border-b-2 border-black/70 pb-4">
+                {from.logo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={from.logo} alt="" width={56} height={56} className="h-14 w-14 shrink-0 rounded-lg object-contain" referrerPolicy="no-referrer" />
+                ) : (
+                  <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border-2 border-black/70 text-xl font-bold" aria-hidden>
+                    {initials(from.name)}
+                  </span>
+                )}
+                <p className="min-w-0 text-2xl font-bold leading-snug [overflow-wrap:anywhere]">
+                  <bdi>{from.name}</bdi>
+                </p>
+              </div>
+            )}
             <p className="text-xl font-bold">{t("data.creds.messageTitle")}</p>
             <table className="mt-4 w-full border-collapse text-start">
               <tbody>

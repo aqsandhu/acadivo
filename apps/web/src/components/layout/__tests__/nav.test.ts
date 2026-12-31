@@ -190,3 +190,14 @@ describe("phone tab bar", () => {
     }
   });
 });
+
+describe("quick search: which row Enter opens", () => {
+  it("a page named by the word typed fits better than a job that only resembles it", () => {
+    const groups = visibleGroups("TEACHER");
+    const page = searchPages(groups, "marks")[0];
+    const job = searchJobs("TEACHER", groups, "marks")[0];
+    expect(page.item.href).toBe("/teacher/marks");
+    // QuickSearch lists pages first when this holds, so Enter opens "Enter marks", not "Mark attendance".
+    if (job) expect(page.score).toBeGreaterThan(job.score);
+  });
+});

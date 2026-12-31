@@ -35,11 +35,11 @@ export const family = {
     latestReports: ["Latest reports", "تازہ رپورٹس"],
   },
   due: {
-    daysLate: ["{n} days late", "{n} دن اوپر ہو گئے"],
+    daysLate: ["{n} {n|day|days} late", "{n} دن اوپر ہو گئے"],
     yesterday: ["Was due yesterday", "کل آخری دن تھا"],
     today: ["Due today", "آج آخری دن ہے"],
     tomorrow: ["Due tomorrow", "کل تک جمع کرانا ہے"],
-    inDays: ["{n} days left", "{n} دن باقی ہیں"],
+    inDays: ["{n} {n|day|days} left", "{n} دن باقی ہیں"],
     on: ["Due {date}", "آخری تاریخ {date}"],
   },
   home: {

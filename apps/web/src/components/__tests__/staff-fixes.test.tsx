@@ -191,3 +191,30 @@ describe("dialogs and the phone's back button", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
+
+function Opener() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Give homework
+      </button>
+      <RadixModal open={open} onOpenChange={setOpen} title="New homework">
+        <input aria-label="Title box" />
+      </RadixModal>
+    </>
+  );
+}
+
+describe("dialogs and the keyboard", () => {
+  it("closing a dialog puts the focus back on the button that opened it", async () => {
+    wrap(<Opener />);
+    const opener = screen.getByRole("button", { name: "Give homework" });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    await back();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+});

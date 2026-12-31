@@ -122,13 +122,28 @@ const sizes = { sm: "sm:max-w-md", md: "sm:max-w-lg", lg: "sm:max-w-2xl", xl: "s
 export function RadixModal({ open, onOpenChange, title, description, children, footer, size = "md" }: ModalProps) {
   const { t, dir } = useI18n();
   const dismiss = useBackCloses(open, onOpenChange);
+  // What had the focus when the dialog opened (the button that opened it). Radix only hands the focus
+  // back to its own <Trigger>, which these dialogs do not use: without this a keyboard user was left
+  // at the top of the page after Esc.
+  const opener = React.useRef<HTMLElement | null>(null);
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(o) => (o ? onOpenChange(true) : dismiss())}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[hsl(var(--shadow-color)/0.45)] backdrop-blur-[3px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
           dir={dir}
-          onOpenAutoFocus={focusFirstField}
+          onOpenAutoFocus={(e) => {
+            const el = document.activeElement;
+            opener.current = el instanceof HTMLElement && el !== document.body ? el : null;
+            focusFirstField(e);
+          }}
+          onCloseAutoFocus={(e) => {
+            const el = opener.current;
+            opener.current = null;
+            if (!el?.isConnected) return;
+            e.preventDefault();
+            el.focus({ preventScroll: true });
+          }}
           className={cn(
             "fixed inset-x-0 bottom-0 z-50 flex max-h-[92vh] supports-[height:100dvh]:max-h-[92dvh] w-full flex-col rounded-t-3xl border bg-card text-card-foreground shadow-lift outline-none",
             "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-bottom-8 data-[state=closed]:fade-out-0",

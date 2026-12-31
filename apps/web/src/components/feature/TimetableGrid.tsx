@@ -50,6 +50,23 @@ const minutes = (hhmm: unknown) => {
   return (h ?? 0) * 60 + (m ?? 0);
 };
 
+/**
+ * When period `p` runs. A period this person teaches on any day says it directly. A period that is
+ * free all week has no entry, so its time is read from its neighbours: it starts when the period
+ * before ends and ends when the period after starts. Unknown stays null (only the number is shown).
+ */
+export function periodTime(entries: Rec[], p: number): { startTime: string; endTime: string } | null {
+  const of = (n: number) => entries.find((x) => Number(x.periodNumber) === n && x.startTime && x.endTime);
+  const own = of(p);
+  if (own) return { startTime: String(own.startTime), endTime: String(own.endTime) };
+  const before = of(p - 1);
+  const after = of(p + 1);
+  if (!before || !after) return null;
+  const startTime = String(before.endTime);
+  const endTime = String(after.startTime);
+  return minutes(startTime) < minutes(endTime) ? { startTime, endTime } : null;
+}
+
 export function TimetableGrid({
   entries,
   show = "teacher",
@@ -90,7 +107,7 @@ export function TimetableGrid({
     return Array.from({ length: max }, (_, i) => i + 1);
   }, [entries, onAdd]);
   const at = (d: number, p: number) => entries.find((e) => Number(e.dayOfWeek) === d && Number(e.periodNumber) === p);
-  const slotOf = (p: number) => entries.find((x) => Number(x.periodNumber) === p);
+  const slotOf = (p: number) => periodTime(entries, p);
   const nowMin = now ? now.getHours() * 60 + now.getMinutes() : -1;
   const isNow = (e: Rec) => Number(e.dayOfWeek) === today && nowMin >= minutes(e.startTime) && nowMin < minutes(e.endTime);
 

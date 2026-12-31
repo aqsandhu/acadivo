@@ -18,7 +18,7 @@ import { PK_PROVINCES, provinceKey } from "@/lib/pakistan";
 import { planName } from "@/lib/planText";
 import { cn, compact, dateInputToISO } from "@/lib/utils";
 import { ProgressBar } from "@/components/charts/charts";
-import { CredentialsCard } from "@/components/feature/CredentialsCard";
+import { CredentialsCard, type SlipSchool } from "@/components/feature/CredentialsCard";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { AreaIcon } from "@/components/ui/area-icon";
 import { Avatar } from "@/components/ui/avatar";
@@ -460,7 +460,7 @@ function SchoolDetail() {
       </div>
 
       {statusAction && <StatusModal schoolId={id} schoolName={String(s.name)} people={pickNum(s, "_count.students") + pickNum(s, "_count.teachers") + pickNum(s, "_count.parents")} action={statusAction} onClose={() => setStatusAction(null)} />}
-      {addAccount && <AccountModal schoolId={id} onClose={() => setAddAccount(false)} />}
+      {addAccount && <AccountModal schoolId={id} school={{ name: String(s.name ?? ""), logo: (s.logoUrl as string | null) ?? null }} onClose={() => setAddAccount(false)} />}
       {planMode && canBill && !deleted && <PlanModal schoolId={id} mode={planMode} current={current} currentTier={tier} onClose={closePlan} />}
       {editing && <EditSchoolModal school={s} onClose={() => setEditing(false)} />}
     </div>
@@ -554,7 +554,7 @@ function StatusModal({ schoolId, schoolName, people, action, onClose }: { school
   );
 }
 
-function AccountModal({ schoolId, onClose }: { schoolId: string; onClose: () => void }) {
+function AccountModal({ schoolId, school, onClose }: { schoolId: string; school: SlipSchool; onClose: () => void }) {
   const { t, tx } = useI18n();
   const toast = useToast();
   const [created, setCreated] = useState<Rec | null>(null);
@@ -572,7 +572,7 @@ function AccountModal({ schoolId, onClose }: { schoolId: string; onClose: () => 
     const u = ((created.user ?? created) as Rec) ?? {};
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} title={t("platform.schools.addAccount")} footer={<Button onClick={onClose}>{t("common.close")}</Button>}>
-        <CredentialsCard items={[{ label: `${tx(`enums.role.${u.role ?? form.role}`)} — ${fullName(u)}`, uniqueId: String(u.uniqueId ?? ""), password: (created.temporaryPassword as string) ?? null }]} />
+        <CredentialsCard school={school} items={[{ label: `${tx(`enums.role.${u.role ?? form.role}`)} — ${fullName(u)}`, uniqueId: String(u.uniqueId ?? ""), password: (created.temporaryPassword as string) ?? null }]} />
       </Modal>
     );
   }

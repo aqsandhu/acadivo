@@ -380,7 +380,7 @@ function OnboardModal({ onClose }: { onClose: () => void }) {
             </div>
           </div>
           <p className="text-sm leading-relaxed">{t("platform.schools.handOver", { name: who })}</p>
-          <CredentialsCard hideTitle phone={String(acc.phone ?? form.adminPhone)} items={[{ label: `${tx(`enums.role.${acc.role ?? form.role}`)} — ${who}`, uniqueId: String(acc.uniqueId ?? ""), password: (acc.temporaryPassword as string) ?? null }]} />
+          <CredentialsCard hideTitle school={{ name: String(school.name ?? form.name), logo: (school.logoUrl as string | null) ?? null }} phone={String(acc.phone ?? form.adminPhone)} items={[{ label: `${tx(`enums.role.${acc.role ?? form.role}`)} — ${who}`, uniqueId: String(acc.uniqueId ?? ""), password: (acc.temporaryPassword as string) ?? null }]} />
         </div>
       </Modal>
     );

@@ -3,6 +3,7 @@
  * Parent-teacher meetings (Phase 2, free): teacher agenda + availability, parent booking per
  * child, and the principal/admin PTM day with its bookings report.
  */
+import { useUrlTab } from "@/lib/hooks/useUrlTab";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, CalendarPlus, Check, ChevronDown, Clock, MapPin, MessageCircle, NotebookPen, Phone, Plus, Trash2, UserRound, Users, Video, XCircle } from "lucide-react";
@@ -420,7 +421,7 @@ export function TeacherMeetings() {
   const toast = useToast();
   const heading = useDayHeading();
   const { confirm, dialog } = useConfirm();
-  const [tab, setTab] = useState<"agenda" | "slots" | "past">("agenda");
+  const [tab, setTab] = useUrlTab<"agenda" | "slots" | "past">("agenda", ["agenda", "slots", "past"]);
   const [notesFor, setNotesFor] = useState<Rec | null>(null);
   const [publish, setPublish] = useState(false);
   const bookings = useApi<Rec[]>(tab === "slots" ? null : E.ptm.bookings, { when: tab === "past" ? "past" : "upcoming", limit: 100 });
@@ -672,7 +673,7 @@ function SlotPicker({ studentId, teacher, booking, onClose }: { studentId: strin
 export function ParentMeetings({ studentId }: { studentId: string }) {
   const { t } = useI18n();
   const f = useFormat();
-  const [tab, setTab] = useState<"book" | "mine" | "past">("book");
+  const [tab, setTab] = useUrlTab<"book" | "mine" | "past">("book", ["book", "mine", "past"]);
   const [picker, setPicker] = useState<{ teacher: Rec; booking?: Rec | null } | null>(null);
   const teachers = useApi<Rec[]>(tab === "book" ? E.ptm.teachers : null, { studentId });
   const bookings = useApi<Rec[]>(tab === "book" ? null : E.ptm.bookings, { studentId, when: tab === "past" ? "past" : "upcoming", limit: 100 });
@@ -1028,7 +1029,7 @@ export function StaffMeetings() {
   const f = useFormat();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
-  const [tab, setTab] = useState<"days" | "past">("days");
+  const [tab, setTab] = useUrlTab<"days" | "past">("days", ["days", "past"]);
   const [create, setCreate] = useState(false);
   const [report, setReport] = useState<Rec | null>(null);
   const q = useApi<Rec[]>(E.ptm.events, { when: tab === "past" ? "past" : "upcoming", limit: 50 });

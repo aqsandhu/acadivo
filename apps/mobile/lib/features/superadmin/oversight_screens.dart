@@ -14,6 +14,7 @@ import '../common/resource.dart';
 import '../common/widgets.dart';
 import '../school/admin_parts.dart';
 import 'audit_labels.dart';
+import 'person_record.dart';
 
 /// English name of an account role (translated when shown).
 const Map<String, String> kRoleWords = {
@@ -192,6 +193,8 @@ class UserProfileScreen extends StatelessWidget {
                   ),
               ]),
             ],
+            // The website shows the same record under the profile (plan section 13).
+            if (!d.fromCache) PersonRecord(id: id, onOpenPerson: (pid, pname) => push(context, UserProfileScreen(id: pid, name: pname))),
           ]);
         },
       ),

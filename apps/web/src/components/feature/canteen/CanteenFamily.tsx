@@ -1,5 +1,6 @@
 "use client";
 /** Canteen for a parent (per child) or a student (self): wallet, top-up, daily limit, lunch orders. */
+import { useUrlTab } from "@/lib/hooks/useUrlTab";
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Apple, CalendarDays, Check, ChevronUp, CreditCard, CupSoda, IceCreamCone, Info, Minus, Plus, Sandwich, ShoppingBag, Soup, UtensilsCrossed, Wallet, XCircle, type LucideIcon } from "lucide-react";
 import { api } from "@/lib/api/client";
@@ -175,7 +176,7 @@ export function OrderCard({ order, actions, steps }: { order: Rec; actions?: Rea
 /** Everything a family sees for one student. */
 export function CanteenFamily({ studentId, studentName, isStudent }: { studentId: string; studentName?: string; isStudent?: boolean }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<"order" | "orders">("order");
+  const [tab, setTab] = useUrlTab<"order" | "orders">("order", ["order", "orders"]);
   const [placed, setPlaced] = useState<PlacedOrder | null>(null);
   const settings = useApi<Rec>(E.canteen.settings);
   const studentOff = isStudent && settings.data && settings.data.allowStudentOrders === false;

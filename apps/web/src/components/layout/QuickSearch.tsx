@@ -92,9 +92,13 @@ export function QuickSearch({ open, onOpenChange, badges }: { open: boolean; onO
     if (query.trim()) {
       const jobs = searchJobs(user.role, groups, query).slice(0, 3);
       const hits = searchPages(groups, query);
+      const jobRows = jobs.length ? [{ title: t("shell.searchJobs"), rows: jobs.map((j) => ({ item: { href: j.job.page, label: j.job.label, icon: j.job.icon }, group: j.group, href: j.job.href })) }] : [];
+      const pageRows = hits.length ? [{ title: t("shell.searchResults"), rows: hits.slice(0, 12) }] : [];
+      // Enter opens the first row: a page that fits the words better than any job goes first
+      // ("marks" is the page "Enter marks", not the job "Mark attendance").
+      const pagesFirst = hits.length > 0 && jobs.length > 0 && hits[0].score > jobs[0].score;
       return [
-        ...(jobs.length ? [{ title: t("shell.searchJobs"), rows: jobs.map((j) => ({ item: { href: j.job.page, label: j.job.label, icon: j.job.icon }, group: j.group, href: j.job.href })) }] : []),
-        ...(hits.length ? [{ title: t("shell.searchResults"), rows: hits.slice(0, 12) }] : []),
+        ...(pagesFirst ? [...pageRows, ...jobRows] : [...jobRows, ...pageRows]),
         ...(students.length ? [{ title: t("shell.searchStudents"), rows: students }] : []),
       ];
     }

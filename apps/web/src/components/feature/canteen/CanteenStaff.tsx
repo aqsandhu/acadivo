@@ -1,5 +1,6 @@
 "use client";
 /** Canteen counter for the principal, administration and canteen-manager staff. */
+import { useUrlTab } from "@/lib/hooks/useUrlTab";
 import { useState } from "react";
 import { BarChart3, ChefHat, CheckCheck, ChevronDown, Pencil, Plus, Receipt, Trash2, UtensilsCrossed, Wallet } from "lucide-react";
 import { api } from "@/lib/api/client";
@@ -118,7 +119,7 @@ export function CanteenOrdersDesk() {
       </div>
       <StatGrid cols={4}>
         <StatCard loading={prep.initialLoading} area="clay" icon={<Receipt />} label={t("canteen.reports.orders")} value={f.number(num(totals.orders))} />
-        <StatCard loading={prep.initialLoading} tone="amber" icon={<ChefHat />} label={tx("canteen.status.PREPARING")} value={f.number(num(totals.PREPARING) + num(totals.PLACED))} />
+        <StatCard loading={prep.initialLoading} tone="amber" icon={<ChefHat />} label={t("canteen.order.toPrepare")} hint={t("canteen.order.toPrepareHint", { placed: f.number(num(totals.PLACED)), preparing: f.number(num(totals.PREPARING)) })} value={f.number(num(totals.PREPARING) + num(totals.PLACED))} />
         <StatCard loading={prep.initialLoading} tone="blue" icon={<UtensilsCrossed />} label={tx("canteen.status.READY")} value={f.number(num(totals.READY))} />
         <StatCard loading={prep.initialLoading} tone="violet" icon={<Wallet />} label={t("canteen.reports.revenue")} value={f.money(num(totals.revenue))} />
       </StatGrid>
@@ -756,7 +757,7 @@ export function CanteenSettingsPanel() {
 
 export function CanteenStaffTabs({ canAdminister }: { canAdminister: boolean }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<"today" | "menu" | "wallets" | "reports" | "settings">("today");
+  const [tab, setTab] = useUrlTab<"today" | "menu" | "wallets" | "reports" | "settings">("today", ["today", "menu", "wallets", "reports", "settings"]);
   const items = [
     { value: "today" as const, label: t("canteen.tabs.today") },
     { value: "menu" as const, label: t("canteen.tabs.menu") },

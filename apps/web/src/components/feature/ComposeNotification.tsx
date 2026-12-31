@@ -15,6 +15,7 @@ import { useAuth } from "@/lib/auth/AuthProvider";
 import { useClasses } from "@/lib/hooks/school";
 import { billingPathFor, useEntitlements } from "@/lib/hooks/billing";
 import Link from "next/link";
+import { joinList } from "@/lib/i18n/format";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
@@ -130,7 +131,7 @@ export function ComposeNotification({ initial }: { initial?: { userIds?: Rec[]; 
     ? ""
     : mode === "individual"
       ? `${names.join(t("classroom.send.comma"))}${people.length > 3 ? t("classroom.send.andMore", { n: people.length - 3 }) : ""}`
-      : `${groupRoles.filter((r) => roles.includes(r)).map(roleLabel).join(t("classroom.send.and"))} · ${scope}`;
+      : `${joinList(groupRoles.filter((r) => roles.includes(r)).map(roleLabel), t("classroom.send.comma"), t("classroom.send.and"))} · ${scope}`;
 
   const previewKey = isPrincipal && mode === "group" && roles.length > 0 ? JSON.stringify(principalAudience()) : "";
   const [counted, setCounted] = useState<{ key: string; n: number } | null>(null);

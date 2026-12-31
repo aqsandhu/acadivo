@@ -236,7 +236,9 @@ export async function listEvents(actor: Actor, q: { when?: "upcoming" | "past" |
   const where: Prisma.PtmEventWhereInput = { tenantId: actor.tenantId };
   const when = q.when ?? "upcoming";
   if (when === "upcoming") Object.assign(where, { date: { gte: today }, status: "ACTIVE" });
-  if (when === "past") where.date = { lt: today };
+  // "Past" is everything that is over: days gone by AND days the school cancelled, whatever their
+  // date. A cancelled day that is still ahead used to be in neither list and simply vanished.
+  if (when === "past") Object.assign(where, { OR: [{ date: { lt: today } }, { status: "CANCELLED" }] });
   const [rows, total] = await Promise.all([
     prisma.ptmEvent.findMany({ where, orderBy: { date: when === "upcoming" ? "asc" : "desc" }, skip, take: limit }),
     prisma.ptmEvent.count({ where }),

@@ -548,7 +548,7 @@ function AdStats({ ad, onClose }: { ad: Rec; onClose: () => void }) {
   const f = useFormat();
   const q = useApi<Rec>(E.superAdmin.adStats(String(ad.id)));
   const d = q.data;
-  const daily = asList<Rec>(d?.daily).map((r) => ({ label: String(r.day ?? "").slice(5), value: pickNum(r, "VIEW", "views", "count") }));
+  const daily = asList<Rec>(d?.daily).map((r) => ({ label: r.day ? f.dayMonth(r.day) : "", value: pickNum(r, "VIEW", "views", "count") }));
   const byRole = asList<Rec>(d?.byRole).map((r) => ({ label: tx(`enums.role.${r.role}`), value: pickNum(r, "VIEW", "views", "count") }));
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title={`${t("platform.ads.stats")} — ${String(ad.title)}`} size="xl">

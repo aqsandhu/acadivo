@@ -83,7 +83,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
       length: 2,
       child: Scaffold(
         appBar: AreaAppBar(
-          title: Text(context.tr('Platform plans & subscriptions')),
+          title: Text(context.tr('Platform plans')),
           bottom: PreferredSize(
             preferredSize: const Size.fromHeight(52),
             child: Padding(

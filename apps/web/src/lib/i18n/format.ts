@@ -21,6 +21,25 @@ function toDate(v: unknown): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+/**
+ * A list in words: "Teachers, Students, Parents and Administration" / «اساتذہ، طلبہ، والدین اور انتظامیہ».
+ * Never "A and B and C". `comma` and `and` come from the messages, with their own spaces.
+ */
+export function joinList(items: readonly string[], comma: string, and: string): string {
+  const list = items.filter(Boolean);
+  if (list.length <= 1) return list[0] ?? "";
+  return `${list.slice(0, -1).join(comma)}${and}${list[list.length - 1]}`;
+}
+
+/** The everyday Urdu word for a part of the day, by the hour on a 24-hour clock. */
+export function urduDayPart(hour: number): string {
+  if (hour < 4) return "رات";
+  if (hour < 12) return "صبح";
+  if (hour < 16) return "دوپہر";
+  if (hour < 20) return "شام";
+  return "رات";
+}
+
 export function makeFormatter(locale: Locale, t: (k: never, vars?: Record<string, string | number>) => string) {
   // Latin digits are the norm in Pakistani apps, so Urdu text keeps 0-9.
   const tag = locale === "ur" ? "ur-PK-u-nu-latn" : "en-PK";
@@ -33,6 +52,16 @@ export function makeFormatter(locale: Locale, t: (k: never, vars?: Record<string
   const clock: Intl.DateTimeFormatOptions = locale === "ur" ? { hour: "numeric", minute: "2-digit", dayPeriod: "short" } : { hour: "numeric", minute: "2-digit" };
   const dateTimeFmt = new Intl.DateTimeFormat(tag, { ...zone, day: "numeric", month: "short", ...clock });
   const timeFmt = new Intl.DateTimeFormat(tag, { ...zone, ...clock });
+  const hour24Fmt = new Intl.DateTimeFormat("en-GB", { ...zone, hour: "numeric", hourCycle: "h23" });
+  /**
+   * CLDR calls everything from 4 pm to 6 pm «سہ پہر», which nobody says for 5:30: people say «شام».
+   * The part of the day is therefore ours: صبح until noon, دوپہر until 4, شام until 8, then رات.
+   */
+  const withUrduDayPart = (fmt: Intl.DateTimeFormat, d: Date): string => {
+    if (locale !== "ur") return fmt.format(d);
+    const part = urduDayPart(Number(hour24Fmt.format(d)));
+    return fmt.formatToParts(d).map((p) => (p.type === "dayPeriod" ? part : p.value)).join("");
+  };
   const weekdayFmt = new Intl.DateTimeFormat(tag, { ...zone, weekday: "long", day: "numeric", month: "long" });
   const dayMonthFmt = new Intl.DateTimeFormat(tag, { ...zone, day: "numeric", month: "short" });
   const numFmt = new Intl.NumberFormat("en-PK");
@@ -45,11 +74,11 @@ export function makeFormatter(locale: Locale, t: (k: never, vars?: Record<string
     },
     dateTime: (v: unknown) => {
       const d = toDate(v);
-      return d ? dateTimeFmt.format(d) : "—";
+      return d ? withUrduDayPart(dateTimeFmt, d) : "—";
     },
     time: (v: unknown) => {
       const d = toDate(v);
-      return d ? timeFmt.format(d) : "—";
+      return d ? withUrduDayPart(timeFmt, d) : "—";
     },
     /** "12 Dec" — compact labels for charts. */
     dayMonth: (v: unknown) => {

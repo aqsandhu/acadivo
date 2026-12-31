@@ -87,7 +87,7 @@ export default function SubjectsPage() {
                     <BookOpen />
                   </AreaIcon>
                   <button type="button" onClick={() => setEdit(r)} className="min-w-0 flex-1 rounded-lg text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t("common.edit")} — ${String(r.name)}`}>
-                    <span className="block truncate font-medium">{String(r.name)}</span>
+                    <span className="block truncate font-medium">{shown.subject(r.name)}</span>
                     <span className="block text-xs text-muted-foreground">
                       <bdi className="ltr-nums">{String(r.code ?? "")}</bdi>
                       {r.creditHours ? ` · ${t("classroom.timetable.weeklyPeriods", { n: String(r.creditHours) })}` : ""}
@@ -169,7 +169,7 @@ export default function SubjectsPage() {
                         <BookOpen className="h-[18px] w-[18px]" aria-hidden />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">{String(x.name)}</p>
+                        <p className="truncate font-medium">{shown.subject(x.name)}</p>
                         <p className="text-sm text-muted-foreground">{t("school.structure.noTeacherYet")}</p>
                       </div>
                       <Button size="sm" variant="outline" onClick={() => setAssign({ subjectId: String(x.id), classId: sel.classId, sectionId: sel.sectionId })} aria-label={`${t("school.structure.assign")} — ${String(x.name)}`}>

@@ -82,7 +82,17 @@ const WORDS: Record<string, Pair> = {
   confirm: ["confirm", "تصدیق"],
   conversations: ["conversations", "گفتگو"],
   deactivate: ["deactivate", "غیر فعال"],
+  days: ["days", "دن"],
   discounts: ["discounts", "رعایت"],
+  events: ["meeting days", "ملاقات کے دن"],
+  holds: ["reservations", "ریزرویشن"],
+  loans: ["loans", "جاری کتابیں"],
+  orders: ["orders", "آرڈر"],
+  posts: ["posts", "پوسٹس"],
+  routes: ["routes", "روٹ"],
+  slots: ["meeting times", "ملاقات کے اوقات"],
+  vehicles: ["vehicles", "گاڑیاں"],
+  wallets: ["wallets", "والٹ"],
   file: ["file", "فائل"],
   grade: ["grade", "گریڈ"],
   image: ["image", "تصویر"],
@@ -140,6 +150,21 @@ export function auditItemLabel(entityType: unknown, locale: Locale): string {
   const head = pick(AREAS[area!], locale) ?? humanise(area!);
   const tail = rest.map((w) => pick(WORDS[w], locale) ?? humanise(w).toLowerCase()).join(" · ");
   return tail ? `${head}: ${tail}` : head;
+}
+
+/**
+ * Route rows end in what was done ("ptm/events/cancel"). Read with the method's verb they gave
+ * half sentences such as "added Parent meetings: events · cancel". The last word is the deed:
+ * the page says "{who} cancelled {item}" with the rest of the path as the item.
+ */
+const DEEDS = ["cancel", "publish", "deactivate", "send", "complete", "confirm", "archive", "approve", "reject", "activate"] as const;
+export type AuditDeed = (typeof DEEDS)[number];
+
+export function auditDeed(entityType: unknown): { deed: AuditDeed; item: string } | null {
+  const parts = String(entityType ?? "").trim().split("/").filter(Boolean);
+  if (parts.length < 2) return null;
+  const last = parts[parts.length - 1] as AuditDeed;
+  return DEEDS.includes(last) ? { deed: last, item: parts.slice(0, -1).join("/") } : null;
 }
 
 type AuditRow = { entityType?: unknown; action?: unknown; userId?: unknown; createdAt?: unknown };

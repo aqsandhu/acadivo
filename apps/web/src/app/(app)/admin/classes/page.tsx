@@ -10,9 +10,8 @@ import type { Rec } from "@/lib/api/types";
 import { useTeachersList } from "@/lib/hooks/school";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { compact, currentAcademicYear } from "@/lib/utils";
+import { classBadge, compact, currentAcademicYear } from "@/lib/utils";
 import { AreaIcon } from "@/components/ui/area-icon";
-import { shortClassLabel } from "@/components/feature/ClassSectionPicker";
 import { MenuItem, MenuSeparator, RowMenu } from "@/components/feature/school/RowMenu";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
@@ -88,7 +87,7 @@ export default function ClassesPage() {
               <article key={String(c.id)} className="surface flex flex-col overflow-hidden" data-testid="class-card">
                 <header className="flex items-center gap-3 border-b bg-area-pine/[.06] px-4 py-3.5 sm:px-5">
                   <AreaIcon area="pine" solid size={44}>
-                    <span className="font-display text-base font-semibold ltr-nums">{shortClassLabel(String(c.name)).slice(0, 3)}</span>
+                    {classBadge(String(c.name), c.grade as string | number | null) ? <span className="font-display text-base font-semibold ltr-nums">{classBadge(String(c.name), c.grade as string | number | null)}</span> : <School aria-hidden />}
                   </AreaIcon>
                   <div className="min-w-0 flex-1">
                     <h2 className="truncate text-lg font-semibold leading-tight">{shown.cls(c.name)}</h2>

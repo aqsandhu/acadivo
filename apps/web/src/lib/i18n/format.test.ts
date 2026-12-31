@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ltrIsolate, makeFormatter } from "./format";
+import { joinList, ltrIsolate, makeFormatter, urduDayPart } from "./format";
 
 const t = ((k: string) => k) as never;
 
@@ -37,5 +37,28 @@ describe("makeFormatter money", () => {
   it("writes Urdu money in one order, isolated from its surroundings", () => {
     // RLI [LRI 7,220 PDI] روپے PDI: number first, then the word, even inside a left-to-right box.
     expect(makeFormatter("ur", tr).money(7220)).toBe("\u2067\u20667,220\u2069 روپے\u2069");
+  });
+});
+
+describe("Urdu part of the day", () => {
+  it("says شام, not سہ پہر, for 5:30 pm", () => {
+    const s = makeFormatter("ur", t).time(new Date(Date.UTC(2026, 11, 24, 12, 30)));
+    expect(s).toContain("5:30");
+    expect(s).toContain("شام");
+    expect(s).not.toContain("سہ پہر");
+  });
+  it("names every part of the day", () => {
+    expect([2, 8, 13, 17, 21].map(urduDayPart)).toEqual(["رات", "صبح", "دوپہر", "شام", "رات"]);
+    expect(makeFormatter("ur", t).dateTime(new Date(Date.UTC(2026, 11, 24, 3, 0)))).toContain("صبح");
+  });
+});
+
+describe("joinList", () => {
+  it("writes a list with commas and one 'and'", () => {
+    expect(joinList(["Teachers", "Students", "Parents", "Administration"], ", ", " and ")).toBe("Teachers, Students, Parents and Administration");
+    expect(joinList(["اساتذہ", "طلبہ", "والدین"], "، ", " اور ")).toBe("اساتذہ، طلبہ اور والدین");
+    expect(joinList(["Teachers", "Parents"], ", ", " and ")).toBe("Teachers and Parents");
+    expect(joinList(["Teachers"], ", ", " and ")).toBe("Teachers");
+    expect(joinList([], ", ", " and ")).toBe("");
   });
 });
