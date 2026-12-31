@@ -2032,7 +2032,7 @@ const Map<String, String> urduStrings = {
   '{n} closed drawers: hand their cash to the office': '{n} بند درازیں: ان کا کیش دفتر میں جمع کرائیں',
   '1 family is late': '1 گھرانے کی فیس لیٹ ہے',
   '{n} families are late': '{n} گھرانوں کی فیس لیٹ ہے',
-  '1 month': '1 مہینہ',
+  '1 month': '1 ماہ',
   '1 year': '1 سال',
   '{n} years': '{n} سال',
   '1 payment': '1 ادائیگی',
@@ -2158,7 +2158,7 @@ const Map<String, String> urduStrings = {
   'New temporary password': 'نیا عارضی پاس ورڈ',
   'New temporary password for {name}': '{name} کے لیے نیا عارضی پاس ورڈ',
   'Next payment': 'اگلی ادائیگی',
-  'Next student': 'اگلا طالب علم',
+  'Next student': 'اگلی فیس لیں',
   'No cashier yet': 'ابھی کوئی کیشیئر نہیں',
   'No drawers yet': 'ابھی کوئی دراز نہیں',
   'No end date': 'ختم ہونے کی تاریخ نہیں',
@@ -2292,7 +2292,7 @@ const Map<String, String> urduStrings = {
   'When a cashier opens the drawer for the day it appears here. After they close it, you confirm the cash.': 'جب کیشیئر دن کی دراز کھولتے ہیں تو وہ یہاں نظر آتی ہے۔ بند ہونے کے بعد آپ کیش کی تصدیق کرتے ہیں۔',
   'Which plan?': 'کون سا پلان؟',
   'Which school?': 'کون سا اسکول؟',
-  'Who is paying?': 'ادائیگی کون کر رہا ہے؟',
+  'Who is paying?': 'ادائیگی کس کی طرف سے ہے؟',
   'Who received it': 'کس نے وصول کیا',
   'Why is it different?': 'فرق کیوں ہے؟',
   'Worked out from the plan. It cannot be changed here.': 'یہ رقم پلان سے خود نکلی ہے۔ یہاں بدلی نہیں جا سکتی۔',
@@ -2320,4 +2320,16 @@ const Map<String, String> urduStrings = {
   '{amount} unpaid by {n} students': '{n} طلبہ کے ذمے {amount} بقایا',
   '{amount} · receipt {n}': '{amount} · رسید {n}',
   'Ending soon': 'جلد ختم',
+  // Cash office: a broken connection never records money twice; plan periods; drawer limits.
+  'No internet. The app could not see whether this was saved. When the internet is back, tap the button again: the app checks first, so nothing is recorded twice.':
+      'انٹرنیٹ نہیں ہے۔ ایپ کو پتا نہیں چل سکا کہ یہ محفوظ ہوا یا نہیں۔ انٹرنیٹ آنے پر بٹن دوبارہ دبائیں: ایپ پہلے خود دیکھ لے گی، اس لیے کچھ بھی دو بار درج نہیں ہوگا۔',
+  'This was already saved at the first try. Nothing is recorded twice.': 'یہ پہلی بار ہی محفوظ ہو گیا تھا۔ کچھ بھی دو بار درج نہیں ہوا۔',
+  'Please check before saving again': 'دوبارہ محفوظ کرنے سے پہلے دیکھ لیں',
+  "The app cannot tell whether the first try was saved. Look in today's receipts. Save again only when it is not there.":
+      'ایپ کو پتا نہیں چل سکا کہ پہلی بار محفوظ ہوا تھا یا نہیں۔ آج کی رسیدیں دیکھیں۔ دوبارہ صرف تب محفوظ کریں جب وہ وہاں نہ ہو۔',
+  'Still no internet. Nothing new was saved. Connect and try again.': 'انٹرنیٹ ابھی بھی نہیں ہے۔ کچھ نیا محفوظ نہیں ہوا۔ انٹرنیٹ چلا کر دوبارہ کوشش کریں۔',
+  'In the drawer now: {amount}': 'اس وقت دراز میں: {amount}',
+  'There is only {amount} in the drawer. Enter that or less.': 'دراز میں صرف {amount} ہیں۔ اتنی یا اس سے کم رقم لکھیں۔',
+  'Paid for': 'مدت',
+  'OK': 'ٹھیک ہے',
 };

@@ -51,13 +51,24 @@ export function usePlanName() {
   };
 }
 
+/** For how long: "3 months" / "3 ماہ" from `sold`; older payments only have the API's English `period` text. */
+export function useSoldLabel() {
+  const { t } = useI18n();
+  return (p: Pick<PlanPayment, "period"> & { sold?: PlanPayment["sold"] }): string => {
+    const n = Number(p.sold?.count);
+    if (p.sold && Number.isFinite(n) && n > 0) return p.sold.unit === "YEAR" ? t("platformCash.receive.yearsN", { n }) : t("platformCash.receive.monthsN", { n });
+    return p.period ?? "";
+  };
+}
+
 /** What was bought, in one line: "Standard · 3 months". */
 export function usePlanLine() {
   const { t } = useI18n();
   const planName = usePlanName();
-  return (p: Pick<PlanPayment, "kind" | "tier" | "planName" | "period">) => {
+  const sold = useSoldLabel();
+  return (p: Pick<PlanPayment, "kind" | "tier" | "planName" | "period"> & { sold?: PlanPayment["sold"] }) => {
     const what = p.kind === "STUDENT_AI" ? t("platformCash.kind.STUDENT_AI") : planName(p.planName, p.tier) || t("platformCash.kind.INSTITUTION");
-    return [what, p.period].filter(Boolean).join(" · ");
+    return [what, sold(p)].filter(Boolean).join(" · ");
   };
 }
 

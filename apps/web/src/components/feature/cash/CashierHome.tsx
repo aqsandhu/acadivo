@@ -15,7 +15,7 @@ import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { ErrorState } from "@/components/ui/states";
 import { DrawerClosedNotice } from "./DrawerGate";
 import { ReversalBadge, ReversedBadge } from "./parts";
-import { isReversed, ReceiptSheet } from "./receipts";
+import { isReversed, ReceiptSheet, useDetailText } from "./receipts";
 import type { CashReceipt, CashSession } from "./types";
 
 /** The drawer was opened on an earlier Pakistan day and never closed. */
@@ -23,6 +23,7 @@ export const openedBeforeToday = (s: Pick<CashSession, "openedAt"> | null | unde
 
 export function CashierHome() {
   const { t, tx } = useI18n();
+  const detailText = useDetailText();
   const f = useFormat();
   const { user } = useAuth();
   const q = useCashDashboard();
@@ -134,7 +135,7 @@ export function CashierHome() {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-medium">{r.payer?.name}</span>
                         <span className="block text-[13px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
-                          {f.time(r.paidAt)} · {tx(`enums.payment.${r.method}`, r.method)} · <bdi>{r.detail || tx(`cash.source.${r.source}`, r.source)}</bdi>
+                          {f.time(r.paidAt)} · {tx(`enums.payment.${r.method}`, r.method)} · <bdi>{detailText(r) || tx(`cash.source.${r.source}`, r.source)}</bdi>
                         </span>
                       </span>
                       <span className="inline-flex shrink-0 flex-col items-end gap-0.5">

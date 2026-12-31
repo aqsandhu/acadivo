@@ -106,6 +106,7 @@ class _DayBookViewState extends State<_DayBookView> with AutomaticKeepAliveClien
                     const Divider(height: 20),
                     SumRow(context.tr('In cash'), jNum(totals, ['cash'])),
                     SumRow(context.tr('Bank and mobile'), jNum(totals, ['nonCash'])),
+                    if ((jNum(totals, ['otherIncome']) ?? 0) > 0) SumRow(context.tr('Other income'), jNum(totals, ['otherIncome']), sign: '+', color: Tone.good.color(s)),
                     if (out > 0) ...[
                       if ((jNum(totals, ['expenses']) ?? 0) > 0) SumRow(context.tr('Expenses paid from cash'), jNum(totals, ['expenses']), sign: '−', color: Tone.bad.color(s)),
                       if ((jNum(totals, ['deposits']) ?? 0) > 0) SumRow(context.tr('Deposited in the bank'), jNum(totals, ['deposits']), sign: '−', color: Tone.bad.color(s)),

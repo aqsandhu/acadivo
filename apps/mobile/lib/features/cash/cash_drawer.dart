@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constants/api_constants.dart';
 import '../../core/api_client.dart';
 import '../../core/json.dart';
+import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
@@ -39,8 +40,9 @@ class _CashDrawerScreenState extends ConsumerState<CashDrawerScreen> {
     _view.currentState?.reload();
   }
 
-  Future<void> _entry(bool out) async {
-    if (await push<bool>(context, CashEntryScreen(out: out)) == true) _reload();
+  Future<void> _entry(bool out, Json session) async {
+    await push<bool>(context, CashEntryScreen(out: out, inDrawer: jNum(session, ['expected'])));
+    if (mounted) _reload(); // also after a failure: the drawer may have changed
   }
 
   Future<void> _close(Json session) async {
@@ -128,7 +130,7 @@ class _CashDrawerScreenState extends ConsumerState<CashDrawerScreen> {
             label: context.tr('Cash in'),
             caption: context.tr('Other income'),
             tone: Tone.good,
-            onTap: () => _entry(false),
+            onTap: () => _entry(false, session),
           ),
         ),
         const SizedBox(width: 10),
@@ -139,7 +141,7 @@ class _CashDrawerScreenState extends ConsumerState<CashDrawerScreen> {
             label: context.tr('Cash out'),
             caption: context.tr('Expense, bank deposit'),
             tone: Tone.bad,
-            onTap: () => _entry(true),
+            onTap: () => _entry(true, session),
           ),
         ),
       ]),
@@ -212,9 +214,10 @@ class CashEntryRow extends StatelessWidget {
       subtitle: context.dot([
         context.tr(cashSourceLabel(source)),
         if (who.isNotEmpty && what.isNotEmpty) what,
-        fmtTime(jDate(e, ['createdAt'])),
+        unbroken(fmtTime(jDate(e, ['createdAt']))),
       ]),
       chevron: false,
+      subtitleLines: 3,
       trailing: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.36),
         child: FittedBox(
@@ -269,7 +272,11 @@ class DrawerSummaryCard extends StatelessWidget {
           const SizedBox(width: 8),
           AmountSide(children: [
             Money(status == 'CONFIRMED' ? jNum(x, ['receivedAmount']) ?? counted : (counted ?? jNum(x, ['expected']))),
-            Text(context.tr(status == 'OPEN' ? 'in the drawer' : (status == 'CONFIRMED' ? 'received' : 'counted')), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.labelSmall),
+            // Urdu letters rise high: a little air so they do not touch the amount above.
+            Padding(
+              padding: EdgeInsets.only(top: context.isUrdu ? 4 : 0),
+              child: Text(context.tr(status == 'OPEN' ? 'in the drawer' : (status == 'CONFIRMED' ? 'received' : 'counted')), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.labelSmall),
+            ),
           ]),
         ]),
         const SizedBox(height: 8),
@@ -298,8 +305,12 @@ const _outKinds = <(String, String, IconData)>[
 
 /// Cash that goes into or out of the open drawer and is not a receipt.
 class CashEntryScreen extends ConsumerStatefulWidget {
-  const CashEntryScreen({super.key, required this.out});
+  const CashEntryScreen({super.key, required this.out, this.inDrawer});
   final bool out;
+
+  /// The cash in the drawer when this page opened: more than this cannot be paid out, and
+  /// after a broken connection it tells whether the entry was saved.
+  final num? inDrawer;
   @override
   ConsumerState<CashEntryScreen> createState() => _CashEntryScreenState();
 }
@@ -312,6 +323,19 @@ class _CashEntryScreenState extends ConsumerState<CashEntryScreen> {
   final _reference = TextEditingController();
   late String _source = widget.out ? 'EXPENSE' : 'OTHER_INCOME';
   bool _busy = false;
+  final _guard = WriteGuard();
+
+  /// After a broken connection: the drawer itself tells whether the entry was saved.
+  Future<Json?> _findSaved(num amount) async {
+    final before = widget.inDrawer;
+    final now = (await ref.read(apiProvider).get(ApiConstants.cashSessionCurrent)).map;
+    final expected = jNum(now, ['session.expected']);
+    if (before == null || expected == null) throw const UnclearWrite();
+    if (expected == before) return null;
+    final entry = jList(now['entries']).where((e) => jStr(e, ['source']) == _source && jNum(e, ['amount']) == amount && jStr(e, ['description']) == _what.text.trim()).firstOrNull;
+    if (expected != (widget.out ? before - amount : before + amount) || entry == null) throw const UnclearWrite();
+    return entry;
+  }
 
   @override
   void dispose() {
@@ -327,13 +351,15 @@ class _CashEntryScreenState extends ConsumerState<CashEntryScreen> {
     if (!(_form.currentState?.validate() ?? false)) return;
     final amount = parseAmount(_amount.text)!;
     setState(() => _busy = true);
-    Json? saved;
-    final ok = await guard(context, () async {
-      saved = await ref.read(actionsProvider).addCashEntry(source: _source, amount: amount, description: _what.text, partyName: _who.text, reference: _reference.text);
-    });
+    final saved = await safeWrite(
+      context,
+      _guard,
+      write: () => ref.read(actionsProvider).addCashEntry(source: _source, amount: amount, description: _what.text, partyName: _who.text, reference: _reference.text),
+      findSaved: () => _findSaved(amount),
+    );
     if (!mounted) return;
     setState(() => _busy = false);
-    if (!ok) return;
+    if (saved == null) return;
     final voucher = jStr(saved, ['voucherNumber']);
     await showSuccessSheet(
       context,
@@ -374,9 +400,19 @@ class _CashEntryScreenState extends ConsumerState<CashEntryScreen> {
             key: const Key('entry-amount'),
             controller: _amount,
             autofocus: true,
-            validator: (v) => parseAmount(v ?? '') == null ? context.tr('Enter an amount above 0') : null,
+            helper: out && widget.inDrawer != null ? context.tr('In the drawer now: {amount}', {'amount': moneyInText(widget.inDrawer)}) : null,
+            validator: (v) {
+              final amount = parseAmount(v ?? '');
+              if (amount == null) return context.tr('Enter an amount above 0');
+              // More than the drawer holds cannot leave it (the server refuses it too).
+              if (out && widget.inDrawer != null && amount > widget.inDrawer!) {
+                return context.tr('There is only {amount} in the drawer. Enter that or less.', {'amount': moneyInText(widget.inDrawer)});
+              }
+              return null;
+            },
           ),
           const SizedBox(height: 14),
+          if (_guard.unsure) const UnsureNotice(),
           TextFormField(
             key: const Key('entry-what'),
             controller: _what,
@@ -429,6 +465,7 @@ class _CloseDrawerScreenState extends ConsumerState<CloseDrawerScreen> {
   final _counts = <int, int>{};
   final _fields = {for (final d in kDenominations) d: TextEditingController()};
   bool _busy = false;
+  bool _unsure = false;
   Json? _closed;
 
   @override
@@ -451,6 +488,20 @@ class _CloseDrawerScreenState extends ConsumerState<CloseDrawerScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _busy = true);
     try {
+      if (_unsure) {
+        // The line broke at the last try: the drawer may be closed already.
+        final now = (await ref.read(apiProvider).get(ApiConstants.cashSessionCurrent)).map;
+        _unsure = false;
+        if (jStr(now, ['session.id']).isEmpty && jStr(now, ['lastClosed.id']) == jId(widget.session)) {
+          if (!mounted) return;
+          ref.invalidate(cashDrawerProvider);
+          setState(() {
+            _busy = false;
+            _closed = asJson(now['lastClosed']);
+          });
+          return;
+        }
+      }
       final closed = await ref.read(actionsProvider).closeCashDrawer(denominations: _counts, note: note);
       if (!mounted) return;
       Haptics.saved();
@@ -477,7 +528,8 @@ class _CloseDrawerScreenState extends ConsumerState<CloseDrawerScreen> {
         );
         if (why != null && mounted) await _submit(note: why);
       } else {
-        showToast(context, errorText(context, e), error: true);
+        if (e.isNetwork) _unsure = true;
+        showToast(context, e.isNetwork ? context.tr(kUnsureWriteMessage) : errorText(context, e), error: true);
       }
     } catch (e) {
       if (!mounted) return;
@@ -542,7 +594,7 @@ class _CloseDrawerScreenState extends ConsumerState<CloseDrawerScreen> {
             const SizedBox(height: 14),
             AppCard(
               child: Column(children: [
-                InfoRow(context.tr('Drawer'), idText(jStr(x, ['number']))),
+                CodeRow(context.tr('Drawer'), jStr(x, ['number']), bold: false),
                 InfoRow(context.tr('You counted'), moneyInText(jNum(x, ['counted'])), bold: true),
                 InfoRow(context.tr('Should be'), moneyInText(jNum(x, ['expected']))),
                 InfoRow(context.tr('Difference'), context.tr(words, {'amount': moneyInText(diff.abs())})),

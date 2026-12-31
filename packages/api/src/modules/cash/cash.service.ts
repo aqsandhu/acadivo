@@ -143,7 +143,9 @@ export function countNotes(d: Record<string, number>): number {
 }
 
 export async function closeSession(actor: CashActor, input: { countedAmount?: number; denominations?: Record<string, number>; note?: string | null }) {
-  const notes = input.denominations ? Object.fromEntries(Object.entries(input.denominations).filter(([, n]) => n > 0)) : null;
+  const pieces = input.denominations ? Object.fromEntries(Object.entries(input.denominations).filter(([, n]) => n > 0)) : null;
+  // A note-by-note count wins over a typed amount; an empty count form sent along with a typed amount is no count.
+  const notes = pieces && (Object.keys(pieces).length > 0 || input.countedAmount === undefined) ? pieces : null;
   const counted = notes ? countNotes(notes) : money(input.countedAmount!);
   const row = await prisma.$transaction(async (tx) => {
     const session = await lockOpenDrawer(tx, actor.userId);

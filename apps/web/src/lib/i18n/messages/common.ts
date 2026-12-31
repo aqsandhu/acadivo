@@ -318,6 +318,7 @@ export const enums = {
     MENTORSHIP: ["Mentorship", "رہنمائی"],
     LIBRARY: ["Library", "لائبریری"],
     CANTEEN: ["Canteen", "کینٹین"],
+    CASH: ["Cash", "کیش"],
   },
   noticeCategory: {
     GENERAL: ["General", "عام"],

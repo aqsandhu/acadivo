@@ -17,7 +17,7 @@ import '../../models/user.dart';
 import '../../services/app_actions.dart';
 import '../auth/auth_controller.dart';
 import '../common/attachments.dart';
-import '../common/report_charts.dart' show moneyInText;
+import '../common/report_charts.dart' show fmtMonthShort, moneyInText;
 import '../common/widgets.dart';
 
 // ── Words ─────────────────────────────────────────────────────────────────
@@ -155,7 +155,7 @@ String planName(BuildContext context, String name) => context.tr(name);
 String receiptText(BuildContext context, Json r, {String school = ''}) {
   final payer = jStr(r, ['payer.name', 'student.name', 'school.name']);
   final id = jStr(r, ['payer.uniqueId', 'student.uniqueId', 'school.code']);
-  final detail = jStr(r, ['detail', 'feeName', 'planName']);
+  final detail = receiptDetail(context, r);
   final paidAt = jDate(r, ['paidAt']);
   return [
     if (school.isNotEmpty) school,
@@ -289,6 +289,33 @@ class CashPanel extends StatelessWidget {
         border: Border.all(color: line.withValues(alpha: 0.22)),
       ),
       child: child,
+    );
+  }
+}
+
+/// A label and a long number (receipt, drawer, voucher) that stays on one line: it shrinks a
+/// little on a small phone instead of breaking in the middle.
+class CodeRow extends StatelessWidget {
+  const CodeRow(this.label, this.code, {super.key, this.bold = true});
+  final String label;
+  final String code;
+  final bool bold;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(children: [
+        Text(label, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+        const SizedBox(width: 12),
+        Expanded(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerEnd,
+            child: Text(idText(code), maxLines: 1, textDirection: TextDirection.ltr, style: t.textTheme.bodyMedium?.copyWith(fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
+          ),
+        ),
+      ]),
     );
   }
 }
@@ -468,6 +495,87 @@ Future<bool> guardCash(BuildContext context, Future<void> Function() action) asy
   }
 }
 
+// ── Never recorded twice ──────────────────────────────────────────────────
+
+/// Remembers that a money write may or may not have reached the server (the internet broke in
+/// the middle). One per form.
+class WriteGuard {
+  bool unsure = false;
+}
+
+/// Thrown by a `findSaved` that cannot tell whether the first try was saved.
+class UnclearWrite implements Exception {
+  const UnclearWrite();
+}
+
+final kUnsureWriteMessage =
+    trKey('No internet. The app could not see whether this was saved. When the internet is back, tap the button again: the app checks first, so nothing is recorded twice.');
+
+/// Sends a money write so that a broken connection never records it twice.
+///
+/// When [write] fails because the line broke, the phone cannot know whether the server saved it.
+/// The next tap therefore first asks the server ([findSaved]: the saved record, or null when
+/// it surely was not saved; throws [UnclearWrite] when it cannot tell) and only writes again
+/// when nothing was saved. Returns the saved record, or null (the reason is on screen).
+Future<Json?> safeWrite(BuildContext context, WriteGuard guard, {required Future<Json> Function() write, required Future<Json?> Function() findSaved}) async {
+  if (guard.unsure) {
+    try {
+      final found = await findSaved();
+      guard.unsure = false;
+      if (found != null) {
+        if (context.mounted) showToast(context, context.tr('This was already saved at the first try. Nothing is recorded twice.'));
+        return found;
+      }
+    } on UnclearWrite {
+      guard.unsure = false;
+      if (context.mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (d) => AlertDialog(
+            key: const Key('unclear-write'),
+            title: Text(d.tr('Please check before saving again')),
+            content: Text(d.tr('The app cannot tell whether the first try was saved. Look in today\'s receipts. Save again only when it is not there.')),
+            actions: [FilledButton(onPressed: () => Navigator.pop(d), child: Text(d.tr('OK')))],
+          ),
+        );
+      }
+      return null;
+    } catch (e) {
+      if (context.mounted) showToast(context, e is ApiException && e.isNetwork ? context.tr('Still no internet. Nothing new was saved. Connect and try again.') : errorText(context, e), error: true);
+      return null;
+    }
+  }
+  try {
+    return await write();
+  } catch (e) {
+    final network = e is ApiException && e.isNetwork;
+    if (network) guard.unsure = true;
+    if (context.mounted) showToast(context, network ? context.tr(kUnsureWriteMessage) : errorText(context, e), error: true);
+    return null;
+  }
+}
+
+/// Stays on the form after a broken connection, so the cashier knows what the next tap does.
+class UnsureNotice extends StatelessWidget {
+  const UnsureNotice({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: CashPanel(
+        key: const Key('unsure-notice'),
+        tone: Tone.warn,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.wifi_off_rounded, color: Tone.warn.color(t.colorScheme)),
+          const SizedBox(width: 10),
+          Expanded(child: Text(context.tr(kUnsureWriteMessage), style: t.textTheme.bodyMedium)),
+        ]),
+      ),
+    );
+  }
+}
+
 /// Plain words while the drawer is closed, with the one button that fixes it.
 class DrawerClosedNotice extends ConsumerWidget {
   const DrawerClosedNotice({super.key, this.onOpened, this.message});
@@ -568,9 +676,51 @@ bool canAskReversal(Json r) {
   if (source != 'FEE' && source != 'PLAN_PAYMENT') return false;
   if (jStr(r, ['status'], 'COMPLETED') != 'COMPLETED') return false;
   if (jStr(r, ['reversal.id']).isNotEmpty || jStr(r, ['reversal.status']).isNotEmpty) return false;
-  if (jStr(r, ['gateway']).isNotEmpty) return false;
+  if (paidOnline(r)) return false;
   return true;
 }
+
+/// True for a payment that came through a payment gateway (refunded there, never at the counter).
+/// The API marks a counter payment with no gateway (fees) or with `OFFLINE` (plan payments).
+bool paidOnline(Json r) {
+  final gateway = jStr(r, ['gateway']).toUpperCase();
+  return gateway.isNotEmpty && gateway != 'OFFLINE' && gateway != 'MANUAL';
+}
+
+/// How long a plan payment bought: `sold: {unit: MONTH|YEAR, count}` (null on payments from
+/// before the cash office and on online ones) as "3 months" / "1 year" in the app language.
+String soldWords(BuildContext context, Json payment) {
+  final n = jInt(payment, ['sold.count']);
+  if (n <= 0) return '';
+  return jStr(payment, ['sold.unit']).toUpperCase() == 'YEAR'
+      ? (n == 1 ? context.tr('1 year') : context.tr('{n} years', {'n': n}))
+      : (n == 1 ? context.tr('1 month') : context.tr('{n} months', {'n': n}));
+}
+
+/// What a receipt was for, in the app language. The day book describes a fee as
+/// "Monthly tuition — First Year · 2026-12" and a plan payment by its tier ("BASIC") or as
+/// "Student AI"; a plan payment from the ledger carries `kind`, `planName` and `sold`.
+/// `detailText` is a line the caller already wrote.
+String receiptDetail(BuildContext context, Json r) {
+  final ready = jStr(r, ['detailText']);
+  if (ready.isNotEmpty) return ready;
+  if (jStr(r, ['kind']).isNotEmpty) return planPaymentDetail(context, r);
+  final d = jStr(r, ['detail', 'feeName', 'planName']);
+  if (d.isEmpty) return '';
+  if (jStr(r, ['source']) == 'PLAN_PAYMENT') {
+    if (d.toLowerCase().startsWith('student ai')) return context.tr('Student AI plan');
+    return planName(context, statusLabel(d));
+  }
+  final m = RegExp(r'^(.*) · (\d{4})-(\d{2})$').firstMatch(d);
+  if (m != null) return '${context.named(m[1]!)} · ${fmtMonthShort('${m[2]}-${m[3]}', context.lang)} ${ltr(m[2]!)}';
+  return context.named(d);
+}
+
+/// What a plan payment was for: "Standard · 1 year", "Student AI plan · 3 months".
+String planPaymentDetail(BuildContext context, Json p) => context.dot([
+      jStr(p, ['kind']) == 'STUDENT_AI' ? context.tr('Student AI plan') : planName(context, jStr(p, ['planName'], jStr(p, ['tier']))),
+      soldWords(context, p),
+    ].where((e) => e.isNotEmpty).toList());
 
 /// One receipt in a list: who paid, what for, how much, how. A reversed one is crossed out.
 class ReceiptRow extends StatelessWidget {
@@ -585,7 +735,7 @@ class ReceiptRow extends StatelessWidget {
     final payer = jStr(r, ['payer.name', 'student.name', 'school.name'], context.tr(cashSourceLabel(source)));
     final reversal = jStr(r, ['reversal.status']);
     final reversed = jStr(r, ['status']) == 'REVERSED' || reversal == 'APPROVED';
-    final detail = jStr(r, ['detail', 'planName']);
+    final detail = receiptDetail(context, r);
     return ListRow(
       key: Key('receipt-${jId(r)}'),
       area: source == 'CANTEEN_TOPUP' || source == 'LIBRARY_FINE' ? Area.clay : Area.marigold,
@@ -593,10 +743,11 @@ class ReceiptRow extends StatelessWidget {
       title: payer,
       subtitle: context.dot([
         context.tr(payMethodLabel(jStr(r, ['method']))),
-        if (detail.isNotEmpty) context.named(detail),
-        fmtTime(jDate(r, ['paidAt'])),
+        if (detail.isNotEmpty) detail,
+        unbroken(fmtTime(jDate(r, ['paidAt']))), // "12:56 PM" never breaks before PM
       ]),
       chevron: false,
+      subtitleLines: 3,
       onTap: onTap,
       trailing: AmountSide(children: [
         Money(jNum(r, ['amount']), struck: reversed, color: reversed ? t.colorScheme.onSurfaceVariant : null),
@@ -630,7 +781,7 @@ class _ReceiptSheet extends ConsumerWidget {
     final number = jStr(r, ['receiptNumber']);
     final payer = jStr(r, ['payer.name', 'student.name', 'school.name']);
     final uid = jStr(r, ['payer.uniqueId', 'student.uniqueId', 'school.code']);
-    final detail = jStr(r, ['detail', 'planName']);
+    final detail = receiptDetail(context, r);
     final pdf = receiptPdfPath(r);
     final reversal = jStr(r, ['reversal.status']);
     final reversed = jStr(r, ['status']) == 'REVERSED' || reversal == 'APPROVED';
@@ -653,9 +804,10 @@ class _ReceiptSheet extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
           if (payer.isNotEmpty) InfoRow(context.tr('From'), uid.isEmpty ? payer : '$payer\n${idText(uid)}'),
-          if (detail.isNotEmpty) InfoRow(context.tr('For'), context.named(detail)),
+          if (jStr(r, ['student.name']).isNotEmpty && jStr(r, ['school.name']).isNotEmpty) InfoRow(context.tr('School'), jStr(r, ['school.name'])),
+          if (detail.isNotEmpty) InfoRow(context.tr('For'), detail),
           InfoRow(context.tr('Paid by'), context.tr(payMethodLabel(jStr(r, ['method'])))),
-          if (jStr(r, ['reference']).isNotEmpty) InfoRow(context.tr('Reference'), ltrIsolate(jStr(r, ['reference']))),
+          if (jStr(r, ['reference', 'transactionId']).isNotEmpty) InfoRow(context.tr('Reference'), ltrIsolate(jStr(r, ['reference', 'transactionId']))),
           InfoRow(context.tr('When'), context.dayTimeWords(jDate(r, ['paidAt']))),
           if (receiver.isNotEmpty) InfoRow(context.tr('Received by'), receiver),
           const SizedBox(height: 12),

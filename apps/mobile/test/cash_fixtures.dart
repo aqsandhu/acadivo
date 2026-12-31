@@ -68,7 +68,7 @@ Map<String, Object?> receipt(String id, String source, num amount, String method
     };
 
 final feeReceipts = [
-  receipt('41', 'FEE', 5500, 'CASH', 'Sara Iqbal', 'STD-LHR001-0001', 'Tuition fee', minutes: 12),
+  receipt('41', 'FEE', 5500, 'CASH', 'Sara Iqbal', 'STD-LHR001-0001', 'Monthly tuition — Class 5 · 2026-12', minutes: 12),
   receipt('40', 'FEE', 12000, 'BANK_TRANSFER', 'Ahmed Raza', 'STD-LHR001-0014', 'Tuition fee', minutes: 35),
   receipt('39', 'CANTEEN_TOPUP', 500, 'CASH', 'Hamza Tariq', 'STD-LHR001-0022', 'Canteen top-up', minutes: 65),
   receipt('38', 'FEE', 5500, 'JAZZCASH', 'Fatima Noor', 'STD-LHR001-0007', 'Tuition fee', minutes: 90, reversal: {'id': 'rev-1', 'status': 'PENDING'}),
@@ -212,25 +212,33 @@ final planSchools = [
   planSchool('sch-4', 'Al-Huda Model School', 'MUL002', 'Multan', 'FREE', null),
 ];
 
-Map<String, Object?> planPayment(String id, String kind, num amount, String method, {Map<String, Object?>? student, String tier = 'STANDARD', String status = 'COMPLETED', Map<String, Object?>? reversal, int days = 0}) => {
-      'id': id, 'receiptNumber': 'ACD-2612-00$id', 'kind': kind, 'school': {'id': 'sch-1', 'name': 'Allama Iqbal Public School', 'code': 'LHR001'},
-      'student': student, 'tier': tier, 'planName': kind == 'STUDENT_AI' ? 'Student AI plan' : tier[0] + tier.substring(1).toLowerCase(), 'period': '1 month',
-      'amount': amount, 'method': method, 'reference': method == 'CASH' ? null : 'TXN-88120$id', 'note': null, 'status': status, 'gateway': null,
+// As the API answers: `sold` says how long was bought (null on payments from before the cash
+// office, which also have no receipt number), `period` is the same in English and is not
+// shown; a counter payment has gateway OFFLINE; a student's plan has no tier or plan name.
+Map<String, Object?> planPayment(String id, String kind, num amount, String method,
+        {Map<String, Object?>? student, String tier = 'STANDARD', String status = 'COMPLETED', Map<String, Object?>? reversal, int days = 0, (String, int)? sold = ('MONTH', 1), bool old = false}) =>
+    {
+      'id': id, 'receiptNumber': old ? null : 'ACD-261231-00$id', 'kind': kind, 'school': {'id': 'sch-1', 'name': 'Allama Iqbal Public School', 'code': 'LHR001'},
+      'student': student, 'tier': kind == 'STUDENT_AI' ? null : tier, 'planName': kind == 'STUDENT_AI' ? null : tier[0] + tier.substring(1).toLowerCase(),
+      'sold': old || sold == null ? null : {'unit': sold.$1, 'count': sold.$2},
+      'period': old || sold == null ? null : '${sold.$2} ${sold.$1 == 'YEAR' ? 'year' : 'month'}${sold.$2 == 1 ? '' : 's'}',
+      'amount': amount, 'method': method, 'reference': method == 'CASH' ? null : 'TXN-88120$id', 'note': null, 'status': status, 'gateway': 'OFFLINE',
       'paidAt': cashAgo(days: days, minutes: 25), 'recordedBy': {'id': 'sc-1', 'name': 'Imran Qureshi', 'uniqueId': 'SC-0001'}, 'reversal': reversal,
     };
 
 final planPayments = [
-  planPayment('71', 'INSTITUTION', 6999, 'BANK_TRANSFER'),
+  planPayment('71', 'INSTITUTION', 69990, 'BANK_TRANSFER', sold: ('YEAR', 1)),
   planPayment('70', 'STUDENT_AI', 499, 'CASH', student: {'uniqueId': 'STD-LHR001-0001', 'name': 'Sara Iqbal'}),
   planPayment('69', 'INSTITUTION', 14999, 'CHEQUE', tier: 'PREMIUM', days: 1, reversal: {'id': 'rev-9', 'status': 'PENDING'}),
-  planPayment('68', 'STUDENT_AI', 1497, 'EASYPAISA', student: {'uniqueId': 'STD-KHI014-0102', 'name': 'Omar Farooq'}, days: 2),
+  planPayment('68', 'STUDENT_AI', 1497, 'EASYPAISA', student: {'uniqueId': 'STD-KHI014-0102', 'name': 'Omar Farooq'}, days: 2, sold: ('MONTH', 3)),
+  planPayment('52', 'INSTITUTION', 29990, 'BANK_TRANSFER', tier: 'BASIC', days: 125, old: true),
 ];
 
 List<Map<String, Object?>> get planReceipts => [
       for (final p in planPayments)
         {
           'id': p['id'], 'source': 'PLAN_PAYMENT', 'receiptNumber': p['receiptNumber'], 'paidAt': p['paidAt'], 'amount': p['amount'], 'method': p['method'], 'status': p['status'],
-          'payer': p['student'] ?? {'name': 'Allama Iqbal Public School', 'uniqueId': 'LHR001'}, 'detail': p['planName'], 'receivedBy': {'id': 'sc-1', 'name': 'Imran Qureshi'}, 'reversal': p['reversal'],
+          'payer': p['student'] ?? {'name': 'Allama Iqbal Public School', 'uniqueId': 'LHR001'}, 'detail': p['kind'] == 'STUDENT_AI' ? 'Student AI' : p['tier'], 'receivedBy': {'id': 'sc-1', 'name': 'Imran Qureshi'}, 'reversal': p['reversal'],
         },
     ];
 
@@ -253,7 +261,7 @@ final studentLookup = {
 };
 
 final schoolPlanPaid = {
-  'payment': planPayment('72', 'INSTITUTION', 20997, 'CASH'),
+  'payment': planPayment('72', 'INSTITUTION', 20997, 'CASH', sold: ('MONTH', 3)),
   'subscription': {'planName': 'Standard', 'tier': 'STANDARD', 'endDate': _day(94)},
   'extended': true,
 };

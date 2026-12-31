@@ -11,7 +11,7 @@ info:
 
     **Auth** — `POST /api/v1/auth/login` with `{ identifier, password }` (identifier = login ID such as `STD-LHR001-0001`, or email/phone). Send the access token as `Authorization: Bearer <token>`; renew with `POST /api/v1/auth/refresh`. New accounts have no password: they call `/auth/first-login/request-otp` then `/auth/first-login/set-password` (OTP to the phone on record).
 
-    **Roles** — `x-roles` on each operation lists who may call it: SUPER_ADMIN, PRINCIPAL, ADMIN (school/college administration), TEACHER, STUDENT, PARENT. Super-admin sub-accounts also need the permission in `x-permissions`.
+    **Roles** — `x-roles` on each operation lists who may call it: SUPER_ADMIN, PRINCIPAL, ADMIN (school/college administration), TEACHER, STUDENT, PARENT, and the narrow roles DRIVER, ALUMNI, CASHIER (a school's cash desk) and SUPER_CASHIER (the platform's plan sales). Super-admin sub-accounts also need the permission in `x-permissions`.
 
     **Tenancy** — every non-super-admin request is limited to the caller's own school. Students see only themselves, parents only their linked children, teachers only their assigned classes.
 
@@ -45,6 +45,8 @@ tags:
     description: Normal use is free. Institution tiers (FREE/BASIC/STANDARD/PREMIUM, PKR/month) unlock premium features; the separate Student AI plan. Checkout runs through the payment gateway interface (mock in development).
   - name: Canteen
     description: Free. Menu items (English/Urdu, PKR, stock, dietary tags), daily menu, lunch pre-orders by parents/students before a cutoff, per-student wallet (cash top-ups by staff, online through the payment gateway; 501 without one), daily spend limit, placed → preparing → ready → collected / cancelled with refund, kitchen view and reports. Teachers run the counter only with the CANTEEN_MANAGER duty.
+  - name: Cash Office
+    description: "The school's CASHIER (ID CSH-…): opens a cash drawer, takes fees (through /fee), canteen top-ups and library fines, writes petty expenses and bank deposits, counts and closes the drawer; the principal / administration confirm the cash and decide requests to take back a wrong receipt. A cashier cannot change what is owed. The platform's SUPER_CASHIER (ID SC-…) records only what schools and students pay Acadivo for plans, never a school's own fees; a super admin with SUBSCRIPTIONS_MANAGE confirms and decides there (accounts: SUPER_ADMINS_MANAGE). The tenant is always the caller's own. Errors: 409 CASH_DRAWER_CLOSED / CASH_DRAWER_ALREADY_OPEN / NOT_ENOUGH_CASH / NOT_CLOSED / ALREADY_CONFIRMED / REVERSAL_EXISTS / ALREADY_REVERSED / ALREADY_DECIDED / DRAWER_STILL_OPEN / PLAN_DOWNGRADE_NEEDS_ADMIN / DUPLICATE_PAYMENT_REFERENCE, 400 DIFFERENCE_NOTE_REQUIRED / REFERENCE_REQUIRED / AMOUNT_MISMATCH / ONLINE_PAYMENT."
   - name: Communication
     description: Direct/group messaging with read receipts, announcements and notifications.
   - name: Exams
@@ -3868,7 +3870,7 @@ paths:
         - Auth
       summary: Create / send backup codes
       operationId: postAuth2faBackupCodes
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -3878,6 +3880,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -3921,7 +3925,7 @@ paths:
         - Auth
       summary: Disable (2fa)
       operationId: postAuth2faDisable
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -3931,6 +3935,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -3979,7 +3985,7 @@ paths:
         - Auth
       summary: Enable (2fa)
       operationId: postAuth2faEnable
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -3989,6 +3995,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -4079,7 +4087,7 @@ paths:
         - Auth
       summary: Setup (2fa)
       operationId: postAuth2faSetup
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -4089,6 +4097,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -4117,7 +4127,7 @@ paths:
         - Auth
       summary: Status
       operationId: getAuth2faStatus
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -4127,6 +4137,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -4201,7 +4213,7 @@ paths:
         - Auth
       summary: Change password
       operationId: postAuthChangePassword
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -4211,6 +4223,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -4520,7 +4534,7 @@ paths:
         - Auth
       summary: Logout
       operationId: postAuthLogout
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -4530,6 +4544,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -4572,7 +4588,7 @@ paths:
         - Auth
       summary: Logout all
       operationId: postAuthLogoutAll
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -4582,6 +4598,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -4610,7 +4628,7 @@ paths:
         - Auth
       summary: Me
       operationId: getAuthMe
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -4620,6 +4638,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -4647,7 +4667,7 @@ paths:
         - Auth
       summary: Update me
       operationId: putAuthMe
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -4657,6 +4677,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -4722,7 +4744,7 @@ paths:
         - Auth
       summary: Update me
       operationId: patchAuthMe
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -4732,6 +4754,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -5079,7 +5103,7 @@ paths:
         - Auth
       summary: Sessions
       operationId: getAuthSessions
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -5089,6 +5113,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -5119,7 +5145,7 @@ paths:
         - Auth
       summary: Delete sessions
       operationId: deleteAuthSessionsById
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -5129,6 +5155,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       parameters:
@@ -5168,7 +5196,7 @@ paths:
         - Auth
       summary: Setup 2fa
       operationId: postAuthSetup2fa
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI. Kept for older app versions; use the newer endpoint."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER. Kept for older app versions; use the newer endpoint."
       deprecated: true
       x-roles:
         - SUPER_ADMIN
@@ -5179,6 +5207,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -7404,6 +7434,1850 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/ServerError"
+  /api/v1/cash/cashiers:
+    get:
+      tags:
+        - Cash Office
+      summary: Cashier accounts (a school's cashiers, or the platform's super cashiers)
+      operationId: getCashCashiers
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN."
+      x-roles:
+        - PRINCIPAL
+        - ADMIN
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ActionResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+    post:
+      tags:
+        - Cash Office
+      summary: Create a cashier account (CSH-… for a school, SC-… for the platform)
+      operationId: postCashCashiers
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN."
+      x-roles:
+        - PRINCIPAL
+        - ADMIN
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                firstName:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                lastName:
+                  type: string
+                  maxLength: 100
+                phone:
+                  type: string
+                  minLength: 7
+                  maxLength: 20
+                email:
+                  anyOf:
+                    - type: string
+                      maxLength: 200
+                      format: email
+                    - type: "null"
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+                  allOf:
+                    - pattern: "[A-Z]"
+                    - pattern: "[a-z]"
+                    - pattern: "[0-9]"
+              required:
+                - firstName
+                - phone
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/cashiers/{id}:
+    patch:
+      tags:
+        - Cash Office
+      summary: Change a cashier account, reset its password or switch it off
+      operationId: patchCashCashiersById
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN."
+      x-roles:
+        - PRINCIPAL
+        - ADMIN
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                firstName:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                lastName:
+                  type: string
+                  maxLength: 100
+                phone:
+                  type: string
+                  minLength: 7
+                  maxLength: 20
+                email:
+                  anyOf:
+                    - type: string
+                      maxLength: 200
+                      format: email
+                    - type: "null"
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+                  allOf:
+                    - pattern: "[A-Z]"
+                    - pattern: "[a-z]"
+                    - pattern: "[0-9]"
+                isActive:
+                  type: boolean
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/dashboard:
+    get:
+      tags:
+        - Cash Office
+      summary: "Cashier's home figures: today, this month, dues or expiring plans"
+      operationId: getCashDashboard
+      description: "Roles: CASHIER, SUPER_CASHIER. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - CASHIER
+        - SUPER_CASHIER
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Report"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/daybook:
+    get:
+      tags:
+        - Cash Office
+      summary: "Day book: everything received on one day, by method, kind and receiver"
+      operationId: getCashDaybook
+      description: "Roles: CASHIER, SUPER_CASHIER, PRINCIPAL, ADMIN, SUPER_ADMIN."
+      x-roles:
+        - CASHIER
+        - SUPER_CASHIER
+        - PRINCIPAL
+        - ADMIN
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}-\d{2}$
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Report"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/entries:
+    get:
+      tags:
+        - Cash Office
+      summary: "Cash ledger: every rupee in and out, with totals"
+      operationId: getCashEntries
+      description: "Roles: CASHIER, SUPER_CASHIER, PRINCIPAL, ADMIN, SUPER_ADMIN."
+      x-roles:
+        - CASHIER
+        - SUPER_CASHIER
+        - PRINCIPAL
+        - ADMIN
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: direction
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - IN
+              - OUT
+        - name: source
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - FEE
+              - CANTEEN_TOPUP
+              - LIBRARY_FINE
+              - PLAN_PAYMENT
+              - OTHER_INCOME
+              - EXPENSE
+              - BANK_DEPOSIT
+              - REFUND
+              - REVERSAL
+        - name: cashierId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: sessionId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}-\d{2}$
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}-\d{2}$
+        - name: page
+          in: query
+          required: false
+          schema:
+            default: 1
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: List (paginated)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ActionResult"
+                      meta:
+                        $ref: "#/components/schemas/PaginationMeta"
+                    required:
+                      - data
+                      - meta
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+    post:
+      tags:
+        - Cash Office
+      summary: Write a petty expense, bank deposit, refund or other cash income (voucher number)
+      operationId: postCashEntries
+      description: "Roles: CASHIER, SUPER_CASHIER. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - CASHIER
+        - SUPER_CASHIER
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                source:
+                  type: string
+                  enum:
+                    - OTHER_INCOME
+                    - EXPENSE
+                    - BANK_DEPOSIT
+                    - REFUND
+                amount:
+                  type: number
+                  exclusiveMinimum: 0
+                  maximum: 100000000
+                  multipleOf: 0.01
+                description:
+                  type: string
+                  minLength: 1
+                  maxLength: 300
+                partyName:
+                  type: string
+                  maxLength: 120
+                reference:
+                  type: string
+                  maxLength: 100
+              required:
+                - source
+                - amount
+                - description
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/fines:
+    get:
+      tags:
+        - Cash Office
+      summary: Unpaid library fines
+      operationId: getCashFines
+      description: "Roles: CASHIER. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - CASHIER
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 80
+        - name: page
+          in: query
+          required: false
+          schema:
+            default: 1
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: List (paginated)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ActionResult"
+                      meta:
+                        $ref: "#/components/schemas/PaginationMeta"
+                    required:
+                      - data
+                      - meta
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/fines/{loanId}/pay:
+    post:
+      tags:
+        - Cash Office
+      summary: Take a library fine in cash
+      operationId: postCashFinesByLoanIdPay
+      description: "Roles: CASHIER. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - CASHIER
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: loanId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/plans/catalog:
+    get:
+      tags:
+        - Cash Office
+      summary: Plans for sale with their prices, and the student AI plan
+      operationId: getCashPlansCatalog
+      description: "Roles: SUPER_CASHIER, SUPER_ADMIN."
+      x-roles:
+        - SUPER_CASHIER
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Report"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/plans/payments:
+    get:
+      tags:
+        - Cash Office
+      summary: Plan payments ledger with the total of what counts
+      operationId: getCashPlansPayments
+      description: "Roles: SUPER_CASHIER, SUPER_ADMIN."
+      x-roles:
+        - SUPER_CASHIER
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - INSTITUTION
+              - STUDENT_AI
+        - name: method
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - CASH
+              - BANK_TRANSFER
+              - JAZZCASH
+              - EASYPAISA
+              - CHEQUE
+              - OTHER
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - COMPLETED
+              - PENDING
+              - FAILED
+              - REVERSED
+        - name: schoolId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}-\d{2}$
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}-\d{2}$
+        - name: page
+          in: query
+          required: false
+          schema:
+            default: 1
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: List (paginated)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ActionResult"
+                      meta:
+                        $ref: "#/components/schemas/PaginationMeta"
+                    required:
+                      - data
+                      - meta
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/plans/payments/{id}/receipt:
+    get:
+      tags:
+        - Cash Office
+      summary: Receipt of a plan payment
+      operationId: getCashPlansPaymentsByIdReceipt
+      description: "Roles: SUPER_CASHIER, SUPER_ADMIN."
+      x-roles:
+        - SUPER_CASHIER
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/plans/payments/{id}/receipt.pdf:
+    get:
+      tags:
+        - Cash Office
+      summary: Receipt of a plan payment (PDF)
+      operationId: getCashPlansPaymentsByIdReceiptPdf
+      description: "Roles: SUPER_CASHIER, SUPER_ADMIN."
+      x-roles:
+        - SUPER_CASHIER
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: File download
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/plans/school-payments:
+    post:
+      tags:
+        - Cash Office
+      summary: Record a school's payment for a plan (price × periods)
+      operationId: postCashPlansSchoolPayments
+      description: "Roles: SUPER_CASHIER, SUPER_ADMIN."
+      x-roles:
+        - SUPER_CASHIER
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                schoolId:
+                  type: string
+                  format: uuid
+                planId:
+                  type: string
+                  format: uuid
+                billingCycle:
+                  type: string
+                  enum:
+                    - MONTHLY
+                    - YEARLY
+                periods:
+                  type: integer
+                  minimum: 1
+                  maximum: 12
+                payment:
+                  type: object
+                  properties:
+                    method:
+                      type: string
+                      enum:
+                        - CASH
+                        - BANK_TRANSFER
+                        - JAZZCASH
+                        - EASYPAISA
+                        - CHEQUE
+                        - OTHER
+                    amount:
+                      type: number
+                      exclusiveMinimum: 0
+                      maximum: 100000000
+                      multipleOf: 0.01
+                    reference:
+                      type: string
+                      maxLength: 100
+                    paidAt:
+                      type: string
+                      format: date-time
+                    note:
+                      type: string
+                      maxLength: 500
+                  required:
+                    - method
+                    - amount
+              required:
+                - schoolId
+                - planId
+                - billingCycle
+                - periods
+                - payment
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/plans/schools:
+    get:
+      tags:
+        - Cash Office
+      summary: Schools with their plan, end date and last payment
+      operationId: getCashPlansSchools
+      description: "Roles: SUPER_CASHIER, SUPER_ADMIN."
+      x-roles:
+        - SUPER_CASHIER
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+        - name: filter
+          in: query
+          required: false
+          schema:
+            default: all
+            type: string
+            enum:
+              - all
+              - expiring
+              - expired
+              - paid
+              - free
+        - name: page
+          in: query
+          required: false
+          schema:
+            default: 1
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: List (paginated)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ActionResult"
+                      meta:
+                        $ref: "#/components/schemas/PaginationMeta"
+                    required:
+                      - data
+                      - meta
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/plans/student-payments:
+    post:
+      tags:
+        - Cash Office
+      summary: Record a student's payment for the AI plan (price × months)
+      operationId: postCashPlansStudentPayments
+      description: "Roles: SUPER_CASHIER, SUPER_ADMIN."
+      x-roles:
+        - SUPER_CASHIER
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                student:
+                  type: string
+                  minLength: 1
+                  maxLength: 60
+                months:
+                  type: integer
+                  minimum: 1
+                  maximum: 12
+                payment:
+                  type: object
+                  properties:
+                    method:
+                      type: string
+                      enum:
+                        - CASH
+                        - BANK_TRANSFER
+                        - JAZZCASH
+                        - EASYPAISA
+                        - CHEQUE
+                        - OTHER
+                    amount:
+                      type: number
+                      exclusiveMinimum: 0
+                      maximum: 100000000
+                      multipleOf: 0.01
+                    reference:
+                      type: string
+                      maxLength: 100
+                    paidAt:
+                      type: string
+                      format: date-time
+                    note:
+                      type: string
+                      maxLength: 500
+                  required:
+                    - method
+                    - amount
+              required:
+                - student
+                - months
+                - payment
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/plans/students/lookup:
+    get:
+      tags:
+        - Cash Office
+      summary: Look one student up by ID for the student AI plan
+      operationId: getCashPlansStudentsLookup
+      description: "Roles: SUPER_CASHIER, SUPER_ADMIN."
+      x-roles:
+        - SUPER_CASHIER
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: student
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 60
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/plans/summary:
+    get:
+      tags:
+        - Cash Office
+      summary: "Plan sales summary: by kind, method, plan and month; plans ending soon"
+      operationId: getCashPlansSummary
+      description: "Roles: SUPER_CASHIER, SUPER_ADMIN."
+      x-roles:
+        - SUPER_CASHIER
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}-\d{2}$
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}-\d{2}$
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Report"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/reversals:
+    get:
+      tags:
+        - Cash Office
+      summary: Requests to take back a receipt
+      operationId: getCashReversals
+      description: "Roles: CASHIER, SUPER_CASHIER, PRINCIPAL, ADMIN, SUPER_ADMIN."
+      x-roles:
+        - CASHIER
+        - SUPER_CASHIER
+        - PRINCIPAL
+        - ADMIN
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - APPROVED
+              - REJECTED
+        - name: page
+          in: query
+          required: false
+          schema:
+            default: 1
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: List (paginated)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ActionResult"
+                      meta:
+                        $ref: "#/components/schemas/PaginationMeta"
+                    required:
+                      - data
+                      - meta
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+    post:
+      tags:
+        - Cash Office
+      summary: Ask to take back a wrong receipt (the office's own request is done at once)
+      operationId: postCashReversals
+      description: "Roles: CASHIER, SUPER_CASHIER, PRINCIPAL, ADMIN, SUPER_ADMIN."
+      x-roles:
+        - CASHIER
+        - SUPER_CASHIER
+        - PRINCIPAL
+        - ADMIN
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                paymentId:
+                  type: string
+                  format: uuid
+                reason:
+                  type: string
+                  minLength: 3
+                  maxLength: 300
+              required:
+                - paymentId
+                - reason
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/reversals/{id}/approve:
+    post:
+      tags:
+        - Cash Office
+      summary: "Approve: the receipt is taken back and the amount is owed again"
+      operationId: postCashReversalsByIdApprove
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN."
+      x-roles:
+        - PRINCIPAL
+        - ADMIN
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 300
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/reversals/{id}/reject:
+    post:
+      tags:
+        - Cash Office
+      summary: Refuse a request to take back a receipt
+      operationId: postCashReversalsByIdReject
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN."
+      x-roles:
+        - PRINCIPAL
+        - ADMIN
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  minLength: 3
+                  maxLength: 300
+              required:
+                - note
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/session/close:
+    post:
+      tags:
+        - Cash Office
+      summary: Count the cash and close my drawer (a difference needs a note)
+      operationId: postCashSessionClose
+      description: "Roles: CASHIER, SUPER_CASHIER. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - CASHIER
+        - SUPER_CASHIER
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                countedAmount:
+                  type: number
+                  minimum: 0
+                  maximum: 100000000
+                  multipleOf: 0.01
+                denominations:
+                  type: object
+                  propertyNames:
+                    type: string
+                  additionalProperties:
+                    type: integer
+                    minimum: 0
+                    maximum: 100000
+                note:
+                  type: string
+                  maxLength: 500
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/session/current:
+    get:
+      tags:
+        - Cash Office
+      summary: My cash drawer now, its latest entries and my last closed drawer
+      operationId: getCashSessionCurrent
+      description: "Roles: CASHIER, SUPER_CASHIER. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - CASHIER
+        - SUPER_CASHIER
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/session/open:
+    post:
+      tags:
+        - Cash Office
+      summary: Open my cash drawer with an opening float
+      operationId: postCashSessionOpen
+      description: "Roles: CASHIER, SUPER_CASHIER. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - CASHIER
+        - SUPER_CASHIER
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                openingFloat:
+                  type: number
+                  minimum: 0
+                  maximum: 100000000
+                  multipleOf: 0.01
+                note:
+                  type: string
+                  maxLength: 300
+              required:
+                - openingFloat
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/sessions:
+    get:
+      tags:
+        - Cash Office
+      summary: "Cash drawers: a cashier's own, the office's all"
+      operationId: getCashSessions
+      description: "Roles: CASHIER, SUPER_CASHIER, PRINCIPAL, ADMIN, SUPER_ADMIN."
+      x-roles:
+        - CASHIER
+        - SUPER_CASHIER
+        - PRINCIPAL
+        - ADMIN
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - OPEN
+              - CLOSED
+              - CONFIRMED
+        - name: cashierId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}-\d{2}$
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}-\d{2}$
+        - name: page
+          in: query
+          required: false
+          schema:
+            default: 1
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: List (paginated)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ActionResult"
+                      meta:
+                        $ref: "#/components/schemas/PaginationMeta"
+                    required:
+                      - data
+                      - meta
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/sessions/{id}:
+    get:
+      tags:
+        - Cash Office
+      summary: One cash drawer with all its entries
+      operationId: getCashSessionsById
+      description: "Roles: CASHIER, SUPER_CASHIER, PRINCIPAL, ADMIN, SUPER_ADMIN."
+      x-roles:
+        - CASHIER
+        - SUPER_CASHIER
+        - PRINCIPAL
+        - ADMIN
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/sessions/{id}/confirm:
+    post:
+      tags:
+        - Cash Office
+      summary: Office confirms the cash it received for a closed drawer
+      operationId: postCashSessionsByIdConfirm
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN."
+      x-roles:
+        - PRINCIPAL
+        - ADMIN
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                receivedAmount:
+                  type: number
+                  minimum: 0
+                  maximum: 100000000
+                  multipleOf: 0.01
+                note:
+                  type: string
+                  maxLength: 500
+              required:
+                - receivedAmount
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/sessions/{id}/report.pdf:
+    get:
+      tags:
+        - Cash Office
+      summary: Closing slip of a cash drawer (PDF)
+      operationId: getCashSessionsByIdReportPdf
+      description: "Roles: CASHIER, SUPER_CASHIER, PRINCIPAL, ADMIN, SUPER_ADMIN."
+      x-roles:
+        - CASHIER
+        - SUPER_CASHIER
+        - PRINCIPAL
+        - ADMIN
+        - SUPER_ADMIN
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: File download
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/students:
+    get:
+      tags:
+        - Cash Office
+      summary: Find a student at the counter with the balance owed and overdue
+      operationId: getCashStudents
+      description: "Roles: CASHIER. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - CASHIER
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: search
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 80
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/wallets:
+    get:
+      tags:
+        - Cash Office
+      summary: Students' canteen wallets with balances
+      operationId: getCashWallets
+      description: "Roles: CASHIER. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - CASHIER
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 80
+        - name: page
+          in: query
+          required: false
+          schema:
+            default: 1
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: List (paginated)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ActionResult"
+                      meta:
+                        $ref: "#/components/schemas/PaginationMeta"
+                    required:
+                      - data
+                      - meta
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /api/v1/cash/wallets/{studentId}/topup:
+    post:
+      tags:
+        - Cash Office
+      summary: Top up a student's canteen wallet (cash goes into the drawer)
+      operationId: postCashWalletsByStudentIdTopup
+      description: "Roles: CASHIER. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - CASHIER
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: studentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                amount:
+                  type: number
+                  exclusiveMinimum: 0
+                  maximum: 100000000
+                  multipleOf: 0.01
+                method:
+                  type: string
+                  enum:
+                    - CASH
+                    - BANK_TRANSFER
+                    - JAZZCASH
+                    - EASYPAYSA
+                    - CHEQUE
+                    - CARD
+                reference:
+                  type: string
+                  maxLength: 100
+                remarks:
+                  type: string
+                  maxLength: 300
+              required:
+                - amount
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
   /api/v1/communication/announcements:
     get:
       tags:
@@ -9523,11 +11397,12 @@ paths:
         - Fees
       summary: Defaulters
       operationId: getFeeDefaulters
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
       security:
         - bearerAuth: []
       parameters:
@@ -9635,11 +11510,12 @@ paths:
         - Fees
       summary: Discounts
       operationId: getFeeDiscounts
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, STUDENT, PARENT."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER, STUDENT, PARENT."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
         - STUDENT
         - PARENT
       security:
@@ -10062,11 +11938,12 @@ paths:
         - Fees
       summary: Payments
       operationId: getFeePayments
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, STUDENT, PARENT."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER, STUDENT, PARENT."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
         - STUDENT
         - PARENT
       security:
@@ -10107,6 +11984,7 @@ paths:
               - COMPLETED
               - FAILED
               - CANCELLED
+              - REVERSED
         - name: from
           in: query
           required: false
@@ -10171,11 +12049,12 @@ paths:
         - Fees
       summary: Get payments by paymentId
       operationId: getFeePaymentsByPaymentId
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, STUDENT, PARENT."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER, STUDENT, PARENT."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
         - STUDENT
         - PARENT
       security:
@@ -10215,11 +12094,12 @@ paths:
         - Fees
       summary: Receipt
       operationId: getFeePaymentsByPaymentIdReceipt
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, STUDENT, PARENT."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER, STUDENT, PARENT."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
         - STUDENT
         - PARENT
       security:
@@ -10259,11 +12139,12 @@ paths:
         - Fees
       summary: Receipt PDF
       operationId: getFeePaymentsByPaymentIdReceiptPdf
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, STUDENT, PARENT."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER, STUDENT, PARENT."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
         - STUDENT
         - PARENT
       security:
@@ -10299,11 +12180,12 @@ paths:
         - Fees
       summary: Records
       operationId: getFeeRecords
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, STUDENT, PARENT."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER, STUDENT, PARENT."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
         - STUDENT
         - PARENT
       security:
@@ -10529,11 +12411,12 @@ paths:
         - Fees
       summary: Get records by id
       operationId: getFeeRecordsById
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, STUDENT, PARENT."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER, STUDENT, PARENT."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
         - STUDENT
         - PARENT
       security:
@@ -10693,11 +12576,12 @@ paths:
         - Fees
       summary: Installments
       operationId: getFeeRecordsByIdInstallments
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, STUDENT, PARENT."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER, STUDENT, PARENT."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
         - STUDENT
         - PARENT
       security:
@@ -10887,11 +12771,12 @@ paths:
         - Fees
       summary: Create / send payments
       operationId: postFeeRecordsByIdPayments
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
       security:
         - bearerAuth: []
       parameters:
@@ -10973,11 +12858,12 @@ paths:
         - Fees
       summary: Remind (records)
       operationId: postFeeRecordsByIdRemind
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
       security:
         - bearerAuth: []
       parameters:
@@ -11154,11 +13040,12 @@ paths:
         - Fees
       summary: Send (reminders)
       operationId: postFeeRemindersSend
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -11204,11 +13091,12 @@ paths:
         - Fees
       summary: Structures
       operationId: getFeeStructures
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, STUDENT, PARENT."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER, STUDENT, PARENT."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
         - STUDENT
         - PARENT
       security:
@@ -11582,11 +13470,12 @@ paths:
         - Fees
       summary: Get student by studentId
       operationId: getFeeStudentByStudentId
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, STUDENT, PARENT."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER, STUDENT, PARENT."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
         - STUDENT
         - PARENT
       security:
@@ -11628,11 +13517,12 @@ paths:
         - Fees
       summary: Summary
       operationId: getFeeSummary
-      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN."
+      description: "Roles: PRINCIPAL, ADMIN, SUPER_ADMIN, CASHIER."
       x-roles:
         - PRINCIPAL
         - ADMIN
         - SUPER_ADMIN
+        - CASHIER
       security:
         - bearerAuth: []
       parameters:
@@ -16095,7 +17985,7 @@ paths:
         - Notifications
       summary: Notifications
       operationId: getNotifications
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16105,6 +17995,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       parameters:
@@ -16181,7 +18073,7 @@ paths:
         - Notifications
       summary: Delete notifications
       operationId: deleteNotificationsById
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16191,6 +18083,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       parameters:
@@ -16230,7 +18124,7 @@ paths:
         - Notifications
       summary: Read (notifications)
       operationId: postNotificationsByIdRead
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16240,6 +18134,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       parameters:
@@ -16278,7 +18174,7 @@ paths:
         - Notifications
       summary: Read (notifications)
       operationId: putNotificationsByIdRead
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16288,6 +18184,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       parameters:
@@ -16326,7 +18224,7 @@ paths:
         - Notifications
       summary: Read (notifications)
       operationId: patchNotificationsByIdRead
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16336,6 +18234,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       parameters:
@@ -16375,7 +18275,7 @@ paths:
         - Notifications
       summary: Create / send device token
       operationId: postNotificationsDeviceToken
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16385,6 +18285,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -16440,7 +18342,7 @@ paths:
         - Notifications
       summary: Delete device token
       operationId: deleteNotificationsDeviceToken
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16450,6 +18352,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -16478,7 +18382,7 @@ paths:
         - Notifications
       summary: Devices
       operationId: getNotificationsDevices
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16488,6 +18392,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -16516,7 +18422,7 @@ paths:
         - Notifications
       summary: Preferences
       operationId: getNotificationsPreferences
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16526,6 +18432,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -16553,7 +18461,7 @@ paths:
         - Notifications
       summary: Update preferences
       operationId: putNotificationsPreferences
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16563,6 +18471,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -16642,7 +18552,7 @@ paths:
         - Notifications
       summary: Update preferences
       operationId: patchNotificationsPreferences
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16652,6 +18562,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -16732,7 +18644,7 @@ paths:
         - Notifications
       summary: Read all
       operationId: postNotificationsReadAll
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16742,6 +18654,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -16769,7 +18683,7 @@ paths:
         - Notifications
       summary: Read all
       operationId: putNotificationsReadAll
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16779,6 +18693,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -16806,7 +18722,7 @@ paths:
         - Notifications
       summary: Read all
       operationId: patchNotificationsReadAll
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16816,6 +18732,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -16844,7 +18762,7 @@ paths:
         - Notifications
       summary: Unread count
       operationId: getNotificationsUnreadCount
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -16854,6 +18772,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -30706,7 +32626,7 @@ paths:
                           - ACADEMY
                     roles:
                       default: []
-                      maxItems: 7
+                      maxItems: 8
                       type: array
                       items:
                         type: string
@@ -30718,6 +32638,7 @@ paths:
                           - PARENT
                           - DRIVER
                           - ALUMNI
+                          - CASHIER
                 postToNoticeboard:
                   default: false
                   type: boolean
@@ -30821,7 +32742,7 @@ paths:
                           - ACADEMY
                     roles:
                       default: []
-                      maxItems: 7
+                      maxItems: 8
                       type: array
                       items:
                         type: string
@@ -30833,6 +32754,7 @@ paths:
                           - PARENT
                           - DRIVER
                           - ALUMNI
+                          - CASHIER
       responses:
         "200":
           description: Success
@@ -31114,6 +33036,7 @@ paths:
               - PENDING
               - COMPLETED
               - FAILED
+              - REVERSED
         - name: tenantId
           in: query
           required: false
@@ -32573,7 +34496,6 @@ paths:
                       maxLength: 500
                   required:
                     - method
-                    - reference
                     - amount
                   additionalProperties: false
                 allowDuplicateReference:
@@ -33070,7 +34992,6 @@ paths:
                       maxLength: 500
                   required:
                     - method
-                    - reference
                     - amount
                   additionalProperties: false
                 allowDuplicateReference:
@@ -33476,6 +35397,8 @@ paths:
               - PARENT
               - DRIVER
               - ALUMNI
+              - CASHIER
+              - SUPER_CASHIER
         - name: tenantId
           in: query
           required: false
@@ -37039,7 +38962,7 @@ paths:
         - Me
       summary: Preferences
       operationId: getUserPreferences
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user). Kept for older app versions; use the newer endpoint."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user). Kept for older app versions; use the newer endpoint."
       deprecated: true
       x-roles:
         - SUPER_ADMIN
@@ -37050,6 +38973,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -37075,7 +39000,7 @@ paths:
         - Me
       summary: Update preferences
       operationId: putUserPreferences
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user). Kept for older app versions; use the newer endpoint."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user). Kept for older app versions; use the newer endpoint."
       deprecated: true
       x-roles:
         - SUPER_ADMIN
@@ -37086,6 +39011,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -37114,7 +39041,7 @@ paths:
         - Me
       summary: Me
       operationId: getUsersMe
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -37124,6 +39051,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -37149,7 +39078,7 @@ paths:
         - Me
       summary: Update me
       operationId: putUsersMe
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -37159,6 +39088,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -37247,7 +39178,7 @@ paths:
         - Me
       summary: Update me
       operationId: patchUsersMe
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -37257,6 +39188,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -37346,7 +39279,7 @@ paths:
         - Me
       summary: Preferences
       operationId: getUsersMePreferences
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -37356,6 +39289,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       responses:
@@ -37381,7 +39316,7 @@ paths:
         - Me
       summary: Update preferences
       operationId: putUsersMePreferences
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -37391,6 +39326,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -37454,7 +39391,7 @@ paths:
         - Me
       summary: Update preferences
       operationId: patchUsersMePreferences
-      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI (any signed-in user)."
+      description: "Roles: SUPER_ADMIN, PRINCIPAL, ADMIN, TEACHER, STUDENT, PARENT, DRIVER, ALUMNI, CASHIER, SUPER_CASHIER (any signed-in user)."
       x-roles:
         - SUPER_ADMIN
         - PRINCIPAL
@@ -37464,6 +39401,8 @@ paths:
         - PARENT
         - DRIVER
         - ALUMNI
+        - CASHIER
+        - SUPER_CASHIER
       security:
         - bearerAuth: []
       requestBody:
@@ -37733,6 +39672,8 @@ components:
             - PARENT
             - DRIVER
             - ALUMNI
+            - CASHIER
+            - SUPER_CASHIER
         tenantId:
           type: string
         firstName:
@@ -38898,6 +40839,8 @@ components:
             - PARENT
             - DRIVER
             - ALUMNI
+            - CASHIER
+            - SUPER_CASHIER
         fullName:
           type: string
         avatar:
@@ -39059,6 +41002,8 @@ components:
               - PARENT
               - DRIVER
               - ALUMNI
+              - CASHIER
+              - SUPER_CASHIER
         targetClassId:
           type:
             - string
@@ -39373,6 +41318,8 @@ components:
               - PARENT
               - DRIVER
               - ALUMNI
+              - CASHIER
+              - SUPER_CASHIER
         targetProvinces:
           type: array
           items:

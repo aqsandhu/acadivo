@@ -62,7 +62,10 @@ export interface PlanPayment {
   student: { uniqueId: string; name: string } | null;
   tier: string | null;
   planName: string | null;
+  /** English text from the API ("3 months"); show `sold` instead when it is there. */
   period: string | null;
+  /** What was bought, as numbers, so the screen can say it in the reader's language. Null for older payments. */
+  sold?: { unit: "MONTH" | "YEAR"; count: number } | null;
   amount: number;
   method: string;
   reference: string | null;

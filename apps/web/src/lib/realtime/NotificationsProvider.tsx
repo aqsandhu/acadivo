@@ -39,6 +39,7 @@ export function notifKindLabel(n: Rec): string {
   if (kind === "alumni") return String(data.event ?? "").startsWith("mentorship") ? "MENTORSHIP" : "ALUMNI";
   if (kind.startsWith("library")) return "LIBRARY";
   if (kind.startsWith("canteen")) return "CANTEEN";
+  if (kind.startsWith("cash")) return "CASH";
   return String(n.type);
 }
 

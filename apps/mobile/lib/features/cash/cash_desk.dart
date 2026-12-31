@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/api_constants.dart';
 import '../../core/json.dart';
+import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
@@ -377,6 +378,7 @@ class _CounterPayScreenState extends ConsumerState<CounterPayScreen> {
   String _method = 'CASH';
   DateTime? _paidOn;
   bool _busy = false;
+  final _guard = WriteGuard();
 
   /// The saved payment (API answer `{payment, record}`): the page turns into the receipt.
   Json? _saved;
@@ -391,6 +393,20 @@ class _CounterPayScreenState extends ConsumerState<CounterPayScreen> {
 
   String get _name => jStr(widget.student, ['name'], jName(widget.record['student']));
 
+  /// After a broken connection: did the server save this payment? The bill itself tells: it
+  /// owes [amount] less than when this page opened.
+  Future<Json?> _findSaved(num amount) async {
+    final studentId = jStr(widget.student, ['studentId', 'id'], jStr(widget.record, ['studentId']));
+    final fees = (await ref.read(apiProvider).get(ApiConstants.feeStudent(studentId))).map;
+    final bill = jList(fees['records']).where((r) => jId(r) == jId(widget.record)).firstOrNull;
+    final left = jNum(bill, ['balance']);
+    if (bill == null || left == null) throw const UnclearWrite();
+    if (left == _balance) return null;
+    final payment = jList(fees['payments']).where((p) => jStr(p, ['feeRecordId']) == jId(bill) && jNum(p, ['amount']) == amount && jStr(p, ['status'], 'COMPLETED') == 'COMPLETED').firstOrNull;
+    if (left != _balance - amount || payment == null) throw const UnclearWrite();
+    return {'payment': payment, 'record': bill};
+  }
+
   Future<void> _save() async {
     if (_busy) return; // a second tap never pays twice
     FocusScope.of(context).unfocus();
@@ -401,17 +417,21 @@ class _CounterPayScreenState extends ConsumerState<CounterPayScreen> {
       context.tr('Take {amount} from {name}?', {'amount': moneyInText(amount), 'name': _name}),
       message: context.dot([context.tr(payMethodLabel(_method)), billName(context, widget.record)]),
       yes: context.tr('Yes, received'),
+      sticky: true,
     );
     if (!yes || !mounted) return;
     setState(() => _busy = true);
-    Json? saved;
-    final ok = await guard(context, () async {
-      saved = await ref.read(actionsProvider).takeFee(jId(widget.record), amount: amount, method: _method, reference: _reference.text, remarks: _note.text, paidAt: _paidOn);
-    });
+    final saved = await safeWrite(
+      context,
+      _guard,
+      write: () => ref.read(actionsProvider).takeFee(jId(widget.record), amount: amount, method: _method, reference: _reference.text, remarks: _note.text, paidAt: _paidOn),
+      findSaved: () => _findSaved(amount),
+    );
+    final ok = saved != null;
     if (!mounted) return;
     setState(() {
       _busy = false;
-      if (ok) _saved = {...?saved, 'amount': amount};
+      if (ok) _saved = {...saved, 'amount': amount};
     });
     if (ok) {
       Haptics.saved();
@@ -482,6 +502,7 @@ class _CounterPayScreenState extends ConsumerState<CounterPayScreen> {
           SectionTitle(context.tr('Paid by')),
           MethodChips(methods: feePayMethods, value: _method, onChanged: (m) => setState(() => _method = m)),
           const SizedBox(height: 14),
+          if (_guard.unsure) const UnsureNotice(),
           if (cash && !drawerOpen) DrawerClosedNotice(onOpened: () => setState(() {})),
           if (!cash) ...[
             TextFormField(
@@ -536,7 +557,7 @@ class _CounterPayScreenState extends ConsumerState<CounterPayScreen> {
       'source': 'FEE',
       'amount': amount,
       'receiptNumber': number,
-      'method': _method,
+      'method': jStr(saved, ['payment.method'], _method),
       'payer': {'name': _name, 'uniqueId': jStr(widget.student, ['uniqueId'])},
       'detail': jStr(widget.record, ['feeStructure.name']),
       'paidAt': jStr(saved, ['payment.paidAt'], DateTime.now().toIso8601String()),
@@ -561,7 +582,7 @@ class _CounterPayScreenState extends ConsumerState<CounterPayScreen> {
             const SizedBox(height: 14),
             AppCard(
               child: Column(children: [
-                if (number.isNotEmpty) InfoRow(context.tr('Receipt number'), idText(number), bold: true),
+                if (number.isNotEmpty) CodeRow(context.tr('Receipt number'), number),
                 InfoRow(context.tr('Paid by'), context.tr(payMethodLabel(_method))),
                 InfoRow(context.tr('For'), billName(context, widget.record)),
                 InfoRow(context.tr('Still to pay'), left > 0 ? moneyInText(left) : context.tr('Nothing. This bill is fully paid.')),
@@ -893,7 +914,8 @@ class ReversalCard extends StatelessWidget {
         const SizedBox(height: 8),
         // The label on its own line: a reason typed in English never tangles with an Urdu label.
         Text(context.tr('Reason'), style: t.textTheme.labelSmall),
-        SizedBox(width: double.infinity, child: Text(jStr(r, ['reason']), textAlign: appStart(context), style: writtenStyle(context, t.textTheme.bodyMedium, jStr(r, ['reason'])))),
+        // Written by a person: its own script decides the direction (a full stop stays at its end).
+        SizedBox(width: double.infinity, child: Text(jStr(r, ['reason']), textAlign: appStart(context), textDirection: textDirectionOf(jStr(r, ['reason'])), style: writtenStyle(context, t.textTheme.bodyMedium, jStr(r, ['reason'])))),
         const SizedBox(height: 2),
         Text(
           context.dot([context.tr('Asked by {name}', {'name': jStr(r, ['requestedBy.name'])}), context.dayTimeWords(jDate(r, ['createdAt']))]),
@@ -1023,6 +1045,7 @@ class _TopUpSheetState extends ConsumerState<_TopUpSheet> {
   String _method = 'CASH';
   bool _busy = false;
   String? _error;
+  final _guard = WriteGuard();
 
   @override
   void dispose() {
@@ -1041,15 +1064,26 @@ class _TopUpSheetState extends ConsumerState<_TopUpSheet> {
       _busy = true;
       _error = null;
     });
-    Json? saved;
     final name = jStr(widget.wallet, ['name']);
-    final ok = await guard(context, () async {
-      saved = await ref.read(actionsProvider).cashTopUpWallet(jStr(widget.wallet, ['studentId']), amount: amount, method: _method, reference: _reference.text);
-    });
+    final before = jNum(widget.wallet, ['balance']) ?? 0;
+    final saved = await safeWrite(
+      context,
+      _guard,
+      write: () => ref.read(actionsProvider).cashTopUpWallet(jStr(widget.wallet, ['studentId']), amount: amount, method: _method, reference: _reference.text),
+      // The wallet itself tells: it holds [amount] more than when this sheet opened.
+      findSaved: () async {
+        final rows = (await ref.read(apiProvider).get(ApiConstants.cashWallets, query: {'search': jStr(widget.wallet, ['uniqueId'])})).list();
+        final now = jNum(rows.where((w) => jStr(w, ['studentId']) == jStr(widget.wallet, ['studentId'])).firstOrNull, ['balance']);
+        if (now == null) throw const UnclearWrite();
+        if (now == before) return null;
+        if (now != before + amount) throw const UnclearWrite();
+        return {'balance': now};
+      },
+    );
     if (!mounted) return;
     setState(() => _busy = false);
     ref.invalidate(cashDrawerProvider);
-    if (!ok) return;
+    if (saved == null) return;
     Navigator.pop(context, true);
     await showSuccessSheet(
       context,
@@ -1085,6 +1119,7 @@ class _TopUpSheetState extends ConsumerState<_TopUpSheet> {
               TextField(key: const Key('topup-reference'), controller: _reference, textDirection: TextDirection.ltr, decoration: InputDecoration(labelText: context.tr('Transaction or slip number'))),
             ],
             if (closed) ...[const SizedBox(height: 12), DrawerClosedNotice(onOpened: () => setState(() {}))],
+            if (_guard.unsure) const Padding(padding: EdgeInsets.only(top: 12), child: UnsureNotice()),
             if (_error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.error))),
             const SizedBox(height: 16),
             FilledButton.icon(
@@ -1119,7 +1154,7 @@ class _FinesViewState extends ConsumerState<_FinesView> with AutomaticKeepAliveC
     final amount = jNum(fine, ['fine']) ?? 0;
     if (_busy.contains(id)) return;
     if (!await confirm(context, context.tr('Take {amount} from {name}?', {'amount': moneyInText(amount), 'name': name}),
-        message: context.tr('Library fine, in cash.'), yes: context.tr('Yes, received'))) {
+        message: context.tr('Library fine, in cash.'), yes: context.tr('Yes, received'), sticky: true)) {
       return;
     }
     if (!mounted) return;
@@ -1128,8 +1163,8 @@ class _FinesViewState extends ConsumerState<_FinesView> with AutomaticKeepAliveC
     if (!mounted) return;
     setState(() => _busy.remove(id));
     ref.invalidate(cashDrawerProvider);
+    reload(); // also after a failure: when the answer was lost, a paid fine leaves the list
     if (!ok) return;
-    reload();
     await showSuccessSheet(context, area: Area.clay, title: context.tr('{amount} received from {name}', {'amount': moneyInText(amount), 'name': name}), message: context.tr('The library fine is paid.'));
   }
 

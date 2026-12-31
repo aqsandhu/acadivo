@@ -124,10 +124,12 @@ export async function schoolPayment(actor: CashActor, input: { schoolId: string;
   if (plan.tier === "FREE" || price <= 0) throw ApiError.badRequest("Choose a paid plan", "PLAN_NOT_FOR_SALE");
   const school = await prisma.tenant.findFirst({ where: { AND: [{ id: input.schoolId }, schools()] }, select: { id: true, name: true, subscriptionPlan: true, subscriptionExpiry: true } });
   if (!school) throw ApiError.notFound("School not found", "SCHOOL_NOT_FOUND");
-  const stillRunning = !!school.subscriptionExpiry && school.subscriptionExpiry > new Date();
-  if (stillRunning && TIER_ORDER[plan.tier] < TIER_ORDER[school.subscriptionPlan as SubscriptionPlan]) {
-    throw ApiError.conflict("A bigger plan is still running for this school. Only a super admin can change it to a smaller one.", "PLAN_DOWNGRADE_NEEDS_ADMIN");
-  }
+  const noDowngrade = (s: { subscriptionPlan: SubscriptionPlan; subscriptionExpiry: Date | null }) => {
+    if (s.subscriptionExpiry && s.subscriptionExpiry > new Date() && TIER_ORDER[plan.tier] < TIER_ORDER[s.subscriptionPlan]) {
+      throw ApiError.conflict("A bigger plan is still running for this school. Only a super admin can change it to a smaller one.", "PLAN_DOWNGRADE_NEEDS_ADMIN");
+    }
+  };
+  noDowngrade(school);
   const payment = await checkedPayment(actor, input.payment, money(price * input.periods));
   const result = await assignSubscription(
     school.id,
@@ -144,7 +146,7 @@ export async function schoolPayment(actor: CashActor, input: { schoolId: string;
     },
     actor.userId,
     req,
-    { onPayment: intoDrawer(actor, school.name) }
+    { onPayment: intoDrawer(actor, school.name), check: noDowngrade }
   );
   return {
     payment: await getPlanPayment(result.payment!.id),

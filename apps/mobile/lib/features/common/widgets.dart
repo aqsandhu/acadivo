@@ -69,9 +69,12 @@ Future<bool> guard(BuildContext context, Future<void> Function() action, {String
   }
 }
 
-Future<bool> confirm(BuildContext context, String title, {String? message, String? yes, bool danger = false}) async {
+/// [sticky]: a tap beside the question does not close it. For questions about money, where a
+/// second quick tap on the button underneath would otherwise make the question vanish.
+Future<bool> confirm(BuildContext context, String title, {String? message, String? yes, bool danger = false, bool sticky = false}) async {
   final r = await showDialog<bool>(
     context: context,
+    barrierDismissible: !sticky,
     builder: (c) => AlertDialog(
       title: Text(title),
       content: message == null ? null : Text(message),

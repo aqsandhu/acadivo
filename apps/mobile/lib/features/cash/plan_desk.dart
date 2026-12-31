@@ -16,10 +16,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constants/api_constants.dart';
 import '../../core/api_client.dart';
 import '../../core/json.dart';
+import '../../core/providers.dart';
 import '../../core/repo.dart';
 import '../../core/theme.dart';
 import '../../l10n/l10n.dart';
 import '../../services/app_actions.dart';
+import '../auth/auth_controller.dart';
 import '../common/attachments.dart';
 import '../common/report_charts.dart' show moneyInText;
 import '../common/resource.dart';
@@ -194,6 +196,7 @@ class _SchoolPlanPayScreenState extends ConsumerState<SchoolPlanPayScreen> {
   int _periods = 1;
   final _pay = _PaymentPart();
   bool _busy = false;
+  final _guard = WriteGuard();
   Json? _saved;
 
   @override
@@ -213,13 +216,16 @@ class _SchoolPlanPayScreenState extends ConsumerState<SchoolPlanPayScreen> {
       context.tr('Take {amount} from {name}?', {'amount': moneyInText(amount), 'name': school}),
       message: context.dot([context.tr(payMethodLabel(_pay.method)), planName(context, jStr(plan, ['name'])), _periodWords(context, _yearly, _periods)]),
       yes: context.tr('Yes, received'),
+      sticky: true,
     );
     if (!yes || !mounted) return;
     setState(() => _busy = true);
-    Json? saved;
-    final ok = await guard(context, () async {
-      saved = await ref.read(actionsProvider).receiveSchoolPlanPayment(
-            schoolId: jStr(widget.school, ['schoolId', 'id']),
+    final schoolId = jStr(widget.school, ['schoolId', 'id']);
+    final saved = await safeWrite(
+      context,
+      _guard,
+      write: () => ref.read(actionsProvider).receiveSchoolPlanPayment(
+            schoolId: schoolId,
             planId: jId(plan),
             billingCycle: _yearly ? 'YEARLY' : 'MONTHLY',
             periods: _periods,
@@ -227,8 +233,23 @@ class _SchoolPlanPayScreenState extends ConsumerState<SchoolPlanPayScreen> {
             amount: amount,
             reference: _pay.reference.text,
             note: _pay.note.text,
-          );
-    });
+          ),
+      // After a broken connection: a payment of this school, by me, of this amount, newer than
+      // the last one this page knew of, is this payment.
+      findSaved: () async {
+        final rows = (await ref.read(apiProvider).get(ApiConstants.cashPlanPayments, query: {'schoolId': schoolId, 'kind': 'INSTITUTION', 'limit': 5})).list();
+        final known = jDate(widget.school, ['lastPayment.paidAt']);
+        final me = ref.read(currentUserProvider)?.id;
+        final mine = rows.where((p) =>
+            jStr(p, ['recordedBy.id']) == me && jNum(p, ['amount']) == amount && jStr(p, ['method']) == _pay.method && jStr(p, ['status']) == 'COMPLETED' && (known == null || (jDate(p, ['paidAt'])?.isAfter(known) ?? false)));
+        if (mine.isEmpty) return null;
+        return {
+          'payment': mine.first,
+          'subscription': {'planName': jStr(mine.first, ['planName'])},
+        };
+      },
+    );
+    final ok = saved != null;
     if (!mounted) return;
     ref.invalidate(cashDrawerProvider);
     setState(() {
@@ -327,6 +348,7 @@ class _SchoolPlanPayScreenState extends ConsumerState<SchoolPlanPayScreen> {
         const SizedBox(height: 12),
         if (plan != null) _AmountDue(amount: amount, each: jNum(plan, [_yearly ? 'priceYearly' : 'priceMonthly']) ?? 0, times: _periods),
         ..._pay.build(context, drawerOpen: drawerOpen, onChanged: () => setState(() {})),
+        if (_guard.unsure) const Padding(padding: EdgeInsets.only(top: 12), child: UnsureNotice()),
       ]),
     );
   }
@@ -414,6 +436,7 @@ class _StudentPlanPayScreenState extends ConsumerState<StudentPlanPayScreen> {
   bool _looking = false;
   int _months = 1;
   bool _busy = false;
+  final _guard = WriteGuard();
   Json? _saved;
 
   @override
@@ -453,14 +476,26 @@ class _StudentPlanPayScreenState extends ConsumerState<StudentPlanPayScreen> {
       context.tr('Take {amount} from {name}?', {'amount': moneyInText(amount), 'name': name}),
       message: context.dot([context.tr(payMethodLabel(_pay.method)), context.tr('Student AI plan'), _periodWords(context, false, _months)]),
       yes: context.tr('Yes, received'),
+      sticky: true,
     );
     if (!yes || !mounted) return;
     setState(() => _busy = true);
-    Json? saved;
-    final ok = await guard(context, () async {
-      saved = await ref.read(actionsProvider).receiveStudentPlanPayment(
-          student: jStr(_found, ['student.uniqueId'], _id.text), months: _months, method: _pay.method, amount: amount, reference: _pay.reference.text, note: _pay.note.text);
-    });
+    final student = jStr(_found, ['student.uniqueId'], _id.text);
+    final saved = await safeWrite(
+      context,
+      _guard,
+      write: () => ref.read(actionsProvider).receiveStudentPlanPayment(student: student, months: _months, method: _pay.method, amount: amount, reference: _pay.reference.text, note: _pay.note.text),
+      // After a broken connection: the student's plan itself tells, it runs longer than before.
+      findSaved: () async {
+        final now = await ref.read(actionsProvider).lookupPlanStudent(student);
+        if (jStr(now, ['plan.periodEnd']) == jStr(_found, ['plan.periodEnd'])) return null;
+        final rows = (await ref.read(apiProvider).get(ApiConstants.cashPlanPayments, query: {'q': student, 'kind': 'STUDENT_AI', 'limit': 5})).list();
+        final mine = rows.where((p) => jStr(p, ['student.uniqueId']) == student && jNum(p, ['amount']) == amount && jStr(p, ['status']) == 'COMPLETED');
+        if (mine.isEmpty) throw const UnclearWrite();
+        return {'payment': mine.first, 'periodEnd': jStr(now, ['plan.periodEnd'])};
+      },
+    );
+    final ok = saved != null;
     if (!mounted) return;
     ref.invalidate(cashDrawerProvider);
     setState(() {
@@ -564,6 +599,7 @@ class _StudentPlanPayScreenState extends ConsumerState<StudentPlanPayScreen> {
             const SizedBox(height: 12),
             _AmountDue(amount: amount, each: price, times: _months),
             ..._pay.build(context, drawerOpen: drawerOpen, onChanged: () => setState(() {})),
+            if (_guard.unsure) const Padding(padding: EdgeInsets.only(top: 12), child: UnsureNotice()),
           ],
         ],
       ]),
@@ -601,9 +637,10 @@ class PlanPaidPage extends ConsumerWidget {
             const SizedBox(height: 14),
             AppCard(
               child: Column(children: [
-                if (number.isNotEmpty) InfoRow(context.tr('Receipt number'), idText(number), bold: true),
+                if (number.isNotEmpty) CodeRow(context.tr('Receipt number'), number),
                 InfoRow(context.tr('Paid by'), context.tr(payMethodLabel(jStr(payment, ['method'])))),
                 for (final (label, value) in lines) InfoRow(label, value),
+                if (soldWords(context, payment).isNotEmpty) InfoRow(context.tr('Paid for'), soldWords(context, payment)),
               ]),
             ),
             if (note != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(note!, textAlign: TextAlign.center, style: t.textTheme.bodySmall)),
@@ -700,15 +737,18 @@ class _PlanLedgerState extends State<_PlanLedger> with AutomaticKeepAliveClientM
           ),
           itemBuilder: (context, p, reload) {
             final student = jStr(p, ['student.name']);
+            // The line under the name reads "Standard · 1 year" from `sold`, in the app language
+            // (never the API's English `period`).
             final row = {
               ...p,
               'source': 'PLAN_PAYMENT',
               'payer': {'name': student.isNotEmpty ? student : jStr(p, ['school.name']), 'uniqueId': student.isNotEmpty ? jStr(p, ['student.uniqueId']) : jStr(p, ['school.code'])},
-              'detail': context.dot([planName(context, jStr(p, ['planName'])), if (student.isNotEmpty) jStr(p, ['school.name'])]),
             };
             return AppCard(
               padding: EdgeInsets.zero,
-              child: ReceiptRow(receipt: {...row, 'paidAt': null, 'detail': context.dot([jStr(row, ['detail']), context.dayWords(jDate(p, ['paidAt']))])}, onTap: () => showReceiptSheet(context, row, onChanged: reload)),
+              child: ReceiptRow(
+                receipt: {...row, 'paidAt': null, 'detailText': context.dot([planPaymentDetail(context, p), context.dayWords(jDate(p, ['paidAt']))])},
+                onTap: () => showReceiptSheet(context, row, onChanged: reload)),
             );
           },
         ),

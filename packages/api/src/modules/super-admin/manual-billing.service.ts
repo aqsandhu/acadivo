@@ -46,9 +46,9 @@ const userBrief = { id: true, uniqueId: true, firstName: true, lastName: true } 
 // ── Payments ─────────────────────────────────────
 
 /** 409 when the same method + reference was already recorded (unless explicitly allowed). */
-export async function assertReferenceUnused(payment: OfflinePaymentInput, allowDuplicate?: boolean): Promise<void> {
+export async function assertReferenceUnused(payment: OfflinePaymentInput, allowDuplicate?: boolean, db: Db = prisma): Promise<void> {
   if (allowDuplicate || !payment.reference) return;
-  const existing = await prisma.billingPayment.findFirst({
+  const existing = await db.billingPayment.findFirst({
     where: { gateway: OFFLINE_GATEWAY, method: payment.method, reference: { equals: payment.reference.trim(), mode: "insensitive" }, status: "COMPLETED" },
     select: { id: true, tenantId: true, kind: true, createdAt: true },
   });
@@ -338,6 +338,9 @@ export async function grantStudentAi(input: GrantStudentAiInput, actorId: string
   const now = new Date();
 
   const outcome = await prisma.$transaction(async (tx) => {
+    // One sale per student at a time: two receipts at once must give two periods, not one.
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR NO KEY UPDATE`;
+    if (input.payment) await assertReferenceUnused(input.payment, input.allowDuplicateReference, tx);
     const existing = await tx.studentAiSubscription.findUnique({ where: { studentId: user.id } });
     const running = !!existing && existing.tenantId === user.tenantId && existing.status === "ACTIVE" && existing.periodEnd > now;
     const data = {

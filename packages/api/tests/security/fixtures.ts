@@ -8,6 +8,7 @@ import { randomUUID } from "crypto";
 import { makeSchool, seedAcademics, School, FUser, prisma, auth } from "../communication.fixtures";
 import { seedLibraryCanteen, P2B_TABLES } from "./fixtures.p2b";
 import { seedTransportAlumni, P2C_TABLES } from "./fixtures.p2c";
+import { seedCashOffice, CASH_TABLES } from "./fixtures.cash";
 import { schoolDateKey } from "../../src/modules/academic-common/dates";
 
 export { prisma, auth };
@@ -64,6 +65,7 @@ export async function seedSchool(): Promise<SeededSchool> {
   const teacherSubject = await prisma.teacherSubject.findFirstOrThrow({ where: { tenantId, teacherId: sc.mathTeacher.id } });
   const p2b = await seedLibraryCanteen(sc, marker); // library + canteen (P2-B)
   const p2c = await seedTransportAlumni(sc, marker); // transport + alumni (P2-C)
+  const cash = await seedCashOffice(sc, marker, payment.id); // cash office: cashier, closed drawer, waiting reversal
   // Phase 2 (P2-A): a live class (with attendance) and a PTM day with one booked slot
   const liveClass = await prisma.liveClass.create({ data: { tenantId, teacherId: sc.mathTeacher.id, classId: sc.class1.id, sectionId: sc.sectionA.id, subjectId: sc.math.id, title: `${marker} live`, description: `${marker} live class`, startAt: new Date(Date.now() + 3600000), endAt: new Date(Date.now() + 7200000), roomName: `Room${marker}` } });
   await prisma.liveClassAttendance.create({ data: { tenantId, liveClassId: liveClass.id, studentId: sc.s1.id, status: "PRESENT" } });
@@ -86,6 +88,7 @@ export async function seedSchool(): Promise<SeededSchool> {
     ids: {
       ...p2b,
       ...p2c,
+      ...cash,
       tenant: tenantId,
       principal: sc.principal.id, admin: sc.admin.id, teacher: sc.classTeacher.id, mathTeacher: sc.mathTeacher.id,
       student: sc.s1.id, student2: sc.s2.id, parent: sc.parent1.id, parent2: sc.parent2.id,
@@ -107,7 +110,7 @@ export async function seedSchool(): Promise<SeededSchool> {
  * Stable picture of everything a school owns (soft-deleted rows included) — used to prove a
  * foreign user changed nothing. Table names are a fixed list (no user input).
  */
-const TENANT_TABLES = ["User", "Teacher", "Student", "Parent", "StudentParent", "Class", "Section", "Subject", "TeacherSubject", "ClassSchedule", "Attendance", "AttendanceAlert", "Homework", "HomeworkSubmission", "Exam", "Mark", "Result", "ResultDetail", "ReportRequest", "Question", "Conversation", "ConversationMember", "Message", "Notification", "Announcement", "FeeStructure", "FeeRecord", "Installment", "FeeDiscount", "FeePayment", "GradingScheme", "DeviceToken", "LiveClass", "LiveClassAttendance", "PtmEvent", "PtmSlot", "PtmBooking", "SchoolSubscription", "BillingPayment", "StudentAiSubscription", "StudentAiDailyUsage", "AiUsage", "AiInteraction", ...P2B_TABLES, ...P2C_TABLES];
+const TENANT_TABLES = ["User", "Teacher", "Student", "Parent", "StudentParent", "Class", "Section", "Subject", "TeacherSubject", "ClassSchedule", "Attendance", "AttendanceAlert", "Homework", "HomeworkSubmission", "Exam", "Mark", "Result", "ResultDetail", "ReportRequest", "Question", "Conversation", "ConversationMember", "Message", "Notification", "Announcement", "FeeStructure", "FeeRecord", "Installment", "FeeDiscount", "FeePayment", "GradingScheme", "DeviceToken", "LiveClass", "LiveClassAttendance", "PtmEvent", "PtmSlot", "PtmBooking", "SchoolSubscription", "BillingPayment", "StudentAiSubscription", "StudentAiDailyUsage", "AiUsage", "AiInteraction", ...P2B_TABLES, ...P2C_TABLES, ...CASH_TABLES];
 
 export async function snapshot(tenantId: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};

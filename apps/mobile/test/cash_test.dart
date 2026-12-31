@@ -547,7 +547,8 @@ void main() {
       expect(_body(a, 'POST', '/cash/plans/school-payments'),
           {'schoolId': 'sch-1', 'planId': 'pl-standard', 'billingCycle': 'MONTHLY', 'periods': 3, 'payment': {'method': 'CASH', 'amount': 20997}});
       expect(_money(tester, 'plan-done-amount'), 'Rs 20,997');
-      expect(findPlain('ACD-2612-0072'), findsOneWidget);
+      expect(findPlain('ACD-261231-0072'), findsOneWidget);
+      expect(findPlain('3 months'), findsWidgets, reason: 'how long was paid for, from sold');
       expect(find.text('The running plan was extended from its end date.'), findsOneWidget);
       expect(find.byKey(const Key('plan-next')), findsOneWidget);
     });
@@ -592,7 +593,7 @@ void main() {
     testWidgets('payments ledger: search by kind, a receipt, ask to take it back', (tester) async {
       final a = _api('SUPER_CASHIER', cashRoutes(platform: true), writes: {'POST /cash/reversals': (q) => reversal('rev-3', 'PENDING', kind: 'PLAN')});
       await _show(tester, a, const PlanPaymentsScreen(), size: const Size(390, 1200));
-      expect(find.text('4 payments'), findsOneWidget);
+      expect(find.text('5 payments'), findsOneWidget);
       await _tap(tester, 'ledger-kind-STUDENT_AI');
       expect(a.to(ApiConstants.cashPlanPayments).last.queryParameters['kind'], 'STUDENT_AI');
       await _tap(tester, 'receipt-71');
@@ -775,5 +776,127 @@ void main() {
   test('errors the cash office explains itself keep the server\'s words (they arrive localised)', () {
     final e = ApiException('دراز بند ہے', statusCode: 409, code: 'CASH_DRAWER_CLOSED');
     expect(e.toString(), 'دراز بند ہے');
+  });
+
+  group('answers as the real API gives them (found against the live API)', () {
+    test('a counter plan payment has gateway OFFLINE and can be asked back; an online one cannot', () {
+      final counter = planPayment('90', 'INSTITUTION', 2999, 'CASH');
+      expect(counter['gateway'], 'OFFLINE');
+      expect(paidOnline(counter), isFalse);
+      expect(canAskReversal(counter), isTrue);
+      expect(canAskReversal({...counter, 'gateway': 'JAZZCASH'}), isFalse);
+      expect(canAskReversal({'source': 'FEE', 'id': 'p', 'status': 'COMPLETED', 'gateway': null, 'reversal': null}), isTrue);
+      expect(canAskReversal({...counter, 'reversal': {'id': 'r', 'status': 'REJECTED'}}), isFalse);
+    });
+
+    testWidgets('the paid period reads in the app language from `sold`, never the English `period`', (tester) async {
+      final a = _api('SUPER_CASHIER', cashRoutes(platform: true));
+      await _show(tester, a, const PlanPaymentsScreen(), locale: const Locale('ur'), size: const Size(390, 1200));
+      expect(findPlainContaining('1 سال'), findsOneWidget);
+      expect(findPlainContaining('3 ماہ'), findsOneWidget);
+      expect(findPlainContaining('months'), findsNothing);
+      expect(findPlainContaining('year'), findsNothing);
+      // A payment from before the cash office: no receipt number, no `sold`, still a clean row.
+      expect(find.byKey(const Key('receipt-52')), findsOneWidget);
+      await _tap(tester, 'receipt-52');
+      expect(find.byKey(const Key('receipt-number')), findsNothing);
+      expect(findPlainContaining('null'), findsNothing);
+    });
+
+    testWidgets('a day-book receipt names the fee month and the plan in the app language', (tester) async {
+      late BuildContext c;
+      await tester.pumpWidget(testApp(Builder(builder: (context) {
+        c = context;
+        return const SizedBox();
+      }), adapter: _api('CASHIER', cashRoutes()), locale: const Locale('ur')));
+      expect(plainText(receiptDetail(c, {'source': 'FEE', 'detail': 'Exam fee · 2026-12'})), contains('دسمبر 2026'));
+      expect(receiptDetail(c, {'source': 'PLAN_PAYMENT', 'detail': 'BASIC'}), c.tr('Basic'));
+      expect(receiptDetail(c, {'source': 'PLAN_PAYMENT', 'detail': 'Student AI'}), c.tr('Student AI plan'));
+      expect(receiptDetail(c, {'source': 'CANTEEN_TOPUP', 'detail': ''}), '');
+    });
+  });
+
+  group('the internet breaks in the middle: nothing is recorded twice', () {
+    testWidgets('fee: the answer is lost, the next tap finds the saved payment and does not pay again', (tester) async {
+      var lose = true;
+      var saved = false;
+      final routes = cashRoutes();
+      routes[ApiConstants.feeStudent('st-1')] = (RequestOptions q) {
+        final fees = jsonDecode(jsonEncode(studentFees)) as Map<String, dynamic>;
+        if (saved) {
+          final r = (fees['records'] as List)[1] as Map<String, dynamic>;
+          r['balance'] = (r['balance'] as num) - 500;
+          (fees['payments'] as List).insert(0, {'id': 'pay-new', 'feeRecordId': r['id'], 'amount': 500, 'method': 'CASH', 'status': 'COMPLETED', 'receiptNumber': 'RCP-LHR001-261231-0099', 'paidAt': cashAgo()});
+        }
+        return fees;
+      };
+      final a = _api('CASHIER', routes, writes: {
+        'POST ${ApiConstants.feeRecordPayments(_bill['id'] as String)}': (q) {
+          saved = true;
+          if (lose) FakeAdapter.offline(q);
+          return {'payment': {'id': 'dup'}, 'record': {'balance': 0}};
+        },
+      });
+      await _show(tester, a, CounterPayScreen(record: _bill, student: counterStudents[0]));
+      await tester.enterText(find.descendant(of: find.byKey(const Key('counter-amount')), matching: find.byType(EditableText)), '500');
+      await _tap(tester, 'counter-save');
+      await tester.tap(find.text('Yes, received'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('unsure-notice')), findsOneWidget);
+      expect(find.byKey(const Key('counter-done-amount')), findsNothing);
+      lose = false;
+      await tester.pump(const Duration(seconds: 5));
+      await _tap(tester, 'counter-save');
+      await tester.tap(find.text('Yes, received'));
+      await tester.pumpAndSettle();
+      expect(_count(a, 'POST', ApiConstants.feeRecordPayments(_bill['id'] as String)), 1, reason: 'not paid twice');
+      expect(_money(tester, 'counter-done-amount'), 'Rs 500');
+      expect(findPlain('RCP-LHR001-261231-0099'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('fee: nothing was saved, so the second tap pays once', (tester) async {
+      var down = true;
+      final a = _api('CASHIER', cashRoutes(), writes: {
+        'POST ${ApiConstants.feeRecordPayments(_bill['id'] as String)}': (q) {
+          if (down) FakeAdapter.offline(q);
+          return {'payment': {'id': 'p1', 'amount': 500, 'receiptNumber': 'RCP-1', 'method': 'CASH'}, 'record': {'balance': 5000}};
+        },
+      });
+      await _show(tester, a, CounterPayScreen(record: _bill, student: counterStudents[0]));
+      await tester.enterText(find.descendant(of: find.byKey(const Key('counter-amount')), matching: find.byType(EditableText)), '500');
+      await _tap(tester, 'counter-save');
+      await tester.tap(find.text('Yes, received'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('unsure-notice')), findsOneWidget);
+      down = false;
+      await tester.pump(const Duration(seconds: 5));
+      await _tap(tester, 'counter-save');
+      await tester.tap(find.text('Yes, received'));
+      await tester.pumpAndSettle();
+      expect(_count(a, 'POST', ApiConstants.feeRecordPayments(_bill['id'] as String)), 2, reason: 'one lost before it left, one saved');
+      expect(_money(tester, 'counter-done-amount'), 'Rs 500');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('a second quick tap beside the question does not make it vanish', (tester) async {
+      final a = _api('CASHIER', cashRoutes());
+      await _show(tester, a, CounterPayScreen(record: _bill, student: counterStudents[0]));
+      await _tap(tester, 'counter-save');
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tapAt(const Offset(195, 870)); // where the Save button is, under the barrier
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+    });
+
+    testWidgets('cash out: more than the drawer holds is refused on the form', (tester) async {
+      final a = _api('CASHIER', cashRoutes());
+      await _show(tester, a, const CashEntryScreen(out: true, inDrawer: 1000));
+      await tester.enterText(find.descendant(of: find.byKey(const Key('entry-amount')), matching: find.byType(EditableText)), '1001');
+      await tester.enterText(find.byKey(const Key('entry-what')), 'Chalk and markers');
+      await _tap(tester, 'entry-save');
+      expect(findPlainContaining('There is only Rs 1,000 in the drawer.'), findsOneWidget);
+      expect(_count(a, 'POST', ApiConstants.cashEntries), 0);
+    });
   });
 }

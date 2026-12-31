@@ -13,6 +13,7 @@ import type { PageMeta, Rec } from "@/lib/api/types";
 import { CASH, refreshCash } from "@/lib/hooks/cash";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
+import { shown } from "@/lib/i18n/names";
 import { usePeriodLabel, printReceipt } from "@/components/feature/school/CollectFee";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
@@ -31,6 +32,30 @@ export type ReceiptMode = "cashier" | "office";
 export const isReversed = (r: Pick<CashReceipt, "status" | "reversal">) => r.status === "REVERSED" || r.reversal?.status === "APPROVED";
 /** Only fee and plan receipts can be taken back here, once, and never an online payment's (the API says so too). */
 export const canTakeBack = (r: CashReceipt) => (r.source === "FEE" || r.source === "PLAN_PAYMENT") && r.status === "COMPLETED" && (!r.reversal || r.reversal.status === "REJECTED");
+
+/**
+ * What a receipt was for, in the reader's language. The API sends a fee as "Monthly tuition — Class 5 · 2026-12":
+ * the fee's name is shown the way the fee screens show it and the month as a month. Anything else is shown as it is.
+ */
+export function useDetailText() {
+  const { t, tx } = useI18n();
+  const periodLabel = usePeriodLabel();
+  return (r: { detail?: string | null; source?: string; kind?: string }): string => {
+    const detail = String(r.detail ?? "").trim();
+    if (!detail) return detail;
+    // A plan bought from Acadivo: the API sends the tier ("STANDARD") or "Student AI".
+    if (r.source === "PLAN_PAYMENT" || r.kind === "PLAN") {
+      if (/^(FREE|BASIC|STANDARD|PREMIUM)$/.test(detail)) return tx(`enums.plan.${detail}`, detail);
+      if (/^student ai$/i.test(detail)) return t("platformCash.kind.STUDENT_AI");
+      return detail;
+    }
+    if (!(r.source === "FEE" || r.kind === "FEE")) return detail;
+    const parts = detail.split(" · ");
+    const last = parts.length > 1 ? parts[parts.length - 1]! : "";
+    if (/^\d{4}-\d{2}$/.test(last)) return `${shown.fee(parts.slice(0, -1).join(" · "))} · ${periodLabel(last)}`;
+    return shown.fee(detail);
+  };
+}
 
 /** Print (fee receipts) and PDF (fee and plan receipts). */
 export function useReceiptFiles() {
@@ -108,6 +133,7 @@ export function ReceiptsTable({
   empty?: React.ReactNode;
 }) {
   const { t, tx } = useI18n();
+  const detailText = useDetailText();
   const f = useFormat();
   const [open, setOpen] = useState<CashReceipt | null>(null);
   return (
@@ -133,7 +159,7 @@ export function ReceiptsTable({
                 <p className="text-xs leading-snug text-muted-foreground [overflow-wrap:anywhere]">
                   <bdi className="ltr-nums">{r.payer?.uniqueId}</bdi>
                   {" · "}
-                  <bdi>{r.detail || tx(`cash.source.${r.source}`, r.source)}</bdi>
+                  <bdi>{detailText(r) || tx(`cash.source.${r.source}`, r.source)}</bdi>
                 </p>
               </div>
             ),
@@ -164,6 +190,7 @@ export function ReceiptsTable({
 /** One receipt: what was paid, Print / PDF, and the way to take it back. */
 export function ReceiptSheet({ receipt: r, mode, scope, onClose }: { receipt: CashReceipt; mode: ReceiptMode; scope: CashScope; onClose: () => void }) {
   const { t, tx } = useI18n();
+  const detailText = useDetailText();
   const f = useFormat();
   const files = useReceiptFiles();
   const [asking, setAsking] = useState(false);
@@ -202,7 +229,7 @@ export function ReceiptSheet({ receipt: r, mode, scope, onClose }: { receipt: Ca
           <Line label={scope === "platform" ? t("cash.receipts.payer") : t("common.student")} value={<bdi>{r.payer?.name}</bdi>} />
           <Line label={t("cash.receipts.id")} value={<bdi dir="ltr">{r.payer?.uniqueId}</bdi>} />
           <Line label={t("cash.receipts.kind")} value={tx(`cash.source.${r.source}`, r.source)} />
-          {r.detail && <Line label={t("cash.receipts.for")} value={<bdi>{r.detail}</bdi>} />}
+          {r.detail && <Line label={t("cash.receipts.for")} value={<bdi>{detailText(r)}</bdi>} />}
           <Line label={t("school.fees.method")} value={tx(`enums.payment.${r.method}`, r.method)} />
           <Line label={t("cash.receipts.when")} value={f.dateTime(r.paidAt)} />
           <Line label={t("school.fees.receivedBy")} value={r.receivedBy?.name ?? t("cash.receipts.online")} />

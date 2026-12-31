@@ -201,7 +201,7 @@ export const cash = {
     for: ["Details", "تفصیل"],
     when: ["Paid on", "ادائیگی کا وقت"],
     online: ["Paid online", "آن لائن ادائیگی"],
-    pdf: ["PDF", "PDF"],
+    pdf: ["PDF", "پی ڈی ایف"],
   },
   reversal: {
     state: {

@@ -34,7 +34,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toaster";
 import { DifferenceNote, Line, ReversalBadge, SessionBadge, SessionSheet, SlipButton } from "./parts";
-import { ReceiptsTable } from "./receipts";
+import { ReceiptsTable, useDetailText } from "./receipts";
 import type { CashReversal, CashScope, CashSession, CashierAccount, Daybook as DaybookData, ReversalStatus, SessionStatus } from "./types";
 
 export type CashOfficeTab = "today" | "drawers" | "reversals" | "cashiers";
@@ -426,6 +426,7 @@ export function ConfirmDrawerModal({ session: s, onClose }: { session: CashSessi
 
 export function ReversalRequests({ scope }: CashOfficePartProps) {
   const { t, tx } = useI18n();
+  const detailText = useDetailText();
   const f = useFormat();
   const [status, setStatus] = useState<ReversalStatus | "ALL">("PENDING");
   const [page, setPage] = useState(1);
@@ -479,7 +480,7 @@ export function ReversalRequests({ scope }: CashOfficePartProps) {
               </div>
               <div className="mt-3 flex-1 divide-y text-sm">
                 <Line label={t("school.fees.receipt")} value={<bdi dir="ltr" className="font-mono text-[13px]">{r.receiptNumber}</bdi>} />
-                {r.detail && <Line label={t("cash.receipts.for")} value={<bdi>{r.detail}</bdi>} />}
+                {r.detail && <Line label={t("cash.receipts.for")} value={<bdi>{detailText(r)}</bdi>} />}
                 <Line label={t("school.fees.method")} value={`${tx(`enums.payment.${r.method}`, r.method)} · ${f.date(r.paidAt)}`} />
                 <Line label={t("cash.reversal.askedBy")} value={`${r.requestedBy?.name ?? "—"} · ${f.dateTime(r.createdAt)}`} />
               </div>
