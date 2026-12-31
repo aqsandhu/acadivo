@@ -8,7 +8,7 @@ analytics, and your super-admin team.
 - **Your ID** is `SA-0001` (more super admins get `SA-0002`, …). The owner can have a login name of
   their own instead (`OWNER_LOGIN_NAME`, see DEPLOYMENT.md); capitals or small letters both work.
 - First time: **"First time here? Set your password"** → ID → SMS code → new password. Please turn on
-  **Two-step verification** (in the account menu, or at the end of your profile) — this account can see every school.
+  **Two-step verification** (in the account menu, or in your profile under the password) — this account can see every school.
 
 ## Dashboard
 

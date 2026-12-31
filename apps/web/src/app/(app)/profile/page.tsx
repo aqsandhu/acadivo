@@ -59,9 +59,10 @@ export default function ProfilePage() {
       </div>
       <div className="space-y-5">
         <DetailsForm />
-        <PreferencesPanel />
         <PasswordForm />
         <TwoFactorPanel />
+        {/* Last: it grows when its settings arrive, which would push #two-step away from under a direct link. */}
+        <PreferencesPanel />
       </div>
     </div>
   );
