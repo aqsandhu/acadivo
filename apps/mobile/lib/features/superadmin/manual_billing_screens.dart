@@ -85,6 +85,7 @@ Future<void> showGrantWarnings(BuildContext context, dynamic warnings) async {
   await showDialog<void>(
     context: context,
     builder: (c) => AlertDialog(
+      scrollable: true, // long words, large letters, a small phone
       title: Text(c.tr('Please note')),
       content: Text(list.join('\n')),
       actions: [
@@ -185,6 +186,7 @@ class _StudentAiPlansScreenState extends ConsumerState<StudentAiPlansScreen> {
     return showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true, // with the keyboard open little room is left
         title: Text(c.tr('End this Student AI plan now?')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(c.tr('The student loses AI checks at once. Any refund is handled outside Acadivo.')),

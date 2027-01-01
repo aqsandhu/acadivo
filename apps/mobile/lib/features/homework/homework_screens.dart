@@ -747,7 +747,7 @@ class _CreateHomeworkScreenState extends ConsumerState<CreateHomeworkScreen> {
               ? FriendlyEmpty(area: Area.sky, message: context.tr('No class has been assigned to you yet. Please ask the school office.'))
               : Form(
                   key: _form,
-                  child: ListView(padding: const EdgeInsets.fromLTRB(0, 12, 0, 24), children: [
+                  child: FormScroll(padding: const EdgeInsets.fromLTRB(0, 12, 0, 24), children: [
                     if (classes.length > 1) ...[
                       Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: FieldLabel(context.tr('Class'))),
                       PickChipRow(children: [

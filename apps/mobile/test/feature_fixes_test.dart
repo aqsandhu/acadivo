@@ -1,5 +1,7 @@
 // Faults found by operating the app (integration_test/features_*_test.dart), each with its check.
 import 'package:acadivo/constants/api_constants.dart';
+import 'package:acadivo/features/canteen/canteen_screens.dart';
+import 'package:acadivo/features/common/form_page.dart';
 import 'package:acadivo/features/common/feedback.dart';
 import 'package:acadivo/features/fees/fees_screen.dart';
 import 'package:acadivo/features/notifications/notification_center.dart';
@@ -85,5 +87,74 @@ void main() {
       expect(targetForNotification(declined), NotificationTarget.notifications);
       expect(notificationStyleFor(declined).label, 'Reports');
     });
+  });
+
+  // With the keyboard open "Daily spend limit" had 3.5 pixels too little room in Urdu on a real Android.
+  testWidgets('the daily limit of the canteen: every button is reached with the keyboard open', (t) async {
+    num? saved = -1;
+    final adapter = FakeAdapter((r) {
+      if (r.method != 'GET') saved = (r.data as Map)['dailyLimit'] as num?;
+      if (r.path == ApiConstants.canteenWallet('c1')) return (200, ok({'balance': 500, 'dailyLimit': 400, 'lowBalance': false}));
+      return (200, ok(<Object>[]));
+    });
+    t.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(411, 731)
+      ..padding = const FakeViewPadding(top: 24, bottom: 24)
+      ..viewPadding = const FakeViewPadding(top: 24, bottom: 24);
+    addTearDown(t.view.reset);
+    await t.pumpWidget(testApp(const CanteenFamilyScreen(studentId: 'c1', childName: 'Ali'), adapter: adapter, locale: const Locale('ur')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('حد مقرر کریں'));
+    await t.pumpAndSettle();
+    final box = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+    await t.tap(box);
+    for (final keyboard in [300.0, 400.0]) {
+      t.view
+        ..padding = const FakeViewPadding(top: 24)
+        ..viewInsets = FakeViewPadding(bottom: keyboard);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull, reason: 'keyboard of $keyboard');
+    }
+    final noLimit = find.descendant(of: find.byType(AlertDialog), matching: find.byType(ActionChip)).last;
+    await t.ensureVisible(noLimit);
+    await t.pumpAndSettle();
+    await t.tap(noLimit);
+    await t.pumpAndSettle();
+    expect(t.widget<TextField>(box).controller!.text, '');
+    await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(FilledButton)));
+    await t.pumpAndSettle();
+    expect(saved, isNull, reason: 'saved as "no limit"');
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  // The first box of a long form, left empty and scrolled away, was not checked: the form was sent without it.
+  testWidgets('a long form finds the empty box far above the screen', (t) async {
+    var sent = 0;
+    t.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(411, 731);
+    addTearDown(t.view.reset);
+    await t.pumpWidget(testApp(
+        FormPage(
+          title: 'New plan',
+          fields: [
+            const FieldSpec('name', 'Plan name'),
+            for (var i = 0; i < 14; i++) FieldSpec('n$i', 'Number $i', type: FieldType.number, required: false),
+          ],
+          onSubmit: (_, __) async => sent++,
+        ),
+        adapter: FakeAdapter((_) => (200, ok(null)))));
+    await t.pumpAndSettle();
+    final list = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).first;
+    for (var i = 0; i < 4; i++) {
+      await t.drag(list, const Offset(0, -400));
+      await t.pumpAndSettle();
+    }
+    expect(t.state<ScrollableState>(list).position.pixels, greaterThan(300));
+    await t.tap(find.byKey(const Key('form-submit')));
+    await t.pumpAndSettle();
+    expect(sent, 0, reason: 'nothing is sent without the name');
+    expect(find.text('Please enter: Plan name').hitTestable(), findsOneWidget, reason: 'the form scrolled back to the empty box');
   });
 }

@@ -592,7 +592,7 @@ class _FormPageState extends ConsumerState<FormPage> {
           child: Form(
             key: _form,
             autovalidateMode: _tried ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-            child: ListView(
+            child: FormScroll(
               controller: _scroll,
               padding: kPagePadding,
               children: [

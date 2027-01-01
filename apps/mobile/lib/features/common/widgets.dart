@@ -76,6 +76,7 @@ Future<bool> confirm(BuildContext context, String title, {String? message, Strin
     context: context,
     barrierDismissible: !sticky,
     builder: (c) => AlertDialog(
+      scrollable: true, // long words, large letters, a small phone
       title: Text(title),
       content: message == null ? null : Text(message),
       actions: [
@@ -98,6 +99,62 @@ Future<bool> confirm(BuildContext context, String title, {String? message, Strin
 Future<T?> push<T>(BuildContext context, Widget page) {
   final scoped = AreaScope.carry(context, page);
   return Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => scoped));
+}
+
+/// A notice above a search box that makes room while the phone's keyboard is open: otherwise the
+/// first result is pushed behind the keyboard. It stays alive (a sheet may have been opened from it).
+class AwayWhileTyping extends StatefulWidget {
+  const AwayWhileTyping({super.key, required this.child});
+  final Widget child;
+  @override
+  State<AwayWhileTyping> createState() => _AwayWhileTypingState();
+}
+
+class _AwayWhileTypingState extends State<AwayWhileTyping> with WidgetsBindingObserver {
+  // Read from the phone itself: inside a Scaffold the MediaQuery no longer tells of the keyboard.
+  bool _typing = false;
+
+  void _look() {
+    final now = View.of(context).viewInsets.bottom > 0;
+    if (now != _typing) setState(() => _typing = now);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _typing = View.of(context).viewInsets.bottom > 0;
+  }
+
+  @override
+  void didChangeMetrics() => _look();
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Offstage(offstage: _typing, child: widget.child);
+}
+
+/// The scrolling body of a [Form]. Unlike a [ListView] it keeps every field in the tree, also the
+/// ones scrolled far away: a [Form] checks only the fields that are there, so in a lazy list an
+/// empty box above the screen was not noticed and "Save" went to the server without it.
+class FormScroll extends StatelessWidget {
+  const FormScroll({super.key, required this.children, this.padding, this.controller});
+  final List<Widget> children;
+  final EdgeInsetsGeometry? padding;
+  final ScrollController? controller;
+  @override
+  Widget build(BuildContext context) =>
+      SingleChildScrollView(controller: controller, padding: padding, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children));
 }
 
 /// White card on the mist page: hairline, 20 px corners and the one soft

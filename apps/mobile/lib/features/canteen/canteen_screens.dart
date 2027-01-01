@@ -562,6 +562,7 @@ Future<bool?> _editLimit(BuildContext context, WidgetRef ref, String studentId, 
   final r = await showDialog<bool>(
     context: context,
     builder: (d) => AlertDialog(
+      scrollable: true, // with the keyboard open little room is left
       title: Text(d.tr('Daily spend limit')),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(d.tr('The most that can be spent at the canteen in one day.'), style: Theme.of(d).textTheme.bodyMedium),
@@ -875,6 +876,7 @@ class _CounterWalletsViewState extends ConsumerState<_CounterWalletsView> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
+        scrollable: true, // with the keyboard open little room is left
         title: Text(d.tr('Record a cash top-up')),
         content: TextField(controller: c, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: d.tr('Amount (Rs)'))),
         actions: [

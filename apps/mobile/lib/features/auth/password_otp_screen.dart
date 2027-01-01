@@ -186,7 +186,7 @@ class _PasswordOtpScreenState extends ConsumerState<PasswordOtpScreen> {
       body: SafeArea(
         child: Form(
           key: _form,
-          child: ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 24), children: [
+          child: FormScroll(padding: const EdgeInsets.fromLTRB(20, 12, 20, 24), children: [
             _StepHeader(
               number: 1,
               title: context.tr('Enter your ID'),

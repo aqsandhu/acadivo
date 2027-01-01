@@ -5,7 +5,9 @@
 //   flutter test integration_test/features_teacher_test.dart -d <device> \
 //     --dart-define=API_BASE_URL=http://10.0.2.2:5000/api/v1 [--dart-define=E2E_LANG=ur] [--dart-define=E2E_WIDTH=360]
 //
-// On a machine without a phone: `-d flutter-tester --dart-define=E2E_DEVICE=false`.
+// On a machine without a phone: `-d flutter-tester --dart-define=E2E_DEVICE=false`; add
+// `--dart-define=E2E_KEYBOARD=true` for a real phone's room: 411×731, status and gesture bars, and a
+// keyboard that covers the lower 300 while a text box has the focus (as the Android emulator does).
 // They change data: use a throw-away database with `npm run db:seed`.
 import 'dart:async';
 import 'dart:convert';
@@ -30,7 +32,14 @@ const password = String.fromEnvironment('E2E_PASSWORD', defaultValue: 'Acadivo@1
 const onDevice = bool.fromEnvironment('E2E_DEVICE', defaultValue: true);
 
 /// Width of the screen in logical pixels on a machine without a phone (360 = a small phone).
-const _width = int.fromEnvironment('E2E_WIDTH', defaultValue: 392);
+const _width = int.fromEnvironment('E2E_WIDTH', defaultValue: withKeyboard ? 411 : 392);
+
+/// Without a phone: act as if a keyboard slides up whenever a text box has the focus.
+const withKeyboard = bool.fromEnvironment('E2E_KEYBOARD');
+const _keyboardHeight = 300.0;
+
+/// How the screen is named in the result rows.
+const _screen = onDevice ? 'device' : '$_width${withKeyboard ? '-keyboard' : ''}';
 
 /// Only the steps whose name contains one of these (comma separated); empty = all.
 const _onlySteps = String.fromEnvironment('E2E_ONLY');
@@ -212,9 +221,22 @@ extension E2ETester on WidgetTester {
     await ensureVisible(f);
   }
 
-  /// Brings [f] on screen (scrolling the list it is in) and taps it like a finger.
-  Future<void> tapOn(Finder f, {int seconds = 20, int after = 500}) async {
-    // Not there after a moment and nothing is loading: it may be further down a long list.
+  double get _keyboard => view.viewInsets.bottom / view.devicePixelRatio;
+
+  /// Waits until the keyboard has come ([up]) or gone and the screen has settled around it. While it
+  /// slides up, the box being typed in is behind it for a moment, before the list scrolls it back.
+  Future<void> keyboard({required bool up}) async {
+    if (!onDevice && !withKeyboard) return;
+    await until(() => _keyboard > 0 == up, seconds: up ? 2 : 4);
+    var last = -1.0;
+    for (var i = 0; i < 20 && last != _keyboard; i++) {
+      last = _keyboard;
+      await wait(200);
+    }
+  }
+
+  /// Not there after a moment and nothing is loading: it may be further down a long list, or further up.
+  Future<void> look(Finder f) async {
     if (!await until(() => f.evaluate().isNotEmpty, seconds: 3) && find.byType(CircularProgressIndicator).evaluate().isEmpty) {
       final lists = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).hitTestable();
       for (var i = 0; i < 25 && f.evaluate().isEmpty && lists.evaluate().isNotEmpty; i++) {
@@ -227,10 +249,17 @@ extension E2ETester on WidgetTester {
         await wait(120);
       }
     }
+  }
+
+  /// Brings [f] on screen (scrolling the list it is in) and taps it like a finger.
+  Future<void> tapOn(Finder f, {int seconds = 20, int after = 500}) async {
+    await look(f);
     await waitFor(f, seconds: seconds);
     final target = f.hitTestable().evaluate().isNotEmpty ? f.hitTestable().first : f.first;
     await show(target);
     await wait(250);
+    // A message that slid up lies over the bottom of a small screen for a few seconds.
+    if (f.hitTestable().evaluate().isEmpty && find.byType(SnackBar).evaluate().isNotEmpty) await toastGone();
     await tap(f.hitTestable().evaluate().isNotEmpty ? f.hitTestable().first : f.first, warnIfMissed: false);
     await wait(after);
   }
@@ -256,6 +285,7 @@ extension E2ETester on WidgetTester {
 
   /// Types [text] into the field [f] (a TextField / TextFormField or something around one).
   Future<void> type(Finder f, String text) async {
+    await look(f);
     await waitFor(f);
     await show(f.first);
     await wait(150);
@@ -272,7 +302,10 @@ extension E2ETester on WidgetTester {
       }
       await enterText(box(), text);
       await wait(250);
-      final w = box().evaluate().isEmpty ? null : box().evaluate().first.widget;
+      await keyboard(up: true);
+      await until(() => f.evaluate().isNotEmpty, seconds: 3);
+      if (f.evaluate().isEmpty) return; // the sixth digit of a code sends it: the page has gone on
+      final w = box().evaluate().first.widget;
       if (w is! EditableText || w.controller.text == text) return;
     }
     fail('[$_where] could not type "$text"');
@@ -286,13 +319,17 @@ extension E2ETester on WidgetTester {
   Future<void> hideKeyboard() async {
     FocusManager.instance.primaryFocus?.unfocus();
     await wait(250);
+    await keyboard(up: false);
   }
 
   /// Drags the last list on screen until [f] exists.
   Future<void> scrollTo(Finder f, {Finder? within, double by = -280}) async {
     final lists = within ?? find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).hitTestable();
     for (var i = 0; i < 50 && f.evaluate().isEmpty; i++) {
-      if (lists.evaluate().isEmpty) break;
+      if (lists.evaluate().isEmpty) {
+        await wait(120); // the page is still sliding in
+        continue;
+      }
       await drag(lists.last, Offset(0, by), warnIfMissed: false);
       await wait(120);
     }
@@ -428,7 +465,9 @@ Future<void> start(WidgetTester t, {String file = 'e2e'}) async {
       _hooked = false;
     });
   }
-  if (!onDevice) {
+  if (!onDevice && withKeyboard) {
+    _phoneWithKeyboard(t);
+  } else if (!onDevice) {
     await t.binding.setSurfaceSize(Size(_width.toDouble(), 800));
     addTearDown(() => t.binding.setSurfaceSize(null));
   }
@@ -438,6 +477,43 @@ Future<void> start(WidgetTester t, {String file = 'e2e'}) async {
   if (find.byType(HomeShell).evaluate().isNotEmpty) await signOut(t); // a phone keeps the last sign-in
   await t.waitFor(find.byType(LoginScreen), seconds: 30);
   await useLanguage(t, lang);
+}
+
+/// The room of a real phone: the bars of the system, and the keyboard. It moves in two jumps,
+/// sooner or later after the focus enters a text box (a slow phone draws few frames of the slide);
+/// it goes when the focus leaves, e.g. into a dialog, and comes back after it.
+void _phoneWithKeyboard(WidgetTester t) {
+  const dpr = 2.625;
+  const top = 24.0, bottom = 24.0;
+  t.view
+    ..devicePixelRatio = dpr
+    ..physicalSize = const Size(_width * dpr, 731 * dpr)
+    ..viewPadding = const FakeViewPadding(top: top * dpr, bottom: bottom * dpr)
+    ..padding = const FakeViewPadding(top: top * dpr, bottom: bottom * dpr);
+  var height = 0.0, moves = 0;
+  Timer? slide;
+  void focusMoved() {
+    final box = FocusManager.instance.primaryFocus?.context?.findAncestorStateOfType<EditableTextState>();
+    final goal = box != null && !box.widget.readOnly ? _keyboardHeight : 0.0;
+    slide?.cancel();
+    if (goal == height) return;
+    var late = const [5, 10, 4, 18, 6, 12][moves++ % 6]; // × 40 ms
+    slide = Timer.periodic(const Duration(milliseconds: 40), (timer) {
+      if (late-- > 0) return;
+      height = goal > height ? height + 150 : height - 150;
+      t.view
+        ..viewInsets = FakeViewPadding(bottom: height * dpr)
+        ..padding = FakeViewPadding(top: top * dpr, bottom: (height > bottom ? 0 : bottom - height) * dpr);
+      if (height == goal) timer.cancel();
+    });
+  }
+
+  FocusManager.instance.addListener(focusMoved);
+  addTearDown(() {
+    FocusManager.instance.removeListener(focusMoved);
+    slide?.cancel();
+    t.view.reset();
+  });
 }
 
 /// On the sign-in screen: taps the language switch when the other language is on.
@@ -517,10 +593,11 @@ Future<void> step(WidgetTester t, String role, String feature, String what, Futu
     } else {
       _row(role, feature, what, 'OK', '');
     }
-  } catch (e) {
+  } catch (e, st) {
     final msg = '$e'.split('\n').where((l) => l.trim().isNotEmpty).take(4).join(' / ');
     _failed.add('$name: $msg');
     say('E2E ✗ $name: $msg');
+    if (e is! TestFailure) say('E2E   at ${'$st'.split('\n').where((l) => l.contains('integration_test/')).take(4).join(' ; ')}');
     _row(role, feature, what, 'FAULT', msg);
     // Whatever is open (sheet, dialog, form) is closed; a role signed out by mistake stays so.
     try {
@@ -534,7 +611,7 @@ Future<void> step(WidgetTester t, String role, String feature, String what, Futu
 void note(String text) => say('E2E   · [$_where] $text');
 
 void _row(String role, String feature, String what, String result, String detail) {
-  final row = {'file': _file, 'lang': lang, 'width': onDevice ? 'device' : '$_width', 'role': role, 'feature': feature, 'what': what, 'result': result, 'detail': detail};
+  final row = {'file': _file, 'lang': lang, 'width': _screen, 'role': role, 'feature': feature, 'what': what, 'result': result, 'detail': detail};
   _rows.add(row);
   say('E2E ROW ${jsonEncode(row)}');
 }
@@ -543,7 +620,7 @@ void _row(String role, String feature, String what, String result, String detail
 void finish() {
   if (!onDevice) {
     try {
-      final f = File('$_resultsDir/$_file.$lang.$_width.jsonl');
+      final f = File('$_resultsDir/$_file.$lang.$_screen.jsonl');
       f.parent.createSync(recursive: true);
       f.writeAsStringSync(_rows.map(jsonEncode).join('\n') + (_rows.isEmpty ? '' : '\n'), mode: FileMode.append);
     } catch (_) {}
@@ -578,15 +655,29 @@ void roleTest(String file, String title, String role, Future<void> Function(Widg
   }, timeout: Timeout(Duration(minutes: onDevice ? minutes * 2 : minutes))); // an emulator draws slowly
 }
 
-/// Makes the clipboard work on a machine without a phone (and returns what was last copied).
+/// What the app last put on the clipboard. A machine without a phone has none, and a real Android
+/// does not let the test read it back: the two clipboard calls are answered here, the phone gets
+/// every other one (vibration, system bars…).
 String? lastCopied;
 void fakeClipboard(WidgetTester t) {
-  if (onDevice) return;
-  t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-    if (call.method == 'Clipboard.setData') lastCopied = (call.arguments as Map)['text'] as String?;
-    if (call.method == 'Clipboard.getData') return {'text': lastCopied};
-    return null;
+  final messenger = t.binding.defaultBinaryMessenger;
+  const channel = SystemChannels.platform;
+  lastCopied = null;
+  messenger.setMockMessageHandler(channel.name, (message) async {
+    final call = channel.codec.decodeMethodCall(message);
+    switch (call.method) {
+      case 'Clipboard.setData':
+        lastCopied = (call.arguments as Map)['text'] as String?;
+        return channel.codec.encodeSuccessEnvelope(null);
+      case 'Clipboard.getData':
+        return channel.codec.encodeSuccessEnvelope({'text': lastCopied});
+      case 'Clipboard.hasStrings':
+        return channel.codec.encodeSuccessEnvelope({'value': (lastCopied ?? '').isNotEmpty});
+      default:
+        return onDevice ? messenger.delegate.send(channel.name, message) : channel.codec.encodeSuccessEnvelope(null);
+    }
   });
+  addTearDown(() => messenger.setMockMessageHandler(channel.name, null));
 }
 
 // ── Forms (features/common/form_page.dart) ─────────────────────────────────

@@ -381,7 +381,7 @@ class _CashEntryScreenState extends ConsumerState<CashEntryScreen> {
       bottomNavigationBar: CashActionBar(buttonKey: const Key('entry-save'), label: context.tr(out ? 'Save cash out' : 'Save cash in'), icon: Icons.check_rounded, busy: _busy, onPressed: _save),
       body: Form(
         key: _form,
-        child: ListView(padding: kPagePadding, children: [
+        child: FormScroll(padding: kPagePadding, children: [
           if (out) ...[
             SectionTitle(context.tr('What is it?')),
             Wrap(spacing: 8, runSpacing: 8, children: [

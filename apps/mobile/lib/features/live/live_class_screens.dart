@@ -442,6 +442,7 @@ Future<String?> _askLink(BuildContext context, String label) {
   return showDialog<String>(
     context: context,
     builder: (c) => AlertDialog(
+      scrollable: true, // with the keyboard open little room is left
       title: Text(label),
       content: TextField(controller: ctrl, keyboardType: TextInputType.url, decoration: const InputDecoration(hintText: 'https://')),
       actions: [
@@ -542,7 +543,7 @@ class _ScheduleLiveClassScreenState extends ConsumerState<ScheduleLiveClassScree
       appBar: AreaAppBar(title: Text('${context.tr('Schedule a class')} · ${context.cls(cs.label)}')),
       body: Form(
         key: _form,
-        child: ListView(padding: kPagePadding, children: [
+        child: FormScroll(padding: kPagePadding, children: [
           if (cs.subjects.length > 1 && cs.subjects.length <= 8) ...[
             FieldLabel(context.tr('Subject')),
             FormField<String>(

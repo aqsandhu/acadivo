@@ -48,7 +48,7 @@ void officeTests() {
       await t.loaded();
       await t.tapOn(label('Sadia Malik'));
       await t.tapKey('sheet-copy-id');
-      if (!onDevice) expect(lastCopied, 'TCH-LHR001-0001');
+      expect(lastCopied, 'TCH-LHR001-0001');
       expect(find.byKey(const Key('person-call')), findsOneWidget);
       expect(find.byKey(const Key('person-reset')), findsOneWidget, reason: 'the office can reset a password');
       await t.tapKey('person-notify');

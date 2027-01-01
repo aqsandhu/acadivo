@@ -208,7 +208,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
       appBar: AreaAppBar(title: Text(context.tr('Change password'))),
       body: Form(
         key: _form,
-        child: ListView(padding: kPagePadding, children: [
+        child: FormScroll(padding: kPagePadding, children: [
           field('currentPassword', _current, 'Current password',
               eye: true, check: (v) => (v ?? '').isEmpty ? context.tr('Please enter: {field}', {'field': context.tr('Current password')}) : null),
           field('newPassword', _next, 'New password', helper: 'At least 8 characters, with a letter and a number', check: (v) {
@@ -290,6 +290,7 @@ class _TwoFactorSettingsScreenState extends ConsumerState<TwoFactorSettingsScree
   Future<void> _showBackupCodes(List<dynamic> codes) => showDialog<void>(
         context: context,
         builder: (c) => AlertDialog(
+          scrollable: true, // long words, large letters, a small phone
           title: Text(c.tr('Save your backup codes')),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(c.tr('If you lose your phone, each code lets you sign in once. Keep them somewhere safe.')),

@@ -487,6 +487,7 @@ class _FillReportScreenState extends ConsumerState<FillReportScreen> {
     final go = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true, // with the keyboard open little room is left
         title: Text(c.tr('Decline this request?')),
         content: TypedDirection(controller: reason, builder: (context, typed) => TextField(textDirection: typed, 
           controller: reason,
@@ -552,7 +553,7 @@ class _FillReportScreenState extends ConsumerState<FillReportScreen> {
             Expanded(
               child: Form(
                 key: _form,
-                child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+                child: FormScroll(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
                   StepTitle(1, context.tr('Numbers'), caption: context.tr('Filled in automatically'), area: Area.violet),
                   AppCard(
                     padding: const EdgeInsets.fromLTRB(8, 14, 8, 12),

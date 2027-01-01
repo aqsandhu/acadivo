@@ -113,14 +113,13 @@ class _TakeFeeScreenState extends ConsumerState<TakeFeeScreen> {
   Widget build(BuildContext context) {
     final drawer = ref.watch(cashDrawerProvider);
     final closed = drawer.hasValue && !drawerIsOpen(drawer.value!);
+    final notice = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: DrawerClosedNotice(message: context.tr('You can still record a bank or mobile payment. To take cash, open the drawer first.')),
+    );
     return Scaffold(
       appBar: AreaAppBar(title: Text(context.tr('Take a fee'))),
       body: Column(children: [
-        if (closed)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: DrawerClosedNotice(message: context.tr('You can still record a bank or mobile payment. To take cash, open the drawer first.')),
-          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: CashSearchField(hint: context.tr('Student name, ID or roll no.'), autofocus: !closed, onChanged: (v) => setState(() => _search = v)),
@@ -128,38 +127,46 @@ class _TakeFeeScreenState extends ConsumerState<TakeFeeScreen> {
         Expanded(
           child: _search.length < 2
               ? SingleChildScrollView(
-                  padding: const EdgeInsets.only(top: 24),
-                  child: FriendlyEmpty(
-                    area: Area.marigold,
-                    title: context.tr('Who is paying?'),
-                    message: context.tr('Type at least 2 letters of the student\'s name, or the ID or roll number from their card.'),
-                  ),
+                  child: Column(children: [
+                    if (closed) notice,
+                    const SizedBox(height: 24),
+                    FriendlyEmpty(
+                      area: Area.marigold,
+                      title: context.tr('Who is paying?'),
+                      message: context.tr('Type at least 2 letters of the student\'s name, or the ID or roll number from their card.'),
+                    ),
+                  ]),
                 )
-              : ResourceView(
-                  key: ValueKey(_search),
-                  path: ApiConstants.cashStudents,
-                  refreshOn: AppActions.moneyMoved,
-                  query: {'search': _search},
-                  builder: (context, d, _) {
-                    final rows = d.list(const ['students', 'items']);
-                    if (rows.isEmpty) {
-                      return SingleChildScrollView(
-                        padding: const EdgeInsets.only(top: 24),
-                        child: FriendlyEmpty(
-                          area: Area.marigold,
-                          title: context.tr('No student found'),
-                          message: context.tr('Check the spelling, or try the student ID or roll number.'),
-                        ),
-                      );
-                    }
-                    return ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 24),
-                      itemCount: rows.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (context, i) => StudentDueRow(student: rows[i], onTap: () => _pick(rows[i])),
-                    );
-                  },
-                ),
+              : Column(children: [
+                  if (closed) AwayWhileTyping(child: notice),
+                  Expanded(
+                    child: ResourceView(
+                      key: ValueKey(_search),
+                      path: ApiConstants.cashStudents,
+                      refreshOn: AppActions.moneyMoved,
+                      query: {'search': _search},
+                      builder: (context, d, _) {
+                        final rows = d.list(const ['students', 'items']);
+                        if (rows.isEmpty) {
+                          return SingleChildScrollView(
+                            padding: const EdgeInsets.only(top: 24),
+                            child: FriendlyEmpty(
+                              area: Area.marigold,
+                              title: context.tr('No student found'),
+                              message: context.tr('Check the spelling, or try the student ID or roll number.'),
+                            ),
+                          );
+                        }
+                        return ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(16, 2, 16, 24),
+                          itemCount: rows.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          itemBuilder: (context, i) => StudentDueRow(student: rows[i], onTap: () => _pick(rows[i])),
+                        );
+                      },
+                    ),
+                  ),
+                ]),
         ),
       ]),
     );
@@ -461,7 +468,7 @@ class _CounterPayScreenState extends ConsumerState<CounterPayScreen> {
       bottomNavigationBar: CashActionBar(buttonKey: const Key('counter-save'), label: context.tr('Take payment'), icon: Icons.check_rounded, busy: _busy, why: why, onPressed: _save),
       body: Form(
         key: _form,
-        child: ListView(padding: kPagePadding, children: [
+        child: FormScroll(padding: kPagePadding, children: [
           CashPanel(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
@@ -1180,8 +1187,9 @@ class _FinesViewState extends ConsumerState<_FinesView> with AutomaticKeepAliveC
     final drawer = ref.watch(cashDrawerProvider);
     final closed = drawer.hasValue && !drawerIsOpen(drawer.value!);
     return Column(children: [
-      if (closed) const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 0), child: DrawerClosedNotice()),
+      if (closed) const AwayWhileTyping(child: Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 0), child: DrawerClosedNotice())),
       Padding(
+        key: const ValueKey('search-row'),
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
         child: CashSearchField(hint: context.tr('Name or book'), onChanged: (v) => setState(() => _search = v)),
       ),

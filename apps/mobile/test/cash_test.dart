@@ -279,6 +279,26 @@ void main() {
       expect(find.byKey(const Key('drawer-open-card')), findsOneWidget, reason: 'the home reloads and shows the open drawer');
     });
 
+    // In Urdu the notice was so tall that the student found lay behind the keyboard.
+    testWidgets('take a fee with the drawer closed: the student found shows above the keyboard', (tester) async {
+      final a = _api('CASHIER', cashRoutes(open: false));
+      await _show(tester, a, const TakeFeeScreen(), locale: const Locale('ur'), size: const Size(411, 731));
+      expect(find.byKey(const Key('drawer-closed-notice')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('cash-search')));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300 * 2);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('drawer-closed-notice')), findsOneWidget, reason: 'still told while nothing is typed');
+      await tester.enterText(find.byKey(const Key('cash-search')), 'sa');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      final row = tester.getRect(find.byKey(const Key('cash-student-st-1')));
+      expect(row.bottom, lessThanOrEqualTo(731 - 300), reason: 'the whole row is above the keyboard');
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('drawer-closed-notice')), findsOneWidget, reason: 'back when the keyboard is gone');
+      expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, 'sa');
+    });
+
     testWidgets('take a fee: search → dues → amount → yes → receipt → next student', (tester) async {
       final a = _api('CASHIER', cashRoutes(), writes: {'POST /fee/records/fr-1/payments': (q) => feePaid});
       await _show(tester, a, const TakeFeeScreen());

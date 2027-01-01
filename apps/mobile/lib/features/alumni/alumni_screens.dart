@@ -648,6 +648,7 @@ Future<String?> _askNote(BuildContext context, String title, String label, {Stri
   return showDialog<String>(
     context: context,
     builder: (c) => AlertDialog(
+      scrollable: true, // with the keyboard open little room is left
       title: Text(title),
       content: TextField(
         key: const Key('note-field'),

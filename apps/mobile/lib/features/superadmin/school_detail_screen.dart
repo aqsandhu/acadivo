@@ -48,6 +48,7 @@ Future<bool> changeSchoolStatus(BuildContext context, WidgetRef ref, {required S
   final go = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
+      scrollable: true, // with the keyboard open little room is left
       title: Text(c.tr(activate ? 'Activate {name}?' : (off ? 'Switch off {name}?' : 'Suspend {name}?'), {'name': name})),
       content: activate
           ? Text(c.tr('The school works again and all its people can sign in.'))

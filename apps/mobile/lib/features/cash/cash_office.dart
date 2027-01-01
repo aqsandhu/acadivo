@@ -509,6 +509,7 @@ Future<String?> _askTemporaryPassword(BuildContext context, String name) {
     context: context,
     builder: (d) => StatefulBuilder(
       builder: (d, set) => AlertDialog(
+        scrollable: true, // with the keyboard open little room is left
         title: Text(d.tr('New temporary password for {name}', {'name': name})),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(d.tr('They must replace it with their own at the first sign-in.')),

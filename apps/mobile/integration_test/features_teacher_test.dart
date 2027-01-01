@@ -497,6 +497,7 @@ void teacherTests() {
       expect(said, tr('Book reserved'));
       var me = await serverGet(ids['teacher']!, ApiConstants.libraryMe);
       expect(jsonHas(me, 'Bang-e-Dra'), isTrue, reason: 'the reservation is on the server');
+      await t.toastGone(); // it lies over the bottom of the next list
       await t.tapOn(find.byType(Tab).at(0));
       await t.loaded();
       await t.scrollTo(label(tr('Reservations')));

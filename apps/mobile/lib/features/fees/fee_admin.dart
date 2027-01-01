@@ -635,7 +635,7 @@ class _ReceivePaymentScreenState extends ConsumerState<ReceivePaymentScreen> {
       ),
       body: Form(
         key: _form,
-        child: ListView(padding: kPagePadding, children: [
+        child: FormScroll(padding: kPagePadding, children: [
           // Who pays, and for what.
           Container(
             padding: const EdgeInsets.all(16),

@@ -280,6 +280,7 @@ class _DriverTripViewState extends ConsumerState<DriverTripView> with WidgetsBin
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, setD) => AlertDialog(
+          scrollable: true, // with the keyboard open little room is left
           title: Text(c.tr('Report a delay')),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(c.tr('How late is the van?')),

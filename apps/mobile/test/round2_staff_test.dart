@@ -48,7 +48,7 @@ Future<void> _phone(WidgetTester tester) async {
 
 /// Scrolls the page's list down until [f] is built and on screen.
 Future<void> _reach(WidgetTester tester, Finder f) async {
-  await tester.scrollUntilVisible(f, 160, scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
+  await tester.scrollUntilVisible(f, 160, scrollable: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).first); // a list or a form
   await tester.pumpAndSettle();
   await tester.ensureVisible(f);
   await tester.pumpAndSettle();

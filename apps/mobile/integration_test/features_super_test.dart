@@ -79,7 +79,7 @@ void superTests() {
       expect(principalId, startsWith('PRN-$code'));
       expect(tempPassword.length, greaterThanOrEqualTo(8));
       await t.tapKey('handover-copy');
-      if (!onDevice) expect(lastCopied, contains(principalId), reason: '"Copy all" puts the ID on the clipboard');
+      expect(lastCopied, contains(principalId), reason: '"Copy all" puts the ID on the clipboard');
       await t.tapKey('handover-done');
       await t.loaded();
       await t.waitText(school);
