@@ -331,6 +331,12 @@ extension E2ETester on WidgetTester {
     return f.evaluate().isEmpty ? '' : widget<Text>(f.first).data ?? '';
   }
 
+  /// Waits until the last message has gone, so that the next one is the one read (an error stays longer).
+  Future<void> toastGone() async {
+    await until(() => find.byType(SnackBar).evaluate().isEmpty, seconds: 15);
+    await wait(300);
+  }
+
   /// "Yes" on the confirm dialog.
   Future<void> confirmYes() async {
     await waitFor(find.byType(AlertDialog));
@@ -569,7 +575,7 @@ void roleTest(String file, String title, String role, Future<void> Function(Widg
     } finally {
       finish();
     }
-  }, timeout: Timeout(Duration(minutes: minutes)));
+  }, timeout: Timeout(Duration(minutes: onDevice ? minutes * 2 : minutes))); // an emulator draws slowly
 }
 
 /// Makes the clipboard work on a machine without a phone (and returns what was last copied).
@@ -721,7 +727,7 @@ void plainTest(String file, String title, Future<void> Function(WidgetTester t) 
     } finally {
       finish();
     }
-  }, timeout: Timeout(Duration(minutes: minutes)));
+  }, timeout: Timeout(Duration(minutes: onDevice ? minutes * 2 : minutes))); // an emulator draws slowly
 }
 
 /// The file the test API writes its stand-in text messages to (`[SMS:mock] to +92…: text`); empty
@@ -731,16 +737,28 @@ const smsLog = String.fromEnvironment('E2E_SMS_LOG');
 /// Why a step that needs a texted code is skipped, or null when the texts can be read.
 String? get needsSms => smsLog.isEmpty ? 'needs the texted code: run with --dart-define=E2E_SMS_LOG=<the API log> (stand-in SMS)' : null;
 
+/// The API's log as it is now: a file, or an address when the app under test runs on a phone.
+Future<List<int>> _smsText() async {
+  if (!smsLog.startsWith('http')) return File(smsLog).readAsBytes();
+  final client = HttpClient();
+  try {
+    final r = await (await client.getUrl(Uri.parse(smsLog))).close();
+    return r.fold<List<int>>(<int>[], (all, part) => all..addAll(part));
+  } finally {
+    client.close();
+  }
+}
+
 /// The newest 6-digit code texted after [since] (to a number ending in [phoneEnd] when given).
 Future<String> textedCode(WidgetTester t, {String phoneEnd = '', int seconds = 15}) async {
-  final from = await File(smsLog).length();
+  final from = await smsMark();
   return textedCodeFrom(t, from - 4000 < 0 ? 0 : from - 4000, phoneEnd: phoneEnd, seconds: seconds);
 }
 
 Future<String> textedCodeFrom(WidgetTester t, int offset, {String phoneEnd = '', int seconds = 15}) async {
   final end = DateTime.now().add(Duration(seconds: seconds));
   while (DateTime.now().isBefore(end)) {
-    final all = await File(smsLog).readAsBytes();
+    final all = await _smsText();
     final text = utf8.decode(all.sublist(offset.clamp(0, all.length)), allowMalformed: true);
     final hits = RegExp(r'\[SMS:mock\] to (\+?\d+): Acadivo: (\d{6}) is your code').allMatches(text).where((m) => phoneEnd.isEmpty || m.group(1)!.endsWith(phoneEnd)).toList();
     if (hits.isNotEmpty) return hits.last.group(2)!;
@@ -750,7 +768,7 @@ Future<String> textedCodeFrom(WidgetTester t, int offset, {String phoneEnd = '',
 }
 
 /// How long the stand-in SMS file is now (to read only what comes after).
-Future<int> smsMark() async => smsLog.isEmpty ? 0 : File(smsLog).length();
+Future<int> smsMark() async => smsLog.isEmpty ? 0 : (await _smsText()).length;
 
 /// Why a step is not run by a machine at all.
 const byHand = "needs a person with the phone in hand (the phone's own camera / file picker, or another app opens: browser, PDF viewer, dialer)";

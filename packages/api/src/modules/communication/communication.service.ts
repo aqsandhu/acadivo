@@ -20,7 +20,10 @@ import {
   userBrief,
 } from "./access";
 import { notifyUsers } from "./notify.adapter";
-import { tpl } from "../../i18n/notificationTemplates";
+import { renderTemplate, tpl } from "../../i18n/notificationTemplates";
+import { normalizeLang } from "../../i18n/lang";
+import { dataWithTemplate } from "../../services/notification.service";
+import { logger } from "../../utils/logger";
 import { emitMessagesRead, emitToUser, emitToUsers, SOCKET_EVENTS } from "./realtime.adapter";
 import * as noticeboard from "../school-admin/noticeboard.service";
 
@@ -492,7 +495,27 @@ export async function deleteMessage(actor: Actor, messageId: string) {
       { conversationId: msg.conversationId, messageId }
     );
   }
+  await hideDeletedInNotifications(actor.tenantId, messageId);
   return { id: messageId, deleted: true };
+}
+
+/** The "New message from …" notice carries the message's words: after a delete it says so instead. Never throws. */
+async function hideDeletedInNotifications(tenantId: string, messageId: string) {
+  try {
+    const rows = await prisma.notification.findMany({
+      where: { tenantId, type: "MESSAGE", data: { path: ["messageId"], equals: messageId } },
+      select: { id: true, data: true, sender: { select: { firstName: true, lastName: true } }, user: { select: { language: true } } },
+    });
+    for (const n of rows) {
+      const data = (n.data ?? {}) as Record<string, unknown>;
+      const sender = `${n.sender?.firstName ?? ""} ${n.sender?.lastName ?? ""}`.trim();
+      const template = tpl("message.deleted", { sender });
+      const text = renderTemplate(template, normalizeLang(n.user?.language));
+      await prisma.notification.update({ where: { id: n.id }, data: { title: text.title, body: text.body, data: JSON.parse(JSON.stringify(dataWithTemplate(data, template))) } });
+    }
+  } catch (err) {
+    logger.error(`[messages] could not clear the notice of a deleted message: ${(err as Error).message}`);
+  }
 }
 
 export async function unreadCounts(actor: Actor) {

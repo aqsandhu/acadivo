@@ -24,7 +24,7 @@ import { notifySafe, tpl } from "../../services/notification.service";
 import { logger } from "../../utils/logger";
 import { smsDeliveryAvailable } from "../../services/providers/sms.provider";
 import { emailDeliveryAvailable } from "../../services/providers/email.provider";
-import { randomInt } from "crypto";
+import { NO_PASSWORD, makeTemporaryPassword } from "./initialCredentials";
 import { tenantStateOf, tenantBlockedError } from "../super-admin/platform.helpers";
 import { loadSuperAdminAccess } from "../../middleware/superAdminPermissions";
 
@@ -32,8 +32,7 @@ import { loadSuperAdminAccess } from "../../middleware/superAdminPermissions";
 export const MAX_FAILED_LOGINS = attempts.PAIR_FREE_FAILURES;
 /** Longest pause between attempts for one account + network pair. */
 export const LOCK_MINUTES = 15;
-/** Stored instead of a hash when the user has no password yet. Never matches bcrypt. */
-export const NO_PASSWORD = "!";
+export { NO_PASSWORD };
 
 let dummyHash: string | null = null;
 /** Burn comparable time when there is no real hash to compare against (anti-enumeration). */
@@ -116,6 +115,8 @@ export async function buildUserPayload(userId: string) {
     twoFactorEnabled: user.twoFactorEnabled,
     isVerified: user.isVerified,
     lastLoginAt: user.lastLoginAt,
+    // False: this server has no SMS company, so forms must not promise a code by SMS.
+    smsAvailable: smsDeliveryAvailable(),
     school: isPlatformRole(user.role) ? null : {
       id: user.tenant.id,
       name: user.tenant.name,
@@ -659,16 +660,6 @@ export async function changePassword(userId: string, currentPassword: string, ne
  * Admin-initiated reset: the account goes back to "set password via SMS OTP" state, all
  * sessions are revoked and the user is told by SMS how to continue.
  */
-/** Easy to read out and type: no 0/O, 1/l/I. Always has letters and digits (password rule). */
-function makeTemporaryPassword(): string {
-  const letters = "abcdefghjkmnpqrstuvwxyz";
-  const digits = "23456789";
-  let out = "";
-  for (let i = 0; i < 6; i++) out += letters[randomInt(letters.length)];
-  for (let i = 0; i < 4; i++) out += digits[randomInt(digits.length)];
-  return out[0].toUpperCase() + out.slice(1);
-}
-
 export async function adminResetPassword(targetUserId: string, actor: { id: string; tenantId: string }, client: ClientInfo = {}) {
   const user = await prisma.user.findFirst({ where: { id: targetUserId, tenantId: actor.tenantId, isDeleted: false} });
   if (!user) throw ApiError.notFound("User not found", "USER_NOT_FOUND");

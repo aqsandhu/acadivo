@@ -482,18 +482,23 @@ void accountTests() {
       await tab(t, 'messages');
       await t.loaded();
       await t.waitText(line, seconds: 30);
-      final unread = await serverGet(ids['teacher']!, ApiConstants.messagesUnread);
-      note('unread on the server: $unread');
+      // Only this conversation counts: the demo school may have another unread one.
+      Future<int> unreadHere() async {
+        final c = (await serverRows(ids['teacher']!, ApiConstants.conversations)).firstWhere((c) => jsonHas(c, them));
+        return (c['unreadCount'] as num?)?.toInt() ?? 0;
+      }
+
+      expect(await unreadHere(), greaterThan(0), reason: 'unread until the chat is opened');
       await t.tapKey('conversation-$them');
       await t.waitFor(find.byKey(const Key('chat-input')));
       await t.waitText(line);
-      dynamic after;
+      var after = -1;
       for (var i = 0; i < 20; i++) {
-        after = await serverGet(ids['teacher']!, ApiConstants.messagesUnread);
-        if (jsonHas(after, '"messages":0')) break;
+        after = await unreadHere();
+        if (after == 0) break;
         await t.wait(500);
       }
-      expect(jsonHas(after, '"messages":0'), isTrue, reason: 'opening the chat marks it read: $after');
+      expect(after, 0, reason: 'opening the chat marks it read');
     });
 
     await step(t, _r, 'Chat > reply in Urdu, tick marks, day line', 'the teacher answers in Urdu; the bubble shows a tick; the parent has the reply; when the parent reads it (from the parent\'s phone) the tick turns to "read"', () async {

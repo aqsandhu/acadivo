@@ -140,7 +140,7 @@ export async function sendAttendanceAlertEmail(to: string, name: string, student
 /**
  * Send a welcome email to a newly created user with role-specific info.
  */
-export async function sendWelcomeEmailToUser(to: string, name: string, role: string, loginUrl: string): Promise<void> {
+export async function sendWelcomeEmailToUser(to: string, name: string, role: string, loginUrl: string, uniqueId?: string): Promise<void> {
   const roleMessages: Record<string, string> = {
     STUDENT: "You can now view your timetable, homework, results, and attendance.",
     PARENT: "You can now monitor your children's progress, fee records, and attendance.",
@@ -158,13 +158,15 @@ export async function sendWelcomeEmailToUser(to: string, name: string, role: str
         <h2>Welcome, ${escapeHtml(name)}!</h2>
         <p>Your <strong>${role}</strong> account on Acadivo has been created successfully.</p>
         <p>${roleMessages[role] || "Login to explore your dashboard."}</p>
+        ${uniqueId ? `<p>Your login ID: <strong style="font-size: 18px; letter-spacing: 0.5px;">${escapeHtml(uniqueId)}</strong></p>
+        <p>Log in with this ID and the password you were given. You will choose your own password the first time.</p>` : ""}
         <a href="${loginUrl}" style="display:inline-block;padding:12px 24px;background:#106A52;color:#fff;text-decoration:none;border-radius:6px;">Get Started</a>
         <p style="margin-top: 16px; font-size: 12px; color: #666;">If the button doesn't work, copy and paste this link: ${loginUrl}</p>
         <hr/>
         <small>Acadivo Team</small>
       </div>
     `,
-    text: `Welcome, ${name}! Your ${role} account on Acadivo is ready. Login at: ${loginUrl}`,
+    text: `Welcome, ${name}! Your ${role} account on Acadivo is ready.${uniqueId ? ` Your login ID: ${uniqueId}. Log in with this ID and the password you were given.` : ""} Login at: ${loginUrl}`,
   });
 }
 

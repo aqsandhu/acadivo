@@ -152,6 +152,7 @@ export const E = {
     students: "/school-admin/students",
     student: (sid: string) => `/school-admin/students/${id(sid)}`,
     studentParents: (sid: string) => `/school-admin/students/${id(sid)}/parents`,
+    peopleCheck: "/school-admin/people-check",
     studentParent: (sid: string, pid: string) => `/school-admin/students/${id(sid)}/parents/${id(pid)}`,
     parents: "/school-admin/parents",
     parentLookup: "/school-admin/parents/lookup",

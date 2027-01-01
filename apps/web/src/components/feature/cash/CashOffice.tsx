@@ -18,6 +18,7 @@ import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
 import { cn, compact } from "@/lib/utils";
 import { CredentialsCard } from "@/components/feature/CredentialsCard";
+import { useSmsAvailable } from "@/lib/hooks/sms";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -708,6 +709,7 @@ export function cashierFormErrors(v: { firstName: string; phone: string; email: 
 export function CashierForm({ scope, cashier, onClose }: { scope: CashScope; cashier: CashierAccount | null; onClose: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
+  const sms = useSmsAvailable();
   const editing = !!cashier;
   const [v, setV] = useState({ firstName: cashier?.firstName ?? "", lastName: cashier?.lastName ?? "", phone: cashier?.phone ?? "", email: cashier?.email ?? "", password: "" });
   const [touched, setTouched] = useState(false);
@@ -725,7 +727,7 @@ export function CashierForm({ scope, cashier, onClose }: { scope: CashScope; cas
         if (editing || !data) {
           toast.success(t("common.savedOk"));
           onClose();
-        } else setCreated({ c: data, password: v.password });
+        } else setCreated({ c: data, password: v.password || (data as { temporaryPassword?: string | null }).temporaryPassword || "" });
       },
     }
   );
@@ -789,7 +791,7 @@ export function CashierForm({ scope, cashier, onClose }: { scope: CashScope; cas
           <Input type="email" inputMode="email" value={v.email} onChange={set("email")} className="ltr-nums" autoComplete="off" />
         </Field>
         {!editing && (
-          <Field label={t("cash.accounts.tempLabel")} optional={scope !== "platform"} hint={scope === "platform" ? t("cash.accounts.tempHintPlatform") : t("cash.accounts.tempHint")} error={msg("password")}>
+          <Field label={t("cash.accounts.tempLabel")} optional={scope !== "platform"} hint={scope === "platform" ? t("cash.accounts.tempHintPlatform") : sms ? t("cash.accounts.tempHint") : t("cash.accounts.tempHintNoSms")} error={msg("password")}>
             <Input value={v.password} onChange={set("password")} className="ltr-nums font-mono" autoComplete="off" maxLength={72} />
           </Field>
         )}

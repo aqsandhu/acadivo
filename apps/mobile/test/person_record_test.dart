@@ -129,7 +129,7 @@ void main() {
     await tester.pumpAndSettle();
     await _reach(tester, find.byKey(const Key('record-recent')));
     expect(find.text('Things added or changed'), findsOneWidget);
-    expect(find.textContaining('Added: '), findsOneWidget);
+    expect(find.text('Added a student'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

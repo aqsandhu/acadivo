@@ -7,7 +7,7 @@
 import { AuditAction, AuditSeverity, LoginStatus } from "@prisma/client";
 import { prisma } from "../../config/database";
 import { logger } from "../../utils/logger";
-import { contextClient } from "../../lib/requestContext";
+import { contextClient, markExplicitAudit } from "../../lib/requestContext";
 
 export interface AuditInput {
   tenantId: string;
@@ -26,6 +26,8 @@ export async function audit(input: AuditInput): Promise<void> {
   // Callers that do not thread the request through still get network + device on the record.
   const fromRequest = contextClient();
   input = { ...input, ipAddress: input.ipAddress ?? fromRequest.ipAddress, userAgent: input.userAgent ?? fromRequest.userAgent };
+  // This row names the deed itself: the generic request trail must not add a second one ("POST /teachers").
+  if (input.action !== AuditAction.READ && input.action !== AuditAction.LOGIN) markExplicitAudit();
   try {
     await prisma.auditLog.create({
       data: {

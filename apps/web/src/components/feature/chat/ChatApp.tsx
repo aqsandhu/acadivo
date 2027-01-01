@@ -25,7 +25,7 @@ import { Modal } from "@/components/ui/dialog";
 import { SearchInput } from "@/components/ui/search-input";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
-import { toAttachments, type Attachment } from "@/components/ui/file-picker";
+import { fileHref, toAttachments, type Attachment } from "@/components/ui/file-picker";
 import { mergeLatest, replaceOptimistic } from "./mergeLatest";
 import { ScrollRow } from "@/components/ui/scroll-row";
 
@@ -734,14 +734,14 @@ function Thread({
                               <div className={cn("flex flex-col gap-1.5", m.content ? "mb-1.5" : "mb-0.5", "-mx-1.5 mt-0.5")}>
                                 {atts.map((a) =>
                                   isImage(a) ? (
-                                    <a key={a.url} href={a.url} target="_blank" rel="noreferrer" aria-label={a.name} onClick={(e) => e.stopPropagation()} className="block overflow-hidden rounded-2xl">
+                                    <a key={a.url} href={fileHref(a)} target="_blank" rel="noreferrer" aria-label={a.name} onClick={(e) => e.stopPropagation()} className="block overflow-hidden rounded-2xl">
                                       {/* eslint-disable-next-line @next/next/no-img-element */}
                                       <img src={a.url} alt={a.name} loading="lazy" className="max-h-64 w-full min-w-[160px] bg-muted object-cover" />
                                     </a>
                                   ) : (
                                     <a
                                       key={a.url}
-                                      href={a.url}
+                                      href={fileHref(a)}
                                       target="_blank"
                                       rel="noreferrer"
                                       onClick={(e) => e.stopPropagation()}

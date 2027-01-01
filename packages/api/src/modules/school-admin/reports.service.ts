@@ -9,7 +9,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database";
 import type { Actor } from "./people.service";
 import { getActiveScheme } from "../academic-common/grading";
-import { todayDateOnly, schoolDateKey, dateFromKey } from "../academic-common/dates";
+import { todayDateOnly, schoolDateKey, dateFromKey, schoolDayBounds, schoolDayStart } from "../academic-common/dates";
 import { schoolDayInfo } from "../academic-common/school-day";
 import { ON_ROLL } from "../../lib/onRoll";
 
@@ -24,9 +24,14 @@ export interface RangeQuery {
 const DAY = 24 * 3600 * 1000;
 const ATTENDED = new Set(["PRESENT", "LATE", "HALF_DAY"]);
 
-function range(q: RangeQuery, defaultDays = 30) {
-  const to = q.to ?? new Date();
-  const from = q.from ?? new Date(to.getTime() - defaultDays * DAY);
+/**
+ * The period of a report. A chosen day counts whole: `to=2027-01-01` arrives as midnight and used to
+ * cut that day off (everything the teachers did today was missing). The principal's reports use this
+ * too, so both offices read the same figures.
+ */
+export function reportRange(q: { from?: Date; to?: Date }, defaultDays = 30) {
+  const to = q.to ? new Date(schoolDayBounds(schoolDateKey(q.to)).end.getTime() - 1) : new Date();
+  const from = q.from ? schoolDayStart(schoolDateKey(q.from)) : new Date(to.getTime() - defaultDays * DAY);
   return { from, to };
 }
 
@@ -35,7 +40,7 @@ function range(q: RangeQuery, defaultDays = 30) {
  * instants must be turned into school days before filtering — otherwise between 00:00 and 05:00
  * PKT "today" lies after the UTC instant `to` and today's marks drop out of every report.
  */
-function schoolDayRange(from: Date, to: Date) {
+export function schoolDayRange(from: Date, to: Date) {
   return { from: dateFromKey(schoolDateKey(from)), to: dateFromKey(schoolDateKey(to)) };
 }
 
@@ -117,7 +122,7 @@ export async function dashboard(actor: Actor) {
 // ────────────────────────────────────────────────
 
 export async function attendanceReport(actor: Actor, q: RangeQuery) {
-  const { from, to } = range(q);
+  const { from, to } = reportRange(q);
   const days = schoolDayRange(from, to);
   const where: Prisma.AttendanceWhereInput = {
     tenantId: actor.tenantId,
@@ -240,7 +245,7 @@ export async function performanceReport(actor: Actor, q: RangeQuery) {
 
 export async function engagementReport(actor: Actor, q: RangeQuery) {
   const tenantId = actor.tenantId;
-  const { from, to } = range(q);
+  const { from, to } = reportRange(q);
   const [messages, logins, loginUsers, activeByRole, totalByRole, homeworks, notifTotal, notifRead, questions] = await Promise.all([
     prisma.message.count({ where: { tenantId, createdAt: { gte: from, lte: to } } }),
     prisma.loginHistory.count({ where: { tenantId, status: "SUCCESS", createdAt: { gte: from, lte: to } } }),
@@ -283,7 +288,7 @@ export async function engagementReport(actor: Actor, q: RangeQuery) {
 
 export async function teacherActivityReport(actor: Actor, q: RangeQuery) {
   const tenantId = actor.tenantId;
-  const { from, to } = range(q);
+  const { from, to } = reportRange(q);
   const teachers = await prisma.teacher.findMany({
     where: { tenantId, user: { isActive: true } },
     select: { userId: true, user: { select: { uniqueId: true, firstName: true, lastName: true, lastLoginAt: true } }, subjects: { where: { isActive: true }, select: { sectionId: true } } },
@@ -297,7 +302,7 @@ export async function teacherActivityReport(actor: Actor, q: RangeQuery) {
       GROUP BY "markedBy"`,
     prisma.homework.groupBy({ by: ["teacherId"], where: { tenantId, teacherId: { in: ids }, createdAt: { gte: from, lte: to } }, _count: { _all: true } }),
     prisma.homeworkSubmission.groupBy({ by: ["gradedBy"], where: { tenantId, gradedBy: { in: ids }, gradedAt: { gte: from, lte: to } }, _count: { _all: true } }),
-    prisma.message.groupBy({ by: ["senderId"], where: { tenantId, senderId: { in: ids }, replyToId: { not: null }, createdAt: { gte: from, lte: to } }, _count: { _all: true } }),
+    prisma.question.groupBy({ by: ["teacherId"], where: { tenantId, teacherId: { in: ids }, answeredAt: { gte: from, lte: to } }, _count: { _all: true } }),
     prisma.reportRequest.groupBy({ by: ["teacherId"], where: { tenantId, teacherId: { in: ids }, status: "COMPLETED", completedAt: { gte: from, lte: to } }, _count: { _all: true } }),
     prisma.reportRequest.groupBy({ by: ["teacherId"], where: { tenantId, teacherId: { in: ids }, status: "PENDING" }, _count: { _all: true } }),
     prisma.loginHistory.groupBy({ by: ["userId"], where: { tenantId, userId: { in: ids }, status: "SUCCESS", createdAt: { gte: from, lte: to } }, _count: { _all: true } }),
@@ -320,7 +325,7 @@ export async function teacherActivityReport(actor: Actor, q: RangeQuery) {
       attendanceRecordsMarked: Number(att?.records ?? 0),
       homeworkPosted: count(homework, "teacherId", t.userId),
       submissionsGraded: count(graded, "gradedBy", t.userId),
-      questionsAnswered: count(answers, "senderId", t.userId),
+      questionsAnswered: count(answers, "teacherId", t.userId),
       messagesSent: count(messagesSent, "senderId", t.userId),
       reportsSent: count(reportsDone, "teacherId", t.userId),
       reportRequestsPending: count(reportsPending, "teacherId", t.userId),

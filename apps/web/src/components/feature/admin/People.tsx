@@ -8,7 +8,7 @@
  */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, GraduationCap, KeyRound, Link2, LockOpen, MessageCircle, MoreVertical, Pencil, Phone, Plus, Power, Search, UserCog, UsersRound, Wallet } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, GraduationCap, KeyRound, Link2, LockOpen, MessageCircle, MoreVertical, Pencil, Phone, Plus, Power, Search, Unlink, UserCog, UsersRound, Wallet } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { api } from "@/lib/api/client";
 import { E } from "@/lib/api/endpoints";
@@ -16,6 +16,7 @@ import { invalidate, useApi, useMutation } from "@/lib/api/hooks";
 import { asList, fullName, pickStr } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
 import { useClasses } from "@/lib/hooks/school";
+import { useSmsAvailable } from "@/lib/hooks/sms";
 import { useI18n, type TKey } from "@/lib/i18n/I18nProvider";
 import { cn, compact, dateInputToISO, isoToDateInput } from "@/lib/utils";
 import { PasswordInput } from "@/components/auth/PasswordInput";
@@ -113,9 +114,27 @@ export function AdminPeople({ kind }: { kind: Kind }) {
   };
   const unlock = (r: Rec) => void action(() => api.post(E.schoolAdmin.userUnlock(String(r.id))));
   const toggleActive = async (r: Rec) => {
-    if (r.isActive === false) return void action(() => api.post(E.schoolAdmin.userActivate(String(r.id))));
+    // The open card shows the new state at once: a deactivated person leaves the list, so the list cannot update it.
+    const done = (isActive: boolean) => () => {
+      setView((v) => (v && v.id === r.id ? { ...v, isActive } : v));
+      toast.success(t("common.savedOk"));
+    };
+    if (r.isActive === false) return void action(() => api.post(E.schoolAdmin.userActivate(String(r.id))), done(true));
     if (await confirm({ title: t("school.people.deactivate"), body: t("school.people.deactivateBody", { name: fullName(r) }), danger: true, canUndo: true, confirmLabel: t("school.people.deactivate") }))
-      void action(() => api.post(E.schoolAdmin.userDeactivate(String(r.id))));
+      void action(() => api.post(E.schoolAdmin.userDeactivate(String(r.id))), done(false));
+  };
+  /** A wrong parent on a child: take the link away (the parent's own account stays). */
+  const unlinkParent = async (r: Rec, p: Rec) => {
+    const names = { parent: String(p.fullName ?? fullName(p)), student: nameOf(r) };
+    if (await confirm({ title: t("school.people.unlink"), body: t("school.people.unlinkBody", names), danger: true, canUndo: true, confirmLabel: t("school.people.unlink") }))
+      void action(
+        () => api.delete(E.schoolAdmin.studentParent(String(r.id), String(p.id))),
+        (d) => {
+          invalidate(E.schoolAdmin.parents);
+          if (Array.isArray(d.parents)) setView((v) => (v && v.id === r.id ? { ...v, parents: d.parents } : v));
+          toast.success(t("school.people.unlinked", names));
+        }
+      );
   };
 
   const meta = {
@@ -311,10 +330,11 @@ export function AdminPeople({ kind }: { kind: Kind }) {
       {view && (
         <PersonSheet
           kind={kind}
-          person={rows.find((r) => r.id === view.id) ?? view}
+          person={{ ...view, ...(rows.find((r) => r.id === view.id) ?? {}), isActive: view.isActive }}
           onClose={() => setView(null)}
           onEdit={(r) => { setView(null); setEdit(r); }}
           onLink={(r) => { setView(null); setLink(r); }}
+          onUnlink={(r, p) => void unlinkParent(r, p)}
           onReset={(r) => void resetPassword(r)}
           onUnlock={unlock}
           onToggle={(r) => void toggleActive(r)}
@@ -474,7 +494,26 @@ export function PendingPasswords({ onShowAll }: { onShowAll: () => void }) {
   const students = useApi<unknown>(E.schoolAdmin.students, params);
   const teachers = useApi<unknown>(E.schoolAdmin.teachers, params);
   const parents = useApi<unknown>(E.schoolAdmin.parents, params);
+  const sms = useSmsAvailable();
+  const toast = useToast();
   const [slip, setSlip] = useState<{ items: Credential[]; phone?: string } | null>(null);
+  const [busy, setBusy] = useState("");
+  /** The ID again; on a site without SMS together with a temporary password, or it would open nothing. */
+  const give = async (r: Rec, kind: Kind) => {
+    const item: Credential = { label: `${tx(`enums.role.${kind}`)} — ${nameOf(r)}`, uniqueId: String(r.uniqueId ?? "") };
+    const phone = codePhone(r, kind);
+    if (sms) return setSlip({ items: [item], phone });
+    setBusy(String(r.id));
+    try {
+      const { data } = await api.post<Rec>(E.schoolAdmin.userResetPassword(String(r.id)));
+      setSlip({ items: [{ ...item, password: data?.temporaryPassword ? String(data.temporaryPassword) : null }], phone });
+      invalidate(listPath[kind]);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
   const all = [students, teachers, parents];
   const loading = all.some((q) => q.initialLoading);
   const error = all.find((q) => q.error && !q.data)?.error;
@@ -494,7 +533,7 @@ export function PendingPasswords({ onShowAll }: { onShowAll: () => void }) {
         <KeyRound className="h-5 w-5 shrink-0 text-[hsl(var(--info-ink))]" aria-hidden />
         <div className="min-w-0 flex-1 basis-56">
           <p className="font-display font-semibold">{loading ? t("school.people.awaitingSetup") : t("school.dash.needPassword", { n: people.length })}</p>
-          <p className="text-sm text-muted-foreground">{t("data.people.pendingHow")}</p>
+          <p className="text-sm text-muted-foreground">{sms ? t("data.people.pendingHow") : t("data.people.pendingHowNoSms")}</p>
         </div>
         <Button variant="outline" size="sm" onClick={onShowAll}>
           {t("data.people.showEveryone")}
@@ -523,15 +562,15 @@ export function PendingPasswords({ onShowAll }: { onShowAll: () => void }) {
                 <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{[tx(`enums.role.${kind}`), about(r, kind)].filter(Boolean).join(" · ")}</p>
               </div>
               <CopyId id={String(r.uniqueId ?? "")} />
-              <Button size="sm" variant="outline" onClick={() => setSlip({ items: [{ label: `${tx(`enums.role.${kind}`)} — ${nameOf(r)}`, uniqueId: String(r.uniqueId ?? "") }], phone: codePhone(r, kind) })}>
-                <KeyRound /> {t("data.people.giveIdAgain")}
+              <Button size="sm" variant="outline" loading={busy === String(r.id)} onClick={() => void give(r, kind)}>
+                <KeyRound /> {sms ? t("data.people.giveIdAgain") : t("data.people.givePassword")}
               </Button>
             </li>
           ))}
         </ul>
       )}
       {slip && (
-        <Modal open onOpenChange={(o) => !o && setSlip(null)} title={t("data.people.giveIdAgain")} footer={<Button onClick={() => setSlip(null)}>{t("data.people.done")}</Button>}>
+        <Modal open onOpenChange={(o) => !o && setSlip(null)} title={sms ? t("data.people.giveIdAgain") : t("data.people.givePassword")} footer={<Button onClick={() => setSlip(null)}>{t("data.people.done")}</Button>}>
           <CredentialsCard items={slip.items} phone={slip.phone} hideTitle />
         </Modal>
       )}
@@ -616,6 +655,7 @@ export function PersonSheet({
   onClose,
   onEdit,
   onLink,
+  onUnlink,
   onReset,
   onUnlock,
   onToggle,
@@ -627,6 +667,8 @@ export function PersonSheet({
   onClose: () => void;
   onEdit?: (r: Rec) => void;
   onLink?: (r: Rec) => void;
+  /** Take a wrong parent off this student. */
+  onUnlink?: (r: Rec, parent: Rec) => void;
   onReset?: (r: Rec) => void;
   onUnlock?: (r: Rec) => void;
   onToggle?: (r: Rec) => void;
@@ -715,8 +757,15 @@ export function PersonSheet({
                         </Link>
                       </Button>
                     ) : null}
+                    {onUnlink && p.id && parents.length > 1 ? (
+                      <Button size="icon-sm" variant="outline" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => onUnlink(r, p)} title={t("school.people.unlink")} aria-label={`${t("school.people.unlink")} — ${String(p.fullName ?? fullName(p))}`}>
+                        <Unlink />
+                      </Button>
+                    ) : null}
                   </li>
                 ))}
+                {/* A child is never left without a parent: the right one is linked first. */}
+                {onUnlink && parents.length === 1 && <li className="px-1 text-[13px] text-muted-foreground">{t("school.people.unlinkLast")}</li>}
               </ul>
             ) : (
               <p className="rounded-2xl border border-dashed px-4 py-3 text-sm text-muted-foreground">{t("data.people.noParentYet")}</p>
@@ -858,6 +907,7 @@ export function useForm<T extends Record<string, string | boolean>>(initial: T) 
 
 export function PersonFields({ form, set, fe, withPassword, phoneOptional, noBirthDate }: { form: Rec; set: SetFn; fe: Record<string, string>; withPassword?: boolean; phoneOptional?: boolean; noBirthDate?: boolean }) {
   const { t, tx } = useI18n();
+  const sms = useSmsAvailable();
   return (
     <FormGrid cols={3}>
       <Field label={t("common.firstName")} error={fe.firstName}>
@@ -888,7 +938,7 @@ export function PersonFields({ form, set, fe, withPassword, phoneOptional, noBir
         <Input value={form.address} onChange={set("address")} />
       </Field>
       {withPassword && (
-        <Field label={t("auth.password")} optional hint={t("school.people.passwordOptional")} error={fe.password} className="sm:col-span-2 lg:col-span-3">
+        <Field label={t("auth.password")} optional hint={sms ? t("school.people.passwordOptional") : t("school.people.passwordOptionalNoSms")} error={fe.password} className="sm:col-span-2 lg:col-span-3">
           <PasswordInput value={form.password} onChange={set("password")} autoComplete="new-password" />
         </Field>
       )}
@@ -948,10 +998,52 @@ export function FormModal({ title, onClose, pending, children, formId, hint }: {
   );
 }
 
+/**
+ * "Please check before saving": the same teacher or child may already be here, or the class is full.
+ * A warning with "Save anyway", never a block; if the check itself fails the form is saved as usual.
+ */
+export function usePeopleCheck() {
+  const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
+  const [checking, setChecking] = useState(false);
+  const line = (w: Rec) => {
+    if (w.person) return t(`school.people.check.${String(w.code)}` as TKey, { name: `${String(w.person.fullName)} (${String(w.person.uniqueId)}${w.person.isActive === false ? `, ${t("common.inactive")}` : ""})` });
+    return t("school.people.check.full", { name: w.sectionName ? shown.clsSec(w.className, w.sectionName) : shown.cls(w.className), capacity: Number(w.capacity), n: Number(w.count) });
+  };
+  const okToSave = async (input: { kind: "TEACHER" | "STUDENT"; phone?: string; cnic?: string; bForm?: string; sectionId?: string; exceptId?: unknown }): Promise<boolean> => {
+    if (!input.phone && !input.cnic && !input.bForm && !input.sectionId) return true;
+    let found: Rec[] = [];
+    setChecking(true);
+    try {
+      found = asList<Rec>((await api.post<Rec>(E.schoolAdmin.peopleCheck, compact(input))).data?.warnings);
+    } catch {
+      /* the save below reports whatever is really wrong */
+    } finally {
+      setChecking(false);
+    }
+    if (found.length === 0) return true;
+    return confirm({
+      title: t("school.people.check.title"),
+      body: (
+        <ul className="space-y-2" data-testid="people-check">
+          {found.map((w, i) => (
+            <li key={i}>{line(w)}</li>
+          ))}
+        </ul>
+      ),
+      confirmLabel: t("school.people.check.anyway"),
+      cancelLabel: t("school.people.check.back"),
+    });
+  };
+  return { okToSave, checking, dialog };
+}
+
 /* ─────────────── Teacher ─────────────── */
 
 function TeacherForm({ person, onClose, onCreated }: { person: Rec | null; onClose: () => void; onCreated: OnCreated }) {
   const { t, tx } = useI18n();
+  const sms = useSmsAvailable();
+  const check = usePeopleCheck();
   const toast = useToast();
   const tr = (person?.teacher ?? {}) as Rec;
   const { form, set, setForm } = useForm({
@@ -984,15 +1076,21 @@ function TeacherForm({ person, onClose, onCreated }: { person: Rec | null; onClo
       onSuccess: ({ data }) => {
         invalidate(E.schoolAdmin.teachers);
         onClose();
-        if (!person && data?.uniqueId) onCreated([{ label: `${tx("enums.role.TEACHER")} — ${fullName(data)}`, uniqueId: String(data.uniqueId), password: form.password || null }], form.phone);
+        if (!person && data?.uniqueId) onCreated([{ label: `${tx("enums.role.TEACHER")} — ${fullName(data)}`, uniqueId: String(data.uniqueId), password: form.password || (data.temporaryPassword as string) || null }], form.phone);
         else toast.success(t("common.savedOk"));
       },
     }
   );
   const fe = m.fieldErrors;
+  const save = async () => {
+    // The number typed now, not the one already on file: an old, known double is not asked about at every edit.
+    const typed = (k: "phone" | "cnic") => (form[k] && form[k] !== String(person?.[k] ?? "") ? form[k] : undefined);
+    if (await check.okToSave({ kind: "TEACHER", phone: typed("phone"), cnic: typed("cnic"), exceptId: person?.id })) void m.run();
+  };
   return (
-    <FormModal title={person ? t("school.people.editTeacher") : t("school.people.addTeacher")} onClose={onClose} pending={m.pending} formId="teacher-form" hint={person ? undefined : t("school.people.autoIdHint")}>
-      <form id="teacher-form" className="space-y-5" noValidate onSubmit={(e: FormEvent) => { e.preventDefault(); void m.run(); }}>
+    <FormModal title={person ? t("school.people.editTeacher") : t("school.people.addTeacher")} onClose={onClose} pending={m.pending || check.checking} formId="teacher-form" hint={person ? undefined : t("school.people.autoIdHint")}>
+      {check.dialog}
+      <form id="teacher-form" className="space-y-5" noValidate onSubmit={(e: FormEvent) => { e.preventDefault(); void save(); }}>
         <FormError message={m.error?.message} />
         <PersonFields form={form} set={set} fe={fe} withPassword={!person} />
         <FormGrid cols={3}>
@@ -1020,7 +1118,7 @@ function TeacherForm({ person, onClose, onCreated }: { person: Rec | null; onClo
             </Field>
           )}
         </FormGrid>
-        {!person && (
+        {!person && sms && (
           <label className="flex items-center gap-3 text-sm font-medium">
             <Checkbox checked={Boolean(form.sendWelcomeSms)} onChange={(e) => setForm((p) => ({ ...p, sendWelcomeSms: e.target.checked }))} /> {t("school.people.sendWelcomeSms")}
           </label>
@@ -1057,6 +1155,8 @@ function MoreDetails({ open, onToggle, children }: { open: boolean; onToggle: ()
 
 function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClose: () => void; onCreated: OnCreated }) {
   const { t, tx } = useI18n();
+  const sms = useSmsAvailable();
+  const check = usePeopleCheck();
   const toast = useToast();
   const { classOptions, sectionsOf, loading: classesLoading, data: classesData } = useClasses();
   const st = (person?.student ?? {}) as Rec;
@@ -1144,9 +1244,9 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
           // The sheet with the new IDs is the confirmation (a toast used to cover its Copy button).
           onCreated(
             [
-              { label: `${tx("enums.role.STUDENT")} — ${fullName(data)}`, uniqueId: String(c.studentId ?? data?.uniqueId), password: form.password || null },
+              { label: `${tx("enums.role.STUDENT")} — ${fullName(data)}`, uniqueId: String(c.studentId ?? data?.uniqueId), password: form.password || (c.studentPassword as string) || null },
               // A parent found by phone (sibling) keeps their existing ID; say so instead of implying a new account.
-              ...(c.parentId ? [{ label: c.parentIsNew === false ? t("school.people.parentLinkedExisting") : tx("enums.role.PARENT"), uniqueId: String(c.parentId) }] : []),
+              ...(c.parentId ? [{ label: c.parentIsNew === false ? t("school.people.parentLinkedExisting") : tx("enums.role.PARENT"), uniqueId: String(c.parentId), password: (c.parentPassword as string) || null }] : []),
             ],
             form.parentMode === "new" ? form.pPhone : found?.[0]?.phone ? String(found[0].phone) : undefined
           );
@@ -1197,7 +1297,13 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
       if (Object.keys(miss).some((k) => STUDENT_KEYS.includes(k))) setStep(1);
       return showFirstError();
     }
-    void m.run();
+    void save();
+  };
+  /** Same B-Form number, or no seat left in the class: ask first, only about what was typed or chosen now. */
+  const save = async () => {
+    const bForm = form.bForm && form.bForm !== String(person?.bForm ?? "") ? form.bForm : undefined;
+    const sectionId = form.sectionId !== String(st.sectionId ?? st.section?.id ?? "") ? form.sectionId : undefined;
+    if (await check.okToSave({ kind: "STUDENT", bForm, sectionId, exceptId: person?.id })) void m.run();
   };
   // Errors from the server: go to the step (and open the fold) that holds the first one.
   const serverKeys = Object.keys(m.fieldErrors).join(",");
@@ -1241,13 +1347,14 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
                 {t("common.cancel")}
               </Button>
             )}
-            <Button key="save" type="submit" form="student-form" loading={m.pending}>
+            <Button key="save" type="submit" form="student-form" loading={m.pending || check.checking}>
               {t("common.save")}
             </Button>
           </>
         )
       }
     >
+      {check.dialog}
       <form id="student-form" ref={formRef} className="space-y-5" noValidate onSubmit={submit}>
         {creating && (
           <ol className="flex items-center gap-2 text-sm" aria-label={t("data.people.steps")}>
@@ -1340,7 +1447,7 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
                 <Textarea rows={2} value={form.medicalNotes} onChange={set("medicalNotes")} />
               </Field>
               {!person && (
-                <Field label={t("auth.password")} optional hint={t("school.people.passwordOptional")} error={fe.password} className="sm:col-span-2">
+                <Field label={t("auth.password")} optional hint={sms ? t("school.people.passwordOptional") : t("school.people.passwordOptionalNoSms")} error={fe.password} className="sm:col-span-2">
                   <PasswordInput value={form.password} onChange={set("password")} autoComplete="new-password" />
                 </Field>
               )}
@@ -1350,7 +1457,7 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
 
         {creating && (
           <section className="space-y-4" hidden={step !== 2} data-step="2">
-            <p className="text-sm text-muted-foreground">{t("school.people.parentIdHint")}</p>
+            <p className="text-sm text-muted-foreground">{sms ? t("school.people.parentIdHint") : t("school.people.parentIdHintNoSms")}</p>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label={t("school.people.parentInfo")}>
               {(["new", "existing"] as const).map((mode) => (
                 <button
@@ -1378,7 +1485,7 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
                   <Field label={t("common.lastName")} error={fe["parent.lastName"]}>
                     <Input value={form.pLastName} onChange={set("pLastName")} autoComplete="off" />
                   </Field>
-                  <Field label={t("common.phone")} error={fe["parent.phone"]} hint={t("school.people.parentPhoneHint")}>
+                  <Field label={t("common.phone")} error={fe["parent.phone"]} hint={sms ? t("school.people.parentPhoneHint") : undefined}>
                     <Input type="tel" value={form.pPhone} onChange={set("pPhone")} placeholder="0300-1234567" />
                   </Field>
                   <Field label={t("school.people.relation")}>
@@ -1414,9 +1521,11 @@ function StudentForm({ person, onClose, onCreated }: { person: Rec | null; onClo
                 )}
               </div>
             )}
-            <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
-              <Checkbox checked={Boolean(form.sendWelcomeSms)} onChange={(e) => setForm((p) => ({ ...p, sendWelcomeSms: e.target.checked }))} /> {t("school.people.sendWelcomeSms")}
-            </label>
+            {sms && (
+              <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+                <Checkbox checked={Boolean(form.sendWelcomeSms)} onChange={(e) => setForm((p) => ({ ...p, sendWelcomeSms: e.target.checked }))} /> {t("school.people.sendWelcomeSms")}
+              </label>
+            )}
           </section>
         )}
       </form>
@@ -1467,6 +1576,7 @@ function StudentPicker({ value, onChange, error }: { value: Rec | null; onChange
 
 function ParentForm({ person, onClose, onCreated }: { person: Rec | null; onClose: () => void; onCreated: OnCreated }) {
   const { t, tx } = useI18n();
+  const sms = useSmsAvailable();
   const toast = useToast();
   const [student, setStudent] = useState<Rec | null>(null);
   const { form, set } = useForm({
@@ -1487,13 +1597,13 @@ function ParentForm({ person, onClose, onCreated }: { person: Rec | null; onClos
       onSuccess: ({ data }) => {
         invalidate(E.schoolAdmin.parents, E.schoolAdmin.students);
         onClose();
-        if (!person && data?.uniqueId) onCreated([{ label: `${tx("enums.role.PARENT")} — ${fullName(data)}`, uniqueId: String(data.uniqueId), password: form.password || null }], form.phone);
+        if (!person && data?.uniqueId) onCreated([{ label: `${tx("enums.role.PARENT")} — ${fullName(data)}`, uniqueId: String(data.uniqueId), password: form.password || (data.temporaryPassword as string) || null }], form.phone);
         else toast.success(t("common.savedOk"));
       },
     }
   );
   return (
-    <FormModal title={person ? t("school.people.editParent") : t("school.people.addParent")} onClose={onClose} pending={m.pending} formId="parent-form" hint={person ? undefined : t("school.people.parentIdHint")}>
+    <FormModal title={person ? t("school.people.editParent") : t("school.people.addParent")} onClose={onClose} pending={m.pending} formId="parent-form" hint={person ? undefined : sms ? t("school.people.parentIdHint") : t("school.people.parentIdHintNoSms")}>
       <form id="parent-form" className="space-y-5" noValidate onSubmit={(e: FormEvent) => { e.preventDefault(); void m.run(); }}>
         <FormError message={m.error?.message} />
         {!person && (
@@ -1528,7 +1638,7 @@ function LinkParentModal({ student, onClose, onCreated }: { student: Rec; onClos
       invalidate(E.schoolAdmin.students, E.schoolAdmin.parents);
       onClose();
       const lp = (data?.linkedParent ?? {}) as Rec;
-      if (lp.isNew && lp.uniqueId) onCreated([{ label: tx("enums.role.PARENT"), uniqueId: String(lp.uniqueId) }], lp.phone ? String(lp.phone) : undefined);
+      if (lp.isNew && lp.uniqueId) onCreated([{ label: tx("enums.role.PARENT"), uniqueId: String(lp.uniqueId), password: (lp.temporaryPassword as string) || null }], lp.phone ? String(lp.phone) : undefined);
       else toast.success(t("common.savedOk"));
     },
   });

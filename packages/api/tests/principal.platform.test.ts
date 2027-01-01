@@ -1,6 +1,7 @@
 import { auth, buildApp, createSchool, getPlatform, notificationsOf, prisma, SchoolFixture } from "./platform.fixtures";
 import request from "supertest";
-import { dashboard as adminDashboard } from "../src/modules/school-admin/reports.service";
+import { dashboard as adminDashboard, attendanceReport as officeAttendance, teacherActivityReport as officeActivity } from "../src/modules/school-admin/reports.service";
+import { schoolDateKey } from "../src/modules/academic-common/dates";
 
 const app = buildApp();
 const P = "/api/v1/principal";
@@ -148,6 +149,23 @@ describe("principal", () => {
       const t2 = ta.body.data.items.find((t: any) => t.teacherId === s.teacher2.id);
       expect(t1).toMatchObject({ attendanceMarked: 6, reportsPending: 1, reportsCompleted: 1, classTeacherOf: "Class 9" });
       expect(t2).toMatchObject({ attendanceMarked: 1, homeworkPosted: 1, inactiveDays: 0 });
+      // O31 / O32: the school office reads the same figures, also when a day is chosen as the end ("to" = today counts today).
+      for (const query of [{}, { to: schoolDateKey() }]) {
+        const mine = (await request(app).get(`${P}/teacher-activity`).query(query).set(auth(s.principal)).expect(200)).body.data.items;
+        // What the office's routes answer with; `to` arrives there as the midnight of that date.
+        const viewer = { id: s.principal.id, tenantId: s.tenantId, role: "ADMIN" };
+        const chosen = "to" in query ? { to: new Date(query.to as string) } : {};
+        const office = (await officeActivity(viewer, chosen)).teachers;
+        expect(office).toHaveLength(mine.length);
+        for (const o of office) {
+          const p = mine.find((x: any) => x.teacherId === o.teacherId);
+          expect(p).toMatchObject({ attendanceSessionsMarked: o.attendanceSessionsMarked, homeworkPosted: o.homeworkPosted, submissionsGraded: o.submissionsGraded, questionsAnswered: o.questionsAnswered, messagesSent: o.messagesSent, reportsCompleted: o.reportsSent });
+        }
+        expect(mine.find((t: any) => t.teacherId === s.teacher2.id).homeworkPosted).toBe(1);
+        const a = (await request(app).get(`${P}/reports/attendance`).query(query).set(auth(s.principal)).expect(200)).body.data;
+        const b = await officeAttendance(viewer, chosen);
+        expect([a.overall.total, a.overall.rate, a.daily.length]).toEqual([b.overall.records, b.overall.attendancePercentage, b.trend.length]);
+      }
 
       const rr = await request(app).get(`${P}/report-requests`).query({ status: "PENDING" }).set(auth(s.principal)).expect(200);
       expect(rr.body.data).toHaveLength(1);

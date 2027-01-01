@@ -181,6 +181,16 @@ export const updateParentSchema = parentInputSchema.omit({ relation: true }).par
   emergencyRelation: emptyToUndef(z.string().trim().max(50)),
 });
 
+/** Before saving a person: loose on purpose, the save itself checks the format. */
+export const peopleCheckSchema = z.object({
+  kind: z.enum(["TEACHER", "STUDENT"]),
+  phone: emptyToUndef(z.string().trim().max(30)),
+  cnic: emptyToUndef(z.string().trim().max(30)),
+  bForm: emptyToUndef(z.string().trim().max(30)),
+  sectionId: emptyToUndef(uuid),
+  exceptId: emptyToUndef(uuid),
+});
+
 // ── Academic structure ──
 
 export const createClassSchema = z.object({

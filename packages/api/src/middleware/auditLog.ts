@@ -77,7 +77,8 @@ export function auditLog(options: AuditLogOptions): RequestHandler {
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 /** Chatty or self-auditing endpoints the generic trail skips. */
 /** Also skipped: previews (nothing is added or changed), an advertisement being shown (counted in that ad's own statistics) and a person switching their own language, theme or sounds. */
-const SKIP = [/\/notifications(\/|$)/, /\/communication\/messages/, /\/auth\//, /\/health/, /\/typing/, /\/(view|click|impression)$/, /(\/|-)preview$/, /\/users\/me\/preferences$/];
+/** … nor requests that only look something up: clash checks, "is this person here already", a chat being read. */
+const SKIP = [/\/notifications(\/|$)/, /\/communication\/messages/, /\/auth\//, /\/health/, /\/typing/, /\/(view|click|impression)$/, /(\/|-)preview$/, /\/(check-clashes|people-check)$/, /\/conversations\/[^/]+\/read$/, /\/users\/me\/preferences$/];
 
 /** True for the endpoints the generic trail leaves out. */
 export const trailSkips = (path: string) => SKIP.some((re) => re.test(path));

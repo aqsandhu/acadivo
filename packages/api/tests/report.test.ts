@@ -37,6 +37,8 @@ describe("Report system — parent request → teacher fills → PDF → parent 
     reqId = res.body.data.id;
     expect(res.body.data).toMatchObject({ status: "PENDING", reportType: "PROGRESS", parentNote: "Please share how Sara is doing in maths", hasPdf: false });
     const notes = await notificationsFor(sc.mathTeacher.id);
+    // LA1: every client opens the teacher's report requests with this, not a chat with the parent.
+    expect(notes.some((n) => (n.data as { kind?: string } | null)?.kind === "REPORT_REQUESTED")).toBe(true);
     const n = notes.find((x) => (x.data as any)?.reportRequestId === reqId);
     expect(n?.title).toBe("Report requested");
     expect(n?.priority).toBe("HIGH");

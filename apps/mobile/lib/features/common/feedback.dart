@@ -347,6 +347,9 @@ Future<bool> showSuccessSheet(
   final r = await showModalBottomSheet<bool>(
     context: context,
     showDragHandle: true,
+    // As high as its words need (a long name, Urdu, big letters), not cut at half the screen.
+    isScrollControlled: true,
+    useSafeArea: true,
     builder: (c) => SuccessSheet(
       title: title,
       message: message,
@@ -392,7 +395,7 @@ class SuccessSheet extends StatelessWidget {
     final t = Theme.of(context);
     return SafeArea(
       top: false,
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Center(child: DrawnTick(size: 72, color: context.area(area).solid)),

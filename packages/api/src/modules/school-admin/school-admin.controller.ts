@@ -28,6 +28,9 @@ const ok = ApiResponse.success.bind(ApiResponse);
 // ── Dashboard ──
 export const getDashboard = asyncHandler(async (req: Request, res: Response) => ok(res, await reports.dashboard(actor(req)), "Dashboard"));
 
+// ── Before saving a person: same phone / B-Form, class full ──
+export const checkPerson = asyncHandler(async (req: Request, res: Response) => ok(res, await people.checkPerson(actor(req), req.body), "Checked"));
+
 // ── Teachers ──
 export const createTeacher = asyncHandler(async (req: Request, res: Response) => ok(res, await people.createTeacher(actor(req), req.body), "Teacher created", 201));
 export const listTeachers = asyncHandler(async (req: Request, res: Response) => {

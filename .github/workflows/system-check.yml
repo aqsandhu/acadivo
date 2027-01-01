@@ -187,7 +187,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        file: [account, super, principal, office, teacher, student, parent, van, campus, alumni, cash]
+        file: [account, super, principal, office, school, teacher, student, parent, van, campus, alumni, cash]
         lang: [en]
         include:
           - { file: teacher, lang: ur }

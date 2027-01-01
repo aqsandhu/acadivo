@@ -10,7 +10,7 @@ import { ApiError } from "../../utils/ApiError";
 import { generateUniqueId } from "../../utils/idGenerator";
 import { audit } from "../auth/auth.audit";
 import { sendSms } from "../auth/auth.messaging";
-import { NO_PASSWORD } from "../auth/auth.service";
+import { initialCredentials } from "../auth/initialCredentials";
 import { revokeAllForUser } from "../auth/token.service";
 import { maskCnic, normalizePkPhone, protectCnic } from "../auth/identity.utils";
 import { disconnectUser, removeUsersFromRoom, rooms } from "../../realtime";
@@ -152,6 +152,8 @@ export async function createDriver(actor: TActor, input: DriverInput) {
   }
   await assertDriverPhoneFree(school.id, phone);
   const { cnic, cnicHash } = protectCnic(input.cnic);
+  // Normally no password yet: the driver makes one at first login with the code texted to this phone.
+  const { fields, temporaryPassword } = await initialCredentials();
   const user = await prisma.$transaction(async (tx) => {
     const uniqueId = await generateUniqueId(tx, { role: "DRIVER", tenantId: school.id, schoolCode: school.code });
     const u = await tx.user.create({
@@ -165,9 +167,7 @@ export async function createDriver(actor: TActor, input: DriverInput) {
         phone,
         cnic,
         cnicHash,
-        // No password yet: the driver sets one at first login with the code texted to this phone.
-        passwordHash: NO_PASSWORD,
-        passwordSetupRequired: true,
+        ...fields,
         createdBy: actor.userId,
       },
     });
@@ -185,9 +185,9 @@ export async function createDriver(actor: TActor, input: DriverInput) {
   });
   await audit({ tenantId: school.id, userId: actor.userId, action: AuditAction.CREATE, entityType: "Driver", entityId: user.id, event: "DRIVER_CREATED", severity: AuditSeverity.MEDIUM, meta: { uniqueId: user.uniqueId } });
   if (input.sendWelcomeSms !== false) {
-    await sendSms(phone, `Welcome to Acadivo, ${school.name}. Your driver ID is ${user.uniqueId}. Open the Acadivo app, choose "First time here?", enter ${user.uniqueId} and set your password with the code we text you.`).catch(() => false);
+    await sendSms(phone, `Welcome to Acadivo, ${school.name}. Your driver ID is ${user.uniqueId}. ${temporaryPassword ? "Log in with this ID and the password given by your school." : `Open the Acadivo app, choose "First time here?", enter ${user.uniqueId} and set your password with the code we text you.`}`).catch(() => false);
   }
-  return getDriver(actor, user.id);
+  return { ...(await getDriver(actor, user.id)), temporaryPassword };
 }
 
 export async function updateDriver(actor: TActor, id: string, input: Partial<DriverInput>) {

@@ -559,6 +559,10 @@ export const NOTIFICATION_TEMPLATES = {
     (p) => ({ title: `New message from ${s(p.sender)}`.trim(), body: s(p.preview) }),
     (p) => ({ title: `${s(p.sender)} کا نیا پیغام`.trim(), body: s(p.preview) })
   ),
+  "message.deleted": t(
+    (p) => ({ title: `Message from ${s(p.sender)}`.trim(), body: "This message was deleted" }),
+    (p) => ({ title: `${s(p.sender)} کا پیغام`.trim(), body: "یہ پیغام حذف کر دیا گیا" })
+  ),
 
   // ═══ AI review and safeguarding ═══
   "ai.safeguarding": t(

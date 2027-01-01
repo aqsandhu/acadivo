@@ -381,6 +381,7 @@ export const cash = {
     mobileHint: ["The sign-in code goes to this number.", "سائن اِن کوڈ اسی نمبر پر جاتا ہے۔"],
     tempLabel: ["Temporary password", "عارضی پاس ورڈ"],
     tempHint: ["Leave empty and the cashier sets a password with an SMS code. A password typed here needs 8 characters with a capital letter, a small letter and a number, and must be replaced at the first sign-in.", "خالی چھوڑیں تو کیشیئر ایس ایم ایس کوڈ سے اپنا پاس ورڈ بنائے گا۔ یہاں لکھے پاس ورڈ میں 8 حروف ہوں جن میں ایک بڑا اور ایک چھوٹا انگریزی حرف اور ایک ہندسہ ہو، اور یہ پہلے سائن اِن پر بدلنا ہوگا۔"],
+    tempHintNoSms: ["Leave empty and you get a temporary password to hand over. A password typed here needs 8 characters with a capital letter, a small letter and a number, and must be replaced at the first sign-in.", "خالی چھوڑیں تو آپ کو دینے کے لیے ایک عارضی پاس ورڈ ملے گا۔ یہاں لکھے پاس ورڈ میں 8 حروف ہوں جن میں ایک بڑا اور ایک چھوٹا انگریزی حرف اور ایک ہندسہ ہو، اور یہ پہلے سائن اِن پر بدلنا ہوگا۔"],
     tempHintPlatform: ["At least 8 characters, with a capital letter, a small letter and a number. It must be replaced at the first sign-in.", "کم از کم 8 حروف، جن میں ایک بڑا اور ایک چھوٹا انگریزی حرف اور ایک ہندسہ ہو۔ پہلے سائن اِن پر اسے بدلنا ہوگا۔"],
     required: ["This is needed.", "یہ ضروری ہے۔"],
     badPhone: ["Write a mobile number like 03001234567.", "موبائل نمبر اس طرح لکھیں: 03001234567"],

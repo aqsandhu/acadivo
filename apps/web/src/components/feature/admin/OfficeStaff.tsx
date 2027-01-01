@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toaster";
+import { useSmsAvailable } from "@/lib/hooks/sms";
 
 export function OfficeStaff() {
   const { t } = useI18n();
@@ -164,6 +165,7 @@ export function OfficeStaff() {
 function StaffForm({ person, onClose, onCreated }: { person: Rec | null; onClose: () => void; onCreated: (items: Credential[], phone?: string) => void }) {
   const { t, tx } = useI18n();
   const toast = useToast();
+  const sms = useSmsAvailable();
   const ad = (person?.admin ?? {}) as Rec;
   const { form, set, setForm } = useForm({
     ...personInitial(person),
@@ -182,7 +184,7 @@ function StaffForm({ person, onClose, onCreated }: { person: Rec | null; onClose
       onSuccess: ({ data }) => {
         invalidate(E.schoolAdmin.staff, E.schoolAdmin.dashboard);
         onClose();
-        if (!person && data?.uniqueId) onCreated([{ label: `${tx("enums.role.ADMIN")} — ${fullName(data)}`, uniqueId: String(data.uniqueId), password: form.password || null }], form.phone);
+        if (!person && data?.uniqueId) onCreated([{ label: `${tx("enums.role.ADMIN")} — ${fullName(data)}`, uniqueId: String(data.uniqueId), password: form.password || (data.temporaryPassword as string) || null }], form.phone);
         else toast.success(t("common.savedOk"));
       },
     }
@@ -201,7 +203,7 @@ function StaffForm({ person, onClose, onCreated }: { person: Rec | null; onClose
             <DateField value={form.joiningDate} onChange={set("joiningDate")} />
           </Field>
         </FormGrid>
-        {!person && (
+        {!person && sms && (
           <label className="flex items-center gap-3 text-sm font-medium">
             <Checkbox checked={Boolean(form.sendWelcomeSms)} onChange={(e) => setForm((p) => ({ ...p, sendWelcomeSms: e.target.checked }))} /> {t("school.people.sendWelcomeSms")}
           </label>

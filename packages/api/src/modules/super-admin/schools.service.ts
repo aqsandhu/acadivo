@@ -181,7 +181,7 @@ async function sendWelcome(user: { email: string | null; phone: string; firstNam
     const email = require("../../utils/email");
     const url = `${process.env.WEB_URL || "http://localhost:3000"}/login`;
     if (user.email && typeof email.sendWelcomeEmailToUser === "function") {
-      await email.sendWelcomeEmailToUser(user.email, `${user.firstName} ${user.lastName}`, user.role, url);
+      await email.sendWelcomeEmailToUser(user.email, `${user.firstName} ${user.lastName}`, user.role, url, user.uniqueId);
     }
   } catch (err: any) {
     logger.warn(`[onboard] welcome email failed: ${err?.message}`);

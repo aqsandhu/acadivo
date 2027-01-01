@@ -11,16 +11,16 @@
 import { AuditAction, AuditSeverity, ParentRelation, Prisma, UserRole } from "@prisma/client";
 import { prisma } from "../../config/database";
 import { ApiError } from "../../utils/ApiError";
-import { hashPassword } from "../../utils/password";
 import { generateUniqueId, parentIdFromStudentId, parseUniqueId, normalizeUniqueId } from "../../utils/idGenerator";
 import { audit } from "../auth/auth.audit";
 import { sendSms } from "../auth/auth.messaging";
-import { NO_PASSWORD } from "../auth/auth.service";
+import { initialCredentials } from "../auth/initialCredentials";
 import { revokeAllForUser } from "../auth/token.service";
 import { cnicLookupHash, maskCnic, maskPhone, normalizePkPhone, protectCnic, revealCnic } from "../auth/identity.utils";
 import { sendNotification } from "./notify.adapter";
 import { tpl } from "../../i18n/notificationTemplates";
 import type { ListQuery } from "./school-admin.validator";
+import { ON_ROLL } from "../../lib/onRoll";
 
 type Tx = Prisma.TransactionClient;
 
@@ -71,13 +71,6 @@ async function assertEmailFree(db: Tx | typeof prisma, tenantId: string, email: 
     select: { id: true },
   });
   if (clash) throw ApiError.conflict("This email is already used by another account in your school", "EMAIL_EXISTS");
-}
-
-async function credentialFields(password: string | undefined) {
-  return password
-    ? // A password the school chose is temporary: the user must replace it at first sign-in.
-      { passwordHash: await hashPassword(password), passwordSetupRequired: false, mustChangePassword: true }
-    : { passwordHash: NO_PASSWORD, passwordSetupRequired: true, mustChangePassword: false };
 }
 
 function userCreateData(
@@ -219,6 +212,8 @@ function firstLoginHint(uniqueId: string) {
   return `Open the Acadivo app or website, choose "First time here?", enter ${uniqueId} and set your password with the code we text you.`;
 }
 
+const GIVEN_PASSWORD_HINT = "Log in with this ID and the password given by your school.";
+
 async function loadUserInTenant(tenantId: string, id: string, role?: UserRole | UserRole[]) {
   const user = await prisma.user.findFirst({
     where: { id, tenantId, ...(role ? { role: Array.isArray(role) ? { in: role } : role } : {}) },
@@ -275,6 +270,68 @@ export async function getUserForAction(actor: Actor, userId: string) {
 }
 
 // ────────────────────────────────────────────────
+// "Are you sure?" checks before a person is saved
+// ────────────────────────────────────────────────
+
+export interface PeopleCheckInput {
+  kind: "TEACHER" | "STUDENT";
+  phone?: string;
+  cnic?: string;
+  bForm?: string;
+  sectionId?: string;
+  /** The person being edited (never compared with themselves). */
+  exceptId?: string;
+}
+
+export type PeopleWarning =
+  | { code: "SAME_PHONE" | "SAME_CNIC" | "SAME_BFORM"; person: { id: string; uniqueId: string; fullName: string; isActive: boolean } }
+  | { code: "SECTION_FULL" | "CLASS_FULL"; className: string; sectionName: string | null; count: number; capacity: number };
+
+/**
+ * What the office should know before saving: the same person may already be there (a second teacher
+ * with this mobile number, a second student with this B-Form number), or the class is full. These are
+ * warnings, not rules: two teachers can share a phone and a school may squeeze in one more child, so
+ * the save itself never refuses them.
+ */
+export async function checkPerson(actor: Actor, input: PeopleCheckInput): Promise<{ warnings: PeopleWarning[] }> {
+  const { tenantId } = actor;
+  const warnings: PeopleWarning[] = [];
+  const same = async (code: "SAME_PHONE" | "SAME_CNIC" | "SAME_BFORM", where: Prisma.UserWhereInput) => {
+    const u = await prisma.user.findFirst({
+      where: { tenantId, role: input.kind, ...where, ...(input.exceptId ? { NOT: { id: input.exceptId } } : {}) },
+      select: { id: true, uniqueId: true, firstName: true, lastName: true, isActive: true },
+      orderBy: [{ isActive: "desc" }, { createdAt: "asc" }],
+    });
+    if (u) warnings.push({ code, person: { id: u.id, uniqueId: u.uniqueId, fullName: `${u.firstName} ${u.lastName}`.trim(), isActive: u.isActive } });
+  };
+  // A student's phone is usually the parent's, shared by brothers and sisters: only teachers are compared.
+  const phone = input.kind === "TEACHER" ? normalizePkPhone(input.phone) : null;
+  if (phone) await same("SAME_PHONE", { phone });
+  const number = input.kind === "STUDENT" ? (input.bForm ?? input.cnic) : input.cnic;
+  const hash = number ? cnicLookupHash(number) : null;
+  if (hash) await same(input.kind === "STUDENT" ? "SAME_BFORM" : "SAME_CNIC", { cnicHash: hash });
+
+  if (input.kind === "STUDENT" && input.sectionId) {
+    const section = await prisma.section.findFirst({
+      where: { id: input.sectionId, tenantId },
+      select: { id: true, name: true, capacity: true, classId: true, class: { select: { name: true, capacity: true, sections: { where: { isDeleted: false }, select: { capacity: true } } } } },
+    });
+    const now = input.exceptId ? await prisma.student.findFirst({ where: { userId: input.exceptId, tenantId }, select: { sectionId: true, classId: true } }) : null;
+    if (section && now?.sectionId !== section.id) {
+      const [inSection, inClass] = await Promise.all([
+        prisma.student.count({ where: { tenantId, sectionId: section.id, ...ON_ROLL } }),
+        prisma.student.count({ where: { tenantId, classId: section.classId, ...ON_ROLL } }),
+      ]);
+      // A class is made with one number that every section starts with, so the class holds at least what its sections hold together.
+      const classRoom = Math.max(section.class.capacity, section.class.sections.reduce((n, s) => n + s.capacity, 0));
+      if (inSection >= section.capacity) warnings.push({ code: "SECTION_FULL", className: section.class.name, sectionName: section.name, count: inSection, capacity: section.capacity });
+      else if (now?.classId !== section.classId && inClass >= classRoom) warnings.push({ code: "CLASS_FULL", className: section.class.name, sectionName: null, count: inClass, capacity: classRoom });
+    }
+  }
+  return { warnings };
+}
+
+// ────────────────────────────────────────────────
 // Teachers
 // ────────────────────────────────────────────────
 
@@ -317,7 +374,7 @@ export async function createTeacher(actor: Actor, input: TeacherInput) {
   }
   const phone = requirePhone(input.phone);
   await assertEmailFree(prisma, school.id, input.email);
-  const creds = await credentialFields(input.password);
+  const { fields: creds, temporaryPassword } = await initialCredentials(input.password);
 
   const created = await prisma.$transaction(async (tx) => {
     const uniqueId = await generateUniqueId(tx, { role: "TEACHER", tenantId: school.id, schoolCode: school.code });
@@ -341,9 +398,10 @@ export async function createTeacher(actor: Actor, input: TeacherInput) {
 
   await audit({ tenantId: school.id, userId: actor.id, action: AuditAction.CREATE, entityType: "Teacher", entityId: created.id, event: "TEACHER_CREATED", meta: { uniqueId: created.uniqueId } });
   if (input.sendWelcomeSms !== false) {
-    await welcomeSms(phone, `Welcome to Acadivo, ${school.name}. Your teacher ID is ${created.uniqueId}. ${creds.passwordSetupRequired ? firstLoginHint(created.uniqueId) : "Log in with this ID and the password given by your school."}`);
+    await welcomeSms(phone, `Welcome to Acadivo, ${school.name}. Your teacher ID is ${created.uniqueId}. ${creds.passwordSetupRequired ? firstLoginHint(created.uniqueId) : GIVEN_PASSWORD_HINT}`);
   }
-  return getTeacher(actor, created.id);
+  // Shown once: only when this server cannot text a code (see initialCredentials).
+  return { ...(await getTeacher(actor, created.id)), temporaryPassword };
 }
 
 export async function listTeachers(actor: Actor, q: ListQuery) {
@@ -410,7 +468,7 @@ export async function createStaff(actor: Actor, input: StaffInput) {
   const school = await getSchool(actor.tenantId);
   const phone = requirePhone(input.phone);
   await assertEmailFree(prisma, school.id, input.email);
-  const creds = await credentialFields(input.password);
+  const { fields: creds, temporaryPassword } = await initialCredentials(input.password);
   const user = await prisma.$transaction(async (tx) => {
     const uniqueId = await generateUniqueId(tx, { role: "ADMIN", tenantId: school.id, schoolCode: school.code });
     const u = await tx.user.create({ data: userCreateData(school.id, "ADMIN", uniqueId, input, phone, creds, actor.id) });
@@ -421,9 +479,9 @@ export async function createStaff(actor: Actor, input: StaffInput) {
   });
   await audit({ tenantId: school.id, userId: actor.id, action: AuditAction.CREATE, entityType: "SchoolAdmin", entityId: user.id, event: "ADMIN_CREATED", severity: AuditSeverity.MEDIUM, meta: { uniqueId: user.uniqueId } });
   if (input.sendWelcomeSms !== false) {
-    await welcomeSms(phone, `Welcome to Acadivo, ${school.name}. Your administration ID is ${user.uniqueId}. ${creds.passwordSetupRequired ? firstLoginHint(user.uniqueId) : ""}`.trim());
+    await welcomeSms(phone, `Welcome to Acadivo, ${school.name}. Your administration ID is ${user.uniqueId}. ${creds.passwordSetupRequired ? firstLoginHint(user.uniqueId) : GIVEN_PASSWORD_HINT}`);
   }
-  return getStaff(actor, user.id);
+  return { ...(await getStaff(actor, user.id)), temporaryPassword };
 }
 
 export async function listStaff(actor: Actor, q: ListQuery) {
@@ -520,7 +578,8 @@ async function createParentAccount(
   actor: Actor,
   school: { id: string; code: string },
   input: ParentInput,
-  preferredUniqueId: string | null
+  preferredUniqueId: string | null,
+  password?: string
 ) {
   const phone = requirePhone(input.phone);
   await assertEmailFree(tx, school.id, input.email);
@@ -530,13 +589,12 @@ async function createParentAccount(
     if (taken.length) uniqueId = null;
   }
   if (!uniqueId) uniqueId = await generateUniqueId(tx, { role: "PARENT", tenantId: school.id, schoolCode: school.code });
-  const user = await tx.user.create({
-    data: userCreateData(school.id, "PARENT", uniqueId, input, phone, await credentialFields(undefined), actor.id),
-  });
+  const { fields, temporaryPassword } = await initialCredentials(password);
+  const user = await tx.user.create({ data: userCreateData(school.id, "PARENT", uniqueId, input, phone, fields, actor.id) });
   await tx.parent.create({
     data: { userId: user.id, tenantId: school.id, occupation: input.occupation ?? null, createdBy: actor.id },
   });
-  return { id: user.id, uniqueId: user.uniqueId, phone };
+  return { id: user.id, uniqueId: user.uniqueId, phone, temporaryPassword, passwordSetupRequired: fields.passwordSetupRequired };
 }
 
 async function linkStudentParent(tx: Tx, actor: Actor, studentId: string, parentId: string, relation: ParentRelation, isPrimary: boolean) {
@@ -616,11 +674,11 @@ export async function createStudent(actor: Actor, input: StudentInput) {
     const clash = await prisma.student.findFirst({ where: { tenantId: school.id, rollNumber: input.rollNumber }, select: { userId: true } });
     if (clash) throw ApiError.conflict("This roll number is already used in your school", "ROLL_NUMBER_EXISTS");
   }
-  const studentCreds = await credentialFields(input.password);
+  const { fields: studentCreds, temporaryPassword } = await initialCredentials(input.password);
 
   const result = await prisma.$transaction(async (tx) => {
     // 1. Resolve parent (existing sibling account or new)
-    let parent: { id: string; uniqueId: string; phone?: string } | null = null;
+    let parent: { id: string; uniqueId: string; phone?: string; temporaryPassword?: string | null; passwordSetupRequired?: boolean } | null = null;
     let parentIsNew = false;
     if (input.existingParentId) {
       parent = await findExistingParent(tx, school.id, { ref: input.existingParentId });
@@ -682,7 +740,7 @@ export async function createStudent(actor: Actor, input: StudentInput) {
     const parentUser = await prisma.user.findFirst({ where: { id: result.parent.id }, select: { phone: true, passwordSetupRequired: true } });
     const phone = normalizePkPhone(parentUser?.phone);
     if (result.parentIsNew) {
-      await welcomeSms(phone, `${school.name}: ${childName} has been registered on Acadivo. Student ID: ${result.user.uniqueId}. Your parent ID: ${result.parent.uniqueId}. ${firstLoginHint(result.parent.uniqueId)}`);
+      await welcomeSms(phone, `${school.name}: ${childName} has been registered on Acadivo. Student ID: ${result.user.uniqueId}. Your parent ID: ${result.parent.uniqueId}. ${result.parent.passwordSetupRequired ? firstLoginHint(result.parent.uniqueId) : GIVEN_PASSWORD_HINT}`);
     } else {
       await welcomeSms(phone, `${school.name}: ${childName} (ID ${result.user.uniqueId}) has been added to your Acadivo account. Log in with your parent ID ${result.parent.uniqueId} to see all your children.`);
     }
@@ -706,6 +764,9 @@ export async function createStudent(actor: Actor, input: StudentInput) {
       parentId: result.parent.uniqueId,
       parentIsNew: result.parentIsNew,
       passwordSetupRequired: studentCreds.passwordSetupRequired,
+      // Shown once: only when this server cannot text a code (see initialCredentials).
+      studentPassword: temporaryPassword,
+      parentPassword: result.parent.temporaryPassword ?? null,
     },
   };
 }
@@ -762,12 +823,13 @@ export async function updateStudent(actor: Actor, id: string, input: Partial<Stu
 export async function linkParent(
   actor: Actor,
   studentId: string,
-  input: { existingParentId?: string; phone?: string; cnic?: string; parent?: ParentInput; relation?: ParentRelation; isPrimary?: boolean }
+  input: { existingParentId?: string; phone?: string; cnic?: string; parent?: ParentInput; relation?: ParentRelation; isPrimary?: boolean },
+  password?: string
 ) {
   const student = await getStudent(actor, studentId);
   const school = await getSchool(actor.tenantId);
   const res = await prisma.$transaction(async (tx) => {
-    let parent: { id: string; uniqueId: string } | null = null;
+    let parent: { id: string; uniqueId: string; temporaryPassword?: string | null; passwordSetupRequired?: boolean } | null = null;
     let isNew = false;
     if (input.existingParentId || input.phone || input.cnic) {
       parent = await findExistingParent(tx, school.id, { ref: input.existingParentId, phone: input.phone, cnic: input.cnic });
@@ -777,7 +839,7 @@ export async function linkParent(
       parent = await findExistingParent(tx, school.id, { cnic: input.parent.cnic, phone: input.parent.phone });
       if (!parent) {
         const preferred = student.parents.length === 0 ? parentIdFromStudentId(student.uniqueId) : null;
-        parent = await createParentAccount(tx, actor, school, input.parent, preferred);
+        parent = await createParentAccount(tx, actor, school, input.parent, preferred, password);
         isNew = true;
       }
     }
@@ -799,9 +861,9 @@ export async function linkParent(
     });
   } else {
     const p = await prisma.user.findFirst({ where: { id: res.parent.id }, select: { phone: true } });
-    await welcomeSms(normalizePkPhone(p?.phone), `${school.name}: you have been added as a parent of ${student.fullName} on Acadivo. Your parent ID: ${res.parent.uniqueId}. ${firstLoginHint(res.parent.uniqueId)}`);
+    await welcomeSms(normalizePkPhone(p?.phone), `${school.name}: you have been added as a parent of ${student.fullName} on Acadivo. Your parent ID: ${res.parent.uniqueId}. ${res.parent.passwordSetupRequired ? firstLoginHint(res.parent.uniqueId) : GIVEN_PASSWORD_HINT}`);
   }
-  return { ...(await getStudent(actor, studentId)), linkedParent: { ...res.parent, isNew: res.isNew } };
+  return { ...(await getStudent(actor, studentId)), linkedParent: { id: res.parent.id, uniqueId: res.parent.uniqueId, temporaryPassword: res.parent.temporaryPassword ?? null, isNew: res.isNew } };
 }
 
 export async function unlinkParent(actor: Actor, studentId: string, parentId: string) {
@@ -865,11 +927,8 @@ export async function createParent(actor: Actor, input: ParentInput & { studentI
   if (existing) {
     throw ApiError.conflict(`A parent account with this phone/CNIC already exists (${existing.uniqueId}). Link it to the student instead.`, "PARENT_EXISTS");
   }
-  const res = await linkParent(actor, student.id, { parent: input, relation: input.relation, isPrimary: student.parents.length === 0 });
-  if (input.password) {
-    await prisma.user.update({ where: { id: res.linkedParent.id }, data: { passwordHash: await hashPassword(input.password), passwordSetupRequired: false, mustChangePassword: true } });
-  }
-  return getParent(actor, res.linkedParent.id);
+  const res = await linkParent(actor, student.id, { parent: input, relation: input.relation, isPrimary: student.parents.length === 0 }, input.password);
+  return { ...(await getParent(actor, res.linkedParent.id)), temporaryPassword: res.linkedParent.temporaryPassword };
 }
 
 export async function listParents(actor: Actor, q: ListQuery) {

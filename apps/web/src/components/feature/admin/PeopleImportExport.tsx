@@ -84,7 +84,7 @@ export function PeopleImport({ entity }: { entity: PeopleEntity }) {
 }
 
 function ImportModal({ entity, onClose }: { entity: PeopleEntity; onClose: () => void }) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const f = useFormat();
   const toast = useToast();
   const [file, setFile] = useState<File | null>(null);
@@ -107,6 +107,22 @@ function ImportModal({ entity, onClose }: { entity: PeopleEntity; onClose: () =>
   );
   const errors = asList<Rec>(result?.errors);
   const created = asList<Rec>(result?.created);
+  // A site without SMS: every new person has a temporary password, shown (and downloadable) only now.
+  const withPasswords = created.some((c) => c.temporaryPassword || c.parentPassword);
+  const downloadPasswords = () => {
+    const cell = (v: unknown) => `"${String(v ?? "").replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
+    const lines = created.flatMap((c) => [
+      ...(c.temporaryPassword ? [[c.name, c.uniqueId, c.temporaryPassword]] : []),
+      ...(c.parentPassword ? [[`${tx("enums.role.PARENT")} · ${String(c.name)}`, c.parentId, c.parentPassword]] : []),
+    ]);
+    const csv = [[t("common.name"), t("school.io.loginId"), t("auth.password")], ...lines].map((r) => r.map(cell).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${entity}-logins-${todayISODate()}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
   return (
     <Modal
       open
@@ -144,13 +160,23 @@ function ImportModal({ entity, onClose }: { entity: PeopleEntity; onClose: () =>
             <p className="font-semibold">
               {t("school.io.summary", { ok: f.number(Number(result.imported ?? 0)), total: f.number(Number(result.totalRows ?? 0)), failed: f.number(Number(result.failed ?? 0)) })}
             </p>
+            {withPasswords && (
+              <div className="space-y-2 rounded-xl bg-warning/10 px-3 py-2.5" data-testid="import-passwords">
+                <p>{t("school.io.passwordsHint")}</p>
+                <Button size="sm" onClick={downloadPasswords}>
+                  <Download /> {t("school.io.passwordsDownload")}
+                </Button>
+              </div>
+            )}
             {created.length > 0 && (
               <ul className="max-h-40 space-y-0.5 overflow-y-auto text-xs">
                 {created.map((c, i) => (
                   <li key={i} className="flex flex-wrap gap-x-2">
                     <span>{String(c.name ?? "")}</span>
                     <span className="font-mono ltr-nums text-primary">{String(c.uniqueId ?? "")}</span>
+                    {c.temporaryPassword ? <span className="font-mono ltr-nums">{String(c.temporaryPassword)}</span> : null}
                     {c.parentId ? <span className="font-mono ltr-nums text-muted-foreground">{String(c.parentId)}</span> : null}
+                    {c.parentPassword ? <span className="font-mono ltr-nums text-muted-foreground">{String(c.parentPassword)}</span> : null}
                   </li>
                 ))}
               </ul>

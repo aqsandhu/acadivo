@@ -298,7 +298,7 @@ void cashTests() {
       expect(await t.toast(), tr('Reminders sent'));
     });
 
-    await step(t, r, 'Unpaid fees > Take fee (a late bill, all of it in cash)', '"Take fee" on a late family opens the bills of the student with "… days late"; the whole amount is taken in cash; the family leaves the unpaid list and the drawer holds that much more', () async {
+    await step(t, r, 'Unpaid fees > Take fee (a late bill, all of it in cash)', '"Take fee" on a late family opens the bills of the student with "… days late"; the whole amount is taken in cash; its receipt is printed from the same page (PDF); the family leaves the unpaid list and the drawer holds that much more', () async {
       final noor = (await serverRows(_cashier, ApiConstants.feeDefaulters)).firstWhere((d) => d['uniqueId'] == _noor);
       final due = noor['amountDue'] as num;
       final cash = await _inDrawer(_cashier);
@@ -313,6 +313,12 @@ void cashTests() {
       await t.confirmYes();
       await t.waitFor(find.byKey(const Key('counter-done-amount')), seconds: 30);
       expect(t.textOf('counter-done-amount'), rs(bill['balance'] as num));
+      if (needsViewer == null) {
+        await usePhoneParts(t);
+        await t.scrollTo(find.byKey(const Key('counter-print')));
+        await t.tapKey('counter-print', after: 300);
+        expect(await savedPdf(t), greaterThan(1500), reason: 'the receipt right after the payment');
+      }
       expect(await _inDrawer(_cashier), cash + (bill['balance'] as num));
       expect((await serverRows(_cashier, ApiConstants.feeDefaulters)).any((d) => d['uniqueId'] == _noor && (d['amountDue'] as num) >= due), isFalse, reason: 'the family owes less or is off the list');
     });
@@ -367,7 +373,7 @@ void cashTests() {
       expect(find.byKey(Key('reversal-approve-${asked.first['id']}')), findsNothing, reason: 'a cashier cannot decide the own request');
     });
 
-    await step(t, r, 'Canteen and library > Canteen top-up', 'searches the student; the sheet shows the wallet; empty is refused; the quick chip +200 fills the amount; saved in cash: the wallet on the server has Rs 200 more and so has the drawer', () async {
+    await step(t, r, 'Canteen and library > Canteen top-up', 'searches the student; the sheet shows the wallet; empty is refused; the quick chip +200 fills the amount; saved in cash: the wallet on the server has Rs 200 more and so has the drawer; Rs 50 more by Easypaisa needs its number and leaves the drawer as it is', () async {
       final before = await _wallet(_eman);
       final cash = await _inDrawer(_cashier);
       final s = await _student(_eman);
@@ -387,6 +393,22 @@ void cashTests() {
       expect(await _wallet(_eman), before + 200);
       expect(await _inDrawer(_cashier), cash + 200);
       expect(jsonHas(await serverGet('PRT-LHR001-0002', ApiConstants.canteenWallet('${s['studentId']}')), '${before + 200}'), isTrue, reason: 'the parent sees the new balance');
+      // The same by a mobile wallet: it needs its number and puts nothing in the drawer.
+      await t.wait(600);
+      await t.tapKey('wallet-${s['studentId']}');
+      await t.waitFor(find.byKey(const Key('topup-amount')));
+      await t.typeKey('topup-amount', '50');
+      await t.hideKeyboard();
+      await t.tapKey('pay-method-EASYPAYSA');
+      await t.tapKey('topup-save');
+      await t.waitText(tr('Enter the transaction or slip number of this payment.'));
+      await t.typeKey('topup-reference', 'EP-E2E-$stamp');
+      await t.hideKeyboard();
+      await t.tapKey('topup-save', after: 1500);
+      await t.waitFor(find.byKey(const Key('success-title')));
+      await t.tapKey('success-done');
+      expect(await _wallet(_eman), before + 250);
+      expect(await _inDrawer(_cashier), cash + 200);
     });
 
     await step(t, r, 'Canteen and library > Library fines > Take fine', 'a late book was returned at the library desk (done as the librarian): its fine is listed here; "Take fine" asks, then the fine is paid, leaves the list and the cash is in the drawer', () async {
@@ -431,7 +453,7 @@ void cashTests() {
       note('after cash in: "${t.textOf('success-title')}"');
       await t.tapKey('success-done');
       expect(await _inDrawer(_cashier), cash + 150);
-      await t.waitFor(find.byKey(const Key('drawer-expected')));
+      await t.scrollTo(find.byKey(const Key('drawer-expected')), by: 300);
       await t.loaded();
       expect(t.textOf('drawer-expected'), rs(cash + 150));
     });
@@ -572,8 +594,8 @@ void cashTests() {
       expect(t.sees(rs(totals['nonCash'] as num)), isTrue);
       for (final words in ['How it was paid', 'Who received it', 'Receipts']) {
         await t.scrollTo(label(tr(words)));
+        if (words == 'Who received it') expect(t.sees('Asad Mehmood'), isTrue, reason: 'the cashier is named under "Who received it"');
       }
-      expect(t.sees('Asad Mehmood'), isTrue, reason: 'the cashier is named under "Who received it"');
       await t.scrollTo(find.byKey(const Key('day-yesterday')), by: 300);
       await t.tapKey('day-yesterday');
       await t.waitText(tr('No money was received on this day.'));
@@ -960,7 +982,7 @@ void cashTests() {
       await t.tapKey('success-done');
       cash -= 5000;
       expect(await _inDrawer(_superCashier), cash);
-      await t.waitFor(find.byKey(const Key('drawer-expected')));
+      await t.loaded();
       await t.scrollTo(find.byKey(const Key('drawer-close')));
       await t.tapKey('drawer-close');
       await t.waitFor(find.byKey(const Key('count-total')));

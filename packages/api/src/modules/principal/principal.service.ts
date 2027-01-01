@@ -19,6 +19,7 @@ import type { Audience } from "./principal.validator";
 import { schoolDayStart, schoolYearMonth, todayDateOnly } from "../academic-common/dates";
 import { schoolDayInfo } from "../academic-common/school-day";
 import { ON_ROLL } from "../../lib/onRoll";
+import { reportRange, schoolDayRange, teacherActivityReport } from "../school-admin/reports.service";
 
 export interface Actor {
   userId: string;
@@ -444,11 +445,12 @@ function rate(counts: Partial<Record<AttendanceStatus, number>>) {
 
 export async function attendanceReport(actor: Actor, q: { from?: Date; to?: Date; classId?: string; sectionId?: string }) {
   const tenantId = actor.tenantId;
-  const to = startOfDay(q.to); // whole school day, defaults to today (school time zone)
-  const from = startOfDay(q.from ?? new Date(to.getTime() - 29 * DAY));
+  // The same period as the school office's attendance report: the two must show the same percentage.
+  const { from, to } = reportRange(q);
+  const days = schoolDayRange(from, to);
   const where: Prisma.AttendanceWhereInput = {
     tenantId,
-    date: { gte: from, lt: new Date(to.getTime() + DAY) },
+    date: { gte: days.from, lte: days.to },
     ...(q.classId ? { classId: q.classId } : {}),
     ...(q.sectionId ? { sectionId: q.sectionId } : {}),
   };
@@ -759,9 +761,11 @@ export async function remindDefaulters(
 
 export async function teacherActivity(actor: Actor, q: { from?: Date; to?: Date }) {
   const tenantId = actor.tenantId;
-  const to = q.to ?? new Date();
-  const from = q.from ?? new Date(to.getTime() - 30 * DAY);
+  // The figures both offices show come from one place; the principal's list adds marks, open questions and a score.
+  const office = await teacherActivityReport({ id: actor.userId, tenantId, role: actor.role }, q);
+  const { from, to } = office.range;
   const range = { gte: from, lte: to };
+  const shared = new Map(office.teachers.map((t) => [t.teacherId, t]));
 
   const teachers = await prisma.teacher.findMany({
     where: { tenantId, user: { isActive: true } },
@@ -775,43 +779,30 @@ export async function teacherActivity(actor: Actor, q: { from?: Date; to?: Date 
   const ids = teachers.map((t) => t.userId);
   if (!ids.length) return { range: { from, to }, items: [] };
 
-  const [att, hw, marks, msgs, answered, openQ, rrDone, rrPending, graded] = await Promise.all([
-    prisma.attendance.groupBy({ by: ["markedBy"], where: { tenantId, markedBy: { in: ids }, createdAt: range }, _count: { _all: true } }),
-    prisma.homework.groupBy({ by: ["teacherId"], where: { tenantId, teacherId: { in: ids }, createdAt: range }, _count: { _all: true } }),
+  const [marks, openQ] = await Promise.all([
     prisma.mark.groupBy({ by: ["teacherId"], where: { tenantId, teacherId: { in: ids }, createdAt: range }, _count: { _all: true } }),
-    prisma.message.groupBy({ by: ["senderId"], where: { tenantId, senderId: { in: ids }, createdAt: range, isDeleted: false }, _count: { _all: true } }),
-    prisma.question.groupBy({ by: ["teacherId"], where: { tenantId, teacherId: { in: ids }, answeredAt: range }, _count: { _all: true } }),
     prisma.question.groupBy({ by: ["teacherId"], where: { tenantId, teacherId: { in: ids }, answeredAt: null }, _count: { _all: true } }),
-    prisma.reportRequest.groupBy({ by: ["teacherId"], where: { tenantId, teacherId: { in: ids }, status: "COMPLETED", completedAt: range }, _count: { _all: true } }),
-    prisma.reportRequest.groupBy({ by: ["teacherId"], where: { tenantId, teacherId: { in: ids }, status: "PENDING" }, _count: { _all: true } }),
-    prisma.homeworkSubmission.groupBy({ by: ["gradedBy"], where: { tenantId, gradedBy: { in: ids }, gradedAt: range }, _count: { _all: true } }),
   ]);
   const m = <T extends { _count: { _all: number } }>(rows: T[], key: keyof T) => new Map(rows.map((r) => [String(r[key]), r._count._all]));
-  const [mAtt, mHw, mMarks, mMsgs, mAns, mOpen, mDone, mPend, mGraded] = [
-    m(att, "markedBy"),
-    m(hw, "teacherId"),
-    m(marks, "teacherId"),
-    m(msgs, "senderId"),
-    m(answered, "teacherId"),
-    m(openQ, "teacherId"),
-    m(rrDone, "teacherId"),
-    m(rrPending, "teacherId"),
-    m(graded, "gradedBy"),
-  ];
+  const mMarks = m(marks, "teacherId");
+  const mOpen = m(openQ, "teacherId");
 
   const items = teachers
     .map((t) => {
       const id = t.userId;
+      const o = shared.get(id);
       const stats = {
-        attendanceMarked: mAtt.get(id) ?? 0,
-        homeworkPosted: mHw.get(id) ?? 0,
-        submissionsGraded: mGraded.get(id) ?? 0,
+        /** Registers taken (one class, one day), the number both offices show; `attendanceMarked` counts the students in them. */
+        attendanceSessionsMarked: o?.attendanceSessionsMarked ?? 0,
+        attendanceMarked: o?.attendanceRecordsMarked ?? 0,
+        homeworkPosted: o?.homeworkPosted ?? 0,
+        submissionsGraded: o?.submissionsGraded ?? 0,
         marksEntered: mMarks.get(id) ?? 0,
-        messagesSent: mMsgs.get(id) ?? 0,
-        questionsAnswered: mAns.get(id) ?? 0,
+        messagesSent: o?.messagesSent ?? 0,
+        questionsAnswered: o?.questionsAnswered ?? 0,
         questionsOpen: mOpen.get(id) ?? 0,
-        reportsCompleted: mDone.get(id) ?? 0,
-        reportsPending: mPend.get(id) ?? 0,
+        reportsCompleted: o?.reportsSent ?? 0,
+        reportsPending: o?.reportRequestsPending ?? 0,
       };
       const activityScore =
         stats.attendanceMarked / 20 + stats.homeworkPosted * 2 + stats.submissionsGraded / 5 + stats.marksEntered / 10 + stats.messagesSent / 5 + stats.questionsAnswered * 2 + stats.reportsCompleted * 3;

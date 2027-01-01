@@ -26,6 +26,8 @@ const Map<String, String> kRoleWords = {
   'PARENT': 'Parent',
   'DRIVER': 'Driver',
   'ALUMNI': 'Alumni',
+  'CASHIER': 'Cashier',
+  'SUPER_CASHIER': 'Super cashier',
 };
 
 String roleWord(BuildContext context, String role) => context.tr(kRoleWords[role] ?? statusLabel(role));
@@ -139,7 +141,7 @@ class UserProfileScreen extends StatelessWidget {
           final school = jStr(u, ['tenant.name']);
           final code = jStr(u, ['tenant.code']);
           final lastLogin = jDate(u, ['lastLoginAt']);
-          final cls = dotted([jStr(u, ['student.class.name']), jStr(u, ['student.section.name'])], rtl: context.isUrdu);
+          final cls = context.clsSec(jStr(u, ['student.class.name']), jStr(u, ['student.section.name']));
           final links = [
             for (final l in jList(jAny(u, ['student.parentLinks']))) (person: asJson(jAny(l, ['parent.user'])), relation: jStr(l, ['relation'])),
             for (final c in jList(jAny(u, ['parent.children']))) (person: asJson(jAny(c, ['student.user'])), relation: jStr(c, ['relation'])),
@@ -151,7 +153,7 @@ class UserProfileScreen extends StatelessWidget {
             (context.tr('Mobile number'), jStr(u, ['phone']), true),
             (context.tr('Email'), jStr(u, ['email']), true),
             (context.tr('City'), jStr(u, ['city', 'tenant.city']), false),
-            if (cls.isNotEmpty) (context.tr('Class'), context.cls(cls), false),
+            if (cls.isNotEmpty) (context.tr('Class'), cls, false),
             (context.tr('Last sign-in'), lastLogin == null ? context.tr('Has not signed in yet') : fmtDateTime(lastLogin, lang), false),
             (context.tr('Joined'), fmtDate(jDate(u, ['createdAt']), lang), false),
           ];
@@ -231,40 +233,9 @@ const Map<String, _Look> _eventLook = {
   'PASSWORD_CHANGED': (icon: Icons.key_rounded, area: Area.sky),
 };
 
-/// One plain sentence per entry; `{who}` and `{item}` are filled in.
-const Map<String, String> _say = {
-  'CREATE': '{who} added {item}',
-  'READ': '{who} viewed {item}',
-  'UPDATE': '{who} changed {item}',
-  'DELETE': '{who} deleted {item}',
-  'LOGIN': '{who} signed in',
-  'LOGOUT': '{who} signed out',
-  'EXPORT': '{who} downloaded {item}',
-  'IMPORT': '{who} uploaded a file of {item}',
-  'APPROVE': '{who} approved {item}',
-  'REJECT': '{who} rejected {item}',
-  'SUSPEND': '{who} suspended {item}',
-  'ACTIVATE': '{who} switched {item} back on',
-  'LOGIN_FAILED': '{who} tried to sign in with a wrong password',
-  'LOGIN_FAILURES': '{who} failed to sign in several times',
-  'LOGIN_FAILURES_REPEATED': '{who} failed to sign in many times, so the account was locked for a while',
-  'PASSWORD_RESET_BY_ADMIN': "{who} reset someone's password",
-  'PASSWORD_CHANGED': '{who} changed their password',
-  'USER_SEARCH': '{who} searched for people',
-  'ACCOUNT_UNLOCKED': '{who} unlocked an account',
-  'SESSION_REVOKED': '{who} signed a device out',
-  'TENANT_GUARD_VIOLATION': "{who} tried to open another school's data and was stopped",
-};
-
 /// The sentence for one audit row, in the app's language.
-String auditSentence(BuildContext context, Json row) {
-  final event = jStr(row, ['newValues.event']);
-  final action = jStr(row, ['action']);
-  final who = bidiIsolate(jName(row['user'], context.tr('Someone')));
-  final item = bidiIsolate(auditItemLabel(row['entityType'], urdu: context.isUrdu));
-  final pattern = _say[event] ?? _say[action];
-  return pattern == null ? '$who: $item' : context.tr(pattern, {'who': who, 'item': item});
-}
+String auditSentence(BuildContext context, Json row) =>
+    auditLine(row, urdu: context.isUrdu).replaceFirst('{who}', bidiIsolate(jName(row['user'], context.tr('Someone'))));
 
 /// Who did what, and when: newest first, grouped by day.
 class AuditLogScreen extends StatefulWidget {
@@ -343,6 +314,7 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
               final sev = jStr(r, ['severity']);
               final school = jStr(r, ['tenant.code']) == 'SYSTEM' ? '' : jStr(r, ['tenant.name']);
               final role = jStr(r, ['user.role']);
+              final which = auditDetail(r);
               return AppCard(
                 key: Key('audit-${jId(r)}'),
                 padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 10),
@@ -354,7 +326,7 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
                       Text(auditSentence(context, r), style: t.textTheme.titleSmall),
                       const SizedBox(height: 2),
                       Text(
-                        context.dot([fmtTime(jDate(r, ['createdAt'])), if (role.isNotEmpty) roleWord(context, role), if (school.isNotEmpty) bidiIsolate(school)]),
+                        context.dot([fmtTime(jDate(r, ['createdAt'])), if (role.isNotEmpty) roleWord(context, role), if (school.isNotEmpty) bidiIsolate(school), if (which.isNotEmpty) bidiIsolate(which)]),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: t.textTheme.bodySmall,

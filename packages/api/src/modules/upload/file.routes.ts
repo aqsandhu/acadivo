@@ -54,6 +54,23 @@ const INLINE = /\.(jpe?g|png|gif|webp)$/i;
 /** Lifetime of the S3 presigned GET the API redirects to (the API link itself is the 15-minute one). */
 const S3_REDIRECT_SECONDS = 60;
 
+/**
+ * "attachment" with the file's own name. Files are stored under a long random name; the page asks for
+ * the name the person gave it (?name=dummy-sheet.pdf). Only a label: no path, no control characters,
+ * and always the ending of the stored file, so "homework.exe" cannot be asked for.
+ */
+export function downloadDisposition(key: string, asked: unknown): string {
+  const kind = INLINE.test(key) ? "inline" : "attachment";
+  const ext = path.extname(key).toLowerCase();
+  // eslint-disable-next-line no-control-regex
+  let name = typeof asked === "string" ? asked.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\\/:*?"<>|]+/g, "_").trim().slice(0, 150) : "";
+  if (!name || /^\.+$/.test(name)) return kind;
+  if (ext && path.extname(name).toLowerCase() !== ext) name += ext;
+  const plain = name.replace(/[^\x20-\x7e]/g, "_").replace(/%/g, "_");
+  const full = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${kind}; filename="${plain}"; filename*=UTF-8''${full}`;
+}
+
 function deny(res: Response, status: number, code: string, message: string): void {
   res.status(status).set("Cache-Control", "no-store").json({ success: false, message, error: { code } });
 }
@@ -109,13 +126,16 @@ export const serveUpload: RequestHandler = async (req: Request, res: Response, n
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", cacheControl);
     // Only images render inline; documents always download.
-    if (!INLINE.test(key)) res.setHeader("Content-Disposition", "attachment");
+    const disposition = downloadDisposition(key, req.query.name);
+    if (disposition !== "inline") res.setHeader("Content-Disposition", disposition);
 
     const store = getStorage("uploads");
     if (store.driver === "s3") {
       // Public assets: the bucket / CDN address when there is one. With S3_DELIVERY=proxy (private
       // bucket) both answers are null and the API streams the file itself.
-      const direct = isPublic ? (store.directPublicUrl ? store.directPublicUrl(key) : store.url(key)) : store.signedGetUrl?.(key, S3_REDIRECT_SECONDS) ?? null;
+      // From the bucket a PDF opens in the tab as before; with a name it is then also saved under that name.
+      const fromBucket = !disposition.includes("filename") ? undefined : /\.pdf$/i.test(key) ? disposition.replace(/^attachment/, "inline") : disposition;
+      const direct = isPublic ? (store.directPublicUrl ? store.directPublicUrl(key) : store.url(key)) : store.signedGetUrl?.(key, S3_REDIRECT_SECONDS, fromBucket) ?? null;
       if (direct) {
         res.removeHeader("Content-Disposition");
         res.setHeader("Cache-Control", isPublic ? "public, max-age=3600" : "private, no-store");

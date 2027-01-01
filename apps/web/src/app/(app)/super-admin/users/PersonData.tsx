@@ -6,7 +6,7 @@ import { E } from "@/lib/api/endpoints";
 import { useApi } from "@/lib/api/hooks";
 import { asList, classLabel, num } from "@/lib/api/normalize";
 import type { Rec } from "@/lib/api/types";
-import { auditItemLabel } from "@/lib/auditLabels";
+import { auditDeedOnly } from "@/lib/auditLabels";
 import type { Area } from "@/lib/areas";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
@@ -384,16 +384,12 @@ function StaffRecord({ s }: { s: Rec }) {
         <p className="text-sm text-muted-foreground">{t("platform.users.record.nothingDone")}</p>
       ) : (
         <ul className="divide-y rounded-2xl border" data-testid="record-recent">
-          {recent.map((r) => {
-            const act = String(r.action ?? "");
-            const key = act === "CREATE" || act === "UPDATE" || act === "DELETE" ? act : "OTHER";
-            return (
-              <li key={String(r.id)} className="flex items-baseline justify-between gap-3 px-3.5 py-2.5 text-sm">
-                <span className="min-w-0">{t(`platform.users.record.did.${key}`, { item: auditItemLabel(r.entityType, locale) })}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{f.relative(r.createdAt)}</span>
-              </li>
-            );
-          })}
+          {recent.map((r) => (
+            <li key={String(r.id)} className="flex items-baseline justify-between gap-3 px-3.5 py-2.5 text-sm">
+              <span className="min-w-0">{auditDeedOnly(r, locale)}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{f.relative(r.createdAt)}</span>
+            </li>
+          ))}
         </ul>
       )}
     </div>

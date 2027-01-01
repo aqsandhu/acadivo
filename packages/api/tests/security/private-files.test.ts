@@ -19,6 +19,7 @@ import {
   verifyFileSignature,
   viewerMayOpen,
 } from "../../src/utils/fileUrl";
+import { downloadDisposition } from "../../src/modules/upload/file.routes";
 import { S3Storage, __setStorage } from "../../src/services/storage";
 import { presignS3GetUrl } from "../../src/services/storage/s3Presign";
 
@@ -79,6 +80,18 @@ describe("private by default (local storage)", () => {
     expect([expired.status, expired.body.error.code]).toEqual([403, "FILE_LINK_EXPIRED"]);
     expect(verifyFileSignature(key, String(past), signFileKey(key, past))).toBe("expired");
     expect(verifyFileSignature(key, String(exp), sig)).toBe("ok");
+  });
+
+  it("is saved under the name its owner gave it, never with another file type (C6)", async () => {
+    const res = await upload(teacher, "document", PDF, "homework.pdf", "application/pdf");
+    const link = pathOf(res.body.data.url);
+    const named = await request(app).get(`${link}&name=${encodeURIComponent("ریاضی sheet.pdf")}`);
+    expect(named.status).toBe(200);
+    expect(named.headers["content-disposition"]).toBe(`attachment; filename="_____ sheet.pdf"; filename*=UTF-8''${encodeURIComponent("ریاضی sheet.pdf")}`);
+    expect(downloadDisposition("a/b.pdf", "../..\\virus.exe")).toMatch(/filename="[^"/\\]*virus\.exe\.pdf"/);
+    expect(downloadDisposition("a/b.pdf", 'x"\r\nSet-Cookie: a')).not.toMatch(/[\r\n]|x"S/);
+    expect(downloadDisposition("a/b.pdf", undefined)).toBe("attachment");
+    expect(downloadDisposition("a/b.png", "photo.png")).toMatch(/^inline; filename="photo\.png"/);
   });
 
   it("with a bearer token: a user of the owning school may open it, another school may not, a bad token is a 401", async () => {

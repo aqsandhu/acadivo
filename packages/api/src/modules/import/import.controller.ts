@@ -8,6 +8,7 @@ import { ApiError } from "../../utils/ApiError";
 import { ApiResponse } from "../../utils/ApiResponse";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { recordAudit } from "../../services/audit.service";
+import { markExplicitAudit } from "../../lib/requestContext";
 import * as ImportService from "./import.service";
 
 function tenantOf(req: Request): string {
@@ -25,6 +26,7 @@ function handler(entity: ImportService.ImportEntity, importer: Importer) {
     const defaultPassword = typeof req.body?.defaultPassword === "string" && req.body.defaultPassword ? req.body.defaultPassword : undefined;
     const result = await importer(tenantId, rows, defaultPassword, req.user!.id);
 
+    markExplicitAudit(req); // one line per import, not also "POST /import/students"
     void recordAudit({
       tenantId,
       userId: req.user!.id,

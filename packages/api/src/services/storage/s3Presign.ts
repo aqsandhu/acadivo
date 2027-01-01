@@ -18,6 +18,8 @@ export interface PresignInput {
   /** Absolute path, unencoded: "/key" (virtual host) or "/bucket/key" (path style). */
   path: string;
   expiresSeconds: number;
+  /** Answered by the bucket as the file's Content-Disposition (its download name). */
+  contentDisposition?: string;
   now?: Date;
 }
 
@@ -42,6 +44,7 @@ export function presignS3GetUrl(i: PresignInput): string {
     "X-Amz-SignedHeaders": "host",
   };
   if (i.sessionToken) query["X-Amz-Security-Token"] = i.sessionToken;
+  if (i.contentDisposition) query["response-content-disposition"] = i.contentDisposition;
   const canonicalQuery = Object.keys(query)
     .sort()
     .map((k) => `${enc(k)}=${enc(query[k])}`)

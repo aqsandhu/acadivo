@@ -59,7 +59,7 @@ export function FilePicker({
           {value.map((a, i) => (
             <li key={`${a.url}-${i}`} className="flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
               <Paperclip className="h-4 w-4 text-muted-foreground" aria-hidden />
-              <a href={a.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate hover:underline">
+              <a href={fileHref(a)} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate hover:underline">
                 {a.name}
               </a>
               <button type="button" aria-label={t("common.removeFile")} onClick={() => onChange(value.filter((_, j) => j !== i))} className="rounded p-1 hover:bg-muted">
@@ -90,6 +90,18 @@ export function toAttachments(v: unknown): Attachment[] {
     .filter((a) => /^https?:\/\//i.test(a.url));
 }
 
+/** The link of one of our own files with its real name, so it is saved as "sheet.pdf" and not under the long stored name. */
+export function fileHref(a: Attachment): string {
+  try {
+    const u = new URL(a.url);
+    if (!u.pathname.includes("/uploads/") || !a.name || a.name === "file" || u.pathname.endsWith(`/${a.name}`)) return a.url;
+    u.searchParams.set("name", a.name);
+    return u.toString();
+  } catch {
+    return a.url;
+  }
+}
+
 /** Read-only list of attachment links. */
 export function AttachmentList({ value, className }: { value: unknown; className?: string }) {
   const items = toAttachments(value);
@@ -98,7 +110,7 @@ export function AttachmentList({ value, className }: { value: unknown; className
     <ul className={className ?? "flex flex-wrap gap-2"}>
       {items.map((a, i) => (
         <li key={`${a.url}-${i}`}>
-          <a href={a.url} target="_blank" rel="noreferrer" className="inline-flex max-w-[16rem] items-center gap-1.5 rounded-lg border bg-muted/40 px-2.5 py-1.5 text-sm hover:bg-muted">
+          <a href={fileHref(a)} target="_blank" rel="noreferrer" className="inline-flex max-w-[16rem] items-center gap-1.5 rounded-lg border bg-muted/40 px-2.5 py-1.5 text-sm hover:bg-muted">
             <Paperclip className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
             <span className="truncate">{a.name}</span>
           </a>

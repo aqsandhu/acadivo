@@ -123,6 +123,9 @@ describe("S3-compatible driver (mocked client)", () => {
     expect(link.origin + link.pathname).toBe("https://acadivo-files.sgp1.digitaloceanspaces.com/prod/uploads/acadivo/t1/files/a.pdf");
     expect(link.searchParams.get("X-Amz-Expires")).toBe("60");
     expect(link.searchParams.get("X-Amz-Signature")).toMatch(/^[a-f0-9]{64}$/);
+    // C6: the bucket answers with the file's own name
+    const named = new URL(s.signedGetUrl("acadivo/t1/files/a.pdf", 60, 'inline; filename="sheet.pdf"')!);
+    expect(named.searchParams.get("response-content-disposition")).toBe('inline; filename="sheet.pdf"');
     // without static keys (IAM role) there is nothing to presign with → the API streams the object instead
     expect(new S3Storage("uploads", c, settings).signedGetUrl("acadivo/t1/files/a.pdf", 60)).toBeNull();
   });

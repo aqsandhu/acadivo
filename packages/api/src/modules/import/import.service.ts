@@ -9,10 +9,11 @@
  *    exists in the school, the new student is linked to that parent.
  *  - Accounts are created without a usable password (`passwordSetupRequired`) unless the admin
  *    supplies a default password; users then set their password through the OTP setup flow.
+ *  - On a server that cannot send SMS every new account gets its own temporary password instead,
+ *    returned once in `created` for the office to hand over with the ID.
  *  - Each row is its own transaction: a bad row is reported and skipped, good rows are kept.
  */
 
-import crypto from "crypto";
 import ExcelJS from "exceljs";
 import { inflateRawSync } from "zlib";
 import { parse as parseCsvMatrix } from "csv-parse/sync";
@@ -20,6 +21,7 @@ import { ParentRelation, Prisma, UserGender } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { hashPassword } from "../../utils/password";
+import { initialCredentials } from "../auth/initialCredentials";
 import { generateUniqueId, parentIdFromStudentId } from "../../utils/idGenerator";
 import { normalizePhone } from "../../services/providers/sms.provider";
 import { protectCnic } from "../auth/identity.utils";
@@ -39,7 +41,15 @@ export interface ImportResult {
   failed: number;
   errors: ImportRowError[];
   warnings: Array<{ row: number; message: string }>;
-  created: Array<{ row: number; uniqueId: string; name: string; parentId?: string }>;
+  created: Array<{
+    row: number;
+    uniqueId: string;
+    name: string;
+    parentId?: string;
+    /** Only on a server without SMS, once. */
+    temporaryPassword?: string;
+    parentPassword?: string;
+  }>;
 }
 
 export type ImportEntity = "students" | "teachers" | "parents";
@@ -297,15 +307,18 @@ async function loadTenant(tenantId: string) {
   return tenant;
 }
 
-async function credentials(defaultPassword?: string): Promise<{ passwordHash: string; passwordSetupRequired: boolean; mustChangePassword: boolean }> {
+/** One call per new account. A default password is hashed once for the whole file. */
+async function credentialMaker(defaultPassword?: string): Promise<() => ReturnType<typeof initialCredentials>> {
   if (defaultPassword) {
     if (defaultPassword.length < 8) throw ApiError.badRequest("Default password must be at least 8 characters", "WEAK_PASSWORD");
     // A shared default password is temporary: each user must replace it at first sign-in.
-    return { passwordHash: await hashPassword(defaultPassword), passwordSetupRequired: false, mustChangePassword: true };
+    const fields = { passwordHash: await hashPassword(defaultPassword), passwordSetupRequired: false, mustChangePassword: true };
+    return async () => ({ fields, temporaryPassword: null });
   }
-  // Nobody knows this secret: the account can only be opened through the OTP password-setup flow.
-  return { passwordHash: await hashPassword(crypto.randomBytes(32).toString("hex")), passwordSetupRequired: true, mustChangePassword: false };
+  return () => initialCredentials(undefined, true);
 }
+
+const withPassword = (key: "temporaryPassword" | "parentPassword", value: string | null) => (value ? { [key]: value } : {});
 
 function emptyResult(total: number): ImportResult {
   return { success: true, totalRows: total, imported: 0, failed: 0, errors: [], warnings: [], created: [] };
@@ -322,8 +335,8 @@ function finish(result: ImportResult): ImportResult {
 export async function importStudents(tenantId: string, rows: RawRow[], defaultPassword?: string, createdBy?: string): Promise<ImportResult> {
   const result = emptyResult(rows.length);
   const tenant = await loadTenant(tenantId);
-  const creds = await credentials(defaultPassword);
-  const parentCreds = await credentials(undefined);
+  const newCreds = await credentialMaker(defaultPassword);
+  const newParentCreds = await credentialMaker(undefined);
 
   const [classes, sections, currentCount] = await Promise.all([
     prisma.class.findMany({ where: { tenantId, isActive: true }, select: { id: true, name: true, grade: true } }),
@@ -374,6 +387,7 @@ export async function importStudents(tenantId: string, rows: RawRow[], defaultPa
     const guardianName = r.guardianName || `Guardian of ${firstName}`;
 
     try {
+      const creds = await newCreds();
       const created = await prisma.$transaction(async (tx) => {
         if (r.rollNumber && (await tx.student.findFirst({ where: { tenantId, rollNumber: r.rollNumber }, select: { userId: true } }))) {
           throw new RowError("rollNumber", `Roll number ${r.rollNumber} already exists`);
@@ -393,7 +407,7 @@ export async function importStudents(tenantId: string, rows: RawRow[], defaultPa
             address: r.address || null,
             city: r.city || null,
             ...protectCnic(r.cnic),
-            ...creds,
+            ...creds.fields,
             createdBy: createdBy ?? null,
           },
         });
@@ -415,9 +429,12 @@ export async function importStudents(tenantId: string, rows: RawRow[], defaultPa
         // Parent: reuse the sibling's parent (same phone) or create PRT-<same number>.
         let parent = await tx.user.findFirst({ where: { tenantId, role: "PARENT", phone: guardianPhone!, isDeleted: false }, select: { id: true, uniqueId: true } });
         let linkedExisting = false;
+        let parentPassword: string | null = null;
         if (parent) linkedExisting = true;
         else {
           const g = splitName(guardianName);
+          const parentCreds = await newParentCreds();
+          parentPassword = parentCreds.temporaryPassword;
           parent = await tx.user.create({
             data: {
               uniqueId: parentIdFromStudentId(uniqueId),
@@ -428,7 +445,7 @@ export async function importStudents(tenantId: string, rows: RawRow[], defaultPa
               email: r.guardianEmail ? r.guardianEmail.toLowerCase() : null,
               phone: guardianPhone!,
               ...protectCnic(r.guardianCnic),
-              ...parentCreds,
+              ...parentCreds.fields,
               createdBy: createdBy ?? null,
             },
             select: { id: true, uniqueId: true },
@@ -438,11 +455,11 @@ export async function importStudents(tenantId: string, rows: RawRow[], defaultPa
         await tx.studentParent.create({
           data: { tenantId, studentId: user.id, parentId: parent.id, relation: parseRelation(r.guardianRelation || r.relation), isPrimary: true },
         });
-        return { uniqueId, parentId: parent.uniqueId, linkedExisting };
+        return { uniqueId, parentId: parent.uniqueId, linkedExisting, parentPassword };
       });
       capacityLeft--;
       result.imported++;
-      result.created.push({ row: rowNo, uniqueId: created.uniqueId, name: `${firstName} ${lastName}`.trim(), parentId: created.parentId });
+      result.created.push({ row: rowNo, uniqueId: created.uniqueId, name: `${firstName} ${lastName}`.trim(), parentId: created.parentId, ...withPassword("temporaryPassword", creds.temporaryPassword), ...withPassword("parentPassword", created.parentPassword) });
       if (created.linkedExisting) result.warnings.push({ row: rowNo, message: `Linked to existing parent ${created.parentId} (same phone number)` });
     } catch (err) {
       result.errors.push({ row: rowNo, ...describeDbError(err) });
@@ -456,7 +473,7 @@ export async function importStudents(tenantId: string, rows: RawRow[], defaultPa
 export async function importTeachers(tenantId: string, rows: RawRow[], defaultPassword?: string, createdBy?: string): Promise<ImportResult> {
   const result = emptyResult(rows.length);
   const tenant = await loadTenant(tenantId);
-  const creds = await credentials(defaultPassword);
+  const newCreds = await credentialMaker(defaultPassword);
   let capacityLeft = tenant.maxTeachers - (await prisma.teacher.count({ where: { tenantId, status: "ACTIVE" } }));
   const seenPhones = new Set<string>();
 
@@ -485,6 +502,7 @@ export async function importTeachers(tenantId: string, rows: RawRow[], defaultPa
     seenPhones.add(phone!);
 
     try {
+      const creds = await newCreds();
       const uniqueId = await prisma.$transaction(async (tx) => {
         if (r.email && (await tx.user.findFirst({ where: { tenantId, email: r.email.toLowerCase() }, select: { id: true } }))) {
           throw new RowError("email", "Email already exists in this school");
@@ -507,7 +525,7 @@ export async function importTeachers(tenantId: string, rows: RawRow[], defaultPa
             address: r.address || null,
             city: r.city || null,
             ...protectCnic(r.cnic),
-            ...creds,
+            ...creds.fields,
             createdBy: createdBy ?? null,
           },
         });
@@ -527,7 +545,7 @@ export async function importTeachers(tenantId: string, rows: RawRow[], defaultPa
       });
       capacityLeft--;
       result.imported++;
-      result.created.push({ row: rowNo, uniqueId, name: `${firstName} ${lastName}`.trim() });
+      result.created.push({ row: rowNo, uniqueId, name: `${firstName} ${lastName}`.trim(), ...withPassword("temporaryPassword", creds.temporaryPassword) });
     } catch (err) {
       result.errors.push({ row: rowNo, ...describeDbError(err) });
     }
@@ -540,7 +558,7 @@ export async function importTeachers(tenantId: string, rows: RawRow[], defaultPa
 export async function importParents(tenantId: string, rows: RawRow[], defaultPassword?: string, createdBy?: string): Promise<ImportResult> {
   const result = emptyResult(rows.length);
   const tenant = await loadTenant(tenantId);
-  const creds = await credentials(defaultPassword);
+  const newCreds = await credentialMaker(defaultPassword);
 
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
@@ -568,14 +586,17 @@ export async function importParents(tenantId: string, rows: RawRow[], defaultPas
 
         let parent = await tx.user.findFirst({ where: { tenantId, role: "PARENT", phone: phone!, isDeleted: false }, select: { id: true, uniqueId: true } });
         let existing = !!parent;
+        let temporaryPassword: string | null = null;
         if (!parent) {
           // Parent ID rule: PRT + the child's number. If that ID is taken (second guardian), allocate the next free number.
           let uniqueId = parentIdFromStudentId(student.user.uniqueId);
           if (await tx.user.findUnique({ where: { uniqueId }, select: { id: true } })) {
             uniqueId = await generateUniqueId(tx, { role: "PARENT", tenantId, schoolCode: tenant.code });
           }
+          const creds = await newCreds();
+          temporaryPassword = creds.temporaryPassword;
           parent = await tx.user.create({
-            data: { uniqueId, tenantId, role: "PARENT", firstName, lastName, email: r.email ? r.email.toLowerCase() : null, phone: phone!, gender: parseGender(r.gender), ...protectCnic(r.cnic), ...creds, createdBy: createdBy ?? null },
+            data: { uniqueId, tenantId, role: "PARENT", firstName, lastName, email: r.email ? r.email.toLowerCase() : null, phone: phone!, gender: parseGender(r.gender), ...protectCnic(r.cnic), ...creds.fields, createdBy: createdBy ?? null },
             select: { id: true, uniqueId: true },
           });
           await tx.parent.create({ data: { userId: parent.id, tenantId, occupation: r.occupation || null, emergencyContact: r.emergencyContact || null } });
@@ -585,10 +606,10 @@ export async function importParents(tenantId: string, rows: RawRow[], defaultPas
         if (link) throw new RowError("studentId", "This parent is already linked to the student");
         const hasPrimary = await tx.studentParent.count({ where: { studentId: student.userId, isPrimary: true } });
         await tx.studentParent.create({ data: { tenantId, studentId: student.userId, parentId: parent.id, relation: parseRelation(r.relation || r.guardianRelation), isPrimary: hasPrimary === 0 } });
-        return { uniqueId: parent.uniqueId, existing };
+        return { uniqueId: parent.uniqueId, existing, temporaryPassword };
       });
       result.imported++;
-      result.created.push({ row: rowNo, uniqueId: out.uniqueId, name: `${firstName} ${lastName}`.trim() });
+      result.created.push({ row: rowNo, uniqueId: out.uniqueId, name: `${firstName} ${lastName}`.trim(), ...withPassword("temporaryPassword", out.temporaryPassword) });
       if (out.existing) result.warnings.push({ row: rowNo, message: `Existing parent ${out.uniqueId} linked to the student` });
     } catch (err) {
       result.errors.push({ row: rowNo, ...describeDbError(err) });

@@ -53,7 +53,7 @@ void parentTests() {
         await t.tapKey('hw-filter-all');
         await t.loaded();
       }
-      await t.tapOn(labelHas(tr('Due in {n} days', {'n': 0}).split('0').first.trim()).evaluate().isNotEmpty ? labelHas(tr('Due in {n} days', {'n': 0}).split('0').first.trim()).first : find.byType(HomeworkCard).first);
+      await t.tapOn(find.byType(HomeworkCard).first);
       await t.waitText(tr('What to do'));
       expect(find.byKey(const Key('hw-submit')), findsNothing, reason: 'a parent cannot hand in homework');
       expect(find.byKey(const Key('hw-answer')), findsNothing);
@@ -198,7 +198,7 @@ void parentTests() {
       await t.loaded();
     });
 
-    await step(t, _r, 'Online classes > Join', 'a class that begins in a few minutes: "Join as Anaya" hands the address of the video room to the phone (a stand-in for the browser notes it); the teacher\'s register shows that the child came', () async {
+    await step(t, _r, 'Online classes > Join', 'a class that begins in a few minutes: "Join" (the child chosen on top) hands the address of the video room to the phone (a stand-in for the browser notes it); the teacher\'s register shows that the child came', () async {
       await usePhoneParts(t);
       final title = 'E2E parent join $stamp';
       final made = await liveClassSoon(title);
@@ -206,13 +206,13 @@ void parentTests() {
       await t.loaded();
       await t.scrollTo(label(title));
       note('the card: ${t.texts().take(40).join(' | ')}');
-      await t.tapOn(find.descendant(of: cardOf(label(title)), matching: btn(tr('Join as {name}', {'name': 'Anaya'}))), after: 1500);
+      await t.tapOn(find.descendant(of: cardOf(label(title)), matching: btn(tr('Join'))), after: 1500);
       await t.until(() => openedLinks.isNotEmpty);
       expect(openedLinks, hasLength(1), reason: 'said: "${await t.toast(seconds: 1)}"');
       expect(openedLinks.single, startsWith('https://'));
       final register = rowsIn(await serverGet(ids['teacher']!, ApiConstants.liveClassAttendance('${made['id']}')));
-      final child = register.firstWhere((r) => jsonHas(r, ids['student']!));
-      expect(child['joinedAt'] != null || '${child['status']}' == 'PRESENT', isTrue, reason: 'the register has the child: $child');
+      final child = register.firstWhere((r) => r['name'] == 'Anaya Iqbal');
+      expect((child['joinCount'] as num) > 0 && '${child['status']}' == 'PRESENT', isTrue, reason: 'the register has the child: $child');
     });
   });
 
@@ -348,9 +348,14 @@ void parentTests() {
       await t.tapKey('success-next');
       await t.loaded();
       expect((await serverGet(ids['parent']!, ApiConstants.canteenWallet(kid)) as Map)['balance'] as num, lessThan(before));
-      final cancel = btn(tr('Cancel order'));
-      await t.scrollTo(cancel);
-      await t.tapOn(cancel.first);
+      // Exactly the order just placed (the demo school has another one waiting).
+      final orders = await serverRows(ids['parent']!, ApiConstants.canteenOrders, query: {'studentId': kid, 'limit': 20});
+      orders.sort((a, b) => '${b['createdAt']}'.compareTo('${a['createdAt']}'));
+      final number = '${orders.first['orderNumber']}';
+      final tagOf = find.byWidgetPredicate((w) => w is Text && clean(w.data ?? '').contains(number));
+      await t.scrollTo(tagOf);
+      final cancel = find.descendant(of: cardOf(tagOf), matching: btn(tr('Cancel order')));
+      await t.tapOn(cancel);
       await t.confirmYes();
       expect(await t.toast(), tr('Order cancelled'));
       expect((await serverGet(ids['parent']!, ApiConstants.canteenWallet(kid)) as Map)['balance'], before);

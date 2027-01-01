@@ -8,7 +8,7 @@ import { clearApiCache } from "@/lib/api/hooks";
 import { ok, routeFetch } from "@/test/fetchRouter";
 
 const auth = { user: { id: "a1", role: "ADMIN", firstName: "Ayesha", lastName: "Office", uniqueId: "ADM-X-1", permissions: [] } as Record<string, unknown> };
-vi.mock("@/lib/auth/AuthProvider", () => ({ useAuth: () => auth }));
+vi.mock("@/lib/auth/AuthProvider", () => ({ useAuth: () => auth, useAuthOptional: () => auth }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/admin/students",

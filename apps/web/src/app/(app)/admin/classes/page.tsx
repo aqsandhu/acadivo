@@ -34,7 +34,8 @@ export default function ClassesPage() {
   const q = useApi<unknown>(E.schoolAdmin.classes);
   const classes = asList<Rec>(q.data, "classes");
   const [editClass, setEditClass] = useState<Rec | null | undefined>(undefined);
-  const [addSection, setAddSection] = useState<Rec | null>(null);
+  /** The section form: `section` null adds one to the class. */
+  const [sectionForm, setSectionForm] = useState<{ cls: Rec; section: Rec | null } | null>(null);
   const [teacherFor, setTeacherFor] = useState<Rec | null>(null);
 
   const remove = async (path: string, name: string) => {
@@ -99,7 +100,7 @@ export default function ClassesPage() {
                     <MenuItem icon={<Pencil />} onSelect={() => setEditClass(c)}>
                       {t("school.structure.editClass")}
                     </MenuItem>
-                    <MenuItem icon={<Plus />} onSelect={() => setAddSection(c)}>
+                    <MenuItem icon={<Plus />} onSelect={() => setSectionForm({ cls: c, section: null })}>
                       {t("school.structure.addSection")}
                     </MenuItem>
                     <MenuSeparator />
@@ -111,6 +112,8 @@ export default function ClassesPage() {
                 <ul className="flex-1 divide-y">
                   {sections.map((s) => {
                     const teacher = pickStr(s, "classTeacher.fullName");
+                    const inside = pickNum(s, "studentCount", "_count.students");
+                    const seats = pickNum(s, "capacity");
                     return (
                       <li key={String(s.id)} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
                         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-area-pine/[.12] font-display font-semibold text-area-pine dark:bg-area-pine/[.16]">{String(s.name)}</span>
@@ -126,12 +129,22 @@ export default function ClassesPage() {
                           </span>
                           <span className="block text-xs text-muted-foreground">
                             {teacher ? `${t("school.structure.classTeacher")} · ` : ""}
-                            {t("school.structure.studentsCount", { n: f.number(pickNum(s, "studentCount", "_count.students")) })}
+                            {seats > 0 ? t("school.structure.studentsOf", { n: f.number(inside), capacity: f.number(seats) }) : t("school.structure.studentsCount", { n: f.number(inside) })}
+                            {s.roomNumber ? (
+                              <>
+                                {` · ${t("school.structure.room")} `}
+                                <bdi>{String(s.roomNumber)}</bdi>
+                              </>
+                            ) : null}
+                            {seats > 0 && inside >= seats && <span className="font-medium text-[hsl(var(--warning-ink))]">{` · ${t("school.structure.full")}`}</span>}
                           </span>
                         </button>
                         <RowMenu words label={`${t("common.more")} — ${c.name} – ${s.name}`}>
                           <MenuItem icon={<UserCheck />} onSelect={() => setTeacherFor(s)}>
                             {teacher ? t("school.structure.changeClassTeacher") : t("school.structure.setClassTeacher")}
+                          </MenuItem>
+                          <MenuItem icon={<Pencil />} onSelect={() => setSectionForm({ cls: c, section: s })}>
+                            {t("school.structure.editSection")}
                           </MenuItem>
                           <MenuSeparator />
                           <MenuItem icon={<Trash2 />} danger onSelect={() => void remove(E.schoolAdmin.section(String(s.id)), `${c.name} – ${s.name}`)}>
@@ -143,7 +156,7 @@ export default function ClassesPage() {
                   })}
                 </ul>
                 <div className="border-t p-3">
-                  <Button variant="ghost" size="sm" className="w-full text-[hsl(var(--primary-ink))]" onClick={() => setAddSection(c)}>
+                  <Button variant="ghost" size="sm" className="w-full text-[hsl(var(--primary-ink))]" onClick={() => setSectionForm({ cls: c, section: null })}>
                     <Plus /> {t("school.structure.addSection")}
                   </Button>
                 </div>
@@ -153,7 +166,7 @@ export default function ClassesPage() {
         </div>
       )}
       {editClass !== undefined && <ClassForm cls={editClass} onClose={() => setEditClass(undefined)} />}
-      {addSection && <SectionForm cls={addSection} onClose={() => setAddSection(null)} />}
+      {sectionForm && <SectionForm cls={sectionForm.cls} section={sectionForm.section} onClose={() => setSectionForm(null)} />}
       {teacherFor && <ClassTeacherForm section={teacherFor} onClose={() => setTeacherFor(null)} />}
       {dialog}
     </div>
@@ -174,7 +187,7 @@ function ClassForm({ cls, onClose }: { cls: Rec | null; onClose: () => void }) {
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
   const m = useMutation(
     () => {
-      const body = compact({ name: form.name, grade: form.grade || form.name, academicYear: form.academicYear, roomNumber: form.roomNumber, capacity: form.capacity ? Number(form.capacity) : undefined });
+      const body = compact({ name: form.name, grade: form.grade, academicYear: form.academicYear, roomNumber: form.roomNumber, capacity: form.capacity ? Number(form.capacity) : undefined });
       if (cls) return api.patch(E.schoolAdmin.class(String(cls.id)), body);
       return api.post(E.schoolAdmin.classes, { ...body, sections: form.sections.split(",").map((s) => s.trim()).filter(Boolean) });
     },
@@ -232,14 +245,18 @@ function ClassForm({ cls, onClose }: { cls: Rec | null; onClose: () => void }) {
   );
 }
 
-function SectionForm({ cls, onClose }: { cls: Rec; onClose: () => void }) {
+function SectionForm({ cls, section, onClose }: { cls: Rec; section: Rec | null; onClose: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
-  const [name, setName] = useState("");
-  const [room, setRoom] = useState("");
-  const [capacity, setCapacity] = useState("40");
+  const [name, setName] = useState(String(section?.name ?? ""));
+  const [room, setRoom] = useState(String(section?.roomNumber ?? ""));
+  const [capacity, setCapacity] = useState(String(section?.capacity ?? cls.capacity ?? "40"));
   const [need, setNeed] = useState(false);
-  const m = useMutation(() => api.post(E.schoolAdmin.classSections(String(cls.id)), compact({ name, roomNumber: room, capacity: capacity ? Number(capacity) : undefined })), {
+  const m = useMutation(() => {
+    const body = compact({ name, roomNumber: room, capacity: capacity ? Number(capacity) : undefined });
+    // An emptied room is sent on purpose: it clears the room.
+    return section ? api.patch(E.schoolAdmin.section(String(section.id)), { ...body, roomNumber: room.trim() }) : api.post(E.schoolAdmin.classSections(String(cls.id)), body);
+  }, {
     onSuccess: () => {
       toast.success(t("common.savedOk"));
       invalidate(E.schoolAdmin.classes);
@@ -250,7 +267,7 @@ function SectionForm({ cls, onClose }: { cls: Rec; onClose: () => void }) {
     <Modal
       open
       onOpenChange={(o) => !o && onClose()}
-      title={`${t("school.structure.addSection")} — ${String(cls.name)}`}
+      title={section ? `${t("school.structure.editSection")} — ${shown.clsSec(cls.name, section.name)}` : `${t("school.structure.addSection")} — ${String(cls.name)}`}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
@@ -268,11 +285,11 @@ function SectionForm({ cls, onClose }: { cls: Rec; onClose: () => void }) {
           <Field label={t("school.structure.sectionName")} error={m.fieldErrors.name ?? (need && !name.trim() ? t("school.structure.needSectionName") : undefined)}>
             <Input value={name} autoFocus onChange={(e) => setName(e.target.value)} placeholder="B" />
           </Field>
-          <Field label={t("school.structure.room")} optional>
+          <Field label={t("school.structure.room")} optional error={m.fieldErrors.roomNumber}>
             <Input value={room} onChange={(e) => setRoom(e.target.value)} />
           </Field>
-          <Field label={t("school.structure.capacity")} optional>
-            <Input type="number" value={capacity} onChange={(e) => setCapacity(e.target.value)} />
+          <Field label={t("school.structure.capacity")} optional error={m.fieldErrors.capacity}>
+            <Input type="number" min={1} value={capacity} onChange={(e) => setCapacity(e.target.value)} />
           </Field>
         </FormGrid>
       </div>

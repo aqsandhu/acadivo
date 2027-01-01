@@ -54,7 +54,7 @@ export interface ObjectStorage {
    */
   url(key: string): string | null;
   /** Short-lived direct link to a private object (S3 presigned GET), or null when the API must stream it. */
-  signedGetUrl?(key: string, expiresSeconds: number): string | null;
+  signedGetUrl?(key: string, expiresSeconds: number, contentDisposition?: string): string | null;
   /** World-readable address of a `public/` object in the bucket / CDN, or null when the API serves it itself. */
   directPublicUrl?(key: string): string | null;
   /** Cheap connectivity / permission check for the deep health endpoint. */
@@ -206,7 +206,7 @@ export class S3Storage implements ObjectStorage {
   }
 
   /** Presigned GET for a private object. Needs static keys (S3_ACCESS_KEY_ID / SECRET); otherwise null → the API streams. */
-  signedGetUrl(key: string, expiresSeconds: number): string | null {
+  signedGetUrl(key: string, expiresSeconds: number, contentDisposition?: string): string | null {
     if (this.s.delivery === "proxy") return null;
     const c = this.s.credentials;
     if (!c?.accessKeyId || !c.secretAccessKey) return null;
@@ -219,6 +219,7 @@ export class S3Storage implements ObjectStorage {
       protocol: h.protocol,
       path: `${h.pathPrefix}/${this.objectKey(key)}`,
       expiresSeconds,
+      contentDisposition,
     });
   }
 

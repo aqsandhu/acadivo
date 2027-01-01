@@ -139,6 +139,7 @@ export const ROLE_MATRIX: Record<string, string> = {
   "GET /api/v1/principal/teacher-activity": "PR",
   "GET /api/v1/principal/report-requests": "PR",
   "GET /api/v1/school-admin/dashboard": "PR AD",
+  "POST /api/v1/school-admin/people-check": "PR AD",
   "POST /api/v1/school-admin/teachers": "PR AD",
   "GET /api/v1/school-admin/teachers": "PR AD",
   "GET /api/v1/school-admin/teachers/:id": "PR AD",

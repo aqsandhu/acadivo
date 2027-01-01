@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, KeyRound, MessageCircle, Printer, Share2 } from "lucide-react";
 import { useAuthOptional } from "@/lib/auth/AuthProvider";
+import { useSmsAvailable } from "@/lib/hooks/sms";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { initials } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,7 @@ export function waNumber(phone?: string | null): string {
  */
 export function CredentialsCard({ items, hideTitle, phone, school }: { items: Credential[]; hideTitle?: boolean; phone?: string | null; school?: SlipSchool | null }) {
   const { t } = useI18n();
+  const sms = useSmsAvailable();
   // The slip is handed to a family: it must say which school it is from. The office's own school
   // by default; the super admin passes the school the account was made for.
   const tenant = useAuthOptional()?.user?.tenant;
@@ -70,9 +72,9 @@ export function CredentialsCard({ items, hideTitle, phone, school }: { items: Cr
   // No password exists yet unless the school typed one: the family chooses its own with an SMS code.
   // "Give this ID to the family" is right for a student or parent, not for a teacher or the office.
   const family = items.some((i) => /^(STD|PRT)-/.test(i.uniqueId));
-  const how = hasPassword ? t("data.creds.howPassword") : family ? (phone ? t("data.creds.howSmsTo", { phone }) : t("data.creds.howSms")) : phone ? t("setup.howSmsToPerson", { phone }) : t("setup.howSmsPerson");
+  const how = hasPassword ? t("data.creds.howPassword") : !sms ? t("data.creds.howNoSms") : family ? (phone ? t("data.creds.howSmsTo", { phone }) : t("data.creds.howSms")) : phone ? t("setup.howSmsToPerson", { phone }) : t("setup.howSmsPerson");
   const all = items.map((i) => `${i.label}: ${i.uniqueId}${i.password ? ` / ${i.password}` : ""}`).join("\n");
-  const message = [t("data.creds.messageTitle"), all, hasPassword ? t("data.creds.msgPassword") : t("data.creds.msgSms"), origin ? `${origin}/login` : ""].filter(Boolean).join("\n");
+  const message = [t("data.creds.messageTitle"), all, hasPassword ? t("data.creds.msgPassword") : sms ? t("data.creds.msgSms") : t("data.creds.msgIdOnly"), origin ? `${origin}/login` : ""].filter(Boolean).join("\n");
   const wa = `https://wa.me/${waNumber(phone)}?text=${encodeURIComponent(message)}`;
 
   /** Print only the slip: everything else on the page is hidden for the moment of printing. */

@@ -9,7 +9,7 @@ import type { Rec } from "@/lib/api/types";
 import { AREA, type Area } from "@/lib/areas";
 import { useI18n, type TKey } from "@/lib/i18n/I18nProvider";
 import { useFormat } from "@/lib/i18n/format";
-import { auditDeed, auditItemLabel, tidyAuditRows } from "@/lib/auditLabels";
+import { auditDetail, auditLine, tidyAuditRows } from "@/lib/auditLabels";
 import { cn, dateInputToISO } from "@/lib/utils";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,8 +44,6 @@ const LOOK: Record<string, { icon: LucideIcon; area: Area }> = {
   SUSPEND: { icon: Power, area: "coral" },
   ACTIVATE: { icon: Power, area: "leaf" },
 };
-/** Named events that read better as their own sentence than as "changed X". */
-const EVENT_SAY = new Set(["LOGIN_FAILED", "LOGIN_FAILURES", "LOGIN_FAILURES_REPEATED", "PASSWORD_RESET_BY_ADMIN", "PASSWORD_CHANGED", "USER_SEARCH", "ACCOUNT_UNLOCKED", "SESSION_REVOKED", "TENANT_GUARD_VIOLATION"]);
 const EVENT_LOOK: Record<string, { icon: LucideIcon; area: Area }> = {
   LOGIN_FAILED: { icon: ShieldAlert, area: "marigold" },
   LOGIN_FAILURES: { icon: ShieldAlert, area: "coral" },
@@ -178,11 +176,7 @@ export default function AuditPage() {
                   const Icon = look.icon;
                   const u = r.user as Rec | undefined;
                   const who = u ? fullName(u) : t("platform.audit.someone");
-                  // "ptm/events/cancel": the deed is the last word, so the line reads "X cancelled Parent meetings: meeting days".
-                  const deed = EVENT_SAY.has(event) ? null : auditDeed(r.entityType);
-                  const key = EVENT_SAY.has(event) ? event : deed ? `DEED_${deed.deed}` : act in LOOK ? act : "OTHER";
-                  const item = auditItemLabel(deed ? deed.item : r.entityType, locale);
-                  const idTail = r.entityId && r.entityId !== "-" && !String(r.entityType ?? "").includes("/") && /^[0-9a-f-]{8,}$/i.test(String(r.entityId)) && act !== "LOGIN" && act !== "LOGOUT" ? String(r.entityId).slice(0, 8) : "";
+                  const which = auditDetail(r);
                   const school = pickStr(r, "tenant.name", "tenant.code");
                   const sev = String(r.severity ?? "");
                   return (
@@ -192,19 +186,19 @@ export default function AuditPage() {
                       </span>
                       <div className="min-w-0 flex-1 pt-0.5">
                         <p className="text-[15px] leading-snug">
-                          {rich(t(`platform.audit.say.${key}` as TKey, { who: "{{who}}", item: "{{item}}" }), {
+                          {rich(auditLine(r, locale).replace("{who}", "{{who}}"), {
                             who: (
                               <strong className="font-semibold">
                                 <bdi>{who}</bdi>
                               </strong>
                             ),
-                            item: (
-                              <bdi className="font-medium text-foreground" title={String(r.entityType ?? "")}>
-                                {item}
-                              </bdi>
-                            ),
                           })}
-                          {idTail && <span className="ms-1.5 font-mono text-xs text-muted-foreground ltr-nums">#{idTail}</span>}
+                          {which && (
+                            <>
+                              {" · "}
+                              <bdi className="text-muted-foreground">{which}</bdi>
+                            </>
+                          )}
                         </p>
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
                           <span className="ltr-nums">{f.time(r.createdAt)}</span>

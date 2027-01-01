@@ -9235,7 +9235,7 @@ paths:
                 amount:
                   type: number
                   exclusiveMinimum: 0
-                  maximum: 100000000
+                  maximum: 50000
                   multipleOf: 0.01
                 method:
                   type: string
@@ -25995,7 +25995,6 @@ paths:
                   maxLength: 50
                 grade:
                   type: string
-                  minLength: 1
                   maxLength: 20
                 academicYear:
                   type: string
@@ -26016,7 +26015,6 @@ paths:
                     maxLength: 20
               required:
                 - name
-                - grade
                 - academicYear
       responses:
         "201":
@@ -26112,7 +26110,6 @@ paths:
                   maxLength: 50
                 grade:
                   type: string
-                  minLength: 1
                   maxLength: 20
                 academicYear:
                   type: string
@@ -26181,7 +26178,6 @@ paths:
                   maxLength: 50
                 grade:
                   type: string
-                  minLength: 1
                   maxLength: 20
                 academicYear:
                   type: string
@@ -27367,6 +27363,69 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/ServerError"
+  /api/v1/school-admin/people-check:
+    post:
+      tags:
+        - School Administration
+      summary: Create / send people check
+      operationId: postSchoolAdminPeopleCheck
+      description: "Roles: ADMIN, PRINCIPAL. Scoped to the caller's own school (tenant)."
+      x-roles:
+        - ADMIN
+        - PRINCIPAL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - TEACHER
+                    - STUDENT
+                phone:
+                  type: string
+                  maxLength: 30
+                cnic:
+                  type: string
+                  maxLength: 30
+                bForm:
+                  type: string
+                  maxLength: 30
+                sectionId:
+                  type: string
+                  format: uuid
+                exceptId:
+                  type: string
+                  format: uuid
+              required:
+                - kind
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiSuccess"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ActionResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
   /api/v1/school-admin/profile:
     get:
       tags:
@@ -27943,8 +28002,10 @@ paths:
                   minimum: 1
                   maximum: 500
                 roomNumber:
-                  type: string
-                  maxLength: 20
+                  anyOf:
+                    - type: string
+                      maxLength: 20
+                    - type: "null"
                 isActive:
                   type: boolean
       responses:
@@ -28005,8 +28066,10 @@ paths:
                   minimum: 1
                   maximum: 500
                 roomNumber:
-                  type: string
-                  maxLength: 20
+                  anyOf:
+                    - type: string
+                      maxLength: 20
+                    - type: "null"
                 isActive:
                   type: boolean
       responses:

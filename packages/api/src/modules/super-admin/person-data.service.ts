@@ -161,10 +161,15 @@ async function staffData(tenantId: string, userId: string) {
       where: { tenantId, userId, isDeleted: false, action: { notIn: ["READ", "LOGIN", "LOGOUT"] }, NOT: { entityType: "users/me/preferences" } },
       orderBy: { createdAt: "desc" },
       take: 5,
-      select: { id: true, action: true, entityType: true, createdAt: true },
+      select: { id: true, action: true, entityType: true, createdAt: true, newValues: true },
     }),
   ]);
-  return { school: { students, teachers, parents, classes }, activity: { since, logins, actions, recent } };
+  // Only what the sentence on screen needs (which event, and that a row came from a request), never the values themselves.
+  const did = recent.map(({ newValues, ...r }) => {
+    const v = (newValues ?? {}) as { event?: unknown; method?: unknown };
+    return { ...r, newValues: { ...(typeof v.event === "string" ? { event: v.event } : {}), ...(typeof v.method === "string" ? { method: v.method } : {}) } };
+  });
+  return { school: { students, teachers, parents, classes }, activity: { since, logins, actions, recent: did } };
 }
 
 export async function getUserData(id: string, req?: Request) {

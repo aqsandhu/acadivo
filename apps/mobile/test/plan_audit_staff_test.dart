@@ -1,5 +1,6 @@
 // Plan check (31 Dec 2026), app of super admin, principal and administration:
 // what the website offers these roles is in the app too, and a brand-new school is led to its first steps.
+import 'package:acadivo/constants/shared_contract.dart';
 import 'package:acadivo/features/shell/features.dart';
 import 'package:acadivo/features/shell/needs.dart';
 import 'package:acadivo/features/superadmin/audit_labels.dart';
@@ -24,14 +25,25 @@ void main() {
     expect(featuresFor(owner, permissions: {'ADS_MANAGE'}).map((f) => f.id), ['ads']);
   });
 
-  test('audit items are named in plain words in both languages', () {
-    expect(auditItemLabel('SchoolSubscription', urdu: false), 'School plan');
-    expect(auditItemLabel('SchoolSubscription', urdu: true), 'ادارے کا پلان');
-    expect(auditItemLabel('fee/records/remind', urdu: false), 'Fees: bills · reminder');
-    expect(auditItemLabel('someNewThing', urdu: false), 'Some new thing');
-    expect(auditItemLabel(null, urdu: false), '—');
+  test('audit rows read as sentences in both languages, never as raw words', () {
+    String en(Map<String, dynamic> r) => auditLine(r, urdu: false);
+    expect(en({'action': 'UPDATE', 'entityType': 'SchoolSubscription'}), "{who} changed a school's plan");
+    expect(auditLine({'action': 'UPDATE', 'entityType': 'SchoolSubscription'}, urdu: true), '{who} نے ادارے کے پلان میں تبدیلی کی');
+    expect(en({'action': 'CREATE', 'entityType': 'fee/records/remind', 'newValues': {'method': 'POST'}}), '{who} sent a fee reminder');
+    // The cash office: named events and requests.
+    expect(en({'action': 'CREATE', 'entityType': 'CashSession', 'newValues': {'event': 'CASH_DRAWER_OPENED'}}), '{who} opened the cash drawer');
+    expect(en({'action': 'CREATE', 'entityType': 'PaymentReversal', 'newValues': {'event': 'RECEIPT_REVERSED'}}), '{who} cancelled a receipt');
+    expect(en({'action': 'CREATE', 'entityType': 'cash/plans/school-payments', 'newValues': {'method': 'POST'}}), "{who} took a school's plan payment");
+    // Something without words yet: the part of the app, or "the system".
+    expect(en({'action': 'UPDATE', 'entityType': 'cash/new-thing'}), '{who} made a change in the cash office');
+    expect(en({'action': 'UPDATE', 'entityType': 'someNewThing'}), '{who} made a change in the system');
+    expect(auditDeedOnly({'action': 'CREATE', 'entityType': 'Class'}, urdu: false), 'Added a class');
+    expect(auditDetail({'newValues': {'uniqueId': 'CSH-LHR001-0002', 'name': 'x'}}), 'CSH-LHR001-0002');
   });
 
+  test('all users can be filtered to every kind of account there is', () {
+    expect(kRoleWords.keys, unorderedEquals(RoleNames.all));
+  });
   test('a brand-new school is led to its first steps; a running school is not', () {
     const empty = {
       'counts': {'classes': 0, 'teachers': 0, 'students': 0},
@@ -89,8 +101,8 @@ void main() {
     await tester.pumpWidget(testApp(const AuditLogScreen(), adapter: adapter));
     await tester.pumpAndSettle();
     expect(find.text('Today'), findsOneWidget);
-    expect(find.textContaining('changed'), findsOneWidget);
-    expect(find.textContaining('School plan'), findsOneWidget);
+    expect(find.textContaining('Abdul Qadir'), findsOneWidget);
+    expect(find.textContaining("changed a school's plan"), findsOneWidget);
     expect(find.text('Important'), findsOneWidget);
     expect(find.textContaining('tried to sign in with a wrong password'), findsOneWidget);
     expect(find.textContaining('Noor School'), findsOneWidget);
@@ -105,7 +117,7 @@ void main() {
 
     await tester.pumpWidget(testApp(const AuditLogScreen(), adapter: adapter, locale: const Locale('ur'), themeMode: ThemeMode.dark));
     await tester.pumpAndSettle();
-    expect(find.textContaining('ادارے کا پلان'), findsOneWidget);
+    expect(find.textContaining('ادارے کے پلان'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

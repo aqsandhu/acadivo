@@ -21,6 +21,9 @@ const list = validate(v.listQuery, "query");
 // ── Dashboard ──
 router.get("/dashboard", c.getDashboard);
 
+// ── Before saving a person: warnings only, nothing is stored ──
+router.post("/people-check", validate(v.peopleCheckSchema), c.checkPerson);
+
 // ── Teachers ──
 router.post("/teachers", validate(v.createTeacherSchema), c.createTeacher);
 router.get("/teachers", list, c.listTeachers);

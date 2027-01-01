@@ -91,6 +91,7 @@ export const transport = {
     licenseExpiredHint: ["This date has passed: the licence has expired.", "یہ تاریخ گزر چکی ہے: لائسنس کی میعاد ختم ہو چکی ہے۔"],
     notes: ["Notes", "نوٹس"],
     idHint: ["The driver logs in to the Acadivo app with this ID. At first login they set a password with a code sent to their phone.", "ڈرائیور اس آئی ڈی سے اکاڈیوو ایپ میں لاگ اِن کرتا ہے۔ پہلی بار وہ فون پر آنے والے کوڈ سے پاس ورڈ بناتا ہے۔"],
+    idHintNoSms: ["The driver logs in to the Acadivo app with this ID. You get a temporary password to hand over with it.", "ڈرائیور اس آئی ڈی سے اکاڈیوو ایپ میں لاگ اِن کرتا ہے۔ ساتھ دینے کے لیے آپ کو ایک عارضی پاس ورڈ ملے گا۔"],
     created: ["Driver account created: {id}", "ڈرائیور اکاؤنٹ بن گیا: {id}"],
     limited: ["A driver only sees their own van, stops and the first names of the students on it.", "ڈرائیور صرف اپنی وین، اسٹاپ اور اس میں سوار طلبہ کے نام دیکھ سکتا ہے۔"],
     notSetUp: ["Password not set yet", "پاس ورڈ ابھی نہیں بنا"],

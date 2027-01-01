@@ -449,7 +449,6 @@ class _StaffRecord extends StatelessWidget {
     final school = asJson(s['school']);
     final a = asJson(s['activity']);
     final recent = jList(a['recent']);
-    const did = {'CREATE': 'Added: {item}', 'UPDATE': 'Changed: {item}', 'DELETE': 'Removed: {item}'};
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _Sub(context.tr('Their school')),
       _Numbers([
@@ -477,9 +476,7 @@ class _StaffRecord extends StatelessWidget {
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(
                     child: Text(
-                      did[jStr(r, ['action'])] == null
-                          ? auditItemLabel(r['entityType'], urdu: context.isUrdu)
-                          : context.tr(did[jStr(r, ['action'])]!, {'item': bidiIsolate(auditItemLabel(r['entityType'], urdu: context.isUrdu))}),
+                      auditDeedOnly(asJson(r), urdu: context.isUrdu),
                       style: t.textTheme.bodyMedium,
                     ),
                   ),

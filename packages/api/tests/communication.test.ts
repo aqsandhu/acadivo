@@ -200,6 +200,19 @@ describe("Messaging — send, history, read receipts", () => {
     expect(row.lastMessagePreview).not.toBe("oops");
   });
 
+  it("the notification of a deleted message no longer shows its words (M10)", async () => {
+    await prisma.message.updateMany({ where: { conversationId }, data: { isRead: true } }); // a fresh burst rings again
+    const sent = await request(app).post(`/api/v1/communication/conversations/${conversationId}/messages`).set(auth(sc.parent2)).send({ content: "secret words" });
+    const id = sent.body.data.id;
+    const notice = () => prisma.notification.findFirstOrThrow({ where: { userId: sc.mathTeacher.id, data: { path: ["messageId"], equals: id } } });
+    expect((await notice()).body).toBe("secret words");
+    expect((await request(app).delete(`/api/v1/communication/messages/${id}`).set(auth(sc.parent2))).status).toBe(200);
+    const after = await notice();
+    expect(after.body).toBe("This message was deleted");
+    expect(JSON.stringify(after.data)).not.toContain("secret words");
+    expect(after.data).toMatchObject({ kind: "MESSAGE", conversationId, templateKey: "message.deleted" });
+  });
+
   it("validates input", async () => {
     expect((await request(app).post("/api/v1/communication/messages").set(auth(sc.parent2)).send({ receiverId: sc.mathTeacher.id, content: "" })).status).toBe(400);
     expect((await request(app).post("/api/v1/communication/messages").set(auth(sc.parent2)).send({ receiverId: "nope", content: "hi" })).status).toBe(400);

@@ -421,11 +421,10 @@ void officeTests() {
       expect(await t.toast(seconds: 20), tr('Reminders sent'));
     });
 
-    await step(t, _r, 'Fee structures', 'reads what each class pays (the app only shows them)', () async {
+    await step(t, _r, 'Fee structures', 'reads what each class pays', () async {
       await openFeature(t, 'fee-structures');
       await t.waitFor(find.byKey(const Key('fee-structures-banner')));
       await t.waitText('6,500');
-      if (find.byType(FloatingActionButton).evaluate().isEmpty) note('the app has no way to add or change a fee structure (website only)');
     });
 
     await step(t, _r, 'Discounts > Add discount', 'gives Eman Khan a 20% scholarship that also reduces unpaid bills; the server has it', () async {

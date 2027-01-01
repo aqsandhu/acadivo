@@ -436,8 +436,8 @@ void studentTests() {
       expect(openedLinks, hasLength(1), reason: 'said: "${await t.toast(seconds: 1)}"');
       expect(openedLinks.single, startsWith('https://'));
       final register = rowsIn(await serverGet(ids['teacher']!, ApiConstants.liveClassAttendance('${made['id']}')));
-      final me = register.firstWhere((r) => jsonHas(r, ids['student']!));
-      expect(me['joinedAt'] != null || '${me['status']}' == 'PRESENT', isTrue, reason: 'the register has the student: $me');
+      final me = register.firstWhere((r) => r['name'] == 'Anaya Iqbal');
+      expect((me['joinCount'] as num) > 0 && '${me['status']}' == 'PRESENT', isTrue, reason: 'the register has the student: $me');
     });
 
     await step(t, _r, 'School van > my van, stops, recent trips', 'driver, van number, the route with "Your stop", pickup and drop time, recent trips; no trip now', () async {

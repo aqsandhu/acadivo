@@ -92,6 +92,20 @@ describe("identity events", () => {
     expect(events).toEqual(expect.arrayContaining(["PASSWORD_RESET_BY_ADMIN", "ACCOUNT_UNLOCKED", "USER_DEACTIVATED", "USER_ACTIVATED"]));
     for (const r of list.filter((x) => ["PASSWORD_RESET_BY_ADMIN", "ACCOUNT_UNLOCKED", "USER_DEACTIVATED", "USER_ACTIVATED"].includes(eventOf(x)))) expectWho(r, admin.user.id, admin.tenant.id);
   });
+
+  it("one deed is one row: the service's own entry, no automatic twin beside it (S19)", async () => {
+    const admin = await loginAs("ADMIN");
+    const res = await request(app).post(`${API}/school-admin/teachers`).set(admin.auth).send({ firstName: "Once", phone: uniquePhone() });
+    expect(res.status).toBe(201);
+    // Something without an entry of its own is still recorded by the automatic trail.
+    expect((await request(app).post(`${API}/school-admin/subjects`).set(admin.auth).send({ name: "Art", code: "ART1" })).status).toBe(201);
+    const list = await rows({ userId: admin.user.id, action: "CREATE" }, (l) => l.length >= 2);
+    expect(list.map((r) => r.entityType).sort()).toEqual(["Teacher", "school-admin/subjects"]);
+    // A look-up is not a deed.
+    await request(app).post(`${API}/school-admin/people-check`).set(admin.auth).send({ kind: "TEACHER", phone: uniquePhone() });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await prisma.auditLog.count({ where: { userId: admin.user.id, action: "CREATE" } })).toBe(2);
+  });
 });
 
 describe("data access and platform administration", () => {

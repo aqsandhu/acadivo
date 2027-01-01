@@ -32,6 +32,8 @@ import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { EmptyState, NoMatchState } from "@/components/ui/states";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toaster";
+import { CredentialsCard } from "@/components/feature/CredentialsCard";
+import { useSmsAvailable } from "@/lib/hooks/sms";
 import { LiveMap, type MapStop } from "./LiveMap";
 import { useVanPositions, type TripState, type VanPosition } from "./live";
 import { riderTone } from "./TransportFamily";
@@ -584,7 +586,9 @@ function DriversTab() {
 }
 
 function DriverForm({ driver, onClose }: { driver: Rec | null; onClose: () => void }) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
+  const sms = useSmsAvailable();
+  const [made, setMade] = useState<Rec | null>(null);
   const toast = useToast();
   const [form, setForm] = useState({
     firstName: str(driver?.firstName),
@@ -604,18 +608,26 @@ function DriverForm({ driver, onClose }: { driver: Rec | null; onClose: () => vo
     {
       onSuccess: (res) => {
         const created = (res as { data?: Rec } | undefined)?.data ?? (res as Rec | undefined);
-        toast.success(driver ? t("common.savedOk") : t("transport.driver.created", { id: str(created?.uniqueId) }));
         invalidate(E.transport.drivers);
+        // A site without SMS: the driver needs the temporary password from this sheet to get in.
+        if (!driver && created?.temporaryPassword) return setMade(created);
+        toast.success(driver ? t("common.savedOk") : t("transport.driver.created", { id: str(created?.uniqueId) }));
         onClose();
       },
     }
   );
+  if (made)
+    return (
+      <Modal open onOpenChange={(o) => !o && onClose()} title={t("common.generatedIds")} footer={<Button onClick={onClose}>{t("data.people.done")}</Button>}>
+        <CredentialsCard hideTitle phone={str(made.phone)} items={[{ label: `${tx("enums.role.DRIVER")} — ${fullName(made)}`, uniqueId: str(made.uniqueId), password: str(made.temporaryPassword) }]} />
+      </Modal>
+    );
   return (
     <Modal
       open
       onOpenChange={(o) => !o && onClose()}
       title={driver ? t("transport.driver.edit") : t("transport.driver.add")}
-      description={driver ? undefined : t("transport.driver.idHint")}
+      description={driver ? undefined : sms ? t("transport.driver.idHint") : t("transport.driver.idHintNoSms")}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>

@@ -6,7 +6,7 @@ import { ApiError } from "../../utils/ApiError";
 import { hashPassword } from "../../utils/password";
 import { generateUniqueId } from "../../utils/idGenerator";
 import { normalizePkPhone } from "../auth/identity.utils";
-import { NO_PASSWORD } from "../auth/auth.service";
+import { initialCredentials } from "../auth/initialCredentials";
 import { sendSms } from "../auth/auth.messaging";
 import { audit } from "../auth/auth.audit";
 import { revokeAllForUser } from "../auth/token.service";
@@ -67,22 +67,23 @@ export async function createCashier(actor: CashActor, input: CashierInput) {
   await assertEmailFree(actor, email);
   await assertPhoneFree(actor, phone);
   const school = await prisma.tenant.findUniqueOrThrow({ where: { id: actor.tenantId }, select: { code: true, name: true } });
-  const passwordHash = input.password ? await hashPassword(input.password) : NO_PASSWORD;
+  const { fields, temporaryPassword } = await initialCredentials(input.password);
   const user = await prisma.$transaction(async (tx) =>
     tx.user.create({
       data: {
         uniqueId: await generateUniqueId(tx, { role, tenantId: actor.tenantId, schoolCode: school.code }),
         tenantId: actor.tenantId, role, firstName: input.firstName, lastName: input.lastName ?? "", phone, email,
-        passwordHash, passwordSetupRequired: !input.password, mustChangePassword: !!input.password, isVerified: platform, createdBy: actor.userId,
+        ...fields, isVerified: platform, createdBy: actor.userId,
       },
       select,
     })
   );
   await audit({ tenantId: actor.tenantId, userId: actor.userId, action: AuditAction.CREATE, entityType: "Cashier", entityId: user.id, event: "CASHIER_CREATED", severity: "HIGH", meta: { uniqueId: user.uniqueId, role } });
-  if (!input.password) {
+  if (fields.passwordSetupRequired) {
     await sendSms(phone, `Welcome to Acadivo, ${school.name}. Your cashier ID is ${user.uniqueId}. Open the Acadivo app or website, choose "First time here?", enter ${user.uniqueId} and set your password with the code we text you.`).catch(() => false);
   }
-  return (await present([user]))[0];
+  // Shown once: only when no password was typed and this server cannot text a code.
+  return { ...(await present([user]))[0], temporaryPassword };
 }
 
 export async function updateCashier(actor: CashActor, id: string, input: Partial<CashierInput>) {

@@ -46,9 +46,9 @@ Future<void> usePhoneParts(WidgetTester t) async {
     addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('open_file'), null));
     _dir = await getTemporaryDirectory();
   } else {
-    _dir = Directory.systemTemp.createTempSync('acadivo-e2e');
-    PathProviderPlatform.instance = _Paths(_dir.path);
-    addTearDown(() => _dir.deleteSync(recursive: true));
+    final dir = _dir = Directory.systemTemp.createTempSync('acadivo-e2e');
+    PathProviderPlatform.instance = _Paths(dir.path);
+    addTearDown(() => dir.deleteSync(recursive: true));
   }
 }
 
