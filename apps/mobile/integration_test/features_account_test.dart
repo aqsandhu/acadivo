@@ -48,7 +48,14 @@ Future<void> _send(WidgetTester t, String button) async {
   await t.hideKeyboard();
   await t.wait(1500);
   final answered = find.byType(HomeShell).evaluate().isNotEmpty || find.byType(SnackBar).evaluate().isNotEmpty || find.byType(AlertDialog).evaluate().isNotEmpty;
-  if (!answered && btn(tr(button)).evaluate().isNotEmpty) await t.tapOn(btn(tr(button)), after: 1500);
+  if (answered || btn(tr(button)).evaluate().isEmpty) return;
+  try {
+    await t.tapOn(btn(tr(button)), after: 1500);
+  } on StateError {
+    // The sixth digit had sent the code already and a slow server's answer took the button away
+    // just before the tap. Anything else is a real fault.
+    if (btn(tr(button)).evaluate().isNotEmpty) rethrow;
+  }
 }
 
 void accountTests() {
