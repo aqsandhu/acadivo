@@ -227,6 +227,8 @@ describe("after the meeting, online join, reminders", () => {
   });
 
   it("a meeting that is over never blocks the next one with the same teacher", async () => {
+    // an earlier test may have left a coming meeting with this teacher: take it away first
+    await prisma.ptmBooking.updateMany({ where: { studentId: sc.s1.id, teacherId: sc.mathTeacher.id, status: "BOOKED" }, data: { status: "CANCELLED", activeSlotKey: null, activeChildKey: null } });
     const start = new Date(Date.now() - DAY);
     const old = await prisma.ptmSlot.create({ data: { tenantId: sc.tenantId, teacherId: sc.mathTeacher.id, startAt: start, endAt: new Date(start.getTime() + 10 * MIN), createdBy: sc.admin.id } });
     await prisma.ptmBooking.create({ data: { tenantId: sc.tenantId, slotId: old.id, teacherId: sc.mathTeacher.id, parentId: sc.parent1.id, studentId: sc.s1.id, activeSlotKey: old.id, activeChildKey: `open:${sc.s1.id}:${sc.mathTeacher.id}` } });

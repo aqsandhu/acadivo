@@ -3,6 +3,7 @@
  * a canteen top-up can be taken back, one phone per cashier, a bill can be corrected by the office,
  * today's payments keep the order they came in, a receipt names the plan that is on sale.
  */
+import { ensureDefaultPlans } from "../../src/modules/super-admin/subscriptions.service";
 import { as, makeCashier, makeFee, makeSchool, makeStructure, makeSuperCashier, notificationsFor, openDrawer, pkDay, prisma, ref, rnd, School, U } from "./cash.fixtures";
 
 const code = (res: { body: any }) => res.body?.error?.code;
@@ -12,6 +13,7 @@ describe("cash office: faults of 1 January 2027", () => {
   let K: U;
   let st: string;
   beforeAll(async () => {
+    await ensureDefaultPlans(); // the plans of an empty database
     S = await makeSchool();
     K = await makeCashier(S);
     st = await makeStructure(S);
