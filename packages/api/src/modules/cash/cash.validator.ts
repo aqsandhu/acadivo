@@ -65,7 +65,8 @@ export const deskQuery = z.object({ search: words(80), ...page });
 /** The same limit as an online top-up: a slip of the finger must not put millions in a lunch wallet. */
 export const TOPUP_MAX = 50_000;
 export const topupSchema = z.object({
-  amount: amount.max(TOPUP_MAX, "At most Rs 50,000 at once"),
+  // Canteen money is whole rupees everywhere (menu prices, other top-ups, the daily limit).
+  amount: amount.max(TOPUP_MAX, "At most Rs 50,000 at once").multipleOf(1, "Use whole rupees, without paisa"),
   method: z.string().transform((v) => (v.toUpperCase() === "EASYPAISA" ? "EASYPAYSA" : v.toUpperCase())).pipe(z.enum(["CASH", "BANK_TRANSFER", "JAZZCASH", "EASYPAYSA", "CHEQUE", "CARD"])).default("CASH"),
   reference: words(100),
   remarks: words(300),

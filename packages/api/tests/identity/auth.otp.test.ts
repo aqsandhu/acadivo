@@ -217,6 +217,10 @@ describe("a server with no SMS company tells the truth and still lets people in"
     const res = await request(app).post(`/api/v1/school-admin/users/${teacher.id}/reset-password`).set({ Authorization: `Bearer ${admin.token}` });
     expect(res.status).toBe(200);
     const temp = res.body.data.temporaryPassword as string;
+    // The audit log must say whose password it was, and never the password itself.
+    const log = await prisma.auditLog.findFirst({ where: { entityId: teacher.id, newValues: { path: ["event"], equals: "PASSWORD_RESET_BY_ADMIN" } } });
+    expect(log?.newValues).toMatchObject({ uniqueId: teacher.uniqueId });
+    expect(JSON.stringify(log?.newValues)).not.toContain(temp);
     expect(temp).toMatch(/^(?=.*[A-Za-z])(?=.*\d).{8,}$/);
     const login = await post("/login", { identifier: teacher.uniqueId, password: temp });
     expect(login.status).toBe(403);

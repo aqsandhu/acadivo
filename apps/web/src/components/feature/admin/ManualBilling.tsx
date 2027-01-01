@@ -706,7 +706,7 @@ export function PaymentsLedger() {
                     {pickStr(r, "receiptNumber")}
                   </bdi>
                 )}
-                <bdi className="block text-muted-foreground [overflow-wrap:anywhere]">{pickStr(r, "reference") || (pickStr(r, "receiptNumber") ? "" : "—")}</bdi>
+                <bdi className="block text-muted-foreground [overflow-wrap:anywhere]">{pickStr(r, "reference") === pickStr(r, "receiptNumber") ? "" : pickStr(r, "reference") || (pickStr(r, "receiptNumber") ? "" : "—")}</bdi>
               </span>
             ),
           },

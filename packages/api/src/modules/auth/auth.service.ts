@@ -674,7 +674,7 @@ export async function adminResetPassword(targetUserId: string, actor: { id: stri
     });
     await tokens.revokeAllForUser(user.id, "admin_reset");
     await attempts.clearAllFailures([user.uniqueId, user.email, user.phone]);
-    await audit({ tenantId: user.tenantId, userId: actor.id, action: AuditAction.UPDATE, entityType: "User", entityId: user.id, event: "PASSWORD_RESET_BY_ADMIN", severity: AuditSeverity.MEDIUM, ...client });
+    await audit({ tenantId: user.tenantId, userId: actor.id, action: AuditAction.UPDATE, entityType: "User", entityId: user.id, event: "PASSWORD_RESET_BY_ADMIN", meta: { uniqueId: user.uniqueId }, severity: AuditSeverity.MEDIUM, ...client });
     return { uniqueId: user.uniqueId, passwordSetupRequired: false, smsSentTo: null, temporaryPassword };
   }
   await prisma.user.update({
@@ -693,6 +693,7 @@ export async function adminResetPassword(targetUserId: string, actor: { id: stri
     entityType: "User",
     entityId: user.id,
     event: "PASSWORD_RESET_BY_ADMIN",
+    meta: { uniqueId: user.uniqueId },
     severity: AuditSeverity.MEDIUM,
     ...client,
   });
@@ -709,7 +710,7 @@ export async function unlockAccount(targetUserId: string, actor: { id: string; t
   if (target) await attempts.clearAllFailures([target.uniqueId, target.email, target.phone]);
   await attempts.clearReauth(targetUserId, "password");
   await attempts.clearReauth(targetUserId, "2fa-login");
-  await audit({ tenantId: actor.tenantId, userId: actor.id, action: AuditAction.UPDATE, entityType: "User", entityId: targetUserId, event: "ACCOUNT_UNLOCKED", severity: AuditSeverity.MEDIUM, ...client });
+  await audit({ tenantId: actor.tenantId, userId: actor.id, action: AuditAction.UPDATE, entityType: "User", entityId: targetUserId, event: "ACCOUNT_UNLOCKED", meta: { uniqueId: target?.uniqueId }, severity: AuditSeverity.MEDIUM, ...client });
   return { unlocked: true };
 }
 

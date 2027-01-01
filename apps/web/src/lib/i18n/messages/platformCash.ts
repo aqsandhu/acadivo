@@ -59,7 +59,7 @@ export const platformCash = {
     drawerClosedHint: ["Open it to take cash. Other methods work without it.", "کیش لینے کے لیے کھولیں۔ باقی طریقے اس کے بغیر بھی چلتے ہیں۔"],
     unconfirmed: ["{n} closed {n|drawer waits|drawers wait} for the office to confirm.", "{n} بند درازیں دفتر کی تصدیق کی منتظر ہیں۔"],
     cashInDrawer: ["Cash in drawer", "دراز میں کیش"],
-    receivedToday: ["Received today", "آج کی وصولی"],
+    receivedToday: ["You received today", "آج آپ کی وصولی"],
     inCash: ["In cash", "نقد"],
     otherMethods: ["Bank and wallets", "بینک اور والٹ"],
     latest: ["Latest payments", "تازہ ادائیگیاں"],

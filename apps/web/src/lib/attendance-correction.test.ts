@@ -22,8 +22,13 @@ describe("office attendance correction (C2)", () => {
     expect(changedIds(saved, rows)).toEqual(["a", "b"]);
     expect(recordsToSend(saved, rows, { freshDay: false, reason: " Register was wrong " })).toEqual([
       { studentId: "a", status: "LATE", remarks: "Register was wrong" },
-      { studentId: "b", status: "PRESENT", remarks: "sick" },
+      // The old remark belonged to the old mark: the reason takes its place.
+      { studentId: "b", status: "PRESENT", remarks: "Register was wrong" },
     ]);
+    // Without a reason the old remark stays; a remark typed now wins over the reason.
+    expect(recordsToSend(saved, rows, { freshDay: false })[1]).toEqual({ studentId: "b", status: "PRESENT", remarks: "sick" });
+    rows.b = { ...rows.b!, remarks: "came at 9:30" };
+    expect(recordsToSend(saved, rows, { freshDay: false, reason: "Register was wrong" })[1]!.remarks).toBe("came at 9:30");
     // The reason is optional.
     expect(recordsToSend(saved, rows, { freshDay: false })[0]).toEqual({ studentId: "a", status: "LATE", remarks: undefined });
   });

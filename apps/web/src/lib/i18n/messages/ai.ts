@@ -221,6 +221,7 @@ export const ai = {
       PENDING: ["Waiting", "زیر التوا"],
       COMPLETED: ["Paid", "ادا شدہ"],
       FAILED: ["Failed", "ناکام"],
+      REVERSED: ["Taken back", "واپس لی گئی"],
     },
     managersOnly: [
       "Only the principal or administration can change the plan.",

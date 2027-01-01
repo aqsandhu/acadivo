@@ -230,8 +230,17 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (lastLocale.current === locale) return;
     lastLocale.current = locale;
-    if (status === "authenticated") void api.put(E.me.preferences, { language: locale }).catch(() => undefined);
-  }, [locale, status]);
+    if (status !== "authenticated") return;
+    // The server writes each notification in the language asked for: fetch the bell's list again,
+    // or it stays in the old language until the page is loaded anew.
+    void api
+      .put(E.me.preferences, { language: locale })
+      .catch(() => undefined)
+      .then(() => {
+        invalidate(E.notifications.list);
+        return refresh();
+      });
+  }, [locale, status, refresh]);
 
   useEffect(() => {
     if (status === "authenticated") void refresh();

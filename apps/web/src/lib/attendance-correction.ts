@@ -35,16 +35,20 @@ export function changedIds(students: SheetStudent[], rows: Record<string, SheetR
 /**
  * What goes to the server. A day nobody marked yet: every student with a status (the whole register).
  * A day already marked: only the students the office changed, so untouched rows keep who marked them.
- * The optional reason of the correction becomes the remark of every changed student without one.
+ * The optional reason of the correction becomes the remark of every changed student, in place of an
+ * older remark that belonged to the old mark; a remark the office typed for one student stays.
  */
 export function recordsToSend(students: SheetStudent[], rows: Record<string, SheetRow>, opts: { freshDay: boolean; reason?: string }) {
   const changed = new Set(changedIds(students, rows));
   const reason = (opts.reason ?? "").trim().slice(0, 500);
+  const before = new Map(students.map((s) => [s.studentId, (s.remarks ?? "").trim()]));
   return students
     .map((s) => rows[s.studentId])
     .filter((r): r is SheetRow => !!r && !!r.status && (opts.freshDay || changed.has(r.studentId)))
     .map((r) => {
-      const own = r.remarks.trim();
+      const typed = r.remarks.trim();
+      const stale = !!reason && !opts.freshDay && changed.has(r.studentId) && typed === before.get(r.studentId);
+      const own = stale ? "" : typed;
       const remarks = own || (changed.has(r.studentId) && !opts.freshDay ? reason : "") || (opts.freshDay && r.status !== "PRESENT" ? reason : "");
       return { studentId: r.studentId, status: r.status, remarks: remarks || undefined };
     });

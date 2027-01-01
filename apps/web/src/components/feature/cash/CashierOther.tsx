@@ -152,7 +152,7 @@ function TopUpModal({ wallet: w, drawerOpen, onClose }: { wallet: WalletRow; dra
   const cash = method === "CASH";
   const needsDrawer = cash && !drawerOpen;
   const [checking, setChecking] = useState(false);
-  const errors = { amount: amount <= 0 ? t("cash.entry.needAmount") : amount > TOPUP_MAX ? t("cash.other.tooMuch", { amount: f.money(TOPUP_MAX) }) : undefined, reference: !cash && !reference.trim() ? t("cash.collect.needReference") : undefined };
+  const errors = { amount: amount <= 0 ? t("cash.entry.needAmount") : amount > TOPUP_MAX ? t("cash.other.tooMuch", { amount: f.money(TOPUP_MAX) }) : !Number.isInteger(amount) ? t("cash.other.wholeRupees") : undefined, reference: !cash && !reference.trim() ? t("cash.collect.needReference") : undefined };
   const m = useMutation(() => api.post<{ transactionId: string; balance: number }>(CASH.topup(w.studentId), { amount, method, ...(cash ? {} : { reference: reference.trim() }) }), {
     onSuccess: ({ data }) => {
       refreshCash();

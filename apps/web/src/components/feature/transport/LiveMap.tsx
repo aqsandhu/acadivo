@@ -99,8 +99,11 @@ export function LiveMap({ stops, vehicles, track, onPick, autoFit = true, classN
     });
     return () => {
       cancelled = true;
-      mapRef.current?.stop(); // a zoom still running after remove() throws "_leaflet_pos"
-      mapRef.current?.remove();
+      const map = mapRef.current as (Leaflet.Map & { _animatingZoom?: boolean }) | null;
+      // Leaflet ends a zoom with a 250 ms timer that neither stop() nor remove() clears: on a removed map it
+      // throws "_leaflet_pos". The timer does nothing once the map no longer counts as zooming.
+      if (map) map._animatingZoom = false;
+      map?.remove();
       mapRef.current = null;
       layerRef.current = null;
     };

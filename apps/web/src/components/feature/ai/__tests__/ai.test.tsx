@@ -415,6 +415,7 @@ describe("Plan & billing (principal / administration)", () => {
         history: [],
         payments: [
           { id: "bp1", tier: "BASIC", amount: 3111, status: "COMPLETED", createdAt: "2026-12-22" },
+          { id: "bp2", tier: "BASIC", amount: 3111, status: "REVERSED", createdAt: "2026-12-23" },
         ],
       }),
       "GET /billing/plans": ok(PLANS),
@@ -429,6 +430,7 @@ describe("Plan & billing (principal / administration)", () => {
     expect(premium).toHaveTextContent("Premium AI");
     expect(screen.getByTestId("plan-BASIC")).toHaveTextContent("Your plan");
     expect(screen.getAllByText("Paid").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Taken back").length).toBeGreaterThan(0);
   });
 
   it("upgrades through the checkout page after a confirmation", async () => {

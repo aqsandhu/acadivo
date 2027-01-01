@@ -235,14 +235,14 @@ export function ReceiptSheet({ receipt: r, mode, scope, onClose }: { receipt: Ca
           <Line label={t("school.fees.receivedBy")} value={r.receivedBy?.name ?? t("cash.receipts.online")} />
         </div>
         {r.reversal?.status === "PENDING" && <p className="mt-4 rounded-2xl border border-warning/40 bg-warning/[.1] px-4 py-3 text-sm">{mode === "cashier" ? t("cash.reversal.pendingCashier") : t("cash.reversal.pendingOffice")}</p>}
-        {reversed && <p className="mt-4 rounded-2xl border border-destructive/25 bg-destructive/[.07] px-4 py-3 text-sm">{t("cash.reversal.reversedHint")}</p>}
+        {reversed && <p className="mt-4 rounded-2xl border border-destructive/25 bg-destructive/[.07] px-4 py-3 text-sm">{r.source === "CANTEEN_TOPUP" ? t("cash.reversal.reversedHintCanteen") : t("cash.reversal.reversedHint")}</p>}
         {canTakeBack(r) && (
           <div className="mt-5 border-t pt-4">
             {r.reversal?.status === "REJECTED" && <p className="mb-2 text-sm text-muted-foreground">{t("cash.reversal.wasRejected")}</p>}
             <Button variant="outline" className="text-[hsl(var(--destructive-ink))]" onClick={() => setAsking(true)} data-testid="take-back">
               <Undo2 /> {mode === "cashier" ? t("cash.reversal.ask") : t("cash.reversal.takeBack")}
             </Button>
-            <p className="mt-2 text-[13px] text-muted-foreground">{mode === "cashier" ? t("cash.reversal.askHint") : t("cash.reversal.takeBackHint")}</p>
+            <p className="mt-2 text-[13px] text-muted-foreground">{mode === "cashier" ? t("cash.reversal.askHint") : r.source === "CANTEEN_TOPUP" ? t("cash.reversal.takeBackHintCanteen") : t("cash.reversal.takeBackHint")}</p>
           </div>
         )}
       </div>

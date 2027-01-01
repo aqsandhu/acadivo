@@ -237,7 +237,7 @@ export function PlanPaymentsLedger() {
               { key: "receipt", header: t("platformCash.receipt.number"), nowrap: true, mobileHidden: true, cell: (r) => <bdi className="font-mono text-xs ltr-nums">{r.receiptNumber || "—"}</bdi> },
               { key: "when", header: t("platformCash.receipt.date"), meta: true, cell: (r) => f.date(r.paidAt) },
               { key: "method", header: t("platformCash.receive.method"), meta: true, cell: (r) => (r.gateway && r.gateway !== "OFFLINE" ? <Badge tone="info">{t("platformCash.ledger.online")}</Badge> : tx(`enums.payment.${r.method}`, r.method)) },
-              { key: "ref", header: t("platformCash.receive.reference"), mobileHidden: true, cell: (r) => <bdi className="font-mono text-xs ltr-nums">{r.reference || "—"}</bdi> },
+              { key: "ref", header: t("platformCash.receive.reference"), mobileHidden: true, cell: (r) => <bdi className="font-mono text-xs ltr-nums">{(r.reference !== r.receiptNumber && r.reference) || "—"}</bdi> },
               {
                 key: "amount",
                 header: t("platformCash.receipt.amount"),

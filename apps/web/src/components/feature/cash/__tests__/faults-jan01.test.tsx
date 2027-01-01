@@ -19,6 +19,7 @@ vi.mock("@/lib/auth/AuthProvider", () => {
 import { CashierDues } from "../CashierDues";
 import { CashierOther } from "../CashierOther";
 import { EntryModal } from "../DrawerPage";
+import { EntryRow } from "../parts";
 import { CorrectBillModal } from "@/components/feature/school/FeesManager";
 
 const wrap = (ui: React.ReactElement) =>
@@ -62,6 +63,9 @@ describe("K7: canteen top-up", () => {
     typeIn(await screen.findByTestId("topup-amount"), "9999999");
     fireEvent.click(screen.getByTestId("topup-save"));
     expect(await screen.findByText(/At most Rs 50,000 at once/)).toBeInTheDocument();
+    typeIn(screen.getByTestId("topup-amount"), "100.5");
+    fireEvent.click(screen.getByTestId("topup-save"));
+    expect(await screen.findByText(/Use whole rupees/)).toBeInTheDocument();
     typeIn(screen.getByTestId("topup-amount"), "500");
     fireEvent.click(screen.getByTestId("topup-save"));
     expect(await screen.findByText(/Rs 500 for Laiba Qazi's canteen wallet/)).toBeInTheDocument();
@@ -108,5 +112,12 @@ describe("F21: correct this bill", () => {
     expect(await screen.findByText(/Rs 700 is already paid/)).toBeInTheDocument();
     typeIn(screen.getByLabelText("Discount"), "1300");
     expect(await screen.findByText("The discount is more than the fee.")).toBeInTheDocument();
+  });
+});
+
+describe("K17: drawer entries", () => {
+  it("prints a receipt number once when the payment has no own reference", () => {
+    wrap(<EntryRow e={{ id: "e1", direction: "IN", kind: "PLAN", amount: 6999, at: "2027-01-01T03:26:00.000Z", partyName: "A School", reference: "ACD-1", voucherNumber: "ACD-1" } as never} />);
+    expect(screen.getByTestId("cash-entry").textContent?.match(/ACD-1/g)).toHaveLength(1);
   });
 });

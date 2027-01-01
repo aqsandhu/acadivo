@@ -29,6 +29,9 @@ describe("cash office: faults of 1 January 2027", () => {
     it("cannot be more than Rs 50,000", async () => {
       expect((await topup(9_999_999)).status).toBe(400);
       expect((await topup(50_000.01)).status).toBe(400);
+      const paisa = await topup(100.5);
+      expect(paisa.status).toBe(400);
+      expect(JSON.stringify(paisa.body)).toContain("Use whole rupees");
     });
 
     it("is taken back: the wallet, the drawer and the day book are right again and the family is told", async () => {

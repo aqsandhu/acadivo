@@ -480,7 +480,7 @@ export function ReversalRequests({ scope }: CashOfficePartProps) {
                 <ReversalBadge status={r.status} />
               </div>
               <div className="mt-3 flex-1 divide-y text-sm">
-                <Line label={t("school.fees.receipt")} value={<bdi dir="ltr" className="font-mono text-[13px]">{r.receiptNumber}</bdi>} />
+                <Line label={t("school.fees.receipt")} value={r.receiptNumber ? <bdi dir="ltr" className="font-mono text-[13px]">{r.receiptNumber}</bdi> : t("cash.source.CANTEEN_TOPUP")} />
                 {r.detail && <Line label={t("cash.receipts.for")} value={<bdi>{detailText(r)}</bdi>} />}
                 <Line label={t("school.fees.method")} value={`${tx(`enums.payment.${r.method}`, r.method)} · ${f.date(r.paidAt)}`} />
                 <Line label={t("cash.reversal.askedBy")} value={`${r.requestedBy?.name ?? "—"} · ${f.dateTime(r.createdAt)}`} />
@@ -561,7 +561,7 @@ function DecideModal({ reversal: r, approve, scope, onClose }: { reversal: CashR
       title={approve ? t("cash.reversal.approveTitle") : t("cash.reversal.rejectTitle")}
       description={
         <>
-          <bdi dir="ltr">{r.receiptNumber}</bdi> · {f.money(r.amount)} · {r.payer?.name}
+          {r.receiptNumber ? <bdi dir="ltr">{r.receiptNumber}</bdi> : t("cash.source.CANTEEN_TOPUP")} · {f.money(r.amount)} · {r.payer?.name}
         </>
       }
       footer={
@@ -752,7 +752,6 @@ export function CashierForm({ scope, cashier, onClose }: { scope: CashScope; cas
             <p className="font-display text-lg font-semibold leading-snug">{t("cash.accounts.createdLine", { name: created.c.name })}</p>
           </div>
           <CredentialsCard hideTitle phone={created.c.phone} items={[{ label: created.c.name, uniqueId: created.c.uniqueId, password: created.password || null }]} />
-          <p className="text-sm text-muted-foreground">{created.password ? t("cash.accounts.createdTemp") : t("cash.accounts.createdSms")}</p>
         </div>
       </Modal>
     );
@@ -784,7 +783,7 @@ export function CashierForm({ scope, cashier, onClose }: { scope: CashScope; cas
             <Input value={v.lastName} onChange={set("lastName")} maxLength={60} autoComplete="off" />
           </Field>
         </FormGrid>
-        <Field label={t("cash.accounts.mobile")} hint={t("cash.accounts.mobileHint")} error={msg("phone")}>
+        <Field label={t("cash.accounts.mobile")} hint={sms ? t("cash.accounts.mobileHint") : undefined} error={msg("phone")}>
           <Input inputMode="tel" value={v.phone} onChange={set("phone")} placeholder="03001234567" className="ltr-nums" autoComplete="off" />
         </Field>
         <Field label={t("common.email")} optional={scope !== "platform"} error={msg("email")}>
@@ -824,7 +823,6 @@ function TempPasswordModal({ cashier: c, onClose }: { cashier: CashierAccount; o
       <Modal open onOpenChange={(o) => !o && onClose()} title={t("cash.accounts.passwordSetTitle")} footer={<Button onClick={onClose}>{t("school.fees.done")}</Button>}>
         <div className="space-y-4" data-testid="password-set">
           <CredentialsCard hideTitle phone={c.phone} items={[{ label: c.name, uniqueId: c.uniqueId, password }]} />
-          <p className="text-sm text-muted-foreground">{t("cash.accounts.createdTemp")}</p>
         </div>
       </Modal>
     );

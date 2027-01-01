@@ -145,7 +145,7 @@ export function useReceiptRows() {
     { label: t("platformCash.receipt.for"), value: planLine(p) },
     { label: t("platformCash.receipt.until"), value: until ? f.date(until) : "" },
     { label: t("platformCash.receipt.method"), value: tx(`enums.payment.${p.method}`, p.method) },
-    { label: t("platformCash.receipt.reference"), value: p.reference ?? "" },
+    { label: t("platformCash.receipt.reference"), value: p.reference && p.reference !== p.receiptNumber ? p.reference : "" },
     { label: t("platformCash.receipt.amount"), value: f.money(p.amount), strong: true },
     { label: t("platformCash.receipt.note"), value: p.note ?? "" },
   ];

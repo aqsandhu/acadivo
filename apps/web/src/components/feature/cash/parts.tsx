@@ -104,7 +104,8 @@ export function EntryRow({ e, showCashier }: { e: CashEntry; showCashier?: boole
   const { tx } = useI18n();
   const f = useFormat();
   const inn = e.direction === "IN";
-  const sub = [e.partyName, e.description, e.reference, e.voucherNumber, showCashier ? e.cashier?.name : null].filter(Boolean);
+  // Each word once: a cash payment without an own number carries its receipt number as the reference.
+  const sub = [...new Set([e.partyName, e.description, e.reference, e.voucherNumber, showCashier ? e.cashier?.name : null].filter(Boolean))];
   return (
     <li className="flex items-center gap-3 px-4 py-3" data-testid="cash-entry">
       <span aria-hidden className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-full", inn ? "bg-success/10 text-[hsl(var(--success-ink))]" : "bg-destructive/10 text-[hsl(var(--destructive-ink))]")}>
