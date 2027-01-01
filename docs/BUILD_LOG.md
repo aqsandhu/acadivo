@@ -177,6 +177,21 @@ jobs that never ran when `CRON_TIMEZONE` was blank.
 - Left to the owner, because the plan does not say: may a teacher post notices to the noticeboard, and which platform-wide
   settings the super admin should have beyond the present ones.
 
+## 2027-01-01 — Every feature operated on a dummy school
+
+Every feature of every role was operated as a user, on a production-like copy (render-start.sh, real
+build): about 1,000 rows on the web, 317 in the app (real screens, headless, and on Android emulators
+in `system-check.yml`). Faults were fixed and operated again.
+
+- Fees: late fee per day, discounts on earlier bills, no second bill for the same month, paisa kept.
+- People: principal can add people; without an SMS company a temporary password is issued and must be
+  changed at first sign-in; sign-in messages name the real wait.
+- Daily work: parent told at once about an absence; decimals in marks; pass rate; Urdu in report PDFs.
+- Timed jobs (fee reminders 08:00, library 07:30, absence 18:30, monthly attendance summary, plan
+  expiry) were run by moving the server clock on a copy of the database.
+- App feature tests: `apps/mobile/integration_test/features_*_test.dart`.
+- Still waiting for outside accounts: real AI, SMS, online payments, push with the app closed.
+
 ## Needs the owner
 
 Everything below already works in the code with a **mock** (messages are printed in the server log,

@@ -44,8 +44,8 @@ const BY_CODE: Record<string, Text> = {
     "اس وقت بہت زیادہ درخواستیں ہیں۔ براہِ کرم تھوڑا انتظار کر کے دوبارہ کوشش کریں۔",
   ],
   LOGIN_RATE_LIMITED: [
-    "Too many sign-in attempts. Please wait a few minutes and try again.",
-    "لاگ ان کی بہت زیادہ کوششیں۔ براہِ کرم چند منٹ بعد دوبارہ کوشش کریں۔",
+    "Too many failed attempts for this account. Please try again in 15 minutes.",
+    "اس اکاؤنٹ کے لیے بہت زیادہ ناکام کوششیں ہوئیں۔ براہِ کرم 15 منٹ بعد دوبارہ کوشش کریں۔",
   ],
   AUTH_RATE_LIMITED: [
     "Too many sign-in attempts. Please wait a few minutes and try again.",

@@ -1376,6 +1376,7 @@ const Map<String, String> urduStrings = {
   'Too many code requests. Please wait a few minutes and try again.': 'کوڈ کی بہت زیادہ درخواستیں۔ براہِ کرم چند منٹ بعد دوبارہ کوشش کریں۔',
   'Too many failed attempts. Please try again in {n} minutes.': 'بہت زیادہ غلط کوششیں۔ براہِ کرم {n} منٹ بعد دوبارہ کوشش کریں۔',
   'Too many failed attempts. Please try again in {n} seconds.': 'بہت زیادہ غلط کوششیں۔ براہِ کرم {n} سیکنڈ بعد دوبارہ کوشش کریں۔',
+  'Too many failed attempts for this account. Please try again in 15 minutes.': 'اس اکاؤنٹ کے لیے بہت زیادہ ناکام کوششیں ہوئیں۔ براہِ کرم 15 منٹ بعد دوبارہ کوشش کریں۔',
   'Too many failed attempts. Please wait a few minutes and try again.': 'بہت زیادہ غلط کوششیں۔ براہِ کرم چند منٹ بعد دوبارہ کوشش کریں۔',
   'Too many requests right now. Please wait a moment and try again.': 'اس وقت بہت زیادہ درخواستیں ہیں۔ براہِ کرم تھوڑا انتظار کر کے دوبارہ کوشش کریں۔',
   'Too many sign-in attempts. Please wait a few minutes and try again.': 'لاگ ان کی بہت زیادہ کوششیں۔ براہِ کرم چند منٹ بعد دوبارہ کوشش کریں۔',

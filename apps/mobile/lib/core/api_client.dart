@@ -72,6 +72,7 @@ int? retryAfterOf(dynamic details) {
     case 'RATE_LIMITED':
       return (message: trKey('Too many requests right now. Please wait a moment and try again.'), args: null);
     case 'LOGIN_RATE_LIMITED':
+      return (message: trKey('Too many failed attempts for this account. Please try again in 15 minutes.'), args: null);
     case 'AUTH_RATE_LIMITED':
       return (message: trKey('Too many sign-in attempts. Please wait a few minutes and try again.'), args: null);
     case 'OTP_RATE_LIMITED':
